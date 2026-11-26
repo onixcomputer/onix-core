@@ -7,164 +7,96 @@
 #   - mk_validator: converts a role schema into the { name, check, label, required }
 #     validator array consumed by settings-contracts.ncl
 #
-# Type vocabulary — the closed set of allowed type tags:
-#   bool, string, number, port, array, array_string, record,
-#   nullable_string, nullable_number, nullable_record, enum
-let valid_types = [
-  "bool",
-  "string",
-  "number",
-  "port",
-  "array",
-  "array_string",
-  "record",
-  "nullable_string",
-  "nullable_number",
-  "nullable_record",
-  "enum",
-]
+# The descriptor vocabulary also supplies the predicates and diagnostics used
+# by service settings validation. Nix maps number/port to integer option types.
+let nullable : (Dyn -> Bool) -> Dyn -> Bool = fun check value =>
+  value == null || check value
 in
 
-# --- Type predicates (reused from settings-contracts.ncl) ---
-let is_port = fun val =>
-  std.is_number val && val >= 1 && val <= 65535
+let is_integer = fun value =>
+  std.is_number value && std.number.is_integer value
 in
 
-let nullable = fun inner_check =>
-  fun val =>
-    val == null || inner_check val
+let type_specs = {
+  bool = { check = std.is_bool, label = "Bool" },
+  string = { check = std.is_string, label = "String" },
+  number = { check = is_integer, label = "Integer" },
+  port = {
+    check = fun value => is_integer value && value >= 1 && value <= 65535,
+    label = "Port (integer, 1-65535)",
+  },
+  array = { check = std.is_array, label = "Array" },
+  array_string = {
+    check = fun value => std.is_array value && std.array.all std.is_string value,
+    label = "Array of String",
+  },
+  record = { check = std.is_record, label = "Record" },
+  nullable_string = { check = nullable std.is_string, label = "String or null" },
+  nullable_number = { check = nullable is_integer, label = "Integer or null" },
+  nullable_record = { check = nullable std.is_record, label = "Record or null" },
+  enum = { check = std.is_string, label = "Enum" },
+}
 in
 
-# Map a type tag to its Nickel check function.
-let type_check = fun type_tag =>
-  if type_tag == "bool" then
-    std.is_bool
-  else if type_tag == "string" then
-    std.is_string
-  else if type_tag == "number" then
-    std.is_number
-  else if type_tag == "port" then
-    is_port
-  else if type_tag == "array" then
-    std.is_array
-  else if type_tag == "array_string" then
-    fun val => std.is_array val && std.array.all std.is_string val
-  else if type_tag == "record" then
-    std.is_record
-  else if type_tag == "nullable_string" then
-    nullable std.is_string
-  else if type_tag == "nullable_number" then
-    nullable std.is_number
-  else if type_tag == "nullable_record" then
-    nullable std.is_record
-  else if type_tag == "enum" then
-    # Enum check needs the values list — handled separately in mk_validator_entry.
-    # This fallback accepts any string; the real check is built with values context.
-    std.is_string
-  else
-    # Unreachable if type_tag is validated, but safe fallback.
-    fun _val => false
-in
-
-# Map a type tag to its human-readable label (for error messages).
-let type_label = fun type_tag =>
-  if type_tag == "bool" then
-    "Bool"
-  else if type_tag == "string" then
-    "String"
-  else if type_tag == "number" then
-    "Number"
-  else if type_tag == "port" then
-    "Port (1-65535)"
-  else if type_tag == "array" then
-    "Array"
-  else if type_tag == "array_string" then
-    "Array of String"
-  else if type_tag == "record" then
-    "Record"
-  else if type_tag == "nullable_string" then
-    "String or null"
-  else if type_tag == "nullable_number" then
-    "Number or null"
-  else if type_tag == "nullable_record" then
-    "Record or null"
-  else if type_tag == "enum" then
-    "Enum"
-  else
-    "Unknown"
-in
+let type_check = fun tag => type_specs."%{tag}".check in
+let type_label = fun tag => type_specs."%{tag}".label in
 
 # --- Contracts ---
-
-# Validate a single field descriptor.
-let FieldDescriptor_ =
-  std.contract.from_validator (fun fd =>
-    if !std.is_record fd then
-      'Error { message = "field descriptor must be a record" }
-    else if !std.record.has_field "type" fd then
-      'Error { message = "field descriptor missing 'type'" }
-    else if !std.is_string fd.type then
-      'Error { message = "field descriptor 'type' must be a string" }
-    else if !std.array.elem fd.type valid_types then
+let TypeTag =
+  std.contract.from_validator (match {
+    value if std.is_string value && std.record.has_field value type_specs => 'Ok,
+    value if std.is_string value =>
       'Error {
-        message = "unknown type: \"%{fd.type}\"",
-        notes = ["Valid types: %{std.serialize 'Json valid_types}"],
-      }
-      # Enum requires values
-    else if fd.type == "enum" && !std.record.has_field "values" fd then
+        message = "unknown type: \"%{value}\"",
+        notes = ["Valid types: %{std.serialize 'Json (std.record.fields type_specs)}"],
+      },
+    _ => 'Error { message = "field descriptor 'type' must be a string" },
+  }
+  )
+in
+
+let DescriptorShape = {
+  type | TypeTag,
+  default | Dyn | optional,
+  description | String | optional,
+  values | Array String | optional,
+}
+in
+
+# Preserve native delayed field checks on the returned descriptor. The enum
+# and default checks are dependent on its type and must execute, not sit in
+# unused lazy bindings.
+let FieldDescriptor_ =
+  std.contract.custom (fun label value =>
+    let fd = std.contract.apply DescriptorShape label value in
+    let is_enum = fd.type == "enum" in
+    let has_values = std.record.has_field "values" fd in
+    if is_enum && !has_values then
       'Error { message = "enum field descriptor requires 'values' array" }
-    else if fd.type == "enum" && !std.is_array fd.values then
-      'Error { message = "enum 'values' must be an array" }
-    else if fd.type == "enum"
-    && !std.array.all std.is_string fd.values then
-      'Error { message = "enum 'values' must be an array of strings" }
-      # Non-enum must not have values
-    else if fd.type != "enum" && std.record.has_field "values" fd then
+    else if is_enum && std.array.length fd.values == 0 then
+      'Error { message = "enum 'values' must not be empty" }
+    else if !is_enum && has_values then
       'Error { message = "'values' is only valid for type = \"enum\"" }
-      # description must be string when present
-    else if std.record.has_field "description" fd
-    && !std.is_string fd.description then
-      'Error { message = "'description' must be a string" }
-      # Validate default matches declared type (when present)
     else if std.record.has_field "default" fd then
-      let chk =
-        if fd.type == "enum" then
-          fun val => std.is_string val && std.array.elem val fd.values
+      let check =
+        if is_enum then
+          fun candidate => std.is_string candidate && std.array.elem candidate fd.values
         else
           type_check fd.type
       in
-      if fd.default == null && (fd.type == "nullable_string" || fd.type == "nullable_number" || fd.type == "nullable_record") then
-        'Ok
-      else if chk fd.default then
-        'Ok
+      if check fd.default then
+        'Ok fd
       else
-        'Error {
-          message = "default value does not match type \"%{fd.type}\"",
-        }
+        'Error { message = "default value does not match type \"%{fd.type}\"" }
     else
-      'Ok
+      'Ok fd
   )
 in
 
-# Validate a role schema: a record of field descriptors.
-let RoleSchema_ =
-  std.contract.from_validator (fun role =>
-    if !std.is_record role then
-      'Error { message = "role schema must be a record" }
-    else
-      std.record.to_array role
-      |> std.array.map (fun { field, value } =>
-        let result = std.contract.apply FieldDescriptor_ value in
-        # If apply doesn't throw, it's valid. We check via the validator instead.
-        'Ok
-      )
-      |> std.array.filter (match { 'Error _ => true, _ => false })
-      |> match {
-        [] => 'Ok,
-        [err, ..] => err,
-      }
-  )
-in
+# Native dictionary contracts retain subcontracts on the values actually
+# consumed/exported instead of traversing records and discarding their checks.
+let RoleSchema_ = { _ : FieldDescriptor_ } in
+let Schema_ = { _ : RoleSchema_ } in
 
 # --- Validator generation ---
 
@@ -192,6 +124,11 @@ let mk_validator_entry = fun field_name fd =>
   }
 in
 
+let mk_validator_ = fun role_schema =>
+  std.record.to_array (role_schema | RoleSchema_)
+  |> std.array.map (fun { field, value } => mk_validator_entry field value)
+in
+
 # --- Exports ---
 {
   # Contracts for validating schema files.
@@ -200,48 +137,20 @@ in
 
   # Full module schema contract: record of role names → field descriptor records.
   # Each field descriptor is validated by FieldDescriptor.
-  Schema =
-    std.contract.from_validator (fun schema =>
-      if !std.is_record schema then
-        'Error { message = "schema must be a record of role names" }
-      else
-        std.record.to_array schema
-        |> std.array.flat_map (fun { field = role_name, value = role } =>
-          if !std.is_record role then
-            ['Error { message = "role \"%{role_name}\" must be a record of field descriptors" }]
-          else
-            std.record.to_array role
-            |> std.array.flat_map (fun { field = fd_name, value = fd } =>
-              let r = std.contract.apply FieldDescriptor_ fd in
-              # apply either succeeds or throws — use validator to collect
-              []
-            )
-        )
-        |> match {
-          [] => 'Ok,
-          [err, ..] => err,
-        }
-    ),
+  Schema = Schema_,
 
   # Convert a role schema (record of field descriptors) into the validator
   # array format used by settings-contracts.ncl: Array { name, check, label, required }.
-  mk_validator = fun role_schema =>
-    std.record.to_array role_schema
-    |> std.array.map (fun { field, value } => mk_validator_entry field value),
+  mk_validator = mk_validator_,
 
   # Convenience: convert an entire module schema into a registry fragment.
   # Input: { role_name = { field = descriptor, ... }, ... }
   # Output: { "module:role" = [ validator_entry, ... ], ... }
   mk_registry = fun module_name schema =>
     let entries =
-      std.record.to_array schema
+      std.record.to_array (schema | Schema_)
       |> std.array.map (fun { field = role_name, value = role } =>
-        let validators =
-          std.record.to_array role
-          |> std.array.map (fun { field = fd_name, value = fd } =>
-            mk_validator_entry fd_name fd
-          )
-        in
+        let validators = mk_validator_ role in
         { field = "%{module_name}:%{role_name}", value = validators }
       )
     in

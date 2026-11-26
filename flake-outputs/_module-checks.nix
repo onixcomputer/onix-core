@@ -725,12 +725,12 @@ in
   checks = {
     module-registry-sync = pkgs.runCommand "module-registry-sync" { } ''
       ${lib.optionalString (inRegistryNoDisk != [ ]) ''
-        echo "Modules in contracts.ncl selfModules but missing from modules/default.nix:"
+        echo "Modules in the Nickel schema registry but missing from modules/default.nix:"
         echo "  ${lib.concatStringsSep " " inRegistryNoDisk}"
         echo ""
       ''}
       ${lib.optionalString (onDiskNoRegistry != [ ]) ''
-        echo "Modules in modules/default.nix but not registered in contracts.ncl:"
+        echo "Modules in modules/default.nix but not registered in modules/schemas.ncl:"
         echo "  ${lib.concatStringsSep " " onDiskNoRegistry}"
         echo ""
       ''}
@@ -742,7 +742,7 @@ in
       ${lib.optionalString
         (inRegistryNoDisk != [ ] || onDiskNoRegistry != [ ] || modulesWithoutSchema != [ ])
         ''
-          echo "Fix: update contracts.ncl and/or add schema.ncl to each module"
+          echo "Fix: update modules/schemas.ncl and/or add schema.ncl to each module"
           exit 1
         ''
       }

@@ -12,9 +12,6 @@ let
   plugins = inputs.self.packages.x86_64-linux.wasm-plugins;
   wasm = import "${inputs.self}/lib/wasm.nix" { inherit plugins; };
   data = wasm.evalNickelFile ./xdg.ncl;
-
-  # Flatten grouped mimeApps into a single attrset.
-  flatMime = builtins.foldl' (acc: group: acc // group) { } (builtins.attrValues data.mimeApps);
 in
 {
   home.preferXdgDirectories = true;
@@ -36,7 +33,7 @@ in
 
     mimeApps = {
       enable = true;
-      defaultApplications = flatMime;
+      defaultApplications = data.flatMimeApps;
     };
 
     configFile."mimeapps.list".force = true;

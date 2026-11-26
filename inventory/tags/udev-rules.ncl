@@ -10,13 +10,40 @@ let HexId =
   }
   )
 in
+let MatchAttribute =
+  std.contract.from_validator (match {
+    # Printable product globs are safe inside the generated quoted udev value.
+    value if std.is_string value
+      && std.string.is_match "^[^\\x00-\\x1f\\x7f\"\\\\]+$" value => 'Ok,
+    _ => 'Error { message = "match_attr must be a printable glob without quotes or escapes" },
+  }
+  )
+in
+
+let Subsystem =
+  std.contract.from_validator (match {
+    value if std.is_string value
+      && std.string.is_match "^[a-zA-Z0-9_-]+$" value => 'Ok,
+    _ => 'Error { message = "subsystem must be an identifier" },
+  }
+  )
+in
+
+let CommentName =
+  std.contract.from_validator (match {
+    value if std.is_string value
+      && std.string.is_match "^[^\\x00-\\x1f\\x7f]+$" value => 'Ok,
+    _ => 'Error { message = "name must be a single-line printable comment" },
+  }
+  )
+in
 
 let DeviceRule = {
-  name | String,
+  name | CommentName,
   vendor | HexId | optional,
   product | HexId | optional,
-  match_attr | String | optional,
-  subsystem | String | optional,
+  match_attr | MatchAttribute | optional,
+  subsystem | Subsystem | optional,
 }
 in
 

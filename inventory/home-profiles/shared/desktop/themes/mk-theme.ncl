@@ -205,7 +205,8 @@ let default_grayscale = {
 in
 
 # --- The builder function ---
-fun spec =>
+fun raw =>
+  let spec | contracts.ThemeInput = raw in
   let or_default = fun field fallback =>
     if std.record.has_field field spec then
       spec."%{field}"
@@ -244,6 +245,9 @@ fun spec =>
   let _term_bg = or_default "term_bg" _bg in
   let _term_fg = or_default "term_fg" _fg in
   let _term_selection = or_default "term_selection" _accent in
+  let bg_dark_color = mc _bg_dark in
+  let accent_color = mc _accent in
+  let accent2_color = mc _accent2 in
 
   # Extension blocks: merge user overrides with defaults
   let editor_raw = default_editor & (or_default "editor" {}) in
@@ -284,13 +288,13 @@ fun spec =>
 
     # Special UI colors
     bg = mc _bg,
-    bg_dark = mc _bg_dark,
+    bg_dark = bg_dark_color,
     bg_highlight = mc _bg_highlight,
     fg = mc _fg,
     fg_dim = mc _fg_dim,
     border = mc _border,
-    accent = mc _accent,
-    accent2 = mc _accent2,
+    accent = accent_color,
+    accent2 = accent2_color,
     comment = mc _comment,
 
     # Terminal special
@@ -318,9 +322,9 @@ fun spec =>
     term_bright_white = mc _term_bright_white,
 
     # Convenience RGB values
-    accent_rgb = (mc _accent).rgb,
-    accent2_rgb = (mc _accent2).rgb,
-    bg_dark_rgb = (mc _bg_dark).rgb,
+    accent_rgb = accent_color.rgb,
+    accent2_rgb = accent2_color.rgb,
+    bg_dark_rgb = bg_dark_color.rgb,
 
     # Non-color styling (defaults with user overrides winning)
     opacity = default_opacity & (or_default "opacity" {}),

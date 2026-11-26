@@ -225,10 +225,11 @@ in
             ${../modules/kiln-aspen-canary/profiles/lattice-handler-profile.ncl} \
             ${../modules/kiln-aspen-canary/profiles/lattice-workflow.ncl} \
             ${../modules/kiln-aspen-canary/profiles/radicle-profile.ncl} \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-handler-relative-socket.ncl} \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-handler-overbound-connections.ncl} \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-lattice-relative-state.ncl} \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-radicle-zero-uid.ncl}
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-handler-relative-socket.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-handler-fractional-connections.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-handler-overbound-connections.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-lattice-relative-state.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-radicle-zero-uid.ncl
           nickel typecheck ${../modules/kiln-aspen-canary/profiles/lattice-config.ncl}
           nickel typecheck ${../modules/kiln-aspen-canary/profiles/lattice-handler-profile.ncl}
           nickel typecheck ${../modules/kiln-aspen-canary/profiles/lattice-workflow.ncl}
@@ -239,10 +240,11 @@ in
           nickel export --format json \
             ${../modules/kiln-aspen-canary/profiles/lattice-workflow.ncl} >/dev/null
           for fixture in \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-handler-relative-socket.ncl} \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-handler-overbound-connections.ncl} \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-lattice-relative-state.ncl} \
-            ${../modules/kiln-aspen-canary/profiles/fixtures/negative-radicle-zero-uid.ncl}; do
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-handler-relative-socket.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-handler-overbound-connections.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-handler-fractional-connections.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-lattice-relative-state.ncl \
+            ${../modules/kiln-aspen-canary/profiles}/fixtures/negative-radicle-zero-uid.ncl; do
             if nickel export --format json "$fixture" >/dev/null 2>&1; then
               echo "negative Kiln Aspen canary profile passed: $fixture" >&2
               exit 1

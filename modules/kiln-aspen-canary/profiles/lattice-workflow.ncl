@@ -1,7 +1,8 @@
 # One reviewed local shell workflow for the private Kiln-on-Aspen canary.
-let Port = { id | Number, label | String, type_tag | String } in
+let Integer = std.number.Integer in
+let Port = { id | Integer, label | String, type_tag | String } in
 let Node = {
-  id | Number,
+  id | Integer,
   label | String,
   x | Number,
   y | Number,
@@ -9,7 +10,7 @@ let Node = {
   output_ports | Array Port,
 }
 in
-let Edge = { source | Number, target | Number } in
+let Edge = { source | Integer, target | Integer } in
 let EnvVar = { key | String, value | String } in
 let SecretEnvVar = {
   name | String,
@@ -19,7 +20,7 @@ let SecretEnvVar = {
 }
 in
 let NodeConfig = {
-  node_id | Number,
+  node_id | Integer,
   kind | String,
   command | String,
   cwd | Array String,
@@ -34,7 +35,7 @@ let NodeConfig = {
   file_content | Array String,
   overwrite | Bool,
   allowed_roots | Array String,
-  timeout_secs | Number,
+  timeout_secs | Integer,
   pipe_stdin | Bool,
 }
 in

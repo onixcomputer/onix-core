@@ -1,6 +1,6 @@
 let Positive =
   std.contract.from_predicate (fun value =>
-    std.is_number value && value > 0
+    std.is_number value && std.number.is_integer value && value > 0
   )
 in
 let NonEmpty =
@@ -13,16 +13,20 @@ let AbsolutePath =
     std.is_string value && std.string.is_match "^/[^\\x00\"']+$" value
   )
 in
+let Integer = std.number.Integer in
 let Settings = {
   provider_executable | AbsolutePath,
   provider_profile | AbsolutePath,
-  repository | NonEmpty,
+  repository
+    | std.contract.from_predicate (fun value =>
+      std.is_string value && std.string.is_match "^rad:z[1-9A-HJ-NP-Za-km-z]+$" value
+    ),
   command_timeout_seconds | Positive,
 }
 in
-let Port = { id | Number, label | String, type_tag | String } in
+let Port = { id | Integer, label | String, type_tag | String } in
 let Node = {
-  id | Number,
+  id | Integer,
   label | String,
   x | Number,
   y | Number,
@@ -30,7 +34,7 @@ let Node = {
   output_ports | Array Port,
 }
 in
-let Edge = { source | Number, target | Number } in
+let Edge = { source | Integer, target | Integer } in
 let EnvVar = { key | String, value | String } in
 let SecretEnvVar = {
   name | String,
@@ -40,7 +44,7 @@ let SecretEnvVar = {
 }
 in
 let NodeConfig = {
-  node_id | Number,
+  node_id | Integer,
   kind | String,
   command | String,
   cwd | Array String,
@@ -55,7 +59,7 @@ let NodeConfig = {
   file_content | Array String,
   overwrite | Bool,
   allowed_roots | Array String,
-  timeout_secs | Number,
+  timeout_secs | Integer,
   pipe_stdin | Bool,
 }
 in

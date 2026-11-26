@@ -28,6 +28,13 @@ fun machine_names =>
     }
     )
   in
+  let PositiveInteger =
+    std.contract.from_validator (match {
+      value if std.is_number value && std.number.is_integer value && value > 0 => 'Ok,
+      _ => 'Error { message = "must be a positive integer" },
+    }
+    )
+  in
   let BuilderTargetContract = {
     name | ValidMachineName,
     allowedConsumers | Array ValidMachineName | optional,
@@ -35,7 +42,7 @@ fun machine_names =>
     systems | Array NonEmptyString,
     sshUser | NonEmptyString,
     sshHost | NonEmptyString | optional,
-    maxJobs | PositiveNum,
+    maxJobs | PositiveInteger,
     supportedFeatures | Array NonEmptyString,
   }
   in

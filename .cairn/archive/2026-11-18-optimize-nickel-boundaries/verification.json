@@ -1,0 +1,143 @@
+{
+  "date": "2026-11-18",
+  "change": "optimize-nickel-boundaries",
+  "tools": {
+    "nix": "2.36.0",
+    "nickel": "1.18.0",
+    "cairnSource": "1cca6fe1b573218cd8ea4b5ecfb482f57a8c81b5"
+  },
+  "sources": {
+    "head": "f82bcd256bbef832cfaa3f939dd9c00fec36cc35",
+    "focusedChecks": "/nix/store/k6hlypgg9kc41sdsr1wq7kpnw5lpf291-source",
+    "final": "/nix/store/8ws5n1jf1c0laypkb23rklaibzdhx3lf-source",
+    "construction": "Working tree filtered to Git-tracked files plus untracked .ncl/.nix files under inventory/, modules/ and flake-outputs/. Built with builders disabled.",
+    "finalDelta": "The final source differs from the focused-check source only in three DGX and two Kiln canary negative fixtures; the checks that read them were rerun on the final source."
+  },
+  "formatting": {
+    "status": "passed for this change's files",
+    "nix": "nixfmt-rs 0.5.3, the treefmt formatter; modules/dgx-machine/default.nix was reformatted.",
+    "nickel": "nickel format --check over the changed .ncl files",
+    "preexistingDrift": "Formatting drift exists in files that other in-flight changes added (modules/kiln-implementer/campaign-profile.ncl, flake-outputs/_kiln-implementation-checks.nix and others). Their staged versions were already unformatted; that drift was left alone."
+  },
+  "nativeExports": {
+    "status": "passed",
+    "schemas": 49,
+    "coreInventoriesUnchanged": ["machines", "users", "services"],
+    "homeExports": 7,
+    "themesUnchanged": 5,
+    "sshDataUnchanged": true,
+    "xdg": "Grouped MIME authoring data is not exported; the flat export equals the baseline groups merged (20 mappings).",
+    "fleetExportsUnchanged": [
+      "inventory/dgx/machines.ncl",
+      "inventory/tags/builder-targets.ncl",
+      "inventory/tags/udev-rules.ncl",
+      "modules/grafana/email-templates/manifest.ncl"
+    ]
+  },
+  "schemaRegistry": {
+    "status": "passed",
+    "source": "/nix/store/k6hlypgg9kc41sdsr1wq7kpnw5lpf291-source",
+    "schemas": 49,
+    "sharedWasmEqualsSeparateWasm": true,
+    "sharedWasmEqualsNative": true,
+    "sharedWasmEqualsBaseline": true,
+    "timing": {
+      "separateSeconds": 4.658,
+      "sharedSeconds": 4.774,
+      "workload": "One all-schema JSON export per implementation from one frozen source. Wall time includes the same flake resolution for both and is not a full-system evaluation. Measured before the final DGX adapter edits; no schema source changed afterwards.",
+      "claim": "No speedup is demonstrated or claimed."
+    }
+  },
+  "focusedChecks": {
+    "source": "/nix/store/k6hlypgg9kc41sdsr1wq7kpnw5lpf291-source",
+    "passed": {
+      "brittonr-nickel-home-mime": "/nix/store/zjc8s6lph8bk1d05icdagfafysx4bwl7-brittonr-nickel-home-mime",
+      "brittonr-nickel-home-ssh": "/nix/store/ilabya6l6xx3mjq5x1wq96c8x1bd41n3-brittonr-nickel-home-ssh",
+      "builder-no-self": "/nix/store/palwigcshxg13zr6qdyvwlmfs62hx8ng-builder-no-self-check",
+      "grafana-email-templates": "/nix/store/znp14kfy0al20j8296cbbnc6ryb7941b-grafana-email-templates-check",
+      "kiln-aspen-radicle-ci-profiles": "/nix/store/6sczcmr5533p2hq0w94h6gvjngvn7f07-kiln-aspen-radicle-ci-profile-check",
+      "kiln-implementation-campaign-contract": "/nix/store/b5hl3gmm3i19hjqgccg3176k7339av8l-kiln-implementation-campaign-contract",
+      "module-registry-sync": "/nix/store/c1zlk4lbbks2mnidcsspvy29h9x04rii-module-registry-sync",
+      "nickel-schema-contracts": "/nix/store/jsq6nhj0d4bz41gyvh1i3kkpyb3wzpbx-nickel-schema-contracts",
+      "theme-input-contract": "/nix/store/akp2smj1iyccp7fg9nvjazpayav9y4a9-theme-input-contract",
+      "udev-rule-fragments": "/nix/store/k10a73w4dbqzxx76i830ml3xh3nyiknb-udev-rule-fragments"
+    },
+    "rerunOnFinalSource": {
+      "kiln-aspen-canary-profiles": "/nix/store/j6mm91ndpz2nai5dlbzxzdpdcqvlw4a1-kiln-aspen-canary-profile-check",
+      "dgx-machine-inventory": "failed: Failed assertions: The DGX local backend requires llama.cpp 10133 or newer."
+    }
+  },
+  "negativeFixtures": {
+    "status": "passed",
+    "total": 41,
+    "rejectedAtNamedContract": 41,
+    "repaired": {
+      "inventory/dgx/fixtures/invalid-model-alias.ncl": "Previously failed on two conflicting force definitions of modelAlias; now forces localModel.alias and fails with 'local model alias must match meshBackend.modelAlias'.",
+      "inventory/dgx/fixtures/invalid-disk.ncl": "Previously failed on a stale backend unit; now overrides only diskById in the valid fixture and fails with 'diskById must be a real /dev/disk/by-id path'.",
+      "modules/kiln-aspen-canary/profiles/fixtures/negative-handler-overbound-connections.ncl": "A bare host_uid field declared a field without a value; it now binds host_uid explicitly and fails on maximum_connections.",
+      "modules/kiln-aspen-canary/profiles/fixtures/negative-handler-relative-socket.ncl": "Bare host_uid and maximum_connections fields declared fields without values; it now binds both and fails on socket_path."
+    },
+    "controls": "Valid by-id disk, 65536 connections and 4160 connections export successfully with the same constructors.",
+    "dgxNickelSteps": "Natively, the production DGX export equals generated/machines.json, both valid fixtures equal their committed JSON, and all 15 invalid DGX fixtures are rejected."
+  },
+  "consumers": {
+    "aspen3": {
+      "status": "passed",
+      "systemDerivation": "/nix/store/pkkhzizj6wpw6gv6nashkxxm4hnc941r-nixos-system-aspen3-26.11.20261106.4fe25e1.drv",
+      "theme": "Onix Dark",
+      "preservedMimeMappings": 20,
+      "sshDefaults": {"AddKeysToAgent": "yes", "Compression": true, "ForwardAgent": true}
+    },
+    "aspen1": {
+      "status": "passed",
+      "systemDerivation": "/nix/store/aip1rjwr6jb6wq90njxkmd10i3xg141r-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+      "gatedGenerator": {
+        "name": "llamacpp-server-qwen38-flash-next-aspen1-huggingface",
+        "file": "env-file",
+        "secret": true,
+        "deploy": true,
+        "owner": "root",
+        "group": "root",
+        "mode": "0400"
+      },
+      "llamaServices": ["llamacpp-server-qwen38-flash-next-aspen1", "llamacpp-server-qwen38-flash-next-aspen1-model-pull"]
+    },
+    "dgxFixture": {
+      "status": "blocked by a pre-existing assertion outside this change",
+      "headResult": "At HEAD, evaluating the check fails with: function 'anonymous lambda' called without required argument 'config'.",
+      "currentResult": "Evaluation reaches the NixOS assertions and fails on: The DGX local backend requires llama.cpp 10133 or newer.",
+      "cause": "modules/dgx-machine asserts lib.versionAtLeast pkgs.llama-cpp.version \"10133\". nixpkgs now packages upstream semantic versions: 0.6.0 at HEAD's lock (nixpkgs 5adc50831c259f87faeb09ddf930d43597197473) and 0.9.0 in this tree (nixpkgs 4fe25e12eb9f4c744966dd3de5a05246cf098601). Both sort below 10133.",
+      "adapterAssertions": {
+        "method": "Throwaway copy of the final check file that evaluated each adapter condition under builtins.tryEval; the repository check is unchanged.",
+        "passed": 24,
+        "total": 26,
+        "failed": ["canary exposes NixOS and Disko build outputs", "all synthetic NixOS assertions pass"],
+        "failedNixosAssertions": {
+          "default": ["The DGX local backend requires llama.cpp 10133 or newer."],
+          "customModel": ["The DGX local backend requires llama.cpp 10133 or newer."],
+          "externalBackend": []
+        }
+      },
+      "productionImpact": "The production DGX inventory is valid and empty, so no production machine evaluates this assertion."
+    }
+  },
+  "lifecycle": {
+    "proposalGate": {"verdict": "PASS", "receiptHash": "a20e6f56f09b3e8cd947dde5a4ec904d9632a2217c5842e0dbea27b32454759b"},
+    "designGate": {"verdict": "PASS", "receiptHash": "147a4045c3b52a62433a29dc50dcca43546f35a1d289cd582da5ef36db947311"},
+    "tasksGate": {"verdict": "PASS", "receiptHash": "cabd83466fa83872cf5914316a45fb8a2819e7808e943a1bd25b29815f563301"},
+    "validation": {
+      "command": "nix run path:/home/brittonr/git/OnixResearch/cairn#cairn -- validate (builders disabled)",
+      "valid": true,
+      "activeChanges": 54,
+      "issues": [],
+      "findings": [],
+      "receiptHash": "2f984d7d488d6a075c703a1383f93d09d9cd04e973c1814fd9e8bc604a7635a9"
+    }
+  },
+  "nonClaims": [
+    "No machine was deployed and no service was restarted.",
+    "No evaluation or system performance improvement is claimed.",
+    "The dgx-machine-inventory check does not pass; its remaining failure is the pre-existing llama.cpp version assertion described above.",
+    "The checks do not prove that arbitrary future input is rejected or that every Nickel feature has been considered."
+  ]
+}

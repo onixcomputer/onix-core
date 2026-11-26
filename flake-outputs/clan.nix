@@ -12,6 +12,7 @@ let
     plugins = self.packages.x86_64-linux.wasm-plugins;
   };
   machineDefinitions = (inventoryWasm.evalNickelFile ../inventory/core/machines.ncl).machines;
+  moduleSchemas = inventoryWasm.evalNickelFile ../modules/schemas.ncl;
 
   clanModule = inputs.clan-core.lib.clan {
     inherit self;
@@ -32,12 +33,15 @@ in
     ;
   clan = clanModule.config;
 
-  nixosModules.dgxMachine = ../modules/dgx-machine;
+  nixosModules.dgxMachine = import ../modules/dgx-machine {
+    inherit moduleSchemas;
+  };
   nixosModules.factorseal = import ../modules/factorseal/nixos.nix {
     inherit (inputs) factorseal;
   };
 
   lib = {
+    inherit moduleSchemas;
     # Wasm plugin library — call with a system string to get evalNickelFile, fromYAML, etc.
     # Usage: self.lib.wasm "x86_64-linux" → { evalNickelFile, evalNickel, fromYAML, toYAML, fromINI }
     wasm =

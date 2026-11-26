@@ -16,59 +16,7 @@ let sc = import "settings-contracts.ncl" in
 let machine_names = std.record.fields machines_data.machines in
 
 # --- Module registries ---
-let self_modules = [
-  "arxiv-corpus",
-  "buildbot",
-  "bookshelf",
-  "calibre-server",
-  "celld",
-  "cloud-hypervisor-vm",
-  "cloudflare-tunnel",
-  "gdrive-backup",
-  "grafana",
-  "harmonia",
-  "hermes-gateway",
-  "hister",
-  "home-manager-profiles",
-  "homepage-dashboard",
-  "infinity",
-  "iroh-ssh",
-  "kache-nix-rust",
-  "kache-rustfs",
-  "kiln-aspen-canary",
-  "kiln-aspen-radicle-ci",
-  "kiln-implementer",
-  "laya",
-  "lemonade",
-  "llamacpp-rpc",
-  "llamacpp-server",
-  "llm",
-  "llm-agents",
-  "loki",
-  "mesh-llm",
-  "nix-build-farm",
-  "nix-gc",
-  "niks3",
-  "ollama",
-  "open-notebook",
-  "prometheus",
-  "radicle-ci-runner",
-  "radicle-node",
-  "radicle-seed-replica",
-  "rustfs",
-  "searxng",
-  "sglang-diffusion",
-  "speaches",
-  "static-server",
-  "syncthing",
-  "tailscale",
-  "tailscale-traefik",
-  "thunderbird",
-  "tt-inference-server",
-  "upmpdcli",
-  "vaultwarden",
-]
-in
+let self_modules = std.record.fields (import "../../modules/schemas.ncl") in
 
 let clan_core_modules = [
   "borgbackup",
@@ -109,14 +57,26 @@ let all_modules = std.array.flatten [self_modules, clan_core_modules] in
     }
     ),
 
-  # Service instance shape (module fields validated, roles freeform)
+  RoleTarget = {
+    settings | { _ : Dyn } | optional,
+    ..
+  },
+
+  Role = {
+    settings | { _ : Dyn } | optional,
+    tags | { _ : RoleTarget } | optional,
+    machines | { _ : RoleTarget } | optional,
+    ..
+  },
+
+  # Validate known role/target structure while retaining Clan's extension fields.
   ServiceInstance = {
     module
       | {
         name | ModuleName,
         input | ModuleInput | optional,
       },
-    roles | { _ : Dyn },
+    roles | { _ : Role },
   },
 
   # Top-level services record

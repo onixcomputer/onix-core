@@ -28,14 +28,6 @@ let
         name = "Papirus-Dark";
         package = pkgs.papirus-icon-theme;
       };
-      wallpapers.collection."tokyo-night_nix.png".source = pkgs.fetchurl {
-        url = "https://raw.githubusercontent.com/adeci/wallpapers/main/tokyo-night/tokyo-night_nix.png";
-        sha256 = "sha256-W5GaKCOiV2S3NuORGrRaoOE2x9X6gUS+wYf7cQkw9CY=";
-      };
-      wallpapers.collection."tokyo-night_street.jpg".source = pkgs.fetchurl {
-        url = "https://raw.githubusercontent.com/adeci/wallpapers/main/tokyo-night/tokyo-night_street.jpg";
-        sha256 = "sha256-XlSm8RzGwowJMT/DQBNwfsU4V6QuvP4kvwVm1pzw6SM=";
-      };
     };
 
     adwaita-dark = {
@@ -69,28 +61,6 @@ let
         name = "Papirus-Light";
         package = pkgs.papirus-icon-theme;
       };
-      wallpapers.collection = {
-        "everblush_mountain.png".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/everblush/everblush_mountain.png";
-          sha256 = "sha256-zaQu4syTlxwLnTwfkhz2yXSyYSkUJnozpVqJYbJHZdU=";
-        };
-        "everblush_circles.png".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/everblush/everblush_circles.png";
-          sha256 = "sha256-8VrcK4WWsc6hZQBga/FbjQlmLujskneoe3oIs8BZYZk=";
-        };
-        "everblush_anger.png".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/everblush/everblush_anger.png";
-          sha256 = "sha256-39LolpURE+b4PEbuyZM/upmwU+RwtoogvDrSpHyMhL0=";
-        };
-        "everblush_pacman.png".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/everblush/everblush_pacman.png";
-          sha256 = "sha256-kaYs0m3qYQU9G3HEBJV5gmGpYL9SnD6eqwNV0nlqHIM=";
-        };
-        "swampcat.mp4".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/everblush/swampcat.mp4";
-          sha256 = "sha256-+uCCPUYVRFkpt13eMjwITftcaPZLtGpC2g+dWor5Prk=";
-        };
-      };
     };
 
     solarized-dark = {
@@ -102,20 +72,6 @@ let
         name = "Papirus-Dark";
         package = pkgs.papirus-icon-theme;
       };
-      wallpapers.collection = {
-        "solarized-dark_jellyfish.jpg".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/solarized-dark/solarized-dark_jellyfish.jpg";
-          sha256 = "sha256-vNBIkJj4QLXYgHkWi3FoXhIh65kT7FmCUokhjcBl6WQ=";
-        };
-        "solarized-dark_city.png".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/solarized-dark/solarized-dark_city.png";
-          sha256 = "sha256-rMDiMc4eyut0dl8ihs7RWn8eMgPbboJ+x4nXDCJl7J0=";
-        };
-        "solarized-dark_street.jpeg".source = pkgs.fetchurl {
-          url = "https://raw.githubusercontent.com/adeci/wallpapers/main/solarized-dark/solarized-dark_street.jpeg";
-          sha256 = "sha256-8VAZs9AUtuHYL6spS+ZinXTNiQuF9puwBmAD3Ze+z40=";
-        };
-      };
     };
   };
 
@@ -123,13 +79,18 @@ let
   pkgData = themePackages.${config.theme.active} or { };
   preferDark = activeThemeData.gtk.prefer_dark_theme or true;
 
-  # Build the merged wallpaper collection
-  mergedWallpapers =
-    let
-      nclCollection = activeThemeData.wallpapers.collection or { };
-      pkgCollection = (pkgData.wallpapers or { }).collection or { };
-    in
-    lib.mapAttrs (name: nclData: nclData // (pkgCollection.${name} or { })) nclCollection;
+  # Wallpaper metadata has one source of truth; only derivations live in Nix.
+  fetchedWallpapers =
+    themeData:
+    lib.mapAttrs (
+      _: metadata:
+      metadata
+      // {
+        source = pkgs.fetchurl { inherit (metadata) url sha256; };
+      }
+    ) ((themeData.wallpapers or { }).collection or { });
+
+  mergedWallpapers = fetchedWallpapers activeThemeData;
 in
 {
   # Options are declared in brittonr/base/theme-data.nix (available to all profiles).
@@ -149,31 +110,7 @@ in
       file =
         let
           allWallpapers = lib.foldl' (
-            acc: themeName:
-            let
-              themeData = allThemeData.${themeName};
-              pkgs' = themePackages.${themeName} or { };
-            in
-            if themeData ? wallpapers && themeData.wallpapers ? collection then
-              acc
-              // lib.mapAttrs (
-                name: nclData:
-                let
-                  source = ((pkgs'.wallpapers or { }).collection or { }).${name}.source or null;
-                in
-                if source != null then
-                  { inherit source; }
-                else if nclData ? url then
-                  {
-                    source = pkgs.fetchurl {
-                      inherit (nclData) url sha256;
-                    };
-                  }
-                else
-                  { }
-              ) themeData.wallpapers.collection
-            else
-              acc
+            acc: themeName: acc // fetchedWallpapers allThemeData.${themeName}
           ) { } themeNames;
         in
         lib.mapAttrs' (
@@ -181,7 +118,7 @@ in
           lib.nameValuePair "Pictures/Wallpapers/${name}" {
             inherit (wallpaperConfig) source;
           }
-        ) (lib.filterAttrs (_: v: v ? source) allWallpapers);
+        ) allWallpapers;
 
       activation.setThemeWallpaper = lib.hm.dag.entryAfter [ "linkGeneration" ] (
         mkIf (config.theme.autoSetMatchingWallpaper && activeThemeData ? wallpapers) ''

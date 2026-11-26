@@ -3,7 +3,7 @@
 # Data and contracts live in ssh.ncl.
 # This module wires the validated data into home-manager's
 # programs.ssh options.
-{
+args@{
   inputs,
   lib,
   pkgs,
@@ -13,7 +13,7 @@ let
   wasm = import "${inputs.self}/lib/wasm.nix" {
     plugins = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.wasm-plugins;
   };
-  data = wasm.evalNickelFile ./ssh.ncl;
+  data = wasm.evalNickelFile (args.sshNickelFile or ./ssh.ncl);
 
   mkDefaultSettings = defaults: {
     AddKeysToAgent = defaults.addKeysToAgent;
@@ -29,6 +29,9 @@ let
       IdentityFile = block.identityFile or data.identityFile;
       IdentitiesOnly = block.identitiesOnly or true;
       HostKeyAlias = block.hostKeyAlias or null;
+      AddKeysToAgent = block.addKeysToAgent or null;
+      Compression = block.compression or null;
+      ForwardAgent = block.forwardAgent or null;
     };
 
   hostSettings = builtins.mapAttrs mkHostSettings data.hosts;

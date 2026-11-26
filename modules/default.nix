@@ -2,29 +2,12 @@
 let
   inherit (inputs) self;
 
-  # Wasm plugin library for evaluating Nickel schema files.
-  # Schemas are pre-evaluated here so service definitions (which lack
-  # NixOS module args) can use the data for interface generation.
-  wasm = import "${self}/lib/wasm.nix" {
-    plugins = self.packages.x86_64-linux.wasm-plugins;
-  };
-
-  # Load a module's schema.ncl if it exists, or null.
-  loadSchema =
-    dir:
-    let
-      path = dir + "/schema.ncl";
-    in
-    if builtins.pathExists path then wasm.evalNickelFile path else null;
-
-  # Common args passed to schema-driven modules.
-  schemaArgs = dir: { schema = loadSchema dir; };
+  # One checked Nickel export is shared across services and all check systems.
+  schemas = self.lib.moduleSchemas;
+  schemaArgs = dir: { schema = schemas.${builtins.baseNameOf dir}; };
 
   module_definitions = {
-    "buildbot" = import ./buildbot {
-      inherit inputs;
-      schema = loadSchema ./buildbot;
-    };
+    "buildbot" = import ./buildbot ({ inherit inputs; } // schemaArgs ./buildbot);
     "bookshelf" = import ./bookshelf (schemaArgs ./bookshelf);
     "tailscale" = import ./tailscale (schemaArgs ./tailscale);
     "tailscale-traefik" = import ./tailscale-traefik (schemaArgs ./tailscale-traefik);

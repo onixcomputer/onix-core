@@ -36,6 +36,9 @@ let
   wasmChecks = (import ./_wasm-checks.nix) innerArgs;
   tagChecks = (import ./_tag-checks.nix) innerArgs;
   moduleChecks = (import ./_module-checks.nix) innerArgs;
+  nickelChecks = (import ./_nickel-checks.nix) innerArgs;
+  nickelHomeChecks = (import ./_nickel-home-checks.nix) innerArgs;
+  nickelInventoryChecks = (import ./_nickel-inventory-checks.nix) innerArgs;
   builderChecks = (import ./_builder-checks.nix) innerArgs;
   colorChecks = (import ./_color-checks.nix) { inherit self pkgs; };
   grafanaChecks = (import ./_grafana-checks.nix) innerArgs;
@@ -78,6 +81,9 @@ in
     // (wasmChecks.checks or { })
     // (tagChecks.checks or { })
     // (moduleChecks.checks or { })
+    // nickelChecks.checks
+    // nickelHomeChecks.checks
+    // nickelInventoryChecks.checks
     // builderChecks
     // colorChecks.checks
     // (grafanaChecks.checks or { })

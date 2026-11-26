@@ -4,6 +4,6 @@ let { DgxMachines, .. } = import "../contracts.ncl" in
 (
   fixture
   & {
-    machines.fixture-dgx.meshBackend.modelAlias | force = "different-model",
+    machines.fixture-dgx.meshBackend.localModel.alias | force = "different-model",
   }
 ) | DgxMachines
