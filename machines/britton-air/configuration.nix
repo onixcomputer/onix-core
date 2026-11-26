@@ -104,6 +104,20 @@
   # Enable touch ID for sudo
   security.pam.services.sudo_local.touchIdAuth = true;
 
+  # Distrust the roots behind the eight compromised eMudhra intermediates
+  # (CVE-2026-111943). This is the nix-darwin#1876 + #1882 list; the locked
+  # nix-darwin (f0ec2b3) predates both, so drop this once the lock carries them.
+  # NSS 3.131.1 removes the emSign roots itself, and buildcatrust fails on
+  # blacklisted names that are absent, hence the version guard.
+  security.pki.caCertificateBlacklist = [
+    "Comodo AAA Services root"
+  ]
+  ++ lib.optionals (lib.versionOlder pkgs.cacert.version "3.131.1") [
+    "emSign ECC Root CA - G3"
+    "emSign Root CA - C1"
+    "emSign ECC Root CA - C3"
+  ];
+
   # nix-index + comma
   programs.nix-index-database.comma.enable = true;
   programs.direnv.enable = true;
