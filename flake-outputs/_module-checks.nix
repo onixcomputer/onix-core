@@ -18,6 +18,78 @@
 let
   plugins = self.packages.x86_64-linux.wasm-plugins;
   wasm = import ../lib/wasm.nix { inherit plugins; };
+  upmpdcliCredentialCheck =
+    let
+      schema = self.lib.moduleSchemas.upmpdcli;
+      service = (import ../modules/upmpdcli { inherit schema; }) { inherit lib; };
+      resolve =
+        defaults:
+        (lib.evalModules {
+          modules = [
+            { options.settings = lib.mkOption { type = lib.types.submodule service.roles.server.interface; }; }
+            { settings = defaults; }
+            { settings.mpdPasswordFile = "/run/secrets/upmpdcli-fixture"; }
+          ];
+        }).config.settings;
+      node =
+        (import "${pkgs.path}/nixos/lib/eval-config.nix" {
+          inherit pkgs;
+          system = pkgs.stdenv.hostPlatform.system;
+          modules = [
+            (service.roles.server.perInstance { extendSettings = resolve; }).nixosModule
+            {
+              system.stateVersion = "26.05";
+              services.mpd.enable = true;
+            }
+          ];
+        }).config;
+      prepareConfig = pkgs.writeShellScript "upmpdcli-prepare-fixture" node.systemd.services.upmpdcli.preStart;
+    in
+    pkgs.runCommand "upmpdcli-mpd-credentials"
+      {
+        nativeBuildInputs = [ pkgs.python3 ];
+      }
+      ''
+        python - ${prepareConfig} <<'PY'
+        import os
+        import stat
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        root = Path(os.environ["TMPDIR"])
+        credentials = root / "credentials"
+        runtime = root / "runtime"
+        credentials.mkdir(mode=0o700)
+        runtime.mkdir(mode=0o700)
+        password = b"fixture-'\"-$()-`-\\-password"
+        credential = credentials / "mpd-password"
+        credential.write_bytes(password)
+        credential.chmod(0o600)
+        environment = os.environ | {
+            "CREDENTIALS_DIRECTORY": str(credentials),
+            "RUNTIME_DIRECTORY": str(runtime),
+        }
+        prepared = subprocess.run(
+            [sys.argv[1]], env=environment, check=True, capture_output=True
+        )
+        configuration = runtime / "upmpdcli.conf"
+        assert stat.S_IMODE(configuration.stat().st_mode) == 0o600
+        password_lines = [
+            line for line in configuration.read_bytes().splitlines()
+            if line.startswith(b"mpdpassword = ")
+        ]
+        assert password_lines == [b"mpdpassword = " + password]
+        assert password not in prepared.stdout + prepared.stderr
+
+        credential.unlink()
+        missing = subprocess.run([sys.argv[1]], env=environment, capture_output=True)
+        assert missing.returncode != 0
+        assert password not in missing.stdout + missing.stderr
+        print("Private runtime MPD configuration and missing-credential rejection passed")
+        PY
+        touch "$out"
+      '';
 
   moduleLists = wasm.evalNickelFile ../inventory/services/module-lists.ncl;
   llamacppServerValidation = wasm.evalNickelFile ../inventory/services/fixtures/llamacpp-server-validation.ncl;
@@ -723,6 +795,7 @@ let
 in
 {
   checks = {
+    upmpdcli-mpd-credentials = upmpdcliCredentialCheck;
     module-registry-sync = pkgs.runCommand "module-registry-sync" { } ''
       ${lib.optionalString (inRegistryNoDisk != [ ]) ''
         echo "Modules in the Nickel schema registry but missing from modules/default.nix:"

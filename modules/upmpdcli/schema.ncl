@@ -2,7 +2,7 @@
   server = {
     mpdHost = { type = "string", default = "localhost", description = "MPD host address" },
     mpdPort = { type = "port", default = 6600, description = "MPD port" },
-    mpdPassword = { type = "nullable_string", default = null, description = "MPD password" },
+    mpdPasswordFile = { type = "nullable_string", default = null, description = "Absolute runtime MPD password file (never a Nix-store path)" },
     friendlyName = { type = "string", default = "upmpdcli @ %h", description = "UPnP friendly name" },
     upnpPort = { type = "number", default = 0, description = "UPnP port (0 = auto)" },
     upnpLogLevel = { type = "number", default = 2, description = "UPnP log verbosity" },
