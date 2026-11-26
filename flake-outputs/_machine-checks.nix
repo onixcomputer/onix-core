@@ -35,8 +35,8 @@ let
   qwenModelPath = "/home/brittonr/models/${qwenModelRevision}";
   qwenListenAddress = "127.0.0.1";
   qwenApiPort = 8000;
-  qwenMaximumSequenceLength = 2048;
-  qwenMaximumGenerationTokens = 64;
+  qwenMaximumSequenceLength = 131072;
+  qwenMaximumGenerationTokens = 8192;
   qwenExpectedConflicts = [
     retiredVibeThinkerUnitName
     retiredLlamaUnitName
@@ -121,13 +121,16 @@ let
   qwenConditionPaths = qwenService.unitConfig.ConditionPathExists or [ ];
   qwenUnsetEnvironment = qwenServiceConfig.UnsetEnvironment or [ ];
   qwenHasExpectedCommand =
-    lib.hasInfix "/bin/qwen36-p150x2-serve" qwenExecStart
+    lib.hasInfix "/bin/qwen38-p150x2-serve" qwenExecStart
     && lib.hasInfix "--host ${qwenListenAddress}" qwenExecStart
     && lib.hasInfix "--port ${toString qwenApiPort}" qwenExecStart
     && lib.hasInfix "--model-path ${qwenModelPath}" qwenExecStart
     && lib.hasInfix "--model-alias Qwen3.8-27B" qwenExecStart
     && lib.hasInfix "--max-sequence-length ${toString qwenMaximumSequenceLength}" qwenExecStart
-    && lib.hasInfix "--max-generation-tokens ${toString qwenMaximumGenerationTokens}" qwenExecStart;
+    && lib.hasInfix "--max-generation-tokens ${toString qwenMaximumGenerationTokens}" qwenExecStart
+    && lib.hasInfix "continuous-slot-policy-b8.json" qwenExecStart
+    && lib.hasInfix "prefix-cache-policy.json" qwenExecStart
+    && lib.hasInfix "--require-systemd-notify" qwenExecStart;
   qwenHasExpectedEnvironment =
     serviceEnvironmentValue qwenServiceName "HF_HUB_OFFLINE" == "1"
     && serviceEnvironmentValue qwenServiceName "HF_MODEL" == qwenModelPath
@@ -136,7 +139,24 @@ let
     && serviceEnvironmentValue qwenServiceName "TT_CACHE_PATH" == qwenModelPath;
   qwenOwnsBothDevices = lib.all (devicePath: lib.elem devicePath qwenConditionPaths) qwenDevicePaths;
   qwenHasExpectedConflicts = (qwenService.conflicts or [ ]) == qwenExpectedConflicts;
-  qwenIsMasked = !(qwenService.enable or true);
+  qwenIsEnabled = qwenService.enable or false;
+  ttModelOperatorUser = "brittonr";
+  ttModelHelper = "${brittonDesktopConfig.hardware.tenstorrent.ttModel.ownerPackage}/bin/tt-model-owner";
+  ttModelHelperRules = lib.filter (
+    rule: lib.any (command: command.command == ttModelHelper) rule.commands
+  ) brittonDesktopConfig.security.sudo.extraRules;
+  hasSingleTtModelHelperRule =
+    brittonDesktopConfig.hardware.tenstorrent.ttModel.enable
+    && brittonDesktopConfig.hardware.tenstorrent.ttModel.operatorUser == ttModelOperatorUser
+    && lib.length ttModelHelperRules == 1
+    && (lib.head ttModelHelperRules).users == [ ttModelOperatorUser ]
+    &&
+      (lib.head ttModelHelperRules).commands == [
+        {
+          command = ttModelHelper;
+          options = [ "NOPASSWD" ];
+        }
+      ];
   qwenUsesDeviceGroup = (qwenServiceConfig.Group or null) == "tenstorrent";
   qwenClearsAmbientMesh =
     lib.elem "TT_MESH_GRAPH_DESC_PATH" qwenUnsetEnvironment
@@ -327,8 +347,12 @@ let
       echo "${qwenServiceName} must conflict with both retired accelerator services"
       exit 1
     ''}
-    ${lib.optionalString (!qwenIsMasked) ''
-      echo "${qwenServiceName} must stay masked while the P150 devices are paused"
+    ${lib.optionalString (!qwenIsEnabled) ''
+      echo "${qwenServiceName} must be enabled so a rebuild activates the reviewed owner unit"
+      exit 1
+    ''}
+    ${lib.optionalString (!hasSingleTtModelHelperRule) ''
+      echo "${brittonDesktopName} must enable the tt-model helper and grant it to ${ttModelOperatorUser} alone"
       exit 1
     ''}
     ${lib.optionalString (!qwenUsesDeviceGroup) ''

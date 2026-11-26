@@ -1,0 +1,35 @@
+diff --git a/src/main.cpp b/src/main.cpp
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -579,13 +579,26 @@ std::uint64_t decode_u64_little_endian(const std::uint8_t *bytes) {
+ 
+ std::size_t checked_element_count(const std::vector<std::uint32_t> &shape,
+                                   std::string_view name) {
+-  require(!shape.empty(), std::string(name) + " shape must not be empty");
++  if (shape.empty()) {
++    std::string message;
++    message.append(name);
++    message.append(" shape must not be empty");
++    fail(message);
++  }
+   std::size_t count = 1U;
+   for (const std::uint32_t dimension : shape) {
+-    require(dimension > 0U,
+-            std::string(name) + " shape dimensions must be positive");
+-    require(count <= std::numeric_limits<std::size_t>::max() / dimension,
+-            std::string(name) + " element count overflows");
++    if (dimension == 0U) {
++      std::string message;
++      message.append(name);
++      message.append(" shape dimensions must be positive");
++      fail(message);
++    }
++    if (count > std::numeric_limits<std::size_t>::max() / dimension) {
++      std::string message;
++      message.append(name);
++      message.append(" element count overflows");
++      fail(message);
++    }
+     count *= dimension;
+   }
+   return count;

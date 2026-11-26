@@ -73,11 +73,10 @@ diff --git a/tt_metal/impl/dispatch/system_memory_manager.cpp b/tt_metal/impl/di
  bool wrap_ge(uint32_t a, uint32_t b) {
      // Signed Diff uses 2's Complement to handle wrap
      // Works as long as a and b are 2^31 apart
-@@ -114,6 +144,27 @@ void loop_and_wait_with_timeout(
-     }
+@@ -116,6 +146,27 @@ void loop_and_wait_with_timeout(
  }
  }  // namespace
-+
+ 
 +namespace experimental {
 +
 +void reset_fetch_queue_diagnostics() {
@@ -98,10 +97,11 @@ diff --git a/tt_metal/impl/dispatch/system_memory_manager.cpp b/tt_metal/impl/di
 +}
 +
 +}  // namespace experimental
- 
++
  bool d2h_uses_hugepage_fallback(const MetalContext& ctx) {
      return !ctx.hal().get_supports_64_bit_pcie_addressing() && !ctx.get_cluster().is_iommu_enabled();
-@@ -693,6 +744,11 @@ void SystemMemoryManager::fetch_queue_reserve_back(const uint8_t cq_id) {
+ }
+@@ -694,6 +745,11 @@ void SystemMemoryManager::fetch_queue_reserve_back(const uint8_t cq_id) {
          return;
      }
  
@@ -113,7 +113,7 @@ diff --git a/tt_metal/impl/dispatch/system_memory_manager.cpp b/tt_metal/impl/di
      auto& ctx = tt::tt_metal::MetalContext::instance(context_id);
      const uint32_t prefetch_q_rd_ptr =
          ctx.dispatch_mem_map().get_device_command_queue_addr(CommandQueueDeviceAddrType::PREFETCH_Q_RD, cq_id);
-@@ -705,10 +761,17 @@ void SystemMemoryManager::fetch_queue_reserve_back(const uint8_t cq_id) {
+@@ -706,10 +762,17 @@ void SystemMemoryManager::fetch_queue_reserve_back(const uint8_t cq_id) {
          }
          TTZoneScopedDN(DISPATCH, "wait_for_fetch_q_space");
  
@@ -131,10 +131,10 @@ diff --git a/tt_metal/impl/dispatch/system_memory_manager.cpp b/tt_metal/impl/di
              // Yield to clock the simulator when running on TTSim; no-op on real hardware.
              ctx.get_cluster().advance_device_execution(this->device_id);
          };
-@@ -731,6 +794,16 @@ void SystemMemoryManager::fetch_queue_reserve_back(const uint8_t cq_id) {
- 
-         loop_and_wait_with_timeout(
-             fetch_operation_body, fetch_wait_condition, fetch_on_timeout, timeout_duration, get_dispatch_progress);
+@@ -739,6 +802,16 @@ void SystemMemoryManager::fetch_queue_reserve_back(const uint8_t cq_id) {
+             timeout_duration,
+             get_dispatch_progress,
+             this->context_id);
 +
 +        if (record_diagnostics) {
 +            const auto wait_nanoseconds = static_cast<std::uint64_t>(
@@ -151,10 +151,10 @@ diff --git a/tt_metal/impl/dispatch/system_memory_manager.cpp b/tt_metal/impl/di
 diff --git a/tt_metal/sources.cmake b/tt_metal/sources.cmake
 --- a/tt_metal/sources.cmake
 +++ b/tt_metal/sources.cmake
-@@ -26,6 +26,7 @@ set(TT_METAL_PUBLIC_API
-     api/tt-metalium/distributed.hpp
+@@ -27,6 +27,7 @@ set(TT_METAL_PUBLIC_API
      api/tt-metalium/distributed_context.hpp
      api/tt-metalium/distributed_host_buffer.hpp
+     api/tt-metalium/experimental/allocation_context.hpp
 +    api/tt-metalium/experimental/fetch_queue_diagnostics.hpp
      api/tt-metalium/experimental/dispatch_telemetry.hpp
      api/tt-metalium/experimental/context/metal_env.hpp

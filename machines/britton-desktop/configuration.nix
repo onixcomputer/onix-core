@@ -175,15 +175,23 @@ let
   qwenServiceName = "qwen38-p150x2";
   qwenUnitName = "${qwenServiceName}.service";
   qwenModelRevision = "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0";
-  qwenModelPath = "/home/brittonr/models/${qwenModelRevision}";
   qwenListenAddress = "127.0.0.1";
   qwenApiPort = 8000;
-  qwenMaximumSequenceLength = 2048;
-  qwenMaximumGenerationTokens = 64;
-  qwenConflictingUnits = [
-    vibeThinkerUnitName
-    p150LlamaUnitName
-  ];
+  # Both Qwen admission receipts in tenstorrent.nix bind the package and the
+  # execution identity below. That package was built with the nixpkgs revision
+  # the tenstorrent.nix flake locks (8bb9ed7f), not this host's nixpkgs, so
+  # evaluate the same overlay against that pin. Do not substitute this host's
+  # repaired tt-metal: the admitted package carries the upstream runtime.
+  qwen38AdmittedPath = "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0";
+  qwen38AdmittedPkgs = import inputs.nixpkgs-qwen38-admitted {
+    system = pkgs.stdenv.hostPlatform.system;
+    overlays = [ inputs.tenstorrent-nix.overlays.default ];
+  };
+  qwen38AdmittedPackage = qwen38AdmittedPkgs.qwen38;
+  # The imported host fragment owns the served limits; read them back so the
+  # host guide below cannot drift from the unit it documents.
+  qwenMaximumSequenceLength = config.hardware.tenstorrent.qwen38.maximumSequenceLength;
+  qwenMaximumGenerationTokens = config.hardware.tenstorrent.qwen38.maximumGenerationTokens;
   ttWkv7DiagnosticDevicePath = "/dev/tenstorrent/1";
   ttWkv7OwnerControlUser = "brittonr";
   ttWkv7OwnerControlCommandName = "ttwkv7-owner-control";
@@ -317,9 +325,23 @@ in
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/drift-rustfs/nixos.nix
     inputs.tenstorrent-nix.nixosModules.default
+    # The reviewed host fragment owns the served model row (the pinned
+    # snapshot, the 131072/8192 token limits, the b8 continuous-slot
+    # scheduler, the prefix cache, sampled fusion), the two competing owner
+    # units, and the single tt-model-owner grant.
+    inputs.tenstorrent-nix.nixosModules."qwen38-tt-model-switch"
   ];
 
   services.drift-rustfs.enable = true;
+
+  # Serving any other derivation would miss the receipts the deploy guard and
+  # the switch both require. Fail the evaluation instead.
+  assertions = [
+    {
+      assertion = qwen38AdmittedPackage.outPath == qwen38AdmittedPath;
+      message = "the served Qwen package must evaluate to the admitted build ${qwen38AdmittedPath}";
+    }
+  ];
 
   hardware = {
     # r[impl onix.tenstorrent.p150x2_qwen.deployment]
@@ -333,18 +355,11 @@ in
       meshName = "p150_x2";
       qwen38 = {
         enable = true;
-        package = tenstorrentPackages.qwen36;
-        # Sampled requests (temperature above zero) serve through the fused
-        # GDN path under the distributional admission gate; greedy requests
-        # keep the exact-parity path.
-        sampledFusion = true;
-        modelPath = qwenModelPath;
-        modelAlias = "Qwen3.8-27B";
+        # The admitted build, not a rebuild of this tree: the receipt guard
+        # refuses any other package. See qwen38AdmittedPackage.
+        package = qwen38AdmittedPackage;
         listenAddress = qwenListenAddress;
         port = qwenApiPort;
-        maximumSequenceLength = qwenMaximumSequenceLength;
-        maximumGenerationTokens = qwenMaximumGenerationTokens;
-        conflictingUnits = qwenConflictingUnits;
       };
     };
 
@@ -444,6 +459,7 @@ in
 
     # Override greeter session for niri
     greetd.settings.default_session.command = "${pkgs.tuigreet}/bin/tuigreet --time --cmd /etc/profiles/per-user/brittonr/bin/niri-session";
+
     # r[impl onix.britton_desktop.earwig.session]
     earwig = {
       enable = true;
@@ -589,10 +605,6 @@ in
 
   systemd = {
     services = {
-      # Paused for now: masked so both P150s stay free. Boot, deployments, and
-      # mesh-llm's Wants= can no longer start it. Delete this line to restore.
-      ${qwenServiceName}.enable = false;
-
       radicle-ci-broker.serviceConfig = {
         MemoryMax = kilnMemoryMax;
         CPUQuota = kilnCpuQuota;
@@ -836,16 +848,31 @@ in
     ### Declarative Qwen3.8-27B P150x2 service
 
     `${qwenUnitName}` is the only managed service that owns both P150 devices.
-    It serves the pinned `${qwenModelRevision}` snapshot through the serialized,
-    greedy OpenAI-compatible endpoint at
+    It serves the pinned `${qwenModelRevision}` snapshot through the serialized
+    OpenAI-compatible endpoint at
     `http://${qwenListenAddress}:${toString qwenApiPort}`. Prompt plus generation
     is limited to ${toString qwenMaximumSequenceLength} tokens. One request can
-    generate at most ${toString qwenMaximumGenerationTokens} tokens.
+    generate at most ${toString qwenMaximumGenerationTokens} tokens. The
+    imported `qwen38-tt-model-switch` fragment selects the eight-slot
+    continuous scheduler, the hybrid prefix cache, traced prefill, and sampled
+    fusion, and it grants the operator one passwordless rule for the
+    `tt-model-owner` helper.
 
-    The unit is masked on this host for now, so neither boot, a deployment, nor
-    another unit's `Wants=` starts it, and both P150 devices stay free. Delete
-    `systemd.services.${qwenServiceName}.enable = false` in
-    `machines/britton-desktop/configuration.nix` to restore it.
+    The unit serves the receipt-bound package
+    `/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0` (execution
+    identity `/nix/store/wlbzj42qsynbn2isa5xgf988yrad1nxd-qwen36-execution-identity-0.1.0`),
+    evaluated with the pinned `nixpkgs-qwen38-admitted` revision so the
+    derivation matches the admitted build. Do not swap in a rebuild under the
+    host nixpkgs: the receipt guard refuses it.
+
+    The generated configuration enables the unit, so the next rebuild that
+    activates this generation starts it at boot and removes the stale mask.
+    Nothing changes on the running host until then. After that activation,
+    receipt-bound package moves use the operator profile service without sudo:
+    the unit stays enabled and only the operator-owned `current` symlink moves.
+    To keep it down after such a rebuild, roll back with
+    `nixos-rebuild switch --rollback`, or mask it with
+    `systemctl mask ${qwenUnitName}`.
 
     The retired `${vibeThinkerUnitName}` and `${p150LlamaUnitName}` units are
     absent from the generated host configuration. The Qwen unit also declares

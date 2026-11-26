@@ -272,6 +272,17 @@
         systems.follows = "systems";
       };
     };
+    # The served Qwen build is fixed by its admission receipts in
+    # tenstorrent.nix: both bind
+    # /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0 and the execution
+    # identity /nix/store/wlbzj42qsynbn2isa5xgf988yrad1nxd-qwen36-execution-identity-0.1.0.
+    # That package was built from tenstorrent.nix with the nixpkgs revision its
+    # own flake.lock pins (8bb9ed7f, python 3.13.13 / nickel 1.16.0 / bash
+    # 5.3p9). Evaluating the same tree against this flake's nixpkgs (5adc508,
+    # python 3.14.8) produces a different derivation and would not be admitted.
+    # Pin that one revision for the served package only; every other host
+    # package keeps following `nixpkgs`.
+    nixpkgs-qwen38-admitted.url = "github:NixOS/nixpkgs/8bb9ed7f1fa4f7a0954eff2e73da41c6d8d39682";
     tt-kmd = {
       url = "github:tenstorrent/tt-kmd/ttkmd-2.10.0";
       inputs = {
