@@ -1008,6 +1008,16 @@ in
 
     librewolf-search-configuration = libreWolfSearchConfiguration;
     kache-wrapper-workspace-wrapper-bypass = kacheWrapperWorkspaceWrapperBypass;
+    librewolf-session-persistence =
+      pkgs.runCommand "librewolf-session-persistence"
+        {
+          nativeBuildInputs = [ pkgs.python3 ];
+          LIBREWOLF_BINARY = "${findHomePackageNamed libreWolfPackageName desktopHome}/bin/librewolf";
+        }
+        ''
+          python3 ${../tests/test_librewolf_session_persistence.py} -v
+          touch "$out"
+        '';
     herdr-pueue-dashboard = herdrPueueDashboard;
     herdr-workflow-plugins = herdrWorkflowPlugins;
     collie-integration = collieIntegration;

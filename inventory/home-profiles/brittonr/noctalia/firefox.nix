@@ -60,6 +60,11 @@ let
     settings = {
       # --- LibreWolf overrides (source: librewolf.ncl) ---
 
+      # Keep sign-ins while retaining LibreWolf's other shutdown cleanup.
+      "privacy.clearOnShutdown.cookies" = lw.session.clearCookiesAndStorageOnShutdown;
+      "privacy.clearOnShutdown.offlineApps" = lw.session.clearCookiesAndStorageOnShutdown;
+      "privacy.clearOnShutdown_v2.cookiesAndStorage" = lw.session.clearCookiesAndStorageOnShutdown;
+
       # Fingerprinting
       "privacy.resistFingerprinting" = lw.fingerprinting.resistFingerprinting;
       "privacy.fingerprintingProtection" = lw.fingerprinting.protection;
