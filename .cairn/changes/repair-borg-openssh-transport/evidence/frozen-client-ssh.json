@@ -1,0 +1,76 @@
+{
+  "status": "passed",
+  "source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "clients": {
+    "aspen2": {
+      "repo": "borg@aspen1.local:.",
+      "rsh": "ssh -i /run/secrets/vars/per-machine/aspen2/borgbackup/borgbackup.ssh -o 'HostKeyAlias=aspen1.clan' -o 'StrictHostKeyChecking=yes' -o 'IdentitiesOnly=yes' -o 'PasswordAuthentication=no' -o 'BatchMode=yes'",
+      "extraCreateArgs": "--exclude-caches",
+      "retention": {
+        "daily": 7,
+        "monthly": 0,
+        "weekly": 4,
+        "within": "1d"
+      },
+      "matching_clan_ca_fingerprints": [
+        "256 SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k no comment (ED25519)"
+      ]
+    },
+    "aspen3": {
+      "repo": "borg@aspen1.local:.",
+      "rsh": "ssh -i /run/secrets/vars/per-machine/aspen3/borgbackup/borgbackup.ssh -o 'HostKeyAlias=aspen1.clan' -o 'StrictHostKeyChecking=yes' -o 'IdentitiesOnly=yes' -o 'PasswordAuthentication=no' -o 'BatchMode=yes'",
+      "extraCreateArgs": "--exclude-caches",
+      "retention": {
+        "daily": 7,
+        "monthly": 0,
+        "weekly": 4,
+        "within": "1d"
+      },
+      "matching_clan_ca_fingerprints": [
+        "256 SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k no comment (ED25519)"
+      ]
+    },
+    "bonsai": {
+      "repo": "borg@aspen1.local:.",
+      "rsh": "ssh -i /run/secrets/vars/per-machine/bonsai/borgbackup/borgbackup.ssh -o 'HostKeyAlias=aspen1.clan' -o 'StrictHostKeyChecking=yes' -o 'IdentitiesOnly=yes' -o 'PasswordAuthentication=no' -o 'BatchMode=yes'",
+      "extraCreateArgs": "--exclude-caches",
+      "retention": {
+        "daily": 7,
+        "monthly": 0,
+        "weekly": 4,
+        "within": "1d"
+      },
+      "matching_clan_ca_fingerprints": [
+        "256 SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k no comment (ED25519)"
+      ]
+    },
+    "britton-desktop": {
+      "repo": "borg@aspen1.local:.",
+      "rsh": "ssh -i /run/secrets/vars/per-machine/britton-desktop/borgbackup/borgbackup.ssh -o 'HostKeyAlias=aspen1.clan' -o 'StrictHostKeyChecking=yes' -o 'IdentitiesOnly=yes' -o 'PasswordAuthentication=no' -o 'BatchMode=yes'",
+      "extraCreateArgs": "--exclude-caches",
+      "retention": {
+        "daily": 7,
+        "monthly": 0,
+        "weekly": 4,
+        "within": "1d"
+      },
+      "matching_clan_ca_fingerprints": [
+        "256 SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k no comment (ED25519)"
+      ]
+    },
+    "britton-fw": {
+      "repo": "borg@aspen1.local:.",
+      "rsh": "ssh -i /run/secrets/vars/per-machine/britton-fw/borgbackup/borgbackup.ssh -o 'HostKeyAlias=aspen1.clan' -o 'StrictHostKeyChecking=yes' -o 'IdentitiesOnly=yes' -o 'PasswordAuthentication=no' -o 'BatchMode=yes'",
+      "extraCreateArgs": "--exclude-caches",
+      "retention": {
+        "daily": 7,
+        "monthly": 0,
+        "weekly": 4,
+        "within": "1d"
+      },
+      "matching_clan_ca_fingerprints": [
+        "256 SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k no comment (ED25519)"
+      ]
+    }
+  }
+}

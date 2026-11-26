@@ -1,0 +1,25 @@
+{
+  "scope": "Inspect kernel mount table and unit metadata only; no device, mountpoint traversal or SSD-data access. Verify retained candidate and unchanged running baseline.",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen3.clan",
+      "root@100.108.13.4",
+      "set -eu\ntest \"$(readlink -e /run/current-system)\" = /nix/store/8rily2cxypbdhclhc8kjhz9j044amj5v-nixos-system-aspen3-26.11.20261106.4fe25e1\ntest \"$(readlink -e /nix/var/nix/gcroots/onix-live-20261115T023157Z-aspen3)\" = /nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1\nif findmnt --kernel --noheadings --nocanonicalize --mountpoint /mnt/usb4-nvme; then printf \"ERROR: held SSD is mounted\\n\"; exit 1; fi\nfor unit in 'mnt-usb4\\x2dnvme.mount' aspen3-usb-nvme.target aspen3-usb-nvme-prepare.service rustfs.service kache-rustfs.service celld.service celld-site.service celld-site-storage-provision.service celld-site-ingress.service; do state=$(systemctl show \"$unit\" -p ActiveState --value); printf \"%s %s\\n\" \"$unit\" \"$state\"; test \"$state\" = inactive; done\nsystemctl show borgbackup-job-aspen1.timer -p Id -p ActiveState -p UnitFileState\nprintf \"CURRENT_FREE_SPACE\\n\"; df -B1 /nix"
+    ],
+    "exit_code": 0,
+    "stdout": "mnt-usb4\\x2dnvme.mount inactive\naspen3-usb-nvme.target inactive\naspen3-usb-nvme-prepare.service inactive\nrustfs.service inactive\nkache-rustfs.service inactive\ncelld.service inactive\ncelld-site.service inactive\ncelld-site-storage-provision.service inactive\ncelld-site-ingress.service inactive\nId=borgbackup-job-aspen1.timer\nActiveState=inactive\nUnitFileState=enabled\nCURRENT_FREE_SPACE\nFilesystem        1B-blocks         Used   Available Use% Mounted on\nzroot/nix      189352771584 145254907904 44097863680  77% /nix\n",
+    "stderr": ""
+  }
+}

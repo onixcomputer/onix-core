@@ -317,6 +317,7 @@ in
   imports = [
     ../../inventory/tags/common/herdr-iroh.nix
     ./build-storage.nix
+    ./backup-scope.nix
     ./collie-serve.nix
     ../../modules/swarm-news/site.nix
     ../../modules/kiln-fleet/agent-host.nix

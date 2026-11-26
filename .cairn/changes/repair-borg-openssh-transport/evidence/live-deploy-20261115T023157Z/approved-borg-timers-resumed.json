@@ -1,0 +1,65 @@
+{
+  "scope": "Resume only the three previously enabled configured Borg timers after live generation/health and all three encrypted read-only access proofs. No direct backup service/create/prune/compact command. Do not re-enable Aspen3 frequent snapshots.",
+  "results": {
+    "aspen1": {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "HostKeyAlias=aspen1.clan",
+        "root@aspen1.local",
+        "set -eu\nsystemctl start borgbackup-job-britton-desktop.timer\nsystemctl show borgbackup-job-britton-desktop.timer -p Id -p ActiveState -p SubState -p UnitFileState -p NextElapseUSecRealtime -p LastTriggerUSec -p TimersCalendar -p Persistent"
+      ],
+      "exit_code": 0,
+      "stdout": "Id=borgbackup-job-britton-desktop.timer\nActiveState=active\nSubState=waiting\nUnitFileState=enabled\nTimersCalendar={ OnCalendar=Sun *-*-* 03:15:00 ; next_elapse=Sun 2026-11-15 03:15:00 EST }\nNextElapseUSecRealtime=Sun 2026-11-15 03:15:00 EST\nLastTriggerUSec=Sun 2026-11-08 03:15:00 EST\nPersistent=yes\n",
+      "stderr": ""
+    },
+    "britton-desktop": {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "root@localhost",
+        "set -eu\nsystemctl start borgbackup-job-aspen1.timer\nsystemctl show borgbackup-job-aspen1.timer -p Id -p ActiveState -p SubState -p UnitFileState -p NextElapseUSecRealtime -p LastTriggerUSec -p TimersCalendar -p Persistent"
+      ],
+      "exit_code": 0,
+      "stdout": "Id=borgbackup-job-aspen1.timer\nActiveState=active\nSubState=waiting\nUnitFileState=enabled\nTimersCalendar={ OnCalendar=*-*-* 01:00:00 ; next_elapse=Sun 2026-11-15 01:00:00 EST }\nNextElapseUSecRealtime=Sun 2026-11-15 01:00:00 EST\nLastTriggerUSec=Sat 2026-11-14 01:00:01 EST\nPersistent=yes\n",
+      "stderr": ""
+    },
+    "aspen3": {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "HostKeyAlias=aspen3.clan",
+        "root@100.108.13.4",
+        "set -eu\nsystemctl start borgbackup-job-aspen1.timer\nsystemctl show borgbackup-job-aspen1.timer -p Id -p ActiveState -p SubState -p UnitFileState -p NextElapseUSecRealtime -p LastTriggerUSec -p TimersCalendar -p Persistent"
+      ],
+      "exit_code": 0,
+      "stdout": "Id=borgbackup-job-aspen1.timer\nActiveState=active\nSubState=waiting\nUnitFileState=enabled\nTimersCalendar={ OnCalendar=*-*-* 01:00:00 ; next_elapse=Sun 2026-11-15 01:00:00 EST }\nNextElapseUSecRealtime=Sun 2026-11-15 01:00:00 EST\nLastTriggerUSec=Sat 2026-11-14 01:00:00 EST\nPersistent=yes\n",
+      "stderr": ""
+    }
+  }
+}

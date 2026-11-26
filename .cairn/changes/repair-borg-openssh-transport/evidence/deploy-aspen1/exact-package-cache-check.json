@@ -1,0 +1,72 @@
+{
+  "outputs": [
+    "/nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809",
+    "/nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev"
+  ],
+  "known_store_checks": {
+    "local": {
+      "/nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809": false,
+      "/nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev": false
+    },
+    "aspen1": {
+      "exit_code": 0,
+      "valid_outputs": [],
+      "missing_outputs": [
+        "/nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev",
+        "/nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809"
+      ],
+      "stderr": ""
+    },
+    "aspen3": {
+      "exit_code": 0,
+      "valid_outputs": [],
+      "missing_outputs": [
+        "/nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev",
+        "/nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809"
+      ],
+      "stderr": ""
+    }
+  },
+  "configured_cache_urls": {
+    "substituters": [
+      "https://devenv.cachix.org",
+      "https://nix-community.cachix.org",
+      "https://devenv.cachix.org",
+      "https://nix-community.cachix.org",
+      "https://cache.dataaturservice.se/spectrum/",
+      "http://100.100.103.95:39400",
+      "https://cache.nixos.org/",
+      "http://100.100.103.95:39400"
+    ],
+    "extra": null
+  },
+  "additional_declared_cache_queries": [
+    {
+      "cache": "https://devenv.cachix.org",
+      "command": "NIX_CONFIG='min-free = 0\nmax-free = 0' nix path-info --store https://devenv.cachix.org --json --option connect-timeout 10 --option download-attempts 1 /nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809 /nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev",
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "disabling binary cache 'http://100.100.103.95:39400' for 60 seconds\nerror: unable to download 'http://100.100.103.95:39400/318x51c1hlc5dvnsyl2fnv2mi2lksks6.narinfo': Could not connect to server (7) Failed to connect to 100.100.103.95 port 39400 after 0 ms: Could not connect to server\ndon't know how to build these paths:\n  /nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev\n  /nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809\nerror: path '/nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809' is not valid\n"
+    },
+    {
+      "cache": "https://cache.dataaturservice.se/spectrum/",
+      "command": "NIX_CONFIG='min-free = 0\nmax-free = 0' nix path-info --store https://cache.dataaturservice.se/spectrum/ --json --option connect-timeout 10 --option download-attempts 1 /nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809 /nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev",
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "disabling binary cache 'http://100.100.103.95:39400' for 60 seconds\nerror: unable to download 'http://100.100.103.95:39400/318x51c1hlc5dvnsyl2fnv2mi2lksks6.narinfo': Could not connect to server (7) Failed to connect to 100.100.103.95 port 39400 after 0 ms: Could not connect to server\ndon't know how to build these paths:\n  /nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev\n  /nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809\nerror: path '/nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev' is not valid\n"
+    },
+    {
+      "cache": "http://100.100.103.95:39400",
+      "command": "NIX_CONFIG='min-free = 0\nmax-free = 0' nix path-info --store http://100.100.103.95:39400 --json --option connect-timeout 10 --option download-attempts 1 /nix/store/4qcxjrp178xa5iv38lxi7q8hy1xx8hm6-llamacpp-rocm-qwen4exp-10809 /nix/store/318x51c1hlc5dvnsyl2fnv2mi2lksks6-llamacpp-rocm-qwen4exp-10809-dev",
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "disabling binary cache 'http://100.100.103.95:39400' for 60 seconds\nerror: unable to download 'http://100.100.103.95:39400/318x51c1hlc5dvnsyl2fnv2mi2lksks6.narinfo': Could not connect to server (7) Failed to connect to 100.100.103.95 port 39400 after 0 ms: Could not connect to server\n"
+    }
+  ],
+  "already_used_by_failed_build": [
+    "https://cache.nixos.org",
+    "https://nix-community.cachix.org"
+  ],
+  "trust_changes": false,
+  "held_ssd_accessed": false
+}

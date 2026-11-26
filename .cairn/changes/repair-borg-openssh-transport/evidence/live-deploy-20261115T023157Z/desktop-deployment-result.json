@@ -1,0 +1,33 @@
+{
+  "source": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "native_command": "desktop-clan-command.json",
+  "completed_native_command_exit_code": 0,
+  "outcome_basis": "Completed native Clan tool output plus desktop-post-switch.log; this is a structured receipt, not a reconstructed full stdout transcript.",
+  "current_system": "/nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "system_profile": "/nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "switch_inhibitor_check_ran": true,
+  "native_retry_occurred": true,
+  "activation_clean": false,
+  "observed_warning_excerpts": [
+    "Activation script snippet 'build-storage-zfs-properties' failed (255)",
+    "Activation script snippet 'kache-nix-rust-cache-zfs-dataset' failed (1)",
+    "activation returned 4 \u2014 retrying"
+  ],
+  "pre_existing_fault_evidence": [
+    "desktop-cache-fault-and-preserved-owner.log",
+    "desktop-handover-api-and-forced-policy.log"
+  ],
+  "preserved_running_underclass_executable": "/nix/store/5kas2dkyfy99ckc11gq0r7qaq66dx233-underclass-0.1.0/bin/underclass",
+  "preserved_qwen_invocation_id": "96f142c889d94b748af279d916c4f380",
+  "preserved_qwen_pid": 3515,
+  "home_manager_result": "success",
+  "owner_and_handover_evidence": [
+    "desktop-post-switch.log",
+    "desktop-final-owner-and-effective-sshd.log",
+    "desktop-handover-api-and-forced-policy.log"
+  ],
+  "root_client_gc_configuration_restored": true,
+  "gc_restoration_evidence": "desktop-root-client-gc-restoration.json",
+  "reboot_performed": false,
+  "manual_archive_operation_performed": false
+}

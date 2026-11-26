@@ -574,6 +574,9 @@ in
       roles.peer = {
         tags."tailnet-brittonr" = {},
         tags."dgx-spark" = {},
+        # Borg requires OpenSSH's repository-restricted authorized-key commands.
+        machines.aspen1.settings.enableSSH = false,
+        machines.britton-desktop.settings.enableSSH = false,
         settings = {
           enableSSH = true,
           exitNode = false,
@@ -596,7 +599,7 @@ in
             },
           },
           additionalSubdomains = ["ci"],
-          tailscaleSSH = true,
+          tailscaleSSH = false,
           tailscaleExitNode = false,
           traefikDashboard = true,
           securityHeaders = true,
@@ -1444,7 +1447,10 @@ in
     borgbackup = {
       module = { name = "borgbackup", input = "clan-core" },
       roles = {
-        server.machines.aspen1.settings.directory = "/var/lib/borg",
+        server.machines.aspen1.settings = {
+          address = "aspen1.local",
+          directory = "/var/lib/borg",
+        },
         client.tags.backup = {},
       },
     },

@@ -1,0 +1,107 @@
+{
+  "source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "derivation": "/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+  "expected_output": "/nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "builder": "root@aspen1.local",
+  "remote_store_uri": "ssh-ng://root@aspen1.local?remote-program=env%20%27NIX_CONFIG%3Dmin-free%20%3D%200%27%20%2Frun%2Fcurrent-system%2Fsw%2Fbin%2Fnix-daemon",
+  "remote_root_directory": "/var/lib/onix-deployment-plans/20261113T232207Z",
+  "observed_free_bytes": 137228795904,
+  "host_build_workspace": "/var/lib/onix-deployment-plans/20261113T232207Z/build",
+  "concurrency": {
+    "jobs": 1,
+    "cores": 2
+  },
+  "graph_paths": 28097,
+  "graph_nar_bytes": 1615309944,
+  "missing_graph_paths": 18729,
+  "missing_graph_nar_bytes": 1517078912,
+  "no_automatic_gc": true,
+  "no_unrelated_deletion": true,
+  "no_activation": true,
+  "result_closure_copy_back_planned": false,
+  "graph_check_stderr": "",
+  "copy_attempts": [
+    {
+      "job": "bg_71",
+      "exit_code": 1,
+      "failure": "receiving daemon rejected multiline remote-program NIX_CONFIG after SSH normalized the newline: min-free has invalid value '0 max-free = 0'",
+      "graph_copy_started": false
+    },
+    {
+      "command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' 'NIX_SSHOPTS=-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes' nix copy --derivation --to 'ssh-ng://root@aspen1.local?remote-program=env%20%27NIX_CONFIG%3Dmin-free%20%3D%200%27%20%2Frun%2Fcurrent-system%2Fsw%2Fbin%2Fnix-daemon' /nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+      "receiving_daemon_gc_setting": "min-free = 0; max-free is irrelevant while automatic collection is disabled",
+      "job": "bg_72",
+      "exit_code": 0,
+      "artifact": "artifact://154",
+      "copied_paths": 18729
+    }
+  ],
+  "build_attempts": [
+    {
+      "job": "bg_73",
+      "exit_code": 1,
+      "artifact": "artifact://160",
+      "diagnostic": "Path \"/var/tmp\" is world-writable or a symlink. That's not allowed for security.",
+      "derivation_root_created": true,
+      "build_started": false
+    },
+    {
+      "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'set -euo pipefail\nexport NIX_CONFIG='\"'\"'min-free = 0\nmax-free = 0'\"'\"'\ninstall -d -m 0700 /var/tmp/onix-borg-plan-20261113T232207Z\nnix build --out-link /var/lib/onix-deployment-plans/20261113T232207Z/aspen1 '\"'\"'/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv^out'\"'\"' --builders '\"'\"''\"'\"' --max-jobs 1 --cores 2 --option build-dir /var/tmp/onix-borg-plan-20261113T232207Z --option min-free 0 --option max-free 0 --option substituters '\"'\"'http://100.100.103.95:5000 https://cache.nixos.org https://nix-community.cachix.org'\"'\"' --option extra-substituters '\"'\"''\"'\"' --option fallback true --print-build-logs\nreadlink -e /var/lib/onix-deployment-plans/20261113T232207Z/aspen1\nnix path-info --json --closure-size /nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1\n'",
+      "workspace_owner": "root",
+      "workspace_mode": "0700",
+      "persistent_daemon_configuration_changed": false,
+      "job": "bg_74",
+      "exit_code": 1,
+      "artifact": "artifact://164",
+      "diagnostic": "Nix rejects world-writable /var/tmp ancestry even though its child is root:root 0700; namei metadata confirms the unsafe ancestor.",
+      "build_started": false
+    },
+    {
+      "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'set -euo pipefail\nexport NIX_CONFIG='\"'\"'min-free = 0\nmax-free = 0'\"'\"'\ninstall -d -m 0700 /var/lib/onix-deployment-plans/20261113T232207Z/build\nnix build --out-link /var/lib/onix-deployment-plans/20261113T232207Z/aspen1 '\"'\"'/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv^out'\"'\"' --builders '\"'\"''\"'\"' --max-jobs 1 --cores 2 --option build-dir /var/lib/onix-deployment-plans/20261113T232207Z/build --option min-free 0 --option max-free 0 --option substituters '\"'\"'http://100.100.103.95:5000 https://cache.nixos.org https://nix-community.cachix.org'\"'\"' --option extra-substituters '\"'\"''\"'\"' --option fallback true --print-build-logs\nreadlink -e /var/lib/onix-deployment-plans/20261113T232207Z/aspen1\nnix path-info --json --closure-size /nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1\n'",
+      "workspace_owner": "root",
+      "workspace_mode": "0700",
+      "workspace_ancestry": "/var/lib is root:root 0755; plan directory is root:root 0700",
+      "persistent_daemon_configuration_changed": false,
+      "job": "bg_75",
+      "exit_code": 1,
+      "artifact": "artifact://171",
+      "diagnostic": "The live Noogle catalog no longer matches the frozen SHA-256. Recover cached exact bytes instead of changing the pin.",
+      "upstream_returned_hash": "sha256-qt5aI53Q7LvHguV8b8+jDqgVbgAs6m38sOZObGxJmwM="
+    },
+    {
+      "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'set -euo pipefail\nexport NIX_CONFIG='\"'\"'min-free = 0\nmax-free = 0'\"'\"'\nnix build --out-link /var/lib/onix-deployment-plans/20261113T232207Z/aspen1 '\"'\"'/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv^out'\"'\"' --builders '\"'\"''\"'\"' --max-jobs 1 --cores 2 --option build-dir /var/lib/onix-deployment-plans/20261113T232207Z/build --option min-free 0 --option max-free 0 --option substituters '\"'\"'http://100.100.103.95:5000 https://cache.nixos.org https://nix-community.cachix.org'\"'\"' --option extra-substituters '\"'\"''\"'\"' --option fallback true --print-build-logs\nreadlink -e /var/lib/onix-deployment-plans/20261113T232207Z/aspen1\nnix path-info --json --closure-size /nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1\n'",
+      "scope": "resume unchanged full derivation after recovering exact pinned upstream bytes",
+      "persistent_daemon_configuration_changed": false,
+      "job": "bg_76",
+      "exit_code": 1,
+      "artifact": "artifact://180",
+      "failing_derivation": "/nix/store/1hnn1487l64swabixjdrb5mkd62q28i0-llamacpp-rocm-qwen4exp-10809.drv",
+      "diagnostic": "Compilation completed; CTest failed: test-generate-models has no loaded backend, test-download-model requires unavailable sandbox DNS/network; five dependent model tests did not run.",
+      "tests": {
+        "passed": 45,
+        "failed": 2,
+        "not_run": 5,
+        "total": 52
+      }
+    }
+  ],
+  "fixed_input_recoveries": [
+    {
+      "failing_resolved_derivation": "/nix/store/b5gzynrmfysfcns9cvps9ldv674gpzvm-data.drv",
+      "live_url": "https://noogle.dev/api/v1/data",
+      "required_sha256": "sha256-GDyE0sVkh44eLWuLXdpucmMtMebQufS9P3I04Qq+cd0=",
+      "changed_upstream_sha256": "sha256-qt5aI53Q7LvHguV8b8+jDqgVbgAs6m38sOZObGxJmwM=",
+      "verified_original_bytes": "/nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13/lib/python3.14/site-packages/searx/data/noogle-catalog.json",
+      "original_package": "/nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13",
+      "recovered_exact_store_output": "/nix/store/h8nwhr887hw9b0gsv91bc916zfi325if-data",
+      "gc_root": "/var/lib/onix-deployment-plans/20261113T232207Z/noogle-data",
+      "store_integrity_check_passed": true,
+      "frozen_hash_changed": false,
+      "source_modified": false,
+      "running_service_modified": false,
+      "hash_command": "nix hash file --type sha256 --sri /nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13/lib/python3.14/site-packages/searx/data/noogle-catalog.json",
+      "import_command": "NIX_CONFIG='min-free = 0\nmax-free = 0' nix store add-file --name data /nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13/lib/python3.14/site-packages/searx/data/noogle-catalog.json",
+      "root_and_verification_output": "/var/lib/onix-deployment-plans/20261113T232207Z/noogle-data\nsha256-GDyE0sVkh44eLWuLXdpucmMtMebQufS9P3I04Qq+cd0=\n"
+    }
+  ]
+}

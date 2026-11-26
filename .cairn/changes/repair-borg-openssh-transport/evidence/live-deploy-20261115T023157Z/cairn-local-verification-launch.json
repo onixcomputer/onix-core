@@ -1,0 +1,653 @@
+{
+  "text": "these 15 derivations will be built:\n  /nix/store/0vxggb14669wvzapwi7mi7y0196ih5ar-english-rs-336ed69.drv\n  /nix/store/1jdapsa04l5xnl29kxrxz8v4wrmp6f9g-bounded-exec-0.1.0.drv\n  /nix/store/qpa8g9vzf033hyxmcmmam1cndczmbmkg-durable-file-publication-6d5510d.drv\n  /nix/store/2mnimcvv254l4l2j7213yl82v7fsasvr-durable-file-publication-0.1.0.drv\n  /nix/store/45kc2x6v2fkkk6yv3pbrk81jv901cby4-english-0.1.0.drv\n  /nix/store/5r19a61a08sr415lm201b7brd5z6wdf7-artifact-auth-ed25519-0.1.0.drv\n  /nix/store/a1r9qjznmkw6wycs57faxsz1gkvzya9k-artifact-auth-core-0.1.0.drv\n  /nix/store/a5hhgjmjafl8pkg0ygyi64bn0jrra0fq-cap-root-b1911e4.drv\n  /nix/store/ba4ha12gyshg0z6d58andl0i3cxw1q46-kiln-core-0.1.0.drv\n  /nix/store/c0b95s8qcklgi3ga2zmkg7b65qllbzl3-englishc-0.1.0.drv\n  /nix/store/nf49jlzmgawvvchhhimblj1by56lsklw-cap-root-core-0.1.0.drv\n  /nix/store/yax36nkry7758sicwr9v2bj2b4hi560a-mantle-build-contract-0.1.0.drv\n  /nix/store/z8s8axnyrrcyjiylqmpkfial4b5cwfia-bounded-exec-core-0.1.0.drv\n  /nix/store/ki9n1h9ffl6pdlznyg0k8nc8hd9hv3ck-cargo-vendor-dir.drv\n  /nix/store/bhrrv0z8dlr695qx399zj7vl7gbjckhm-cairn-0.2.1.drv\nbuilding '/nix/store/a1r9qjznmkw6wycs57faxsz1gkvzya9k-artifact-auth-core-0.1.0.drv'...\nbuilding '/nix/store/8lswq0zg68pyg565qywcyr1al3qvnmx3-cap-root-b1911e4.drv'...\nbuilding '/nix/store/0f073fin5bbwmm52g9nvqg13y0nqfy23-durable-file-publication-6d5510d.drv'...\nbuilding '/nix/store/raxfzsfvanlymynz4fxr0g4wpcxb9fy6-english-rs-336ed69.drv'...\nbuilding '/nix/store/yax36nkry7758sicwr9v2bj2b4hi560a-mantle-build-contract-0.1.0.drv'...\nbuilding '/nix/store/ba4ha12gyshg0z6d58andl0i3cxw1q46-kiln-core-0.1.0.drv'...\nbuilding '/nix/store/z8s8axnyrrcyjiylqmpkfial4b5cwfia-bounded-exec-core-0.1.0.drv'...\nbuilding '/nix/store/2mnimcvv254l4l2j7213yl82v7fsasvr-durable-file-publication-0.1.0.drv'...\nbuilding '/nix/store/c0b95s8qcklgi3ga2zmkg7b65qllbzl3-englishc-0.1.0.drv'...\nbuilding '/nix/store/1jdapsa04l5xnl29kxrxz8v4wrmp6f9g-bounded-exec-0.1.0.drv'...\nbuilding '/nix/store/45kc2x6v2fkkk6yv3pbrk81jv901cby4-english-0.1.0.drv'...\nbuilding '/nix/store/nf49jlzmgawvvchhhimblj1by56lsklw-cap-root-core-0.1.0.drv'...\nbuilding '/nix/store/5r19a61a08sr415lm201b7brd5z6wdf7-artifact-auth-ed25519-0.1.0.drv'...\nbuilding '/nix/store/ki9n1h9ffl6pdlznyg0k8nc8hd9hv3ck-cargo-vendor-dir.drv'...\nbuilding '/nix/store/bhrrv0z8dlr695qx399zj7vl7gbjckhm-cairn-0.2.1.drv'...\n\nBackgrounded as job bg_11 (no deadline); its output is injected into the conversation as a follow-up the moment it finishes. Do NOT poll for it (no `sleep`, `ps`, `pgrep`, `top`, `pidwait`, log tailing): every poll is a wasted turn. Do other work, or end your reply and wait to be woken.",
+  "details": {
+    "async": {
+      "state": "running",
+      "jobId": "bg_11",
+      "type": "bash"
+    },
+    "trace": {
+      "v": 1,
+      "seq": 33,
+      "rootVpid": 1073741824,
+      "t_ns": 33936492601,
+      "script": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' nix run --builders '' --max-jobs 1 --cores 2 'path:/home/brittonr/git/OnixResearch/cairn#cairn' -- validate --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json && env 'NIX_CONFIG=min-free = 0\nmax-free = 0' nix run --builders '' --max-jobs 1 --cores 2 'path:/home/brittonr/git/OnixResearch/cairn#cairn' -- gate design repair-borg-openssh-transport --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json && env 'NIX_CONFIG=min-free = 0\nmax-free = 0' nix run --builders '' --max-jobs 1 --cores 2 'path:/home/brittonr/git/OnixResearch/cairn#cairn' -- gate tasks repair-borg-openssh-transport --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "units": [
+        {
+          "at": 0,
+          "line": 1,
+          "bytes": 274,
+          "nodes": [
+            {
+              "k": "and_or",
+              "lo": 0,
+              "hi": 0,
+              "state": "running"
+            },
+            {
+              "k": "pipeline",
+              "lo": 0,
+              "hi": 0,
+              "p": 0,
+              "state": "running"
+            },
+            {
+              "k": "brace",
+              "lo": 0,
+              "hi": 0,
+              "p": 1,
+              "state": "running",
+              "runs": 1,
+              "live": 1,
+              "at": 353674
+            },
+            {
+              "k": "and_or",
+              "lo": 0,
+              "hi": 274,
+              "state": "running"
+            },
+            {
+              "k": "pipeline",
+              "lo": 0,
+              "hi": 274,
+              "p": 3,
+              "state": "running"
+            },
+            {
+              "k": "simple",
+              "lo": 0,
+              "hi": 274,
+              "p": 4,
+              "state": "running",
+              "runs": 1,
+              "live": 1,
+              "at": 353674,
+              "argv": [
+                "env",
+                "NIX_CONFIG=min-free = 0\nmax-free = 0",
+                "nix",
+                "run",
+                "--builders",
+                "",
+                "--max-jobs",
+                "1",
+                "--cores",
+                "2",
+                "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+                "--",
+                "validate",
+                "--root",
+                "/home/brittonr/git/onix-core",
+                "--policy",
+                "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+              ],
+              "res": "tool"
+            },
+            {
+              "k": "word",
+              "lo": 0,
+              "hi": 3,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 4,
+              "hi": 42,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 43,
+              "hi": 46,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 47,
+              "hi": 50,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 51,
+              "hi": 61,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 62,
+              "hi": 64,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 65,
+              "hi": 75,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 76,
+              "hi": 77,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 78,
+              "hi": 85,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 86,
+              "hi": 87,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 88,
+              "hi": 138,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 139,
+              "hi": 141,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 142,
+              "hi": 150,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 151,
+              "hi": 157,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 158,
+              "hi": 186,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 187,
+              "hi": 195,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 196,
+              "hi": 274,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "pipeline",
+              "lo": 0,
+              "hi": 0,
+              "p": 5,
+              "state": "pending"
+            },
+            {
+              "k": "simple",
+              "lo": 0,
+              "hi": 0,
+              "p": 23,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 0,
+              "hi": 0,
+              "p": 24,
+              "state": "pending"
+            }
+          ],
+          "syntax": "AwAAAAAAADH9AWVudk5JWF9DT05GSUc9bWluLWZyZWUgPSAwCm1heC1mcmVlID0gMG5peHJ1bi0tYnVpbGRlcnMtLW1heC1qb2JzMS0tY29yZXMycGF0aDovaG9tZS9icml0dG9uci9naXQvT25peFJlc2VhcmNoL2NhaXJuI2NhaXJuLS12YWxpZGF0ZS0tcm9vdC9ob21lL2JyaXR0b25yL2dpdC9vbml4LWNvcmUtLXBvbGljeS9ob21lL2JyaXR0b25yL2dpdC9Pbml4UmVzZWFyY2gvY2Fpcm4vY2Fpcm4tcG9saWN5L2dlbmVyYXRlZC9jYWlybi1wb2xpY3kuanNvbjoyGQAAAwBZAAMkAgAYBgIDAQQYBwYmAQQZACcDABgILQMBAhkAKgMAGAkxAwECGQAtCgAYCjUKAQJZADcAAgAYC0ACAQIZADcKABgMQwoBAhkAQQEAGA1OAQECGQBCBwAYDlAHAQIZAEkBABgPWAEBAlkASjACABgQWjIBAhkAegIAGBGNAQIBAhkAfAgAGBKQAQgBAhkAhAEGABgTmQEGAQIZAIoBHAAYFKABHAECGQCmAQgAGBW9AQgBAhkArgFOABgWxgFOAQIFAAAAEUA+OjYyLiomIh4aFhIOCgYCBAUCkgIBAgMEApICAQICAwKSAgECQQAAAAIBAgAAAAABAkQCAJYCAQECAwEAlgIBAhkA/AEBABgZmgIBAQIFAAAAAQIEGJoCAQECQxeaAgEBAQICAACbAgIMAkEAAAACAQIAAAAAAQI=",
+          "projection": 2
+        },
+        {
+          "line": 1,
+          "bytes": 68,
+          "source": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; exec -a 'nix' -- \"$@\"",
+          "nodes": [
+            {
+              "k": "and_or",
+              "lo": 0,
+              "hi": 45,
+              "state": "ok"
+            },
+            {
+              "k": "pipeline",
+              "lo": 0,
+              "hi": 45,
+              "p": 0,
+              "state": "ok"
+            },
+            {
+              "k": "simple",
+              "lo": 0,
+              "hi": 45,
+              "p": 1,
+              "state": "ok",
+              "runs": 1,
+              "st": 0,
+              "ns": 99207,
+              "at": 8392347,
+              "argv": [
+                "export",
+                "NIX_CONFIG=min-free = 0\nmax-free = 0"
+              ],
+              "res": "intrinsic",
+              "end_ns": 8491554,
+              "end_seq": 12
+            },
+            {
+              "k": "word",
+              "lo": 0,
+              "hi": 6,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 7,
+              "hi": 45,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "and_or",
+              "lo": 47,
+              "hi": 68,
+              "state": "running"
+            },
+            {
+              "k": "pipeline",
+              "lo": 47,
+              "hi": 68,
+              "p": 5,
+              "state": "running"
+            },
+            {
+              "k": "simple",
+              "lo": 47,
+              "hi": 68,
+              "p": 6,
+              "state": "running",
+              "runs": 1,
+              "live": 1,
+              "at": 8491554,
+              "argv": [
+                "/run/current-system/sw/bin/nix",
+                "run",
+                "--builders",
+                "",
+                "--max-jobs",
+                "1",
+                "--cores",
+                "2",
+                "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+                "--",
+                "validate",
+                "--root",
+                "/home/brittonr/git/onix-core",
+                "--policy",
+                "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+              ],
+              "res": "external",
+              "pid": 315846
+            },
+            {
+              "k": "word",
+              "lo": 47,
+              "hi": 51,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 52,
+              "hi": 54,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 55,
+              "hi": 60,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 61,
+              "hi": 63,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 64,
+              "hi": 68,
+              "p": 7,
+              "state": "pending"
+            }
+          ],
+          "syntax": "AwAAAAAAABs1ZXhwb3J0TklYX0NPTkZJRz1taW4tZnJlZSA9IDAKbWF4LWZyZWUgPSAwZXhlYy1hbml4LS0cGQAABgAZAAYLAFkAERkCABgDAAYBBhgEByYCBgQFAAAAAgQCBAIALQECAwEALQECAgAALQECAQAAAAECGQAqBAAZAC4CABgILwQBBBgJNAIBBFkAMAMCABgKNwUBAhkAMwIAGAs9AgECWgAAAAIAWQAAAAYCAgBZAAAAAwECGAxABAECBQAAAAUUEg4KAgQHLxUBAgMGLxUBAgIFLxUBAkEAAAACAQIAAAAAAiQC",
+          "callout": true
+        }
+      ],
+      "history": [
+        {
+          "seq": 1,
+          "t_ns": 0,
+          "event_seq": 58,
+          "segment": 0,
+          "vpid": 1073741824,
+          "kind": "RunStart"
+        },
+        {
+          "seq": 3,
+          "t_ns": 353674,
+          "event_seq": 60,
+          "segment": 0,
+          "vpid": 1073741824,
+          "kind": "CmdStart"
+        },
+        {
+          "seq": 4,
+          "t_ns": 353674,
+          "event_seq": 61,
+          "segment": 0,
+          "u": 0,
+          "n": 5,
+          "command": {
+            "run": 10,
+            "vpid": 1073741824,
+            "seq": 77
+          },
+          "vpid": 1073741824,
+          "kind": "CmdStart"
+        },
+        {
+          "seq": 5,
+          "t_ns": 353674,
+          "event_seq": 62,
+          "segment": 0,
+          "u": 0,
+          "n": 5,
+          "command": {
+            "run": 10,
+            "vpid": 1073741824,
+            "seq": 77
+          },
+          "vpid": 1073741824,
+          "kind": "CmdExpanded",
+          "argv": [
+            "env",
+            "NIX_CONFIG=min-free = 0\nmax-free = 0",
+            "nix",
+            "run",
+            "--builders",
+            "",
+            "--max-jobs",
+            "1",
+            "--cores",
+            "2",
+            "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+            "--",
+            "validate",
+            "--root",
+            "/home/brittonr/git/onix-core",
+            "--policy",
+            "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+          ],
+          "assigns": [],
+          "resolved": "tool",
+          "redirs": []
+        },
+        {
+          "seq": 7,
+          "t_ns": 8170671,
+          "event_seq": 64,
+          "segment": 0,
+          "vpid": 1073741827,
+          "kind": "RunStart"
+        },
+        {
+          "seq": 9,
+          "t_ns": 8392347,
+          "event_seq": 66,
+          "segment": 0,
+          "u": 1,
+          "n": 2,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 78
+          },
+          "vpid": 1073741827,
+          "kind": "CmdStart"
+        },
+        {
+          "seq": 10,
+          "t_ns": 8392347,
+          "event_seq": 67,
+          "segment": 0,
+          "u": 1,
+          "n": 2,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 78
+          },
+          "vpid": 1073741827,
+          "kind": "CmdExpanded",
+          "argv": [
+            "export",
+            "NIX_CONFIG=min-free = 0\nmax-free = 0"
+          ],
+          "assigns": [],
+          "resolved": "intrinsic",
+          "redirs": []
+        },
+        {
+          "seq": 11,
+          "t_ns": 8473339,
+          "event_seq": 68,
+          "segment": 0,
+          "u": 1,
+          "n": 2,
+          "vpid": 1073741827,
+          "kind": "Assign",
+          "name": "NIX_CONFIG",
+          "value": "min-free = 0\nmax-free = 0",
+          "full_len": 25,
+          "scope": "subshell"
+        },
+        {
+          "seq": 12,
+          "t_ns": 8491554,
+          "event_seq": 69,
+          "segment": 0,
+          "u": 1,
+          "n": 2,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 78
+          },
+          "vpid": 1073741827,
+          "kind": "CmdEnd",
+          "status": 0,
+          "dur_ns": 99207,
+          "pipestatus": []
+        },
+        {
+          "seq": 13,
+          "t_ns": 8491554,
+          "event_seq": 70,
+          "segment": 0,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 79
+          },
+          "vpid": 1073741827,
+          "kind": "CmdStart"
+        },
+        {
+          "seq": 14,
+          "t_ns": 8491554,
+          "event_seq": 71,
+          "segment": 0,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 79
+          },
+          "vpid": 1073741827,
+          "kind": "CmdExpanded",
+          "argv": [
+            "exec",
+            "-a",
+            "nix",
+            "--",
+            "/run/current-system/sw/bin/nix",
+            "run",
+            "--builders",
+            "",
+            "--max-jobs",
+            "1",
+            "--cores",
+            "2",
+            "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+            "--",
+            "validate",
+            "--root",
+            "/home/brittonr/git/onix-core",
+            "--policy",
+            "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+          ],
+          "assigns": [],
+          "resolved": "intrinsic",
+          "redirs": []
+        },
+        {
+          "seq": 15,
+          "t_ns": 8534895,
+          "event_seq": 72,
+          "segment": 0,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 79
+          },
+          "vpid": 1073741827,
+          "kind": "CmdExpanded",
+          "argv": [
+            "/run/current-system/sw/bin/nix",
+            "run",
+            "--builders",
+            "",
+            "--max-jobs",
+            "1",
+            "--cores",
+            "2",
+            "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+            "--",
+            "validate",
+            "--root",
+            "/home/brittonr/git/onix-core",
+            "--policy",
+            "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+          ],
+          "assigns": [],
+          "resolved": "external",
+          "redirs": []
+        },
+        {
+          "seq": 16,
+          "t_ns": 9983535,
+          "event_seq": 73,
+          "segment": 0,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 79
+          },
+          "vpid": 1073741827,
+          "kind": "Spawn",
+          "pid": 315846,
+          "argv": [
+            "nix",
+            "run",
+            "--builders",
+            "",
+            "--max-jobs",
+            "1",
+            "--cores",
+            "2",
+            "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+            "--",
+            "validate",
+            "--root",
+            "/home/brittonr/git/onix-core",
+            "--policy",
+            "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+          ]
+        },
+        {
+          "seq": 33,
+          "t_ns": 29685273331,
+          "segment": 0,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 11,
+            "vpid": 1073741827,
+            "seq": 79
+          },
+          "vpid": 1073741827,
+          "kind": "Output",
+          "text": "these 15 derivations will be built:\n  /nix/store/0vxggb14669wvzapwi7mi7y0196ih5ar-english-rs-336ed69.drv\n  /nix/store/1jdapsa04l5xnl29kxrxz8v4wrmp6f9g-bounded-exec-0.1.0.drv\n  /nix/store/qpa8g9vzf033hyxmcmmam1cndczmbmkg-durable-file-publication-6d5510d.drv\n  /nix/store/2mnimcvv254l4l2j7213yl82v7fsasvr-durable-file-publication-0.1.0.drv\n  /nix/store/45kc2x6v2fkkk6yv3pbrk81jv901cby4-english-0.1.0.drv\n  /nix/store/5r19a61a08sr415lm201b7brd5z6wdf7-artifact-auth-ed25519-0.1.0.drv\n  /nix/store/a1r9qjznmkw6wycs57faxsz1gkvzya9k-artifact-auth-core-0.1.0.drv\n  /nix/store/a5hhgjmjafl8pkg0ygyi64bn0jrra0fq-cap-root-b1911e4.drv\n  /nix/store/ba4ha12gyshg0z6d58andl0i3cxw1q46-kiln-core-0.1.0.drv\n  /nix/store/c0b95s8qcklgi3ga2zmkg7b65qllbzl3-englishc-0.1.0.drv\n  /nix/store/nf49jlzmgawvvchhhimblj1by56lsklw-cap-root-core-0.1.0.drv\n  /nix/store/yax36nkry7758sicwr9v2bj2b4hi560a-mantle-build-contract-0.1.0.drv\n  /nix/store/z8s8axnyrrcyjiylqmpkfial4b5cwfia-bounded-exec-core-0.1.0.drv\n  /nix/store/ki9n1h9ffl6pdlznyg0k8nc8hd9hv3ck-cargo-vendor-dir.drv\n  /nix/store/bhrrv0z8dlr695qx399zj7vl7gbjckhm-cairn-0.2.1.drv\nbuilding '/nix/store/a1r9qjznmkw6wycs57faxsz1gkvzya9k-artifact-auth-core-0.1.0.drv'...\nbuilding '/nix/store/8lswq0zg68pyg565qywcyr1al3qvnmx3-cap-root-b1911e4.drv'...\nbuilding '/nix/store/0f073fin5bbwmm52g9nvqg13y0nqfy23-durable-file-publication-6d5510d.drv'...\nbuilding '/nix/store/raxfzsfvanlymynz4fxr0g4wpcxb9fy6-english-rs-336ed69.drv'...\nbuilding '/nix/store/yax36nkry7758sicwr9v2bj2b4hi560a-mantle-build-contract-0.1.0.drv'...\nbuilding '/nix/store/ba4ha12gyshg0z6d58andl0i3cxw1q46-kiln-core-0.1.0.drv'...\nbuilding '/nix/store/z8s8axnyrrcyjiylqmpkfial4b5cwfia-bounded-exec-core-0.1.0.drv'...\nbuilding '/nix/store/2mnimcvv254l4l2j7213yl82v7fsasvr-durable-file-publication-0.1.0.drv'...\nbuilding '/nix/store/c0b95s8qcklgi3ga2zmkg7b65qllbzl3-englishc-0.1.0.drv'...\nbuilding '/nix/store/1jdapsa04l5xnl29kxrxz8v4wrmp6f9g-bounded-exec-0.1.0.drv'...\nbuilding '/nix/store/45kc2x6v2fkkk6yv3pbrk81jv901cby4-english-0.1.0.drv'...\nbuilding '/nix/store/nf49jlzmgawvvchhhimblj1by56lsklw-cap-root-core-0.1.0.drv'...\nbuilding '/nix/store/5r19a61a08sr415lm201b7brd5z6wdf7-artifact-auth-ed25519-0.1.0.drv'...\nbuilding '/nix/store/ki9n1h9ffl6pdlznyg0k8nc8hd9hv3ck-cargo-vendor-dir.drv'...\nbuilding '/nix/store/bhrrv0z8dlr695qx399zj7vl7gbjckhm-cairn-0.2.1.drv'...\n",
+          "fd": 1
+        }
+      ]
+    },
+    "timeoutDisabled": true,
+    "requestedTimeoutSeconds": 0,
+    "cwd": "/home/brittonr/git/onix-core"
+  }
+}

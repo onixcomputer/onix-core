@@ -1,0 +1,25 @@
+{
+  "aspen1": {
+    "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@192.168.1.239 'uname -r; readlink -f /run/booted-system /run/current-system/kernel /run/current-system/initrd'",
+    "stdout": "7.3.0\n/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508\n/nix/store/sby4x25d1wl7nn915c62jps8nr65sncj-linux-7.3/bzImage\n/nix/store/51x09pah8x76j9mk2l4x1xzy5rrbh4fb-initrd-linux-7.3/initrd\n",
+    "stderr": ""
+  },
+  "britton-desktop": {
+    "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes root@localhost 'uname -r; readlink -f /run/booted-system /run/current-system/kernel /run/current-system/initrd'",
+    "stdout": "6.18.60\n/nix/store/1fii1p39lswx30js823f06vgizmyg4bn-nixos-system-britton-desktop-26.11.20261106.4fe25e1\n/nix/store/w2yhnn75vqrsy70y2dh77iz1ir0a1b3w-linux-6.18.60/bzImage\n/nix/store/vjjqyn0vr5k6ap5jnndh58s3a2fcf3gf-initrd-linux-6.18.60/initrd\n",
+    "stderr": "",
+    "candidate_kernel_initrd": [
+      "/nix/store/w2yhnn75vqrsy70y2dh77iz1ir0a1b3w-linux-6.18.60/bzImage",
+      "/nix/store/qqzl1rna5m3mv2jv5s8hwgbh9q9nyaqh-initrd-linux-6.18.60/initrd"
+    ]
+  },
+  "aspen3": {
+    "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o HostKeyAlias=aspen3.clan -o StrictHostKeyChecking=yes root@100.108.13.4 'uname -r; readlink -f /run/booted-system /run/current-system/kernel /run/current-system/initrd'",
+    "stdout": "6.18.60\n/nix/store/n814ass4qgcx23jcfj1a2mvfa8hyj19x-nixos-system-aspen3-26.11.20261104.6dadaf4\n/nix/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60/bzImage\n/nix/store/8b0clbgx23r7cjrh4285jvwh36kfvwjz-initrd-linux-6.18.60/initrd\n",
+    "stderr": "",
+    "candidate_kernel_initrd": [
+      "/nix/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60/bzImage",
+      "/nix/store/8b0clbgx23r7cjrh4285jvwh36kfvwjz-initrd-linux-6.18.60/initrd"
+    ]
+  }
+}

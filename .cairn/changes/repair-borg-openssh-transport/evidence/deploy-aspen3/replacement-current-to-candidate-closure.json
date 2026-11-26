@@ -1,0 +1,196 @@
+{
+  "current_path_count": 4857,
+  "candidate_path_count": 4857,
+  "current_nar_bytes": 60307500008,
+  "candidate_nar_bytes": 60284933568,
+  "added_paths": [
+    "/nix/store/04r29ab38gshrv3h5i943g6n75pzzyi3-unit-borgbackup-job-aspen1.service",
+    "/nix/store/0ia6cpjlnzcs7sga0n3qqnimnkcrcx3l-borg-job-aspen1-wrapper",
+    "/nix/store/0j38na470d6pl86bbphg58x139qsxks4-unit-zfs-snapshot-frequent.service",
+    "/nix/store/1w5dn03nxr83319c8i2dgbfiw77xdnhg-unit-script-mandb-start",
+    "/nix/store/245pbjk6xl1ay56v21dhhxhx6s7r37v9-unit-zfs-snapshot-hourly.service",
+    "/nix/store/4hzfn1vv9mv82dkcxrx970pgsnnnvflc-tailscale-ssh-sync.py",
+    "/nix/store/5a0vb8czpp29wkf81rbd9iw24gwhhssi-unit-dbus-broker.service",
+    "/nix/store/5diji2a07mkf5x7k3avylzn7jk9jhxvl-home-manager-files",
+    "/nix/store/62r864h11kp99b4lljgks2hqklpb3605-unit-home-manager-brittonr.service",
+    "/nix/store/6xlsj3fv6f5y36fpl24mw20a8a9zcjaa-borgbackup-list",
+    "/nix/store/74rfm0yz0z83yx991mfybcdaacgirjd8-X-Restart-Triggers-polkit",
+    "/nix/store/8r9hzkph21d77jf541v2ljp5sl15qhw9-brittonr-fish-completions",
+    "/nix/store/a3m1wfal7bxjalq6skcm7ad6l5zm2ann-tailscale-ssh-sync.service",
+    "/nix/store/c5x862i8svmrsc428278df1pa9xbrszv-user-environment",
+    "/nix/store/dhkc8273iqpgman08qcnvv9xdk0pfmdn-X-Restart-Triggers-dbus-broker",
+    "/nix/store/fy95ln01z0zwcsh6qqi4c6snaknav12r-man-cache",
+    "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "/nix/store/h8ayrgscawxb1hnbag56w50s465pcrr6-user-units",
+    "/nix/store/iir60lfkkqpyq72pw75aqmfbdx0f0961-hm-putter.json",
+    "/nix/store/ijyfp5avkviz495fnmqrycm0pw06x06x-etc",
+    "/nix/store/jbbw5ybkyvjk4wqdzbs1f76wdpylp82a-unit-polkit.service",
+    "/nix/store/jhapy29xy043ffy8wgx6gqf9dycwi9nb-excludefile",
+    "/nix/store/jw3qwxxfm0lgdai0yqyrry4ah2bg90p7-hm_hmfontconfigfonts.xml",
+    "/nix/store/k62wawha7na3r9qvsw6fi0c3v462n8cm-unit-dbus-broker.service",
+    "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation",
+    "/nix/store/l2mgybzn0a8g2y7jpikwh82blimi72m5-home-manager-path",
+    "/nix/store/ml2knbbjr5qq9yhmxmxnd5xlvfymxbgy-unit-script-borgbackup-job-aspen1-start",
+    "/nix/store/mzhglg5j1pl3ysikykb280dlc731w9l1-borgbackup-job-aspen1-script",
+    "/nix/store/n3lmmh94302wgpys7pb939bzi6bdvga1-unit-mandb.service",
+    "/nix/store/npbbc8zzxb1n7gxi1s3mz6hdxx9p8600-system_fish-completions",
+    "/nix/store/pa7bh0yz046wmqdqw2lxr4zlb2hz0sa4-man-paths",
+    "/nix/store/q0jaj50rlngnibi3cnxigwpj4bs86m48-hm_.manpath",
+    "/nix/store/qizi1vv3xr0gf6922j1vwv619qf24k2b-unit-zfs-snapshot-frequent.timer-disabled",
+    "/nix/store/xiadqc1xii6089zyxbrc65nvgz9zikfm-dbus-1",
+    "/nix/store/y7bp2r8sqj35rczxjajxa0xjgkhx9nba-system-path",
+    "/nix/store/yi6vwrd9ahrjrhcc9i8z7s03wxiq42l0-tailscale-ssh-sync",
+    "/nix/store/z26l8vn01s17smd1v8ilprww54wycmbf-tailscale-ssh-sync-fish-completions",
+    "/nix/store/zf6pcg2g73zfv3lbaqib8q7hgb2zqv2v-system-units"
+  ],
+  "removed_paths": [
+    "/nix/store/1ja41cn6vy294zgrvpbb986v4ayabrjg-man-paths",
+    "/nix/store/1swz01zxkh1gl1hfysjjmckvlwrg2mbw-hm-putter.json",
+    "/nix/store/23crc28idv3f67d7cdbvq2zj86920jng-X-Restart-Triggers-dbus-broker",
+    "/nix/store/59qp3kja33afxpk9nrb82qzyyp3s3mr6-system-path",
+    "/nix/store/6n08nlbsg5vm8ggax6qp2jb3fsx6h4wy-excludefile",
+    "/nix/store/81js92sw2nmbzdzwcgpjjbq76dbwy8l7-unit-script-mandb-start",
+    "/nix/store/8418wgyyfl3gndpsmdd3wx9rqzdjqray-brittonr-fish-completions",
+    "/nix/store/8rily2cxypbdhclhc8kjhz9j044amj5v-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "/nix/store/9vl6ln6cclp81qd3z4cz98y7dxh9rf2b-unit-script-borgbackup-job-aspen1-start",
+    "/nix/store/9zv5qygjg0mlh4sd1z54zi6g1bxvr10k-tailscale-ssh-sync-fish-completions",
+    "/nix/store/a2lx4pfvhmbipgyd2ypyrrh4m1p0whf9-system-units",
+    "/nix/store/b0f84yafpkzyj3ndwzzkw5l1h68d8cw8-unit-zfs-snapshot-hourly.service",
+    "/nix/store/bb4m8mwkmhyxg9fcawgc2v7k0razniih-tailscale-ssh-sync.service",
+    "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation",
+    "/nix/store/cgfmjamci932ynjal78c22m7dfg6ifnz-hm_.manpath",
+    "/nix/store/f8fc57aamsr0i9f08vc3wri0g26613y1-etc",
+    "/nix/store/fgrvnz5y88zgngiviw4v5fnhnkfhydma-man-cache",
+    "/nix/store/fmnqxmyf0m51d5pfn0yw1mqlz4bpnpvw-unit-polkit.service",
+    "/nix/store/gg2mbr5a7lhzbcm924pp90ydk8qmhx66-dbus-1",
+    "/nix/store/k8nky382m11v83azndza285kssa38vww-tailscale-ssh-sync",
+    "/nix/store/kwp20f316zkd3vyj2vlpni5n5dcxflm6-unit-dbus-broker.service",
+    "/nix/store/lgr708xr697j3s5ifiq42k9v8wyqb5hz-unit-dbus-broker.service",
+    "/nix/store/mawn0k8rs6800q08zxy6z7ib274iy6nr-home-manager-files",
+    "/nix/store/mh06g1q5pym7jr3myw3cvfv67lhpivq8-unit-home-manager-brittonr.service",
+    "/nix/store/mp68xpmk6b2kzy2mrdb44v9lnw3zi39w-X-Restart-Triggers-polkit",
+    "/nix/store/n56y6zv6igk4v0mvz6i87gqcll5dvq6c-home-manager-path",
+    "/nix/store/nsw735ba403r24k761ydfzsma95vlm35-unit-borgbackup-job-aspen1.service",
+    "/nix/store/pz9f2b5nnc2cp5i85r98cq69bw61li9r-unit-mandb.service",
+    "/nix/store/qk10ys3zzhsnnq20rwa2ayl68ckicbip-system_fish-completions",
+    "/nix/store/qvz7s7pbsc9i7qgb59fan0wzsnqbn1f2-unit-zfs-snapshot-frequent.service",
+    "/nix/store/qxi1slkm7chw4y1di53yn6j5nxqh2ydf-unit-zfs-snapshot-frequent.timer",
+    "/nix/store/r3860yva7izzp2in96vfy0n8bdfqggbp-tailscale-ssh-sync.py",
+    "/nix/store/s17pipnklwmqsw46hp40fbmpp8v8zs58-borgbackup-job-aspen1-script",
+    "/nix/store/vrzmmxl4j5z50hjdnnpaxazp3wgwhbad-user-units",
+    "/nix/store/yzv41czgnpayswq639rrd9df3bzj7xkj-hm_hmfontconfigfonts.xml",
+    "/nix/store/z9k2vx5w5f9a7m94r8a7wn43adafa9ln-user-environment",
+    "/nix/store/z9s2406adm02zjqq1c9f2iyxsr38wgw1-borgbackup-list",
+    "/nix/store/zyfczk7z45gglhcyc03dr4ziwcyy5x2i-borg-job-aspen1-wrapper"
+  ],
+  "added_nar_bytes": 27118232,
+  "removed_nar_bytes": 27118072,
+  "common_registered_metadata_drift": [
+    {
+      "path": "/nix/store/axyhszdxdhxh6wywhzfjq7fbcs19qpxk-llamacpp-rocm-rpc-9859",
+      "current": {
+        "narHash": "sha256-EWTgBoFJMaaISRw3r7GEUCNjMgKW3hVPQOFXY0D0AxQ=",
+        "narSize": 64897480
+      },
+      "candidate": {
+        "narHash": "sha256-quO3untLNm36kHJv4NrxTbrRHvEMDD6rxrdhohxkIB4=",
+        "narSize": 64897480
+      }
+    },
+    {
+      "path": "/nix/store/b883nfgmb9v4xm9icm34a5n32w22bcqz-devenv-2.4.0",
+      "current": {
+        "narHash": "sha256-5IkaM3s1K0otmYFRBOlcvJYx3jT8T2GV/8i26Vy9BQ0=",
+        "narSize": 228786072
+      },
+      "candidate": {
+        "narHash": "sha256-Q+wLEgBeujvsaKzTV+U+WtDvQiZiW4P5hlUdKcQL6wI=",
+        "narSize": 228786104
+      }
+    },
+    {
+      "path": "/nix/store/i3z68zyqdb5nwxh7lp2bzzd523ks37l4-steam-run-1.0.0.87-fhsenv-rootfs",
+      "current": {
+        "narHash": "sha256-63IG0P+xUs6kPjdKQJRi05bIBdLjBO/CFTTyJkaY89I=",
+        "narSize": 11371656
+      },
+      "candidate": {
+        "narHash": "sha256-3PM5O7BtMrqOudIS3Mp/moNhDayXKr1tlhIkeiXFPOY=",
+        "narSize": 11353304
+      }
+    },
+    {
+      "path": "/nix/store/id84p586ijgpgmbr77i4dyp9hllgrxyv-steam-1.0.0.87-fhsenv-rootfs",
+      "current": {
+        "narHash": "sha256-i5UBO8EVG8wvzsMTpjv9W49iD5qzmV4owggCO5x1VbU=",
+        "narSize": 11365072
+      },
+      "candidate": {
+        "narHash": "sha256-tnlgqYpwPMKCC4fRgj9wNQ6+2RS615mw8DM4k5M0Nx4=",
+        "narSize": 11346080
+      }
+    },
+    {
+      "path": "/nix/store/p06c0szf400qvv976y40kbyxjw483jkp-qwen-code-0.27.2",
+      "current": {
+        "narHash": "sha256-soGpoKR6B27h/vgTO4ixmZEOD6AjYy8hy4UFFeZ+fxo=",
+        "narSize": 781012776
+      },
+      "candidate": {
+        "narHash": "sha256-i0HeCXc3joibaBp2Um+dTdH2/4Rvg4j/DMyjZFg5uPc=",
+        "narSize": 781012776
+      }
+    },
+    {
+      "path": "/nix/store/q7iq7q6i1l2s1cd723qx5w8hw2v5dh9d-kli",
+      "current": {
+        "narHash": "sha256-sUwYNNkaXYcLvhYj9yBd8Se6fzBX63WjgkIVVsFqBb8=",
+        "narSize": 155437432
+      },
+      "candidate": {
+        "narHash": "sha256-nsHo0deWKjHGRdIhbwm3LOsyjFg6Pa7yZfaViftv0IU=",
+        "narSize": 132908240
+      }
+    },
+    {
+      "path": "/nix/store/szvfkis2zi44mgdc0v2cg224wmxhgk2s-cargo-git-https-github.com-trailofbits-dylint-0e0a71eefe6f01563d11acc6e1d7af1d505934a9",
+      "current": {
+        "narHash": "sha256-fIJtb7nqHRXzLbr1bjzFL5oil1jaWya1EBcFaInobLg=",
+        "narSize": 1334816
+      },
+      "candidate": {
+        "narHash": "sha256-8//NfT9EnapL0SrIM0B+CB6TjjWFsBMtWSaIE4H6fWg=",
+        "narSize": 1334720
+      }
+    },
+    {
+      "path": "/nix/store/y66d3nans8f004slmwa1vsv1qzy0kxjs-herdr-app-0.1.14",
+      "current": {
+        "narHash": "sha256-1tSuWepl+GtP2gXKL/XBmJDnfWKS3nRokrGOm/jd9gI=",
+        "narSize": 97669960
+      },
+      "candidate": {
+        "narHash": "sha256-F2Qn01rmZ1rRE0XKndz+udlL8zdWpWYlP8dkSOOX6qY=",
+        "narSize": 97669960
+      }
+    }
+  ],
+  "current_query_argv": [
+    "ssh",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-o",
+    "HostKeyAlias=aspen3.clan",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "root@100.108.13.4",
+    "nix path-info --json --json-format 1 --recursive /run/current-system"
+  ],
+  "current_query_exit_code": 0,
+  "candidate_metadata_file": ".cairn/changes/repair-borg-openssh-transport/evidence/deploy-aspen3/replacement-closure-new-metadata.json",
+  "candidate": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+  "source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "scope": "exact registered metadata and path sets; not byte-integrity, transfer size or activation proof"
+}

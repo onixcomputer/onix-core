@@ -1,0 +1,185 @@
+{
+  "scope": "module-generated text hashes and deployed primary text hashes; candidate fragments may be drop-ins, so these raw hashes are not like-for-like behavioral comparisons",
+  "limitation": "Use the realized full unit tree, including vendor primaries and generated drop-ins, for operational review. Do not infer directive removal or service actions from these raw hash differences.",
+  "source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "hash_query_exit_code": 1,
+  "stderr": "sha256sum: /run/current-system/etc/systemd/system/tailscaled-set.service: No such file or directory\n",
+  "services": {
+    "NetworkManager": {
+      "current_unit_text_sha256": "c710e4b1b3148f67b0858d29deb3afd57afe918c29387cac3f70291db9a13390",
+      "candidate_evaluated_text_sha256": "27d7ccad554e91b15630f2b714d263f2cf4f79ffa269f29185d94b26cd301d6e",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "borgbackup-job-britton-desktop": {
+      "current_unit_text_sha256": "dfc0a5c9346570b6e918ed6cb12a53678050cbbef6e129ec38773785375a9c13",
+      "candidate_evaluated_text_sha256": "3d70572eee8084b31fea2a9724eee38cd4650c4e086cb163fc4cb3beddba1809",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": false,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": []
+    },
+    "harmonia": {
+      "current_unit_text_sha256": "0a265f253dc2c42826242c3e2f915520db52cf9a752593802aff7c82b8e76471",
+      "candidate_evaluated_text_sha256": "59b5ff44ec4378e11bd1f39c71938760680e0e3c89070bda7cb0a8ab0ce5bbbe",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": []
+    },
+    "home-manager-brittonr": {
+      "current_unit_text_sha256": "dae706437b2f14d1edd0ce31139cb3a25e34e553a6d031008a5724fa62bacb30",
+      "candidate_evaluated_text_sha256": "356a8bc450f73bc2360325c6dbed566700aacc879057d598d0ace9220cefd9a8",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": false,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": false,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "laya-laya-aspen1": {
+      "current_unit_text_sha256": "d5db28c508c3cbb16ac16d869ce621dd56193608dbc032e0f97e18f37494ea83",
+      "candidate_evaluated_text_sha256": "433a8a5b55024e4b42bf7ba21a6ae0136573047532819a4b327ba9b3a0d5cdd7",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": false,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "mesh-llm-mesh-llm-private-inference": {
+      "current_unit_text_sha256": "51a732e2360e2928f659d079dfd23ed1a6394b292a85a0376fa18f5e70d1a025",
+      "candidate_evaluated_text_sha256": "5d1c8ec350c4b7a1cc17a25210f34c2f06cb040e03d3cfc78814b3d62769c2d9",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": false,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "niks3": {
+      "current_unit_text_sha256": "d036d5e206b8ba202f5daae391cefb9d3c7ac65f0232cbb19add97d03360e459",
+      "candidate_evaluated_text_sha256": "d3b189e996f581482cff69cfb8981fb5650f0f6667b132b58bbf6f33c13bccae",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": false,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "radicle-httpd": {
+      "current_unit_text_sha256": "ac24b134866cd06119f012fa9eca52cb6e4d2fb8b19cdd714bbd42f3b555a47e",
+      "candidate_evaluated_text_sha256": "8d56e3531db49d37d8698207d41e2f371e38143b5e534104313d5c1500e558fa",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "radicle-node": {
+      "current_unit_text_sha256": "d5b7eb513c8c2e4623a170440d0b0f85c825cc54c1f65b3c84b075c2b1fbda70",
+      "candidate_evaluated_text_sha256": "74e62e81a60a4cfef8e7cb60e40c35543ced4f93a62dd4a0e9758e3dd10258ad",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "rustfs": {
+      "current_unit_text_sha256": "d3bca4790c7c483d79912266aa3ba5d03fb0b473538547ffefb105f3d966fa29",
+      "candidate_evaluated_text_sha256": "8da2f864ba9dd885ea86f037419f7205be9491cd54476df3cc354705ea221264",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "rustfs-niks3-cache": {
+      "current_unit_text_sha256": "9e78be43271b87a870355908c553591db895c0a20e5b806f8687b8229966ab48",
+      "candidate_evaluated_text_sha256": "7d3cb5b506bb4b0e765088f813ba262eaab1620549be83545a3ed6ab8ba2b909",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": false,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "sshd": {
+      "current_unit_text_sha256": "53588b763b333740a96657ab19c7342670203c4f364bfe5e5e6d7676e2fdbf2a",
+      "candidate_evaluated_text_sha256": "00282f27e8e143f2b33e22f1508ade93f784ee523948e0c58af9a6ee197220e1",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": false,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": false,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "systemd-networkd": {
+      "current_unit_text_sha256": "468b2cc0160e895f89c257295c5ee715dc0d6d18c9906ea6fbec568c12076db1",
+      "candidate_evaluated_text_sha256": "5f92171e9b9ca896d6b471fd48108646809be2d1d221b839e659c5f24177f3ef",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": false,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "tailscaled": {
+      "current_unit_text_sha256": "5d557f372bfebbd342e082d8880297b590a7154a6aa41a4272537f280b4eaf22",
+      "candidate_evaluated_text_sha256": "c2abf4667ac9ade50f432a68205fc61428e3934d3f67e61dd4ee639dca461c82",
+      "comparison": "different_text",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": false,
+      "candidate_wantedBy": [
+        "multi-user.target"
+      ]
+    },
+    "tailscaled-set": {
+      "current_unit_text_sha256": null,
+      "candidate_evaluated_text_sha256": "a4563432af4ac072dad6048e37557de2ba68d277f119e9e6694ea4ea5323b38e",
+      "comparison": "not_present_in_current_generation",
+      "candidate_unit_output_present_locally": true,
+      "candidate_restartIfChanged": true,
+      "candidate_reloadIfChanged": false,
+      "candidate_stopIfChanged": true,
+      "candidate_wantedBy": [
+        "tailscaled.service"
+      ]
+    }
+  }
+}

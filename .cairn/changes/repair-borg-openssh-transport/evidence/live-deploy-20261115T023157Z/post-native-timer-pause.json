@@ -1,0 +1,43 @@
+{
+  "scope": "Native activation can start newly declared timers. Re-pause the configured Borg timers until post-rollout health verification; declarations remain enabled. No masks, disable operations or archive commands.",
+  "results": {
+    "aspen1": {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "HostKeyAlias=aspen1.clan",
+        "root@aspen1.local",
+        "systemctl stop borgbackup-job-britton-desktop.timer\nsystemctl show borgbackup-job-britton-desktop.timer -p Id -p ActiveState -p UnitFileState -p NextElapseUSecRealtime"
+      ],
+      "exit_code": 0,
+      "stdout": "Id=borgbackup-job-britton-desktop.timer\nActiveState=inactive\nUnitFileState=enabled\nNextElapseUSecRealtime=\n",
+      "stderr": ""
+    },
+    "britton-desktop": {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "root@localhost",
+        "systemctl stop borgbackup-job-aspen1.timer\nsystemctl show borgbackup-job-aspen1.timer -p Id -p ActiveState -p UnitFileState -p NextElapseUSecRealtime"
+      ],
+      "exit_code": 0,
+      "stdout": "Id=borgbackup-job-aspen1.timer\nActiveState=inactive\nUnitFileState=enabled\nNextElapseUSecRealtime=\n",
+      "stderr": ""
+    }
+  }
+}

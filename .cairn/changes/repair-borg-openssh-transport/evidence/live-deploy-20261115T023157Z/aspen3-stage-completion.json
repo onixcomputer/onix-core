@@ -1,0 +1,32 @@
+{
+  "candidate": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+  "stage_job": "bg_8",
+  "paths_copied": 38,
+  "signature_checks_unchanged": true,
+  "retained_root": "/nix/var/nix/gcroots/onix-live-20261115T023157Z-aspen3",
+  "scoped_wrapper_removed_after_copy": true,
+  "completion": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen3.clan",
+      "root@100.108.13.4",
+      "set -eu\nrm -- /run/onix-clan-deploy-20261115T023157Z/nix-daemon-no-gc\nrmdir -- /run/onix-clan-deploy-20261115T023157Z\nreadlink -e /nix/var/nix/gcroots/onix-live-20261115T023157Z-aspen3"
+    ],
+    "exit_code": 0,
+    "stdout": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1\n",
+    "stderr": ""
+  },
+  "activation_performed_yet": false,
+  "persistent_daemon_configuration_changed": false
+}

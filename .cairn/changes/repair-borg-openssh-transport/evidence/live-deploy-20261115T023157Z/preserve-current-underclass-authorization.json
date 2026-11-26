@@ -1,0 +1,46 @@
+{
+  "user_selection": "preserve_current_underclass",
+  "base_source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "preserved_underclass_source": "/nix/store/xzsh03w7fhv7b810by7mgy7bl9hah083-source",
+  "preserved_underclass_nar_hash": "sha256-ixlVX9j+ZfBN2oo1qz02gBPsu2ALNCgAykso+i5WlU4=",
+  "required_service_package": "/nix/store/5kas2dkyfy99ckc11gq0r7qaq66dx233-underclass-0.1.0",
+  "private_work_source": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/source",
+  "source_copy_commands": [
+    {
+      "argv": [
+        "install",
+        "-d",
+        "-m",
+        "700",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "cp",
+        "-a",
+        "--no-preserve=ownership",
+        "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/source"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "chmod",
+        "-R",
+        "u+w",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/source"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "scope": "Refresh only the locked Underclass source; retain repaired onixpkgs and all reviewed backup/hold/owner policy. No publication, reboot, host-key rotation, manual backup/prune, or SSD access."
+}

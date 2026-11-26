@@ -1,0 +1,57 @@
+{
+  "requested_hosts": [
+    "aspen1",
+    "britton-desktop",
+    "aspen3"
+  ],
+  "rollout_selection": "full_plan",
+  "activation_authorized": false,
+  "backup_start_authorized": false,
+  "pruning_authorized": false,
+  "retention_preference": "normal 7 daily / 4 weekly plus last day; planning preference only",
+  "state_directory": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z",
+  "frozen_source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "source_gc_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/source",
+  "evidence_directory": ".cairn/changes/repair-borg-openssh-transport/evidence",
+  "canonical_policy": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+  "known_cache": "http://100.100.103.95:5000/nix-cache-info responds StoreDir=/nix/store, Priority=30",
+  "hosts": {
+    "aspen1": {
+      "ssh_host": "root@192.168.1.239",
+      "host_key_alias": "aspen1.clan",
+      "known_current_system": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+      "managed_raw_host_key": "SHA256:+BXnBhYcR/TI1j7r8Lx0bXZoM8Z/othxZLgdde3jXrU",
+      "live_openssh_host_key": "SHA256:Jvs65ZIPzBsw6yf5GaUtz8FVLWURkO1tqDZXcBq+TQQ",
+      "trusted_ca": "SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k",
+      "runssh": true
+    },
+    "britton-desktop": {
+      "ssh_host": "root@localhost",
+      "host_key_alias": null,
+      "runssh": false
+    },
+    "aspen3": {
+      "ssh_host": "root@100.108.13.4",
+      "host_key_alias": "aspen3.clan",
+      "runssh": false,
+      "ssd_hold": "Do not access, mount, replay, repair or start storage services for /mnt/usb4-nvme; UUID a47086f0-54df-4a9e-afec-94d06ad7e41b"
+    }
+  },
+  "constraints": [
+    "No code/config edits: build the frozen source exactly",
+    "No activation/switch/test/boot, vars upload, service start/stop/restart, tailscale preference/trust changes, backup runs or pruning",
+    "Only candidate build, retained GC roots, closure staging and confirmed-safe native dry-activation/read-only inspection are authorized",
+    "No plaintext secret values in outputs; inspect public fingerprints and metadata only",
+    "Do not repeat prescribed nix run Cairn commands that already timed out; installed Cairn plus canonical policy is available",
+    "No tests/lint/formatters; the requested final candidate closure build is the sole build deliverable, run once after prerequisite inspection"
+  ],
+  "capacity_finish_authorization": {
+    "user_message": "do it",
+    "scope": "Resolve build capacity and finish the exact frozen Aspen1 candidate before any rollout approval",
+    "builder": "root@aspen1.local",
+    "builder_available_bytes_observed": 137228795904,
+    "strategy": "Copy the retained derivation graph to Aspen1 and build/root the exact output there; do not copy the resulting closure back into the full workstation pool",
+    "per_invocation_limits": "One build job, two cores, private disk-backed /var/lib/onix-deployment-plans/20261113T232207Z/build workspace; automatic GC disabled for copy/build only",
+    "not_authorized": ["activation/switch/test/boot/reboot", "vars upload or secret installation", "service or SSH-preference/trust changes", "backup runs or pruning", "unrelated deletion or GC", "held SSD access/mount/repair"]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "package_source": "/nix/store/w8izrrjgk8q9178lq1hnmijqfp9aph1j-source",
+  "graph_copy_command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' 'NIX_SSHOPTS=-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes' nix copy --derivation --to 'ssh-ng://root@aspen1.local?remote-program=env%20%27NIX_CONFIG%3Dmin-free%20%3D%200%27%20%2Frun%2Fcurrent-system%2Fsw%2Fbin%2Fnix-daemon' /nix/store/6i2ci8vh9xr6k0s16qgakv0nasimmmbc-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+  "graph_copy_exit_code": 0,
+  "build_command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'env '\"'\"'NIX_CONFIG=min-free = 0\nmax-free = 0'\"'\"' nix build --out-link /var/lib/onix-deployment-plans/20261113T232207Z/replacement-aspen1 '\"'\"'/nix/store/6i2ci8vh9xr6k0s16qgakv0nasimmmbc-nixos-system-aspen1-26.11.20261106.4fe25e1.drv^out'\"'\"' --builders '\"'\"''\"'\"' --max-jobs 1 --cores 2 --option build-dir /var/lib/onix-deployment-plans/20261113T232207Z/build --option substituters '\"'\"'https://cache.nixos.org https://nix-community.cachix.org https://devenv.cachix.org'\"'\"' --option extra-substituters '\"'\"''\"'\"' --option fallback true --print-build-logs'",
+  "derivation": "/nix/store/6i2ci8vh9xr6k0s16qgakv0nasimmmbc-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+  "expected_output": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "local_derivation_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-cohort-derivation",
+  "remote_candidate_root": "/var/lib/onix-deployment-plans/20261113T232207Z/replacement-aspen1",
+  "package_build_job": "bg_82",
+  "package_build_log": "artifact://238",
+  "same_exact_repaired_package_in_consumer_graph": true,
+  "activation_command_present": false,
+  "old_failed_source_and_derivation_retained": true
+}

@@ -1,0 +1,596 @@
+{
+  "change": "optimize-backup-scope-and-aspen3-snapshots",
+  "recorded_at_utc": "2026-11-13T20:38:26.307390+00:00",
+  "status": "complete_repository_only",
+  "authorization": {
+    "selection": "lean_snapshots",
+    "repo_only": true,
+    "deploy_authorized": false,
+    "backup_deletion_authorized": false
+  },
+  "observations": {
+    "aspen3_home_usedbysnapshots_bytes": 306520600576,
+    "desktop_cargo_target_used_bytes": 1362368548864,
+    "desktop_zfs_snapshot_count": 0,
+    "desktop_rustfs_backup_history_allocated_bytes": 1096981504,
+    "desktop_rustfs_latest_allocated_bytes": 91407360,
+    "desktop_borg_last_observed_exit_status": 2,
+    "desktop_borg_error": "/var/empty/lock.exclusive and /var/empty/README operation not permitted",
+    "aspen1_reachability": "SSH timed out through aspen1.local and 100.100.103.95; Tailscale reported offline",
+    "aspen3_home_du": "partial measurement only; recursive metadata scan timed out at 120 seconds, no full home-directory total claimed",
+    "uploaded_database_history": "No expiry/pruning found in inspected niks3 upload implementation; unchanged"
+  },
+  "checks": {
+    "real_nixos_configuration_eval": {
+      "status": "passed",
+      "configuration": {
+        "aspen3": {
+          "frequentUnitEnabled": false,
+          "hourlyCommand": "/nix/store/3x4hx5qpgp5czxqvvymk1nj49012vjd9-zfstools-0.3.6/bin/zfs-auto-snapshot -k -p hourly 8",
+          "policy": {
+            "daily": 7,
+            "enable": true,
+            "frequent": 0,
+            "hourly": 8,
+            "monthly": 1,
+            "weekly": 4
+          },
+          "timers": [
+            "zfs-snapshot-daily",
+            "zfs-snapshot-hourly",
+            "zfs-snapshot-monthly",
+            "zfs-snapshot-weekly"
+          ]
+        },
+        "borg": {
+          "aspen2": {
+            "exclude": [
+              "*.pyc",
+              "*.o",
+              "*/node_modules/*",
+              "/home/*/.direnv",
+              "/home/*/.cache",
+              "/home/*/.cargo",
+              "/home/*/.cargo-target",
+              "/home/*/.cargo-target-*",
+              "/home/*/.npm",
+              "/home/*/.m2",
+              "/home/*/.gradle",
+              "/home/*/.clangd",
+              "/home/*/go/",
+              "/home/*/.local/share/Steam",
+              "/home/*/.config/chromium",
+              "/home/*/.mozilla/firefox/*/storage",
+              "/var/lib/docker/",
+              "/var/lib/containerd",
+              "/var/log/journal",
+              "/var/lib/systemd",
+              "/var/cache",
+              "/var/tmp",
+              "/var/log",
+              "/var/lib/postgresql"
+            ],
+            "extraCreateArgs": "--exclude-caches",
+            "paths": [
+              "/etc/NetworkManager",
+              "/home",
+              "/var",
+              "/root"
+            ],
+            "retention": {
+              "daily": 7,
+              "monthly": 0,
+              "weekly": 4,
+              "within": "1d"
+            },
+            "startAt": "*-*-* 01:00:00"
+          },
+          "aspen3": {
+            "exclude": [
+              "*.pyc",
+              "*.o",
+              "*/node_modules/*",
+              "/home/*/.direnv",
+              "/home/*/.cache",
+              "/home/*/.cargo",
+              "/home/*/.cargo-target",
+              "/home/*/.cargo-target-*",
+              "/home/*/.npm",
+              "/home/*/.m2",
+              "/home/*/.gradle",
+              "/home/*/.clangd",
+              "/home/*/go/",
+              "/home/*/.local/share/Steam",
+              "/home/*/.config/chromium",
+              "/home/*/.mozilla/firefox/*/storage",
+              "/var/lib/docker/",
+              "/var/lib/containerd",
+              "/var/log/journal",
+              "/var/lib/systemd",
+              "/var/cache",
+              "/var/tmp",
+              "/var/log",
+              "/var/lib/postgresql"
+            ],
+            "extraCreateArgs": "--exclude-caches",
+            "paths": [
+              "/etc/NetworkManager",
+              "/home",
+              "/var",
+              "/root"
+            ],
+            "retention": {
+              "daily": 7,
+              "monthly": 0,
+              "weekly": 4,
+              "within": "1d"
+            },
+            "startAt": "*-*-* 01:00:00"
+          },
+          "bonsai": {
+            "exclude": [
+              "*.pyc",
+              "*.o",
+              "*/node_modules/*",
+              "/home/*/.direnv",
+              "/home/*/.cache",
+              "/home/*/.cargo",
+              "/home/*/.cargo-target",
+              "/home/*/.cargo-target-*",
+              "/home/*/.npm",
+              "/home/*/.m2",
+              "/home/*/.gradle",
+              "/home/*/.clangd",
+              "/home/*/go/",
+              "/home/*/.local/share/Steam",
+              "/home/*/.config/chromium",
+              "/home/*/.mozilla/firefox/*/storage",
+              "/var/lib/docker/",
+              "/var/lib/containerd",
+              "/var/log/journal",
+              "/var/lib/systemd",
+              "/var/cache",
+              "/var/tmp",
+              "/var/log",
+              "/var/lib/postgresql"
+            ],
+            "extraCreateArgs": "--exclude-caches",
+            "paths": [
+              "/etc/NetworkManager",
+              "/home",
+              "/var",
+              "/root"
+            ],
+            "retention": {
+              "daily": 7,
+              "monthly": 0,
+              "weekly": 4,
+              "within": "1d"
+            },
+            "startAt": "*-*-* 01:00:00"
+          },
+          "britton-desktop": {
+            "exclude": [
+              "*.pyc",
+              "*.o",
+              "*/node_modules/*",
+              "/home/*/.direnv",
+              "/home/*/.cache",
+              "/home/*/.cargo",
+              "/home/*/.cargo-target",
+              "/home/*/.cargo-target-*",
+              "/home/*/.npm",
+              "/home/*/.m2",
+              "/home/*/.gradle",
+              "/home/*/.clangd",
+              "/home/*/go/",
+              "/home/*/.local/share/Steam",
+              "/home/*/.config/chromium",
+              "/home/*/.mozilla/firefox/*/storage",
+              "/var/lib/docker/",
+              "/var/lib/containerd",
+              "/var/log/journal",
+              "/var/lib/systemd",
+              "/var/cache",
+              "/var/tmp",
+              "/var/log",
+              "/var/lib/postgresql"
+            ],
+            "extraCreateArgs": "--exclude-caches",
+            "paths": [
+              "/etc/NetworkManager",
+              "/home",
+              "/var",
+              "/root"
+            ],
+            "retention": {
+              "daily": 7,
+              "monthly": 0,
+              "weekly": 4,
+              "within": "1d"
+            },
+            "startAt": "*-*-* 01:00:00"
+          },
+          "britton-fw": {
+            "exclude": [
+              "*.pyc",
+              "*.o",
+              "*/node_modules/*",
+              "/home/*/.direnv",
+              "/home/*/.cache",
+              "/home/*/.cargo",
+              "/home/*/.cargo-target",
+              "/home/*/.cargo-target-*",
+              "/home/*/.npm",
+              "/home/*/.m2",
+              "/home/*/.gradle",
+              "/home/*/.clangd",
+              "/home/*/go/",
+              "/home/*/.local/share/Steam",
+              "/home/*/.config/chromium",
+              "/home/*/.mozilla/firefox/*/storage",
+              "/var/lib/docker/",
+              "/var/lib/containerd",
+              "/var/log/journal",
+              "/var/lib/systemd",
+              "/var/cache",
+              "/var/tmp",
+              "/var/log",
+              "/var/lib/postgresql"
+            ],
+            "extraCreateArgs": "--exclude-caches",
+            "paths": [
+              "/etc/NetworkManager",
+              "/home",
+              "/var",
+              "/root"
+            ],
+            "retention": {
+              "daily": 7,
+              "monthly": 0,
+              "weekly": 4,
+              "within": "1d"
+            },
+            "startAt": "*-*-* 01:00:00"
+          }
+        },
+        "desktop": {
+          "frequentUnitEnabled": true,
+          "hourlyCommand": "/nix/store/3x4hx5qpgp5czxqvvymk1nj49012vjd9-zfstools-0.3.6/bin/zfs-auto-snapshot -k -p hourly 24",
+          "policy": {
+            "daily": 7,
+            "enable": true,
+            "frequent": 4,
+            "hourly": 24,
+            "monthly": 1,
+            "weekly": 4
+          },
+          "timers": [
+            "zfs-snapshot-daily",
+            "zfs-snapshot-frequent",
+            "zfs-snapshot-hourly",
+            "zfs-snapshot-monthly",
+            "zfs-snapshot-weekly"
+          ]
+        },
+        "radicle": {
+          "exclude": [],
+          "extraCreateArgs": "",
+          "paths": [
+            "/run/radicle-backup-source",
+            "/run/radicle-backup-input",
+            "/run/radicle-backup-manifests"
+          ],
+          "retention": {
+            "daily": 7,
+            "monthly": 0,
+            "weekly": 4,
+            "within": "1d"
+          },
+          "startAt": "Sun *-*-* 03:15:00"
+        }
+      }
+    },
+    "isolated_borg_round_trip": {
+      "status": "passed",
+      "borg_version": "borg 1.4.5",
+      "retained_and_byte_verified": [
+        "home/alice/cargo-target-not-hidden/source.txt",
+        "home/alice/git/invalid-cache/CACHEDIR.TAG",
+        "home/alice/git/invalid-cache/important.data",
+        "home/alice/git/project/src/main.rs",
+        "home/alice/git/untagged/target/important.data"
+      ],
+      "excluded_build_outputs": [
+        "home/alice/.cargo-target-isolated/debug/output.rmeta",
+        "home/alice/.cargo-target/debug/output.rlib",
+        "home/alice/git/project/target/output.rlib",
+        "home/bob/.cargo-target/debug/output.rlib"
+      ],
+      "invalid_cache_marker_preserved": true,
+      "untagged_target_preserved": true,
+      "temporary_repository_removed_on_exit": true,
+      "production_data_accessed": false
+    },
+    "isolated_production_snapshot_units": {
+      "status": "passed",
+      "result": {
+        "frequentUnitEnabled": false,
+        "hourlyCommand": "/nix/store/3x4hx5qpgp5czxqvvymk1nj49012vjd9-zfstools-0.3.6/bin/zfs-auto-snapshot -k -p hourly 8",
+        "policy": {
+          "daily": 7,
+          "frequent": 0,
+          "hourly": 8,
+          "monthly": 1,
+          "weekly": 4
+        },
+        "timers": [
+          "zfs-snapshot-daily",
+          "zfs-snapshot-hourly",
+          "zfs-snapshot-monthly",
+          "zfs-snapshot-weekly"
+        ]
+      }
+    }
+  },
+  "verification_environment": {
+    "min_free": 0,
+    "max_free": 0,
+    "builders": "",
+    "substituters": [
+      "https://cache.nixos.org"
+    ],
+    "inventory_dependency": "Built required wasm inventory plugins locally after default private substituters and remote builder failed; final real configuration evaluation passed",
+    "lsp_diagnostics": "nil timed out on both edited Nix files; not claimed as a passing check",
+    "native_lifecycle": "Installed cairn passed proposal/design/tasks gates and final repository validation using the canonical /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json. Final validation followed archive and canonical spec merge. The prescribed nix run source invocation was attempted with local builders/public substitutions and timed out after 600 seconds; it is not claimed as passed.",
+    "verification_harness_corrections": [
+      "Enabled ZFS filesystem support in the isolated timer harness",
+      "Checked enabled/generated timer units, not raw timer attribute names",
+      "Compared startAt to its actual NixOS string type rather than a list"
+    ]
+  },
+  "non_claims": [
+    "No production deployment or backup run",
+    "No backup deletion, pruning or storage reclamation",
+    "No successful live Borg backup or restore established",
+    "No repair of the pre-existing desktop Borg target failure",
+    "No Aspen3 external SSD access, mount, repair or data migration",
+    "Existing frequent snapshots remain untouched; later deployment is separate authorization"
+  ],
+  "lifecycle_checks": [
+    {
+      "stage": "proposal",
+      "valid": true,
+      "verdict": "PASS",
+      "receipt_hash": "5cb65598b94d8878a6984e603c2b4a3bbfda36ba1ed1b38b957c1532f906fdbc",
+      "observed_from": "initial installed Cairn proposal gate"
+    },
+    {
+      "acceptance_ids": [],
+      "change": "optimize-backup-scope-and-aspen3-snapshots",
+      "evidence_summary": {
+        "docs_only": 0,
+        "fixture": 0,
+        "formal": 0,
+        "mode": "advisory",
+        "model": 0,
+        "probe": 0,
+        "property": 0
+      },
+      "input_hash": "d437d0dbc9a1c6c336b13c7c943df96151365415cf328f22f74db71e2f50b278",
+      "issues": [],
+      "layout": "cairn",
+      "non_claims": [
+        "workflow state proves only the selected policy graph and observed structural artifact facts",
+        "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+        "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+        "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts"
+      ],
+      "policy": "cairn-default",
+      "policy_hash": "c8276321e0e82c524e09ad9357fa48a9d38ac8590263ee6f79c51a328dc6037d",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "probe_evidence": null,
+      "profile_identity_hash": "3298c8686de47000cdc445df560d95ba38b3605c8fa67dca84433aa06f0a51eb",
+      "receipt_hash": "9457c7ec9f0998b31c7b7223bc16c8fd407b2e8722a5769d1f4a9aad5a74b787",
+      "review_receipt_hashes": [],
+      "spec_effect": "delta",
+      "stage": "design",
+      "substance": [
+        {
+          "checkbox_tasks": 0,
+          "kind": "design",
+          "malformed_dependency_markers": 0,
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/optimize-backup-scope-and-aspen3-snapshots/design.md",
+          "requirement_blocks": 0,
+          "scenario_blocks": 0,
+          "substantive_lines": 9,
+          "substantive_requirement_blocks": 0,
+          "substantive_tasks": 0,
+          "task_done": 0,
+          "task_in_progress": 0,
+          "task_todo": 0
+        },
+        {
+          "checkbox_tasks": 0,
+          "kind": "proposal",
+          "malformed_dependency_markers": 0,
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/optimize-backup-scope-and-aspen3-snapshots/proposal.md",
+          "requirement_blocks": 0,
+          "scenario_blocks": 0,
+          "substantive_lines": 7,
+          "substantive_requirement_blocks": 0,
+          "substantive_tasks": 0,
+          "task_done": 0,
+          "task_in_progress": 0,
+          "task_todo": 0
+        },
+        {
+          "checkbox_tasks": 0,
+          "kind": "delta_spec",
+          "malformed_dependency_markers": 0,
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/optimize-backup-scope-and-aspen3-snapshots/specs/backup-policy/spec.md",
+          "requirement_blocks": 3,
+          "scenario_blocks": 3,
+          "substantive_lines": 15,
+          "substantive_requirement_blocks": 3,
+          "substantive_tasks": 0,
+          "task_done": 0,
+          "task_in_progress": 0,
+          "task_todo": 0
+        }
+      ],
+      "task_ordering": null,
+      "valid": true,
+      "verdict": "PASS",
+      "workflow_profile": "spec-driven",
+      "workflow_profile_compatibility_fallback": false,
+      "workflow_profile_source": "change_create",
+      "workflow_profile_version": 1
+    },
+    {
+      "acceptance_ids": [],
+      "change": "optimize-backup-scope-and-aspen3-snapshots",
+      "evidence_summary": {
+        "docs_only": 0,
+        "fixture": 0,
+        "formal": 0,
+        "mode": "advisory",
+        "model": 0,
+        "probe": 0,
+        "property": 0
+      },
+      "input_hash": "cfdb80624f5c59f2766b7b3e4db9fefc8ac43c685fa48aa4af56dab470dd4b60",
+      "issues": [],
+      "layout": "cairn",
+      "non_claims": [
+        "workflow state proves only the selected policy graph and observed structural artifact facts",
+        "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+        "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+        "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts"
+      ],
+      "policy": "cairn-default",
+      "policy_hash": "c8276321e0e82c524e09ad9357fa48a9d38ac8590263ee6f79c51a328dc6037d",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "probe_evidence": {
+        "declarations_present": false,
+        "probes": []
+      },
+      "profile_identity_hash": "3298c8686de47000cdc445df560d95ba38b3605c8fa67dca84433aa06f0a51eb",
+      "receipt_hash": "ed0f9fc809ad12be02de7fe7dc939ed0642f6229348864cc62b260df1b7588ee",
+      "review_receipt_hashes": [],
+      "spec_effect": "delta",
+      "stage": "tasks",
+      "substance": [
+        {
+          "checkbox_tasks": 0,
+          "kind": "design",
+          "malformed_dependency_markers": 0,
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/optimize-backup-scope-and-aspen3-snapshots/design.md",
+          "requirement_blocks": 0,
+          "scenario_blocks": 0,
+          "substantive_lines": 9,
+          "substantive_requirement_blocks": 0,
+          "substantive_tasks": 0,
+          "task_done": 0,
+          "task_in_progress": 0,
+          "task_todo": 0
+        },
+        {
+          "checkbox_tasks": 0,
+          "kind": "proposal",
+          "malformed_dependency_markers": 0,
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/optimize-backup-scope-and-aspen3-snapshots/proposal.md",
+          "requirement_blocks": 0,
+          "scenario_blocks": 0,
+          "substantive_lines": 7,
+          "substantive_requirement_blocks": 0,
+          "substantive_tasks": 0,
+          "task_done": 0,
+          "task_in_progress": 0,
+          "task_todo": 0
+        },
+        {
+          "checkbox_tasks": 0,
+          "kind": "delta_spec",
+          "malformed_dependency_markers": 0,
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/optimize-backup-scope-and-aspen3-snapshots/specs/backup-policy/spec.md",
+          "requirement_blocks": 3,
+          "scenario_blocks": 3,
+          "substantive_lines": 15,
+          "substantive_requirement_blocks": 3,
+          "substantive_tasks": 0,
+          "task_done": 0,
+          "task_in_progress": 0,
+          "task_todo": 0
+        },
+        {
+          "checkbox_tasks": 5,
+          "kind": "tasks",
+          "malformed_dependency_markers": 0,
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/optimize-backup-scope-and-aspen3-snapshots/tasks.md",
+          "requirement_blocks": 0,
+          "scenario_blocks": 0,
+          "substantive_lines": 5,
+          "substantive_requirement_blocks": 0,
+          "substantive_tasks": 5,
+          "task_done": 5,
+          "task_in_progress": 0,
+          "task_todo": 0
+        }
+      ],
+      "task_ordering": {
+        "active": false,
+        "edges": [],
+        "issues": [],
+        "nodes": [],
+        "order": [],
+        "ready_tasks": [],
+        "valid": true
+      },
+      "valid": true,
+      "verdict": "PASS",
+      "workflow_profile": "spec-driven",
+      "workflow_profile_compatibility_fallback": false,
+      "workflow_profile_source": "change_create",
+      "workflow_profile_version": 1
+    },
+    {
+      "command": [
+        "cairn",
+        "validate",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ],
+      "receipt": {
+        "valid": true,
+        "issues": [],
+        "receipt_hash": "ef22c36c0710c3ecdc2687641a0b0cad42561406e022971d0b70fb03577017db",
+        "layout": "cairn",
+        "policy": "cairn-default",
+        "policy_selection": {
+          "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+          "installation_receipt": false,
+          "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+          "source": "explicit"
+        }
+      }
+    }
+  ],
+  "archive": {
+    "path": ".cairn/archive/2026-11-13-optimize-backup-scope-and-aspen3-snapshots",
+    "canonical_spec": ".cairn/specs/backup-policy/spec.md",
+    "archive_receipt_hash": "90df3f724d6abeb31bc27a36f27b2502f35ce918af8f944247810a4e66b5bb67"
+  }
+}

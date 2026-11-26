@@ -1,0 +1,16 @@
+{
+  "flake_reinstantiation": {
+    "exit_code": 1,
+    "artifact": "artifact://137",
+    "failure": "error: write of 74 bytes: No space left on device"
+  },
+  "existing_derivation_root": {
+    "command": "nix-instantiate --add-root /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen1-derivation --indirect --expr '{ type = \"derivation\"; name = \"nixos-system-aspen1-26.11.20261106.4fe25e1\"; drvPath = \"/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv\"; outPath = \"/nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1\"; outputs = [ \"out\" ];  outputName = \"out\"; }'",
+    "exit_code": 0,
+    "stdout": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen1-derivation\n",
+    "stderr": "",
+    "root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen1-derivation",
+    "target": "/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv"
+  },
+  "full_candidate_realized": false
+}

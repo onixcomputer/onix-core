@@ -1,0 +1,9 @@
+{
+  "native_dry_activation_executed": false,
+  "source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "reason": "The candidate dry-activate script invokes sops-install-secrets and unguarded install -d /root and /home. The pinned SOPS implementation invokes MountSecretFs and opens/truncates age-keys.txt before its isDry write/symlink branch. This does not satisfy the planning-only no secret/state/mount changes boundary.",
+  "sops_source": "/nix/store/vp1pwpzdch9m1pis1vq5ag31d7gxaa9s-source/pkgs/sops-install-secrets/main.go:1387-1447",
+  "native_switch_source": "/nix/store/22wgynxys0wkin1s3g38y9fghidikm0w-source/pkgs/by-name/sw/switch-to-configuration-ng/src/main.rs:2044-2187",
+  "allowed_alternative": "rsync --dry-run unit-tree link/content differences plus nix path-info closure metadata; no native activation script or service operation",
+  "limitation": "Unit-tree differences identify changed artifacts, not an authoritative ordered native stop/reload/restart/start list. Custom activation and secret-driven restarts are not predicted by the alternative."
+}

@@ -1,0 +1,623 @@
+{
+  "text": "[localhost] $ nix --extra-experimental-features nix-command flakes --option warn-dirty false build --flake-registry  --print-out-paths --print-build-logs --no-link /nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source#nixosConfigurations.\"aspen3\".config.system.build.toplevel --show-trace --option keep-going true --option accept-flake-config true -L --option allow-import-from-derivation true\n[aspen3] evaluation warning: Service instance 'cloud-hypervisor-host-tools': - default tags: no machine with tag 'cloud-hypervisor-host' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'cosmic-tools': - default tags: no machine with tag 'cosmic' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'dgx-spark-tools': - default tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'nvidia-tools': - default tags: no machine with tag 'nvidia' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'rdma-cluster-tools': - default tags: no machine with tag 'rdma-cluster' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'iroh-ssh-dgx-spark': - peer tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'mesh-llm-dgx-spark': - default tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'br-tailnet': - peer tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: stdenv.isDarwin is deprecated, use stdenv.hostPlatform.isDarwin instead\n[aspen3] evaluation warning: stdenv.isLinux is deprecated, use stdenv.hostPlatform.isLinux instead\n\nBackgrounded as job bg_10 (no deadline); its output is injected into the conversation as a follow-up the moment it finishes. Do NOT poll for it (no `sleep`, `ps`, `pgrep`, `top`, `pidwait`, log tailing): every poll is a wasted turn. Do other work, or end your reply and wait to be woken.",
+  "details": {
+    "async": {
+      "state": "running",
+      "jobId": "bg_10",
+      "type": "bash"
+    },
+    "trace": {
+      "v": 1,
+      "seq": 26,
+      "rootVpid": 1073741824,
+      "t_ns": 50711307600,
+      "script": "env -u NIXOS_NO_CHECK -u NIX_SSHOPTS 'NIX_CONFIG=min-free = 0\nmax-free = 0' /nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan m u aspen3 --flake path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source --build-host localhost --host-key-check strict --target-host 'root@100.108.13.4?HostKeyAlias=aspen3.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes' --option allow-import-from-derivation true",
+      "units": [
+        {
+          "at": 0,
+          "line": 1,
+          "bytes": 420,
+          "nodes": [
+            {
+              "k": "and_or",
+              "lo": 0,
+              "hi": 420,
+              "state": "running"
+            },
+            {
+              "k": "pipeline",
+              "lo": 0,
+              "hi": 420,
+              "p": 0,
+              "state": "running"
+            },
+            {
+              "k": "simple",
+              "lo": 0,
+              "hi": 420,
+              "p": 1,
+              "state": "running",
+              "runs": 1,
+              "live": 1,
+              "at": 161303,
+              "argv": [
+                "env",
+                "-u",
+                "NIXOS_NO_CHECK",
+                "-u",
+                "NIX_SSHOPTS",
+                "NIX_CONFIG=min-free = 0\nmax-free = 0",
+                "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+                "m",
+                "u",
+                "aspen3",
+                "--flake",
+                "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+                "--build-host",
+                "localhost",
+                "--host-key-check",
+                "strict",
+                "--target-host",
+                "root@100.108.13.4?HostKeyAlias=aspen3.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+                "--option",
+                "allow-import-from-derivation",
+                "true"
+              ],
+              "res": "tool"
+            },
+            {
+              "k": "word",
+              "lo": 0,
+              "hi": 3,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 4,
+              "hi": 6,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 7,
+              "hi": 21,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 22,
+              "hi": 24,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 25,
+              "hi": 36,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 37,
+              "hi": 75,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 76,
+              "hi": 137,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 138,
+              "hi": 139,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 140,
+              "hi": 141,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 142,
+              "hi": 148,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 149,
+              "hi": 156,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 157,
+              "hi": 212,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 213,
+              "hi": 225,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 226,
+              "hi": 235,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 236,
+              "hi": 252,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 253,
+              "hi": 259,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 260,
+              "hi": 273,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 274,
+              "hi": 377,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 378,
+              "hi": 386,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 387,
+              "hi": 415,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 416,
+              "hi": 420,
+              "p": 2,
+              "state": "pending"
+            }
+          ],
+          "syntax": "AwAAAAAAAC+MA2Vudi11TklYT1NfTk9fQ0hFQ0stdU5JWF9TU0hPUFRTTklYX0NPTkZJRz1taW4tZnJlZSA9IDAKbWF4LWZyZWUgPSAwL25peC9zdG9yZS8wcGZiaTVzcHd6enNrc241ZHNhemFqYXpzYXBtN2l5MC1jbGFuLWNsaS9iaW4vY2xhbm11YXNwZW4zLS1mbGFrZXBhdGg6L25peC9zdG9yZS82MDVmOTlscXZ2M2tzanNuMG1oY3JodjBpcW1keXdhMS1zb3VyY2UtLWJ1aWxkLWhvc3Rsb2NhbGhvc3QtLWhvc3Qta2V5LWNoZWNrc3RyaWN0LS10YXJnZXQtaG9zdHJvb3RAMTAwLjEwOC4xMy40P0hvc3RLZXlBbGlhcz1hc3BlbjMuY2xhbiZTZXJ2ZXJBbGl2ZUludGVydmFsPTE1JlNlcnZlckFsaXZlQ291bnRNYXg9MyZCYXRjaE1vZGU9eWVzLS1vcHRpb25hbGxvdy1pbXBvcnQtZnJvbS1kZXJpdmF0aW9udHJ1ZTAZAAADABkAAwIAGAMAAwEEGAQEAgEEGQAFDgAYBQcOAQIZABMCABgGFgIBAhkAFQsAGAcZCwECWQAgJAIAGAglJgECGQBEPQAYCUw9AQIZAIEBAQAYCooBAQECGQCCAQEAGAuMAQEBAhkAgwEGABgMjgEGAQIZAIkBBwAYDZUBBwECGQCQATcAGA6dATcBAhkAxwEMABgP1QEMAQIZANMBCQAYEOIBCQECGQDcARAAGBHsARABAhkA7AEGABgS/QEGAQIZAPIBDQAYE4QCDQECWQD/AWUCABgUkgJnAQIZAOQCCAAYFfoCCAECGQDsAhwAGBaDAxwBAhkAiAMEABgXoAMEAQIFAAAAFVBOSkZCPjo2Mi4qJiIeGhYSDgoGAgQCAKQDAQIDAQCkAwECAgAApAMBAkEAAAACAQIAAAAAAQI="
+        },
+        {
+          "line": 1,
+          "bytes": 126,
+          "source": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; exec -a '/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan' -- \"$@\"",
+          "nodes": [
+            {
+              "k": "and_or",
+              "lo": 0,
+              "hi": 45,
+              "state": "ok"
+            },
+            {
+              "k": "pipeline",
+              "lo": 0,
+              "hi": 45,
+              "p": 0,
+              "state": "ok"
+            },
+            {
+              "k": "simple",
+              "lo": 0,
+              "hi": 45,
+              "p": 1,
+              "state": "ok",
+              "runs": 1,
+              "st": 0,
+              "ns": 60684,
+              "at": 2410056,
+              "argv": [
+                "export",
+                "NIX_CONFIG=min-free = 0\nmax-free = 0"
+              ],
+              "res": "intrinsic",
+              "end_ns": 2470740,
+              "end_seq": 11
+            },
+            {
+              "k": "word",
+              "lo": 0,
+              "hi": 6,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 7,
+              "hi": 45,
+              "p": 2,
+              "state": "pending"
+            },
+            {
+              "k": "and_or",
+              "lo": 47,
+              "hi": 126,
+              "state": "running"
+            },
+            {
+              "k": "pipeline",
+              "lo": 47,
+              "hi": 126,
+              "p": 5,
+              "state": "running"
+            },
+            {
+              "k": "simple",
+              "lo": 47,
+              "hi": 126,
+              "p": 6,
+              "state": "running",
+              "runs": 1,
+              "live": 1,
+              "at": 2470740,
+              "argv": [
+                "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+                "m",
+                "u",
+                "aspen3",
+                "--flake",
+                "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+                "--build-host",
+                "localhost",
+                "--host-key-check",
+                "strict",
+                "--target-host",
+                "root@100.108.13.4?HostKeyAlias=aspen3.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+                "--option",
+                "allow-import-from-derivation",
+                "true"
+              ],
+              "res": "external",
+              "pid": 4108684
+            },
+            {
+              "k": "word",
+              "lo": 47,
+              "hi": 51,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 52,
+              "hi": 54,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 55,
+              "hi": 118,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 119,
+              "hi": 121,
+              "p": 7,
+              "state": "pending"
+            },
+            {
+              "k": "word",
+              "lo": 122,
+              "hi": 126,
+              "p": 7,
+              "state": "pending"
+            }
+          ],
+          "syntax": "AwAAAAAAABtvZXhwb3J0TklYX0NPTkZJRz1taW4tZnJlZSA9IDAKbWF4LWZyZWUgPSAwZXhlYy1hL25peC9zdG9yZS8wcGZiaTVzcHd6enNrc241ZHNhemFqYXpzYXBtN2l5MC1jbGFuLWNsaS9iaW4vY2xhbi0tHBkAAAYAGQAGCwBZABEZAgAYAwAGAQYYBAcmAgYEBQAAAAIEAgQCAC0BAgMBAC0BAgIAAC0BAgEAAAABAhkAKgQAGQAuAgAYCC8EAQQYCTQCAQRZADA9AgAYCjc/AQIZAG0CABgLdwIBAloAAAACAFkAAAAGAgIAWQAAAAMBAhgMegQBAgUAAAAFFBIOCgIEBy9PAQIDBi9PAQICBS9PAQJBAAAAAgECAAAAAAIkAg==",
+          "callout": true
+        }
+      ],
+      "history": [
+        {
+          "seq": 1,
+          "t_ns": 0,
+          "event_seq": 39,
+          "vpid": 1073741824,
+          "kind": "RunStart"
+        },
+        {
+          "seq": 3,
+          "t_ns": 161303,
+          "event_seq": 41,
+          "u": 0,
+          "n": 2,
+          "command": {
+            "run": 8,
+            "vpid": 1073741824,
+            "seq": 74
+          },
+          "vpid": 1073741824,
+          "kind": "CmdStart"
+        },
+        {
+          "seq": 4,
+          "t_ns": 161303,
+          "event_seq": 42,
+          "u": 0,
+          "n": 2,
+          "command": {
+            "run": 8,
+            "vpid": 1073741824,
+            "seq": 74
+          },
+          "vpid": 1073741824,
+          "kind": "CmdExpanded",
+          "argv": [
+            "env",
+            "-u",
+            "NIXOS_NO_CHECK",
+            "-u",
+            "NIX_SSHOPTS",
+            "NIX_CONFIG=min-free = 0\nmax-free = 0",
+            "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+            "m",
+            "u",
+            "aspen3",
+            "--flake",
+            "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+            "--build-host",
+            "localhost",
+            "--host-key-check",
+            "strict",
+            "--target-host",
+            "root@100.108.13.4?HostKeyAlias=aspen3.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+            "--option",
+            "allow-import-from-derivation",
+            "true"
+          ],
+          "assigns": [],
+          "resolved": "tool",
+          "redirs": []
+        },
+        {
+          "seq": 6,
+          "t_ns": 2344633,
+          "event_seq": 44,
+          "vpid": 1073741826,
+          "kind": "RunStart"
+        },
+        {
+          "seq": 8,
+          "t_ns": 2410056,
+          "event_seq": 46,
+          "u": 1,
+          "n": 2,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 75
+          },
+          "vpid": 1073741826,
+          "kind": "CmdStart"
+        },
+        {
+          "seq": 9,
+          "t_ns": 2410056,
+          "event_seq": 47,
+          "u": 1,
+          "n": 2,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 75
+          },
+          "vpid": 1073741826,
+          "kind": "CmdExpanded",
+          "argv": [
+            "export",
+            "NIX_CONFIG=min-free = 0\nmax-free = 0"
+          ],
+          "assigns": [],
+          "resolved": "intrinsic",
+          "redirs": []
+        },
+        {
+          "seq": 10,
+          "t_ns": 2462003,
+          "event_seq": 48,
+          "u": 1,
+          "n": 2,
+          "vpid": 1073741826,
+          "kind": "Assign",
+          "name": "NIX_CONFIG",
+          "value": "min-free = 0\nmax-free = 0",
+          "full_len": 25,
+          "scope": "subshell"
+        },
+        {
+          "seq": 11,
+          "t_ns": 2470740,
+          "event_seq": 49,
+          "u": 1,
+          "n": 2,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 75
+          },
+          "vpid": 1073741826,
+          "kind": "CmdEnd",
+          "status": 0,
+          "dur_ns": 60684,
+          "pipestatus": []
+        },
+        {
+          "seq": 12,
+          "t_ns": 2470740,
+          "event_seq": 50,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 76
+          },
+          "vpid": 1073741826,
+          "kind": "CmdStart"
+        },
+        {
+          "seq": 13,
+          "t_ns": 2470740,
+          "event_seq": 51,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 76
+          },
+          "vpid": 1073741826,
+          "kind": "CmdExpanded",
+          "argv": [
+            "exec",
+            "-a",
+            "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+            "--",
+            "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+            "m",
+            "u",
+            "aspen3",
+            "--flake",
+            "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+            "--build-host",
+            "localhost",
+            "--host-key-check",
+            "strict",
+            "--target-host",
+            "root@100.108.13.4?HostKeyAlias=aspen3.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+            "--option",
+            "allow-import-from-derivation",
+            "true"
+          ],
+          "assigns": [],
+          "resolved": "intrinsic",
+          "redirs": []
+        },
+        {
+          "seq": 14,
+          "t_ns": 2500896,
+          "event_seq": 52,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 76
+          },
+          "vpid": 1073741826,
+          "kind": "CmdExpanded",
+          "argv": [
+            "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+            "m",
+            "u",
+            "aspen3",
+            "--flake",
+            "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+            "--build-host",
+            "localhost",
+            "--host-key-check",
+            "strict",
+            "--target-host",
+            "root@100.108.13.4?HostKeyAlias=aspen3.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+            "--option",
+            "allow-import-from-derivation",
+            "true"
+          ],
+          "assigns": [],
+          "resolved": "external",
+          "redirs": []
+        },
+        {
+          "seq": 15,
+          "t_ns": 4823858,
+          "event_seq": 53,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 76
+          },
+          "vpid": 1073741826,
+          "kind": "Spawn",
+          "pid": 4108684,
+          "argv": [
+            "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+            "m",
+            "u",
+            "aspen3",
+            "--flake",
+            "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+            "--build-host",
+            "localhost",
+            "--host-key-check",
+            "strict",
+            "--target-host",
+            "root@100.108.13.4?HostKeyAlias=aspen3.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+            "--option",
+            "allow-import-from-derivation",
+            "true"
+          ]
+        },
+        {
+          "seq": 26,
+          "t_ns": 23071653065,
+          "u": 1,
+          "n": 7,
+          "command": {
+            "run": 9,
+            "vpid": 1073741826,
+            "seq": 76
+          },
+          "vpid": 1073741826,
+          "kind": "Output",
+          "text": "[localhost] $ nix --extra-experimental-features nix-command flakes --option warn-dirty false build --flake-registry  --print-out-paths --print-build-logs --no-link /nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source#nixosConfigurations.\"aspen3\".config.system.build.toplevel --show-trace --option keep-going true --option accept-flake-config true -L --option allow-import-from-derivation true\n[aspen3] evaluation warning: Service instance 'cloud-hypervisor-host-tools': - default tags: no machine with tag 'cloud-hypervisor-host' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'cosmic-tools': - default tags: no machine with tag 'cosmic' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'dgx-spark-tools': - default tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'nvidia-tools': - default tags: no machine with tag 'nvidia' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'rdma-cluster-tools': - default tags: no machine with tag 'rdma-cluster' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'iroh-ssh-dgx-spark': - peer tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'mesh-llm-dgx-spark': - default tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: Service instance 'br-tailnet': - peer tags: no machine with tag 'dgx-spark' found.\n[aspen3]                     Available tags: [\"hm-server\",\"minimal-docs\",\"ssd-optimization\",\"dev\",\"all\",\"nixos\",\"kindling-spark\",\"pinenote\",\"tailnet-brittonr\",\"cloud-hypervisor-guest\",\"hm-laptop\",\"boot-partition-gc\",\"perf-tuning\",\"printing\",\"laptop\",\"laptop-input\",\"greeter\",\"audio\",\"grub-theme\",\"remote-builders\",\"xdg-portal\",\"prometheus\",\"monitoring\",\"homepage-server\",\"static-test\",\"static-demo\",\"openpgp\",\"password-manager\",\"typst\",\"llm-client\",\"qwen-code-client\",\"cross-compile\",\"creative\",\"docker\",\"taskwarrior\",\"backup\",\"syncthing\",\"omnibin\",\"desktop\",\"pro-audio\",\"tenstorrent\",\"media\",\"traefik-desktop\",\"llm\",\"udev-rules\",\"gaming\",\"initrd-ssh\",\"thunderbolt-link\",\"darwin\",\"amd-gpu\",\"gpu-unified-memory\",\"vllm-cluster-network\"]\n[aspen3] evaluation warning: stdenv.isDarwin is deprecated, use stdenv.hostPlatform.isDarwin instead\n[aspen3] evaluation warning: stdenv.isLinux is deprecated, use stdenv.hostPlatform.isLinux instead\n",
+          "fd": 1
+        }
+      ]
+    },
+    "timeoutDisabled": true,
+    "requestedTimeoutSeconds": 0,
+    "cwd": "/home/brittonr/git/onix-core"
+  }
+}

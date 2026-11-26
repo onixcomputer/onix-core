@@ -1,0 +1,11 @@
+{
+  "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'set -euo pipefail\ninstall -d -m 0700 /var/lib/onix-deployment-plans/20261113T232207Z/offline-fixture-proof\ninstall -Dm644 /nix/store/06shrhh9jah0gsba7jjmf5xaysqr80w2-stories15M-q4_0.gguf /var/lib/onix-deployment-plans/20261113T232207Z/offline-fixture-proof/tinyllamas/stories15M-q4_0.gguf\nunshare --net /nix/store/rlpcs1h48m058z811xxkn5672v77p5qj-cmake-4.4.4/bin/cmake -DDEST=/var/lib/onix-deployment-plans/20261113T232207Z/offline-fixture-proof/tinyllamas/stories15M-q4_0.gguf -DNAME=tinyllamas/stories15M-q4_0.gguf -DHASH=SHA256=66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739 -P /nix/store/xwbmbl8bq6xh7lvmym0cncdri9mc463q-source/cmake/download-models.cmake\nrm -- /var/lib/onix-deployment-plans/20261113T232207Z/offline-fixture-proof/tinyllamas/stories15M-q4_0.gguf\nrmdir -- /var/lib/onix-deployment-plans/20261113T232207Z/offline-fixture-proof/tinyllamas /var/lib/onix-deployment-plans/20261113T232207Z/offline-fixture-proof\n'",
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "",
+  "network_disabled_by": "unshare --net",
+  "executed_script": "unmodified pinned upstream cmake/download-models.cmake",
+  "fixture_hash_unchanged": true,
+  "throwaway_copy_removed": true,
+  "scope": "proves the existing helper accepts the exact preseeded model without network; not yet a full package/CTest pass"
+}

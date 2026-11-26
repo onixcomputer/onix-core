@@ -1,0 +1,44 @@
+{
+  "scope": "Existing eight cross-store NAR-metadata differences. Verify actual bytes against each store own registered hashes; not proof that independently built stores have identical bytes, not repair/normalization.",
+  "results": {
+    "local": {
+      "argv": [
+        "nix-store",
+        "--verify-path",
+        "/nix/store/axyhszdxdhxh6wywhzfjq7fbcs19qpxk-llamacpp-rocm-rpc-9859",
+        "/nix/store/b883nfgmb9v4xm9icm34a5n32w22bcqz-devenv-2.4.0",
+        "/nix/store/i3z68zyqdb5nwxh7lp2bzzd523ks37l4-steam-run-1.0.0.87-fhsenv-rootfs",
+        "/nix/store/id84p586ijgpgmbr77i4dyp9hllgrxyv-steam-1.0.0.87-fhsenv-rootfs",
+        "/nix/store/p06c0szf400qvv976y40kbyxjw483jkp-qwen-code-0.27.2",
+        "/nix/store/q7iq7q6i1l2s1cd723qx5w8hw2v5dh9d-kli",
+        "/nix/store/szvfkis2zi44mgdc0v2cg224wmxhgk2s-cargo-git-https-github.com-trailofbits-dylint-0e0a71eefe6f01563d11acc6e1d7af1d505934a9",
+        "/nix/store/y66d3nans8f004slmwa1vsv1qzy0kxjs-herdr-app-0.1.14"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "aspen3": {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "HostKeyAlias=aspen3.clan",
+        "root@100.108.13.4",
+        "nix-store --verify-path /nix/store/axyhszdxdhxh6wywhzfjq7fbcs19qpxk-llamacpp-rocm-rpc-9859 /nix/store/b883nfgmb9v4xm9icm34a5n32w22bcqz-devenv-2.4.0 /nix/store/i3z68zyqdb5nwxh7lp2bzzd523ks37l4-steam-run-1.0.0.87-fhsenv-rootfs /nix/store/id84p586ijgpgmbr77i4dyp9hllgrxyv-steam-1.0.0.87-fhsenv-rootfs /nix/store/p06c0szf400qvv976y40kbyxjw483jkp-qwen-code-0.27.2 /nix/store/q7iq7q6i1l2s1cd723qx5w8hw2v5dh9d-kli /nix/store/szvfkis2zi44mgdc0v2cg224wmxhgk2s-cargo-git-https-github.com-trailofbits-dylint-0e0a71eefe6f01563d11acc6e1d7af1d505934a9 /nix/store/y66d3nans8f004slmwa1vsv1qzy0kxjs-herdr-app-0.1.14"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "url": "https://huggingface.co/ggml-org/models-moved/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories15M-q4_0.gguf",
+  "upstream_test_expected_sha256": "sha256-ZpZ/vs5tvpeIZZP9u3NYlYSSfikRnsMfCAkHMtGGFzk=",
+  "fetch": {
+    "hash": "sha256-ZpZ/vs5tvpeIZZP9u3NYlYSSfikRnsMfCAkHMtGGFzk=",
+    "storePath": "/nix/store/06shrhh9jah0gsba7jjmf5xaysqr80w2-stories15M-q4_0.gguf"
+  },
+  "fetch_exit_code": 0,
+  "gated": false,
+  "package_upstream_revision_unchanged": true
+}

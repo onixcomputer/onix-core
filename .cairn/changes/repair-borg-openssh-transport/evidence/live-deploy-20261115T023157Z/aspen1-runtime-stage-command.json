@@ -1,0 +1,7 @@
+{
+  "command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' 'NIX_SSHOPTS=-o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=aspen1.clan -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3' nix copy --from ssh-ng://root@aspen1.local /nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "reason": "Only 177 missing runtime paths / 305817360 registered NAR bytes; avoid recompilation and remote-to-self SSH. Leave signature and content checks enabled.",
+  "source": "Existing exact candidate already built and rooted on Aspen1; refreshed source still evaluates to this output.",
+  "candidate": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "capacity_receipt": "aspen1-local-staging-capacity.json"
+}

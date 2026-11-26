@@ -1,0 +1,335 @@
+{
+  "change": "repair-borg-openssh-transport",
+  "observed_failure": {
+    "clients": [
+      "britton-desktop",
+      "aspen3"
+    ],
+    "server_cwd": "/var/empty",
+    "server_argv": [
+      "borg",
+      "serve"
+    ],
+    "ssh_original_command": null,
+    "exit_status": 2
+  },
+  "diagnosis": {
+    "configuration_conflict": "Borg requires OpenSSH forced authorized-key commands while the inventory enables Tailscale SSH",
+    "live_aspen1_runssh": true,
+    "confidence_boundary": "Live RunSSH=true, intact deployed OpenSSH forced keys and successful encrypted repository access through certified LAN OpenSSH confirm the transport conflict. No live preferences or backup data changed.",
+    "official_reference": "https://tailscale.com/docs/features/tailscale-ssh"
+  },
+  "host_identity": {
+    "managed_aspen1_ed25519": "SHA256:+BXnBhYcR/TI1j7r8Lx0bXZoM8Z/othxZLgdde3jXrU",
+    "desktop_root_known_hosts_aspen1": "SHA256:+BXnBhYcR/TI1j7r8Lx0bXZoM8Z/othxZLgdde3jXrU",
+    "private_keys_read": false,
+    "host_key_records_modified": false
+  },
+  "reachability": {
+    "tailscale_aspen1_online": false,
+    "tailscale_last_seen": "2026-11-13T17:21:09.1Z",
+    "ssh_tailnet_and_aspen1_local": "timed out in preceding backup review",
+    "ssh_inventoried_lan_10_10_10_1": "timed out",
+    "direct_avahi_mdns_aspen1_local": "timed out",
+    "cached_peer_ssh_host_keys": "not advertised in inspected status/netmap; does not establish the offline receiver current RunSSH preference",
+    "current": {
+      "aspen1_online": true,
+      "lan_address": "192.168.1.239",
+      "certified_admin_host_key_alias": "aspen1.clan",
+      "certified_lan_admin_key_authentication_verified": true
+    }
+  },
+  "runtime_unchanged": {
+    "desktop_runssh": false,
+    "aspen3_runssh": false,
+    "aspen1_activated": false,
+    "desktop_activated": false,
+    "no_production_repository_commands": true,
+    "no_backup_data_deletion_or_pruning": true,
+    "no_ssh_key_rotation": true,
+    "no_new_listener_or_acl": true,
+    "ssd_recovery_untouched": true
+  },
+  "checks": {
+    "typed_nickel_inventory": {
+      "status": "passed",
+      "receivers_disabled": [
+        "aspen1",
+        "britton-desktop"
+      ],
+      "other_peers_ssh_intent": true,
+      "desktop_traefik_ssh": false,
+      "general_borg_endpoint": "aspen1.local"
+    },
+    "isolated_receiver_module": {
+      "status": "passed",
+      "already_authenticated_set_flags": [
+        "--ssh=false"
+      ],
+      "set_after_autoconnect": true,
+      "enabling_flag_rejected": true
+    },
+    "real_openssh_borg_protocol": {
+      "status": "passed",
+      "transport": "real loopback OpenSSH with production-generated forced keys and StrictModes=yes",
+      "encryption": "repokey",
+      "relative_repository_round_trip": true,
+      "restored_byte_count": 1070,
+      "restored_files": [
+        "binary.dat",
+        "source.txt"
+      ],
+      "cross_repository_create_rejected": true,
+      "other_repository_id_and_archive_set_unchanged": true,
+      "arbitrary_command_rejected": true,
+      "unauthorized_key_rejected": true,
+      "production_keys_or_repositories_used": false
+    },
+    "real_machine_evaluation": {
+      "status": "passed",
+      "configuration": {
+        "aspen1": {
+          "allBorgKeysForced": true,
+          "borgAuthorizedKeyCount": 5,
+          "repositories": {
+            "aspen2": {
+              "keyCount": 1,
+              "path": "/var/lib/borg/aspen2"
+            },
+            "aspen3": {
+              "keyCount": 1,
+              "path": "/var/lib/borg/aspen3"
+            },
+            "bonsai": {
+              "keyCount": 1,
+              "path": "/var/lib/borg/bonsai"
+            },
+            "britton-desktop": {
+              "keyCount": 1,
+              "path": "/var/lib/borg/britton-desktop"
+            },
+            "britton-fw": {
+              "keyCount": 1,
+              "path": "/var/lib/borg/britton-fw"
+            }
+          },
+          "rootAuthorizedKeyCount": 8,
+          "setAfter": [
+            "tailscaled.service",
+            "tailscaled-autoconnect.service"
+          ],
+          "setScript": "/nix/store/as28f0vrmbf5anr3npn7j5szf44cbijv-tailscale-1.104.5/bin/tailscale set '--ssh=false'\n",
+          "sshPorts": [
+            22
+          ],
+          "sshSetFlags": [
+            "--ssh=false"
+          ],
+          "sshUpFlags": []
+        },
+        "clientRepositories": {
+          "aspen2": "borg@aspen1.local:.",
+          "aspen3": "borg@aspen1.local:.",
+          "bonsai": "borg@aspen1.local:.",
+          "britton-desktop": "borg@aspen1.local:.",
+          "britton-fw": "borg@aspen1.local:."
+        },
+        "desktop": {
+          "allBorgKeysForced": true,
+          "borgAuthorizedKeyCount": 1,
+          "repositories": {
+            "aspen1": {
+              "keyCount": 1,
+              "path": "/var/lib/radicle-backup/aspen1"
+            }
+          },
+          "rootAuthorizedKeyCount": 9,
+          "setAfter": [
+            "tailscaled.service",
+            "tailscaled-autoconnect.service"
+          ],
+          "setScript": "/nix/store/as28f0vrmbf5anr3npn7j5szf44cbijv-tailscale-1.104.5/bin/tailscale set '--ssh=false'\n",
+          "sshPorts": [
+            22
+          ],
+          "sshSetFlags": [
+            "--ssh=false"
+          ],
+          "sshUpFlags": []
+        },
+        "otherPeerUpFlags": [
+          "--ssh"
+        ],
+        "radicleRepository": "borg@100.110.43.11:."
+      }
+    },
+    "live_general_repositories_over_certified_lan": [
+      {
+        "client": "britton-desktop",
+        "exit_code": 0,
+        "repository_id": "6546941133bcc0cc057d8152fe860f5a2c1be2a95fd2886acdf884a6f8547c1f",
+        "latest_archives": [
+          {
+            "archive": "britton-desktop-aspen1-2026-03-21T01:00:03.failed",
+            "barchive": "britton-desktop-aspen1-2026-03-21T01:00:03.failed",
+            "id": "64ba5c9912f5fa03f6d0c0080121badaed2b5c91ff46c8bde41fcb9b4ff36e11",
+            "name": "britton-desktop-aspen1-2026-03-21T01:00:03.failed",
+            "start": "2026-03-21T01:00:05.000000",
+            "time": "2026-03-21T01:00:05.000000"
+          }
+        ],
+        "verification": "existing production key decrypts existing repository manifest over strict CA-validated LAN OpenSSH",
+        "production_archive_created_or_pruned": false
+      },
+      {
+        "client": "aspen3",
+        "exit_code": 0,
+        "repository_id": "0198e2e8389ce4e816304c155aa646d7b8d5aaa03d4ad5aa1e1fe3c785672aaf",
+        "latest_archives": [],
+        "verification": "existing production key decrypts existing repository manifest over strict CA-validated LAN OpenSSH",
+        "production_archive_created_or_pruned": false
+      }
+    ],
+    "live_radicle_repository": {
+      "exit_code": 0,
+      "repository_id": "8d87c9acca56a9dfac56f152c98bd5dec748260ca5d7ba4bfe9fba95c1916921",
+      "latest_archives": [
+        {
+          "archive": "aspen1-britton-desktop-2026-11-08T03:15:01",
+          "barchive": "aspen1-britton-desktop-2026-11-08T03:15:01",
+          "id": "386b9e5d8e0ec38eb94b3a2a96df68e73b4f7172fc0b31b2eccc38163a91721b",
+          "name": "aspen1-britton-desktop-2026-11-08T03:15:01",
+          "start": "2026-11-08T03:16:30.000000",
+          "time": "2026-11-08T03:16:30.000000"
+        }
+      ],
+      "used_original_pinned_host_identity": true,
+      "production_archive_created_or_pruned": false
+    }
+  },
+  "temporary_fixture_cleanup": {
+    "daemon_stopped": true,
+    "private_keys_removed": true,
+    "repositories_removed": true,
+    "restore_output_removed": true,
+    "strict_modes_retained": true
+  },
+  "lifecycle": {
+    "proposal": {
+      "valid": true,
+      "verdict": "PASS",
+      "receipt_hash": "7a0c7ad2693594bb6c815a88173bd296d0c26c05139089bfc13aab769b3a6851",
+      "issues": []
+    },
+    "design": {
+      "valid": true,
+      "verdict": "PASS",
+      "receipt_hash": "0f76007e7f7b1f14c8ff0fdac5e1b331d02329c810778824d18f51a92acc871b",
+      "issues": []
+    },
+    "validation": {
+      "valid": true,
+      "issues": [],
+      "receipt_hash": "90c2670486dee4f3e228807a4220b81e2022e4d8344ec57d85e7c2a1c70d064f",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      }
+    },
+    "tasks": {
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "44e3800dac0099263742a826ab4443a35ade2246c6bead8dee6a208536667175",
+      "task_ordering": {
+        "active": false,
+        "edges": [],
+        "issues": [],
+        "nodes": [],
+        "order": [],
+        "ready_tasks": [],
+        "valid": true
+      }
+    }
+  },
+  "non_claims": [
+    "No live receiver activation",
+    "No successful production backup or restore",
+    "No conclusive Aspen1 runtime root-cause certification while offline",
+    "No repository initialization, key replacement, archive repair or pruning"
+  ],
+  "recorded_at_utc": "2026-11-13T21:55:35.160681+00:00",
+  "status": "full_deployment_planning_no_activation",
+  "remaining_prerequisite": "Prepare and review full NixOS deployment plans for all three requested hosts; separate approval is required before any activation, vars/trust change, backup start or pruning.",
+  "verification_notes": [
+    "Nix inventory/wasm dependency had to compile locally; timed-out preliminary queries are not claimed as passing",
+    "Real configuration checks exposed equal-priority role/schema conflicts; final priority 900 preserves other peers and permits explicit receiver settings",
+    "The temporary sshd fixture was moved from /tmp to an owned home directory to retain StrictModes=yes",
+    "No aggregate unrelated NixOS/Home Manager assertion sweep or full system build is claimed",
+    "Installed Cairn with the canonical source policy performed lifecycle checks; the prescribed source-run command timed out in the preceding change and was not repeated"
+  ],
+  "live_receiver_inspection": {
+    "current_system": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+    "runssh": true,
+    "sshd_active": true,
+    "tailscaled_active": true,
+    "effective_sshd": {
+      "port": [
+        "22"
+      ],
+      "hostkey": [
+        "/run/secrets/vars/per-machine/aspen1/openssh/ssh.id_ed25519"
+      ],
+      "hostcertificate": [
+        "/nix/store/mxkqi7inraiibcvk07zipdv8xcw4wvbb-per-machine-aspen1-openssh-cert_ssh.id_ed25519-cert.pub"
+      ],
+      "authorizedkeysfile": [
+        "/etc/ssh/authorized_keys.d/%u"
+      ],
+      "authorizedkeyscommand": [
+        "none"
+      ],
+      "forcecommand": [
+        "none"
+      ],
+      "pubkeyauthentication": [
+        "yes"
+      ],
+      "authenticationmethods": [
+        "any"
+      ]
+    },
+    "host_key_checks": [
+      {
+        "path": "/run/secrets/vars/per-machine/aspen1/openssh/ssh.id_ed25519",
+        "fingerprint": "256 SHA256:Jvs65ZIPzBsw6yf5GaUtz8FVLWURkO1tqDZXcBq+TQQ  (ED25519)"
+      }
+    ],
+    "repository_metadata": "directory root:root 755 /var/lib/borg\ndirectory borg:borg 755 /var/lib/borg/britton-desktop\nregular file borg:borg 600 /var/lib/borg/britton-desktop/config\ndirectory borg:borg 755 /var/lib/borg/aspen3\nregular file borg:borg 600 /var/lib/borg/aspen3/config\n/run/current-system/sw/bin/sh\n",
+    "repository_metadata_stderr": "Certificate invalid: name is not a listed principal\n",
+    "lan_observed_ed25519": "SHA256:Jvs65ZIPzBsw6yf5GaUtz8FVLWURkO1tqDZXcBq+TQQ",
+    "lan_key_was_not_blindly_accepted": true,
+    "host_certificates": [
+      {
+        "path": "/nix/store/mxkqi7inraiibcvk07zipdv8xcw4wvbb-per-machine-aspen1-openssh-cert_ssh.id_ed25519-cert.pub",
+        "details": "/nix/store/mxkqi7inraiibcvk07zipdv8xcw4wvbb-per-machine-aspen1-openssh-cert_ssh.id_ed25519-cert.pub:\n        Type: ssh-ed25519-cert-v01@openssh.com host certificate\n        Public key: ED25519-CERT SHA256:Jvs65ZIPzBsw6yf5GaUtz8FVLWURkO1tqDZXcBq+TQQ\n        Signing CA: ED25519 SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k (using ssh-ed25519)\n        Key ID: \"aspen1\"\n        Serial: 0\n        Valid: forever\n        Principals: \n                aspen1.clan\n        Critical Options: (none)\n        Extensions: (none)\n"
+      }
+    ],
+    "radicle_backup_runtime_status": "Result=success\nExecMainStartTimestamp=\nExecMainExitTimestamp=\nExecMainStatus=0\n-- No entries --\n"
+  },
+  "authorization": {
+    "requested_hosts": [
+      "aspen1",
+      "britton-desktop",
+      "aspen3"
+    ],
+    "rollout_selection": "full_plan",
+    "activation_authorized": false,
+    "backup_start_authorized": false,
+    "pruning_authorized": false,
+    "retention_preference": "normal 7 daily / 4 weekly plus last day; planning preference only",
+    "state_directory": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z"
+  }
+}

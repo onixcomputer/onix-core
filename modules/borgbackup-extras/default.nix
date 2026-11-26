@@ -18,6 +18,26 @@
 
   services.borgbackup.jobs = {
     aspen1 = {
+      # r[impl onix.backup.openssh_transport]
+      # The existing host certificate names aspen1.clan, not its DNS aliases.
+      environment.BORG_RSH = lib.mkForce (
+        lib.escapeShellArgs [
+          "ssh"
+          "-i"
+          config.clan.core.vars.generators.borgbackup.files."borgbackup.ssh".path
+          "-o"
+          "HostKeyAlias=aspen1.clan"
+          "-o"
+          "StrictHostKeyChecking=yes"
+          "-o"
+          "IdentitiesOnly=yes"
+          "-o"
+          "PasswordAuthentication=no"
+          "-o"
+          "BatchMode=yes"
+        ]
+      );
+
       preHook = lib.optionalString config.networking.networkmanager.enable ''
         # Wait for unmetered network (bounded: 30 attempts × 60s = 30 min max).
         # If network never becomes available/unmetered, skip this backup run —
@@ -46,6 +66,15 @@
         weekly = 2;
         monthly = 0;
       };
+      # r[impl onix.backup.warning_tolerance]
+      # Borg exits 1 on warnings such as "file changed while we backed it up".
+      # Failing on them skipped the rename, prune and compact steps, so every
+      # archive kept its .failed suffix and retention never ran. Errors
+      # (exit 2) still fail the unit.
+      failOnWarnings = false;
+      # r[impl onix.backup.scope]
+      # Honor standard cache tags, including repository-local Cargo targets.
+      extraCreateArgs = [ "--exclude-caches" ];
       exclude = [
         "*.pyc"
         "*.o"

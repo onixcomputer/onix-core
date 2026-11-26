@@ -1,0 +1,30 @@
+{
+  "previous_generation": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+  "rollback_root": "/var/lib/onix-deployment-plans/20261115T023157Z/rollback",
+  "paused_timers": [
+    "borgbackup-job-britton-desktop.timer"
+  ],
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen1.clan",
+      "root@aspen1.local",
+      "set -eu\ntest \"$(readlink -e /run/current-system)\" = /nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508\ninstall -d -m 700 /var/lib/onix-deployment-plans/20261115T023157Z\nenv 'NIX_CONFIG=min-free = 0\nmax-free = 0' nix-store --add-root /var/lib/onix-deployment-plans/20261115T023157Z/rollback --realise /nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508\nsystemctl stop borgbackup-job-britton-desktop.timer\nsystemctl show borgbackup-job-britton-desktop.timer -p Id -p ActiveState -p SubState -p UnitFileState"
+    ],
+    "exit_code": 0,
+    "stdout": "/var/lib/onix-deployment-plans/20261115T023157Z/rollback\nId=borgbackup-job-britton-desktop.timer\nActiveState=inactive\nSubState=dead\nUnitFileState=enabled\n",
+    "stderr": ""
+  },
+  "scope": "Stop configured timers during receiver/client rollout, not backup jobs or archive commands. Restore configured timers after health checks. Scheduled retention is approved; no runtime mask/drop-in was installed."
+}

@@ -1,0 +1,10 @@
+{
+  "old_target_count": 126,
+  "new_target_count": 126,
+  "added_targets": [],
+  "removed_targets": [],
+  "changed_absolute_source_count": 126,
+  "relative_sources_equal": true,
+  "old_home_files": "/nix/store/47dar3ywba830v220f7jlk043laynq2h-home-manager-files",
+  "new_home_files": "/nix/store/50lahyf7zzxlcqqm10ds9aasw9n54xdi-home-manager-files"
+}

@@ -1,0 +1,61 @@
+{
+  "meaning": "Read-only registered NAR metadata differs across stores for these identical paths. This is not proof of corruption; non-reproducible builds can have this shape. No bytes were verified, copied, repaired, or normalized.",
+  "entries": [
+    {
+      "path": "/nix/store/axyhszdxdhxh6wywhzfjq7fbcs19qpxk-llamacpp-rocm-rpc-9859",
+      "old_nar_size": 64897480,
+      "new_nar_size": 64897480,
+      "old_nar_hash": "sha256-EWTgBoFJMaaISRw3r7GEUCNjMgKW3hVPQOFXY0D0AxQ=",
+      "new_nar_hash": "sha256-quO3untLNm36kHJv4NrxTbrRHvEMDD6rxrdhohxkIB4="
+    },
+    {
+      "path": "/nix/store/b883nfgmb9v4xm9icm34a5n32w22bcqz-devenv-2.4.0",
+      "old_nar_size": 228786072,
+      "new_nar_size": 228786104,
+      "old_nar_hash": "sha256-5IkaM3s1K0otmYFRBOlcvJYx3jT8T2GV/8i26Vy9BQ0=",
+      "new_nar_hash": "sha256-Q+wLEgBeujvsaKzTV+U+WtDvQiZiW4P5hlUdKcQL6wI="
+    },
+    {
+      "path": "/nix/store/i3z68zyqdb5nwxh7lp2bzzd523ks37l4-steam-run-1.0.0.87-fhsenv-rootfs",
+      "old_nar_size": 11371656,
+      "new_nar_size": 11353304,
+      "old_nar_hash": "sha256-63IG0P+xUs6kPjdKQJRi05bIBdLjBO/CFTTyJkaY89I=",
+      "new_nar_hash": "sha256-3PM5O7BtMrqOudIS3Mp/moNhDayXKr1tlhIkeiXFPOY="
+    },
+    {
+      "path": "/nix/store/id84p586ijgpgmbr77i4dyp9hllgrxyv-steam-1.0.0.87-fhsenv-rootfs",
+      "old_nar_size": 11365072,
+      "new_nar_size": 11346080,
+      "old_nar_hash": "sha256-i5UBO8EVG8wvzsMTpjv9W49iD5qzmV4owggCO5x1VbU=",
+      "new_nar_hash": "sha256-tnlgqYpwPMKCC4fRgj9wNQ6+2RS615mw8DM4k5M0Nx4="
+    },
+    {
+      "path": "/nix/store/p06c0szf400qvv976y40kbyxjw483jkp-qwen-code-0.27.2",
+      "old_nar_size": 781012776,
+      "new_nar_size": 781012776,
+      "old_nar_hash": "sha256-soGpoKR6B27h/vgTO4ixmZEOD6AjYy8hy4UFFeZ+fxo=",
+      "new_nar_hash": "sha256-i0HeCXc3joibaBp2Um+dTdH2/4Rvg4j/DMyjZFg5uPc="
+    },
+    {
+      "path": "/nix/store/q7iq7q6i1l2s1cd723qx5w8hw2v5dh9d-kli",
+      "old_nar_size": 155437432,
+      "new_nar_size": 132908240,
+      "old_nar_hash": "sha256-sUwYNNkaXYcLvhYj9yBd8Se6fzBX63WjgkIVVsFqBb8=",
+      "new_nar_hash": "sha256-nsHo0deWKjHGRdIhbwm3LOsyjFg6Pa7yZfaViftv0IU="
+    },
+    {
+      "path": "/nix/store/szvfkis2zi44mgdc0v2cg224wmxhgk2s-cargo-git-https-github.com-trailofbits-dylint-0e0a71eefe6f01563d11acc6e1d7af1d505934a9",
+      "old_nar_size": 1334816,
+      "new_nar_size": 1334720,
+      "old_nar_hash": "sha256-fIJtb7nqHRXzLbr1bjzFL5oil1jaWya1EBcFaInobLg=",
+      "new_nar_hash": "sha256-8//NfT9EnapL0SrIM0B+CB6TjjWFsBMtWSaIE4H6fWg="
+    },
+    {
+      "path": "/nix/store/y66d3nans8f004slmwa1vsv1qzy0kxjs-herdr-app-0.1.14",
+      "old_nar_size": 97669960,
+      "new_nar_size": 97669960,
+      "old_nar_hash": "sha256-1tSuWepl+GtP2gXKL/XBmJDnfWKS3nRokrGOm/jd9gI=",
+      "new_nar_hash": "sha256-F2Qn01rmZ1rRE0XKndz+udlL8zdWpWYlP8dkSOOX6qY="
+    }
+  ]
+}

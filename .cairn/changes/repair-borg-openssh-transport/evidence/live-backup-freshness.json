@@ -1,0 +1,41 @@
+{
+  "desktop": {
+    "archive_count": 7,
+    "completed_job_archive_count": 0,
+    "latest_completed_job_archive": null,
+    "latest_archive": {
+      "archive": "britton-desktop-aspen1-2026-03-21T01:00:03.failed",
+      "barchive": "britton-desktop-aspen1-2026-03-21T01:00:03.failed",
+      "id": "64ba5c9912f5fa03f6d0c0080121badaed2b5c91ff46c8bde41fcb9b4ff36e11",
+      "name": "britton-desktop-aspen1-2026-03-21T01:00:03.failed",
+      "start": "2026-03-21T01:00:05.000000",
+      "time": "2026-03-21T01:00:05.000000"
+    },
+    "repository_id": "6546941133bcc0cc057d8152fe860f5a2c1be2a95fd2886acdf884a6f8547c1f",
+    "no_archive_changes": true
+  },
+  "aspen3": {
+    "client": "aspen3",
+    "exit_code": 0,
+    "repository_id": "0198e2e8389ce4e816304c155aa646d7b8d5aaa03d4ad5aa1e1fe3c785672aaf",
+    "latest_archives": [],
+    "verification": "existing production key decrypts existing repository manifest over strict CA-validated LAN OpenSSH",
+    "production_archive_created_or_pruned": false
+  },
+  "radicle": {
+    "exit_code": 0,
+    "repository_id": "8d87c9acca56a9dfac56f152c98bd5dec748260ca5d7ba4bfe9fba95c1916921",
+    "latest_archives": [
+      {
+        "archive": "aspen1-britton-desktop-2026-11-08T03:15:01",
+        "barchive": "aspen1-britton-desktop-2026-11-08T03:15:01",
+        "id": "386b9e5d8e0ec38eb94b3a2a96df68e73b4f7172fc0b31b2eccc38163a91721b",
+        "name": "aspen1-britton-desktop-2026-11-08T03:15:01",
+        "start": "2026-11-08T03:16:30.000000",
+        "time": "2026-11-08T03:16:30.000000"
+      }
+    ],
+    "used_original_pinned_host_identity": true,
+    "production_archive_created_or_pruned": false
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "scope": "one-time reuse of already-realized exact dependencies; no derivation/source change, no build-progress probing",
+  "node_derivation": "/nix/store/nn5k6nwxcqqjycrk5rkicg8sfczsh0l9-nodejs-26.13.0.drv",
+  "node_outputs": [
+    "/nix/store/ywwchijlngjj756gqp3izz8xw6q8cca2-nodejs-26.13.0"
+  ],
+  "node_closure_bytes": 238122208,
+  "additional_derivations": [
+    "/nix/store/j8jkbhdd7pgdf1kqwdyg0s7v424hy6dy-emacs-pgtk-31.1.drv",
+    "/nix/store/j1k13z4csrgwhixf9001inanc6wgw71i-python3.14-ctranslate2-4.8.4.drv"
+  ],
+  "additional_realized_outputs": [
+    "/nix/store/jbg3c9zrwj9glv715562n1vsgdl70fv7-emacs-pgtk-31.1",
+    "/nix/store/bvihkqj31b53csc48y8fn7cwjp1m5kzb-python3.14-ctranslate2-4.8.4",
+    "/nix/store/mg7cwv1rpwqb5zmwgqknv03xa2s7q74l-python3.14-ctranslate2-4.8.4-dist"
+  ],
+  "additional_closure_bytes": 2116164776,
+  "receiving_daemon_automatic_gc_disabled": true,
+  "node_copy_result": {
+    "job": "bg_77",
+    "exit_code": 0,
+    "output": "no output"
+  },
+  "additional_copy_result": {
+    "job": "bg_78",
+    "exit_code": 0,
+    "copied_paths": [
+      "/nix/store/bvihkqj31b53csc48y8fn7cwjp1m5kzb-python3.14-ctranslate2-4.8.4",
+      "/nix/store/mg7cwv1rpwqb5zmwgqknv03xa2s7q74l-python3.14-ctranslate2-4.8.4-dist"
+    ]
+  },
+  "kernel_derivation": "/nix/store/wkzc1scgx1zq7k43xc33ayn33d2byf4m-linux-7.3.1.drv",
+  "kernel_outputs": [
+    "/nix/store/ajcdl0nncrga4f8wr0crix7pbjdf0gdd-linux-7.3.1",
+    "/nix/store/rn4wdcdphc94n5ljgdqikq5cy977rilj-linux-7.3.1-modules"
+  ],
+  "kernel_closure_bytes": 174914552,
+  "kernel_copy_result": {
+    "job": "bg_79",
+    "exit_code": 0,
+    "output": "no output"
+  },
+  "devenv_cache_check": {
+    "derivation": "/nix/store/fbl0ad4dwzh6ccfhvnpqhlz43ywz8v9r-devenv-2.4.0.drv",
+    "exact_local_outputs": [
+      "/nix/store/b883nfgmb9v4xm9icm34a5n32w22bcqz-devenv-2.4.0"
+    ],
+    "local_store_integrity_exit_code": 0,
+    "local_closure_nar_bytes": 587477168,
+    "target_validity_exit_code": 0,
+    "target_missing_output_paths": [],
+    "transfer_performed": false,
+    "reason": "Exact cached output is already valid on the target; no transfer or build interruption is justified."
+  }
+}

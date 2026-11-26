@@ -1,0 +1,16 @@
+{
+  "scope": "Actual print-and-test OpenSSH configuration; normalize directive casing locally rather than remote shell/jq quoting. Forced repository restrictions are defined per public key, not by global ForceCommand.",
+  "fields": {
+    "pubkeyauthentication": "yes",
+    "passwordauthentication": "no",
+    "strictmodes": "yes",
+    "authorizedkeysfile": "/etc/ssh/authorized_keys.d/%u",
+    "forcecommand": "none",
+    "authorizedkeyscommand": "none",
+    "authorizedkeyscommanduser": "none"
+  },
+  "result_exit_code": 0,
+  "stderr": "",
+  "per_key_policy_evidence": "desktop-handover-api-and-forced-policy.log",
+  "initial_remote_jq_parse_error_preserved": "desktop-final-owner-and-effective-sshd.log"
+}

@@ -1,0 +1,24 @@
+{
+  "canonical_source_checkout": "/home/brittonr/git/OnixResearch/cairn",
+  "policy": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+  "results": {
+    "validate": {
+      "argv": [
+        "env",
+        "NIX_CONFIG=min-free = 0\nmax-free = 0",
+        "nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "validate",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ],
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "these 15 derivations will be built:\n  /nix/store/0vxggb14669wvzapwi7mi7y0196ih5ar-english-rs-336ed69.drv\n  /nix/store/1jdapsa04l5xnl29kxrxz8v4wrmp6f9g-bounded-exec-0.1.0.drv\n  /nix/store/qpa8g9vzf033hyxmcmmam1cndczmbmkg-durable-file-publication-6d5510d.drv\n  /nix/store/2mnimcvv254l4l2j7213yl82v7fsasvr-durable-file-publication-0.1.0.drv\n  /nix/store/45kc2x6v2fkkk6yv3pbrk81jv901cby4-english-0.1.0.drv\n  /nix/store/5r19a61a08sr415lm201b7brd5z6wdf7-artifact-auth-ed25519-0.1.0.drv\n  /nix/store/a1r9qjznmkw6wycs57faxsz1gkvzya9k-artifact-auth-core-0.1.0.drv\n  /nix/store/a5hhgjmjafl8pkg0ygyi64bn0jrra0fq-cap-root-b1911e4.drv\n  /nix/store/ba4ha12gyshg0z6d58andl0i3cxw1q46-kiln-core-0.1.0.drv\n  /nix/store/c0b95s8qcklgi3ga2zmkg7b65qllbzl3-englishc-0.1.0.drv\n  /nix/store/nf49jlzmgawvvchhhimblj1by56lsklw-cap-root-core-0.1.0.drv\n  /nix/store/yax36nkry7758sicwr9v2bj2b4hi560a-mantle-build-contract-0.1.0.drv\n  /nix/store/z8s8axnyrrcyjiylqmpkfial4b5cwfia-bounded-exec-core-0.1.0.drv\n  /nix/store/ki9n1h9ffl6pdlznyg0k8nc8hd9hv3ck-cargo-vendor-dir.drv\n  /nix/store/bhrrv0z8dlr695qx399zj7vl7gbjckhm-cairn-0.2.1.drv\nthis path will be fetched (256.6 KiB download, 1.7 MiB unpacked):\n  /nix/store/jgx2b20w7y8xsp9glkhm1dzf323h1nsa-nix-0.30.1\ncopying path '/nix/store/jgx2b20w7y8xsp9glkhm1dzf323h1nsa-nix-0.30.1' from 'https://cache.nixos.org'...\nerror: opening lock file \"/nix/var/nix/current-load/grpc:__aspen1.local:50051?ca-cert=_run_secrets_vars_per-machine_britton-desktop_nix-build-farm-client_ca-cert&client-cert=_run_secrets_vars_per-machine_britton-desktop_nix-build-farm-client_cert&client-key=_run_secrets_vars_per-machine_britton-desktop_nix-build-farm-client_key&system=x86_64-linux-0\": File name too long\nerror:\n       \u2026 while reading the response from the build hook\n\n       error: unexpected EOF reading a line\n"
+    }
+  }
+}

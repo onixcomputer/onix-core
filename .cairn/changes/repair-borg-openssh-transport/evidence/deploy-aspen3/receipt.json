@@ -1,0 +1,176 @@
+{
+  "host": "aspen3",
+  "frozen_source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "candidate": "/nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1",
+  "local_gc_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen3",
+  "source_gc_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/source",
+  "current_generation": "/nix/store/8rily2cxypbdhclhc8kjhz9j044amj5v-nixos-system-aspen3-26.11.20261106.4fe25e1",
+  "build": {
+    "status": "passed",
+    "exit_code": 0,
+    "output_artifact": "artifact://115",
+    "original_interrupted_subagent_job": "bg_63",
+    "tracked_resumed_job": "bg_65"
+  },
+  "unit_diff": {
+    "exit_code": 0,
+    "command": "/run/current-system/sw/bin/rsync --dry-run --recursive --links --checksum --itemize-changes --delete '--out-format=%i %n%L' --rsh 'ssh -o BatchMode=yes -o ConnectTimeout=10 -o HostKeyAlias=aspen3.clan -o StrictHostKeyChecking=yes' /nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1/etc/systemd/system/ root@100.108.13.4:/run/current-system/etc/systemd/system/",
+    "changed_lines": [
+      "cLc.T...... borgbackup-job-aspen1.service -> /nix/store/04r29ab38gshrv3h5i943g6n75pzzyi3-unit-borgbackup-job-aspen1.service/borgbackup-job-aspen1.service",
+      "cLc.T...... mandb.service -> /nix/store/n3lmmh94302wgpys7pb939bzi6bdvga1-unit-mandb.service/mandb.service",
+      "cLc.T...... zfs-snapshot-frequent.service -> /nix/store/0j38na470d6pl86bbphg58x139qsxks4-unit-zfs-snapshot-frequent.service/zfs-snapshot-frequent.service",
+      "cLc.T...... zfs-snapshot-frequent.timer -> /nix/store/qizi1vv3xr0gf6922j1vwv619qf24k2b-unit-zfs-snapshot-frequent.timer-disabled/zfs-snapshot-frequent.timer",
+      "cLc.T...... zfs-snapshot-hourly.service -> /nix/store/245pbjk6xl1ay56v21dhhxhx6s7r37v9-unit-zfs-snapshot-hourly.service/zfs-snapshot-hourly.service",
+      "cLc.T...... dbus-broker.service.d/overrides.conf -> /nix/store/k62wawha7na3r9qvsw6fi0c3v462n8cm-unit-dbus-broker.service/dbus-broker.service",
+      "cLc.T...... polkit.service.d/overrides.conf -> /nix/store/jbbw5ybkyvjk4wqdzbs1f76wdpylp82a-unit-polkit.service/polkit.service"
+    ],
+    "native_disruption_list_available": false
+  },
+  "closure_comparison": {
+    "old_path_count": 4857,
+    "new_path_count": 4857,
+    "old_nar_size_bytes": 60307500008,
+    "new_nar_size_bytes": 60284933600,
+    "added_nar_bytes": 10345496,
+    "removed_nar_bytes": 10345304,
+    "common_metadata_drift_count": 8
+  },
+  "native_dry_activation": {
+    "native_dry_activation_executed": false,
+    "source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+    "reason": "The candidate dry-activate script invokes sops-install-secrets and unguarded install -d /root and /home. The pinned SOPS implementation invokes MountSecretFs and opens/truncates age-keys.txt before its isDry write/symlink branch. This does not satisfy the planning-only no secret/state/mount changes boundary.",
+    "sops_source": "/nix/store/vp1pwpzdch9m1pis1vq5ag31d7gxaa9s-source/pkgs/sops-install-secrets/main.go:1387-1447",
+    "native_switch_source": "/nix/store/22wgynxys0wkin1s3g38y9fghidikm0w-source/pkgs/by-name/sw/switch-to-configuration-ng/src/main.rs:2044-2187",
+    "allowed_alternative": "rsync --dry-run unit-tree link/content differences plus nix path-info closure metadata; no native activation script or service operation",
+    "limitation": "Unit-tree differences identify changed artifacts, not an authoritative ordered native stop/reload/restart/start list. Custom activation and secret-driven restarts are not predicted by the alternative."
+  },
+  "target_staging": "not performed: static comparisons query target metadata only; no native activation will run under planning-only boundary",
+  "remote_gc_root": null,
+  "no_activation": true,
+  "no_vars_upload": true,
+  "no_backup_start_or_prune": true,
+  "ssd_hold_untouched": true,
+  "closure_common_metadata_drift": [
+    {
+      "path": "/nix/store/axyhszdxdhxh6wywhzfjq7fbcs19qpxk-llamacpp-rocm-rpc-9859",
+      "old_nar_size": 64897480,
+      "new_nar_size": 64897480,
+      "old_nar_hash": "sha256-EWTgBoFJMaaISRw3r7GEUCNjMgKW3hVPQOFXY0D0AxQ=",
+      "new_nar_hash": "sha256-quO3untLNm36kHJv4NrxTbrRHvEMDD6rxrdhohxkIB4="
+    },
+    {
+      "path": "/nix/store/b883nfgmb9v4xm9icm34a5n32w22bcqz-devenv-2.4.0",
+      "old_nar_size": 228786072,
+      "new_nar_size": 228786104,
+      "old_nar_hash": "sha256-5IkaM3s1K0otmYFRBOlcvJYx3jT8T2GV/8i26Vy9BQ0=",
+      "new_nar_hash": "sha256-Q+wLEgBeujvsaKzTV+U+WtDvQiZiW4P5hlUdKcQL6wI="
+    },
+    {
+      "path": "/nix/store/i3z68zyqdb5nwxh7lp2bzzd523ks37l4-steam-run-1.0.0.87-fhsenv-rootfs",
+      "old_nar_size": 11371656,
+      "new_nar_size": 11353304,
+      "old_nar_hash": "sha256-63IG0P+xUs6kPjdKQJRi05bIBdLjBO/CFTTyJkaY89I=",
+      "new_nar_hash": "sha256-3PM5O7BtMrqOudIS3Mp/moNhDayXKr1tlhIkeiXFPOY="
+    },
+    {
+      "path": "/nix/store/id84p586ijgpgmbr77i4dyp9hllgrxyv-steam-1.0.0.87-fhsenv-rootfs",
+      "old_nar_size": 11365072,
+      "new_nar_size": 11346080,
+      "old_nar_hash": "sha256-i5UBO8EVG8wvzsMTpjv9W49iD5qzmV4owggCO5x1VbU=",
+      "new_nar_hash": "sha256-tnlgqYpwPMKCC4fRgj9wNQ6+2RS615mw8DM4k5M0Nx4="
+    },
+    {
+      "path": "/nix/store/p06c0szf400qvv976y40kbyxjw483jkp-qwen-code-0.27.2",
+      "old_nar_size": 781012776,
+      "new_nar_size": 781012776,
+      "old_nar_hash": "sha256-soGpoKR6B27h/vgTO4ixmZEOD6AjYy8hy4UFFeZ+fxo=",
+      "new_nar_hash": "sha256-i0HeCXc3joibaBp2Um+dTdH2/4Rvg4j/DMyjZFg5uPc="
+    },
+    {
+      "path": "/nix/store/q7iq7q6i1l2s1cd723qx5w8hw2v5dh9d-kli",
+      "old_nar_size": 155437432,
+      "new_nar_size": 132908240,
+      "old_nar_hash": "sha256-sUwYNNkaXYcLvhYj9yBd8Se6fzBX63WjgkIVVsFqBb8=",
+      "new_nar_hash": "sha256-nsHo0deWKjHGRdIhbwm3LOsyjFg6Pa7yZfaViftv0IU="
+    },
+    {
+      "path": "/nix/store/szvfkis2zi44mgdc0v2cg224wmxhgk2s-cargo-git-https-github.com-trailofbits-dylint-0e0a71eefe6f01563d11acc6e1d7af1d505934a9",
+      "old_nar_size": 1334816,
+      "new_nar_size": 1334720,
+      "old_nar_hash": "sha256-fIJtb7nqHRXzLbr1bjzFL5oil1jaWya1EBcFaInobLg=",
+      "new_nar_hash": "sha256-8//NfT9EnapL0SrIM0B+CB6TjjWFsBMtWSaIE4H6fWg="
+    },
+    {
+      "path": "/nix/store/y66d3nans8f004slmwa1vsv1qzy0kxjs-herdr-app-0.1.14",
+      "old_nar_size": 97669960,
+      "new_nar_size": 97669960,
+      "old_nar_hash": "sha256-1tSuWepl+GtP2gXKL/XBmJDnfWKS3nRokrGOm/jd9gI=",
+      "new_nar_hash": "sha256-F2Qn01rmZ1rRE0XKndz+udlL8zdWpWYlP8dkSOOX6qY="
+    }
+  ],
+  "boot_identity": {
+    "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o HostKeyAlias=aspen3.clan -o StrictHostKeyChecking=yes root@100.108.13.4 'uname -r; readlink -f /run/booted-system /run/current-system/kernel /run/current-system/initrd'",
+    "stdout": "6.18.60\n/nix/store/n814ass4qgcx23jcfj1a2mvfa8hyj19x-nixos-system-aspen3-26.11.20261104.6dadaf4\n/nix/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60/bzImage\n/nix/store/8b0clbgx23r7cjrh4285jvwh36kfvwjz-initrd-linux-6.18.60/initrd\n",
+    "stderr": "",
+    "candidate_kernel_initrd": [
+      "/nix/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60/bzImage",
+      "/nix/store/8b0clbgx23r7cjrh4285jvwh36kfvwjz-initrd-linux-6.18.60/initrd"
+    ]
+  },
+  "held_mount_unit": {
+    "unit": "mnt-usb4\\x2dnvme.mount",
+    "load_state": "loaded",
+    "active_state": "inactive",
+    "sub_state": "dead",
+    "checked_with_correct_shell_quoting": true
+  },
+  "held_storage_services": [
+    "rustfs",
+    "kache-rustfs",
+    "celld",
+    "celld-site",
+    "celld-site-storage-provision",
+    "celld-site-ingress"
+  ],
+  "unchanged_generated_critical_units": [
+    "home-manager-brittonr.service",
+    "greetd.service",
+    "NetworkManager.service",
+    "tailscaled.service",
+    "sshd.service",
+    "radicle-node.service",
+    "rustfs.service",
+    "kache-rustfs.service",
+    "celld.service",
+    "celld-site.service",
+    "celld-site-storage-provision.service",
+    "celld-site-ingress.service",
+    "aspen3-usb-nvme.target",
+    "aspen3-usb-nvme-prepare.service"
+  ],
+  "snapshot_policy": {
+    "daily": 7,
+    "frequent": 0,
+    "hourly": 8,
+    "monthly": 1,
+    "weekly": 4
+  },
+  "declared_ssh_policy_unchanged": {
+    "live_RunSSH": false,
+    "extraUpFlags": [
+      "--ssh"
+    ],
+    "extraSetFlags": [],
+    "meaning": "Aspen3 is not a Borg receiver and keeps its existing declared SSH policy; a future fresh authentication can use --ssh. No Tailscale settings were changed in this task."
+  },
+  "secret_metadata_comparison": {
+    "current_manifest": "/nix/store/sd9zjz29pk97czcmiigq39f27r8399wz-manifest.json",
+    "candidate_manifest": "/nix/store/sd9zjz29pk97czcmiigq39f27r8399wz-manifest.json",
+    "current_users_manifest": "/nix/store/10vjpkzyq8ky15k4vwl52zykiwx3wayl-manifest-for-users.json",
+    "candidate_users_manifest": "/nix/store/10vjpkzyq8ky15k4vwl52zykiwx3wayl-manifest-for-users.json",
+    "inputs_identical_by_store_identity": true,
+    "plaintext_inspected": false,
+    "no_vars_upload": true,
+    "limitation": "No comparison with decrypted active files; identical input identity does not assert active files are unchanged by outside operators."
+  }
+}

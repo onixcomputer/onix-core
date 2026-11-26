@@ -1,0 +1,19 @@
+{
+  "scope": "Interrupt only the exact root nix-env process launched by this Clan deployment after its desired profile was registered. Do not stop daemon GC or unrelated builds.",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "set -eu\nactual=$(ps -p 2565242 -o args= || true)\nif [ \"$actual\" = 'nix-env -p /nix/var/nix/profiles/system --set /nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1' ]; then kill -INT 2565242; printf \"Interrupted only deployment profile setter 2565242.\\n\"; else printf \"Expected setter no longer present; no signal sent.\\n\"; fi"
+    ],
+    "exit_code": 0,
+    "stdout": "Interrupted only deployment profile setter 2565242.\n",
+    "stderr": ""
+  }
+}

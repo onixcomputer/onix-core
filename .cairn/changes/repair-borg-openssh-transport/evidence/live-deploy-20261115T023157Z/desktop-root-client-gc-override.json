@@ -1,0 +1,58 @@
+{
+  "original": "/root/.config/nix/nix.conf",
+  "backup": "/root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before",
+  "original_present": true,
+  "original_sha256": "71cf10c24d0f8aea1ad90af7e27849e8ee9ed37e7899d8a778c5a9c7dc250ad2",
+  "temporary_sha256": "910d11b60522e999119c9f2bf896bdb007149f1780fe5abf7157700c659299cc",
+  "template": "include /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before\nmin-free = 0\nmax-free = 0\n",
+  "prepare": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "set -eu\ntest -f /root/.config/nix/nix.conf\ntest ! -e /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before\ntest ! -e /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.new\nln -- /root/.config/nix/nix.conf /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before\nsha256sum /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before"
+    ],
+    "exit_code": 0,
+    "stdout": "71cf10c24d0f8aea1ad90af7e27849e8ee9ed37e7899d8a778c5a9c7dc250ad2  /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before\n",
+    "stderr": ""
+  },
+  "transfer": {
+    "argv": [
+      "scp",
+      "-p",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/desktop-root-client-nix.conf",
+      "root@localhost:/root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.new"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "apply": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "set -eu\nchmod 0600 /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.new\nmv -- /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.new /root/.config/nix/nix.conf\nprintf \"MIN_FREE\\n\"; nix config show min-free\nprintf \"MAX_FREE\\n\"; nix config show max-free\nsha256sum /root/.config/nix/nix.conf"
+    ],
+    "exit_code": 0,
+    "stdout": "MIN_FREE\n0\nMAX_FREE\n0\n910d11b60522e999119c9f2bf896bdb007149f1780fe5abf7157700c659299cc  /root/.config/nix/nix.conf\n",
+    "stderr": ""
+  },
+  "restored": false
+}

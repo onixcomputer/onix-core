@@ -1,0 +1,17 @@
+{
+  "scope": "Effective live OpenSSH configuration for the Borg account after the receiver repair, not private key material or an archive operation.",
+  "fields": {
+    "pubkeyauthentication": "yes",
+    "passwordauthentication": "no",
+    "strictmodes": "yes",
+    "forcecommand": "none",
+    "authorizedkeyscommand": "none",
+    "authorizedkeyscommanduser": "none",
+    "authorizedkeysfile": "/etc/ssh/authorized_keys.d/%u"
+  },
+  "inspection": "sshd -T -C user=borg,host=aspen1.clan,addr=100.110.43.11; this version prints CamelCase directive names, normalized for the recorded fields.",
+  "per_key_forced_commands_verified": "aspen1-live-forced-key-file.json",
+  "result_exit_code": 0,
+  "stderr": "",
+  "certified_tailnet_listener_probe": "aspen1-tailnet-certified-openssh.json"
+}
