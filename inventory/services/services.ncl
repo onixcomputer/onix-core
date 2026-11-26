@@ -1328,6 +1328,7 @@ in
         enableKagi = true,
         kagiDefault = true,
         kagiHealthCheck = true,
+        kagiTailscaleLogins = ["brittonrobitzsch@gmail.com"],
       },
     },
 

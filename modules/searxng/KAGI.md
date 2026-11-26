@@ -73,6 +73,24 @@ clan vars get aspen1 searxng-searxng-aspen1-kagi/access-token
 The exact token field label depends on the SearXNG theme.
 A client with no engine token, or a wrong engine token, must not make a Kagi request.
 
+### Automatic access from the tailnet
+
+Aspen1 serves SearXNG through `tailscale serve`, which adds a
+`Tailscale-User-Login` header to every proxied request and strips any copy the
+client sent. When an instance sets `kagiTailscaleLogins`, a request that arrives
+from the loopback proxy with one of those logins passes the private-engine check
+without a cookie: no unlock form, no token to copy, and nothing to expire when a
+browser profile is reset or the engine token is regenerated. Aspen1 lists the
+operator's login and nothing else, so other tailnet users, Funnel traffic, and
+clients that reach SearXNG directly still need the engine token.
+`searx.kagi_unlock.install_kagi_auto_unlock` narrows
+`Preferences.validate_token` for `kagi-private` alone; the engine token, the
+unlock form, and every other engine are unchanged. SearXNG's bot detection
+rewrites the request address from `X-Forwarded-For` behind a trusted proxy, so
+an `X-Forwarded-For` header counts as evidence of the local proxy too; the
+module therefore requires a loopback `bindAddress` whenever
+`kagiTailscaleLogins` is set.
+
 ### Browser access status
 
 Preferences shows the **Kagi access** panel. Search results show it only when access is not ready.

@@ -51,6 +51,22 @@ in
                   message = "Kagi timeout must be positive and at most ${toString maximumKagiTimeoutSeconds} seconds.";
                 }
                 {
+                  assertion = settings.enableKagi || settings.kagiTailscaleLogins == [ ];
+                  message = "Kagi tailnet logins require enableKagi.";
+                }
+                {
+                  assertion = lib.all (
+                    login: builtins.match "[^@[:space:],]+@[^@[:space:],]+" login != null
+                  ) settings.kagiTailscaleLogins;
+                  message = "Kagi tailnet logins must be bare login names (no spaces or commas).";
+                }
+                {
+                  assertion =
+                    settings.kagiTailscaleLogins == [ ]
+                    || builtins.match "127\\.0\\.0\\.1|::1" settings.bindAddress != null;
+                  message = "Kagi tailnet logins require a loopback bindAddress.";
+                }
+                {
                   assertion = builtins.match "[A-Za-z0-9:.%_-]+" settings.bindAddress != null;
                   message = "SearXNG bindAddress must be a nonempty address without whitespace or URL syntax.";
                 }
@@ -244,6 +260,12 @@ in
               networking.firewall.interfaces = lib.mkIf settings.openFirewall {
                 ${settings.firewallInterface}.allowedTCPPorts = [ settings.port ];
               };
+
+              # Tailscale Serve adds the identity header and only the proxy can
+              # reach the loopback listener, so SearXNG can trust it there.
+              systemd.services.uwsgi.environment.KAGI_TAILSCALE_LOGINS = lib.mkIf (
+                settings.kagiTailscaleLogins != [ ]
+              ) (lib.concatStringsSep "," settings.kagiTailscaleLogins);
             }
             (import ./health.nix {
               inherit

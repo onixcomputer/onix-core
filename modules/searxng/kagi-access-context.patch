@@ -2,10 +2,11 @@
 +++ b/searx/webapp.py
 @@ -49,1 +49,2 @@
  from searx.extended_types import sxng_request
-+from searx.kagi_unlock import install_kagi_unlock
-@@ -145,1 +146,2 @@
++from searx.kagi_unlock import install_kagi_auto_unlock, install_kagi_unlock
+@@ -145,1 +146,3 @@
  app = Flask(__name__, static_folder=None, template_folder=templates_path)
 +install_kagi_unlock(app, engines)
++install_kagi_auto_unlock()
 @@ -390,6 +392,11 @@
      client_settings = get_client_settings()
      kwargs['client_settings'] = base64.b64encode(json.dumps(client_settings).encode('utf-8')).decode('utf-8')
