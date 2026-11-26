@@ -37,6 +37,31 @@ manual `RUSTC_WRAPPER` export and no `kache init` run are needed.
   Dylint driver) bypass Kache automatically and execute the workspace wrapper
   directly; Kache only recognizes rustc-shaped arguments in wrapper mode
 
+## Aspen3 optional external storage
+
+Aspen3's external NVMe and its RustFS, Kache, Celld and site services are
+manual opt-in. Boot, insertion and opening the mount directory do not start
+them. Cargo still works while the storage group is off; compilation is uncached.
+
+After verifying the backup and completing any required filesystem recovery,
+start the storage group explicitly:
+
+```bash
+sudo systemctl start aspen3-usb-nvme.target
+```
+
+This mounts the existing filesystem by UUID, verifies its identity and writable
+state, and prepares the private service directories before starting consumers.
+It does not format the drive or move data onto the internal disk.
+
+```bash
+sudo systemctl stop aspen3-usb-nvme.target
+```
+
+Stopping the target stops its consumers and then unmounts the NVMe. The group
+also stops if the mount disappears. Do not start it on the currently unrecovered
+SSD: making storage optional does not repair its journal or establish a backup.
+
 ## First activation and rollback
 
 First managed activation copies an existing manual `~/.cargo/config.toml` to

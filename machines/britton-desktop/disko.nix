@@ -85,7 +85,8 @@ in
               mountpoint = "legacy";
               compression = "off";
               sync = "disabled";
-              quota = "250G";
+              # r[impl onix.build_storage.tmp.quota]
+              quota = "320G";
             };
             mountOptions = [
               "defaults"
