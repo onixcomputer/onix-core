@@ -36,6 +36,14 @@ The repository currently generates SSH builders from typed inventory and deploys
 
 **Verification:** Both RWKV runtimes pass their host self-tests. The Metalium-linked llama.cpp library passes immediate dynamic-symbol resolution and a host numeric API call inside a namespace without accelerator devices. Package checks remain enabled. This is build and host-API evidence, not a new hardware inference admission.
 
+### Decision: Bound authenticated client URIs without changing trust
+
+**Choice:** Preserve each client's explicit private CA and exact certificate/key selection, using root-owned runtime symlinks beneath `/run/nix-farm/<instance-hash>` rather than long Clan deployment paths in the builder URL. Keep directories `0700`, credential files `0400`, original Clan targets and restart-on-rotation behavior unchanged. Order the daemon after tmpfiles setup and reject routes whose URI plus full slot suffix exceeds Linux `NAME_MAX`.
+
+**Rationale:** The deployed Nix 2.36 build hook derives its per-slot lock filename from the complete rendered URI. Long TLS query values fail before connection or compilation. Shortening runtime references fixes that boundary without changing the Nix/plugin pin, weakening mTLS, relying on ambient credentials, or forcing all builds local.
+
+**Verification boundary:** The focused generated-builder check exercises all admitted clients, creates bounded lock names and checks exact alias targets and credential protections. A separate real local-only minecraft-rs package build proves the package is healthy; it is not live remote-farm acceptance. Aspen1's PostgreSQL/cache capacity failure must be repaired under separate cleanup/service approval before live scheduling can be claimed. Retained routing evidence is under `build-routing-2026-11-17/`.
+
 ## Risks / Trade-offs
 
 - Aspen1 remains the scheduler, cache metadata, and ingress failure domain. This change does not claim high availability.

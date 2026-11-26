@@ -1,0 +1,6 @@
+Observed excerpt from remote-only build job bg_462; exit_status=0
+
+onix-nix-routing-smoke> aspen1: building hkyfr8cc3si7x9y7k4vfr6xqwnn41zly-onix-nix-routing-smoke-1794928847462.drv
+copying 1 paths...
+copying path '/nix/store/ak8jc5s9s1m8yr8ny60n6zpqkhkkrhfc-onix-nix-routing-smoke-1794928847462' from 'grpc://aspen1.local:50051'...
+/nix/store/ak8jc5s9s1m8yr8ny60n6zpqkhkkrhfc-onix-nix-routing-smoke-1794928847462

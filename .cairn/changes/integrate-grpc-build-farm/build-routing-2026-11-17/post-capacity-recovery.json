@@ -1,0 +1,67 @@
+{
+  "schema": "onix.nix-build-routing.post-capacity-recovery.v1",
+  "observed_at": "2026-11-17",
+  "status": "scoped-workstation-routing-and-aspen1-remote-build-verified",
+  "prerequisite_record": "approved-backup-removal.json",
+  "capacity": {
+    "available_bytes_after_deletion": 1081147478016,
+    "root_used_percent": 72,
+    "ext4_reserved_percent": 5,
+    "backup_root_remaining_bytes": 28672
+  },
+  "service_recovery": {
+    "postgresql": "active/running",
+    "niks3": "active/running",
+    "niks3_socket": "active/running",
+    "maintenance_upload_service": "inactive/dead",
+    "maintenance_upload_socket": "inactive/dead",
+    "existing_server_binary": "/nix/store/y43figxgq1rq65y4m1gskcxwbx6y8m3i-niks3-server-1.4.0/bin/niks3-server",
+    "packages_upgraded": false,
+    "credentials_changed": false,
+    "full_system_switch": false
+  },
+  "remote_build": {
+    "derivation": "/nix/store/hkyfr8cc3si7x9y7k4vfr6xqwnn41zly-onix-nix-routing-smoke-1794928847462.drv",
+    "expression": "let flake = builtins.getFlake \"git+file:///home/brittonr/git/mc\"; pkgs = flake.inputs.nixpkgs.legacyPackages.x86_64-linux; in pkgs.runCommand \"onix-nix-routing-smoke-1794928847462\" { allowSubstitutes = false; } \"printf routing-smoke-ok > $out\"",
+    "argv": [
+      "nix",
+      "build",
+      "--impure",
+      "--expr",
+      "let flake = builtins.getFlake \"git+file:///home/brittonr/git/mc\"; pkgs = flake.inputs.nixpkgs.legacyPackages.x86_64-linux; in pkgs.runCommand \"onix-nix-routing-smoke-1794928847462\" { allowSubstitutes = false; } \"printf routing-smoke-ok > $out\"",
+      "--no-link",
+      "--print-out-paths",
+      "--no-update-lock-file",
+      "--max-jobs",
+      "0",
+      "--option",
+      "substitute",
+      "false",
+      "--option",
+      "fallback",
+      "false",
+      "--timeout",
+      "30",
+      "--max-silent-time",
+      "30",
+      "-L"
+    ],
+    "cwd": "/home/brittonr/git/mc",
+    "exit_status": 0,
+    "elapsed_seconds": 7.22,
+    "observed_worker": "aspen1",
+    "observed_return_transport": "grpc://aspen1.local:50051",
+    "output": "/nix/store/ak8jc5s9s1m8yr8ny60n6zpqkhkkrhfc-onix-nix-routing-smoke-1794928847462",
+    "expected_payload": "routing-smoke-ok",
+    "actual_payload": "routing-smoke-ok",
+    "exact_payload_verified": true,
+    "original_failed_receipt_preserved": "final-review.json"
+  },
+  "nonclaims": [
+    "full fleet rollout",
+    "failover or all worker/client acceptance",
+    "new Rust/gameplay/GUI verification",
+    "full NixOS generation adoption",
+    "backup repositories initialized for future scheduled jobs"
+  ]
+}

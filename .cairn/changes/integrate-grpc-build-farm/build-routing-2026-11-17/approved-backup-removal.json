@@ -1,0 +1,66 @@
+{
+  "schema": "onix.nix-build-routing.approved-backup-removal.v1",
+  "observed_at": "2026-11-17",
+  "host": "aspen1",
+  "user_confirmation": "delete_scope=all-three",
+  "approved_repositories": [
+    {
+      "path": "/var/lib/borg/britton-desktop",
+      "before_bytes": 920939941888,
+      "after_allocated_bytes": 4096
+    },
+    {
+      "path": "/var/lib/borg/aspen2",
+      "before_bytes": 85678411776,
+      "after_allocated_bytes": 4096
+    },
+    {
+      "path": "/var/lib/borg/aspen3",
+      "before_bytes": 75017986048,
+      "after_allocated_bytes": 4096
+    }
+  ],
+  "scope": "All approved backup history and repository metadata removed. Original top-level directories preserved at uid 977, gid 972, mode 0755. Other backup locations and live data untouched.",
+  "method": {
+    "client_passphrases_read": false,
+    "borg_locks_bypassed": false,
+    "exclusive_borg_locks_acquired": true,
+    "native_delete_attempt": "Stopped at missing client passphrase before deletion.",
+    "with_lock_limitation": "Borg 1.4.5 performs a post-callback commit. Erasing or moving a whole repository causes its post-callback commit/close to report missing paths. Physical state was inspected after the first partial delivery; remaining repositories were isolated by lock-held atomic moves into a root-only staging directory, then removed only after the exact move was verified and the lock-holder exited.",
+    "physical_result": "All three config/data trees absent; selected staging directory removed; total /var/lib/borg allocation 28672 bytes."
+  },
+  "filesystem": {
+    "size_bytes": 3936301891584,
+    "used_bytes": 2655124647936,
+    "available_bytes": 1081147478016,
+    "reported_used_percent": 72,
+    "ext4_reserved_percent": 5,
+    "reserved_policy_changed": false
+  },
+  "backup_policy": {
+    "timers_disabled": false,
+    "configuration_changed": false,
+    "reinitialization_warning": "Empty repository directories may require client-side initialization before later scheduled backups."
+  },
+  "previously_authorized_service_recovery": {
+    "capacity_gate_available_bytes": 1081171718144,
+    "units_reset_and_started": [
+      "postgresql.service",
+      "niks3.socket",
+      "niks3.service"
+    ],
+    "postgresql": "active/running",
+    "niks3": "active/running",
+    "niks3_socket": "active/running",
+    "cache_info": {
+      "StoreDir": "/nix/store",
+      "WantMassQuery": 1,
+      "Priority": 30
+    },
+    "maintenance_upload_service": "inactive/dead",
+    "maintenance_upload_socket": "inactive/dead",
+    "packages_upgraded": false,
+    "credentials_rotated": false,
+    "full_system_switch": false
+  }
+}

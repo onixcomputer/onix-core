@@ -1,0 +1,44 @@
+{
+  "schema": "onix.nix-build-routing.cache-diagnosis.v1",
+  "observed_at": "2026-11-17",
+  "source": "CacheRecovery agent read-only live probes, strict OpenSSH HostKeyAlias=aspen1.clan",
+  "aspen_tailnet_online": true,
+  "harmonia": {
+    "url": "http://100.100.103.95:5000/nix-cache-info",
+    "http_status": 200
+  },
+  "niks3": {
+    "url": "http://100.100.103.95:39400/nix-cache-info",
+    "connection": "refused",
+    "service": "inactive/dead",
+    "socket": "failed/trigger-limit-hit"
+  },
+  "postgresql": {
+    "state": "failed/start-limit-hit",
+    "dependency_of": "niks3.service",
+    "journal_time": "2026-11-17 02:15 EST",
+    "observed_error": "ln: failed to create symbolic link '/var/lib/postgresql/17/postgresql.conf': No space left on device"
+  },
+  "root_filesystem": {
+    "device": "/dev/nvme0n1p3",
+    "available_blocks": 0,
+    "free_blocks": 48736334,
+    "inode_percent_used": 11,
+    "conclusion": "Filesystem reserved free blocks are not available to the PostgreSQL runtime user."
+  },
+  "rustfs_cache_storage": {
+    "port": 39500,
+    "state": "active/listening",
+    "provisioning": "successful"
+  },
+  "mutations_performed": [],
+  "required_before_recovery": [
+    "review and approve specific capacity restoration",
+    "then approve reset-failed/start of existing PostgreSQL and niks3 units only"
+  ],
+  "nonclaims": [
+    "recovered cache",
+    "new build-farm deployment",
+    "storage or reservation policy repair"
+  ]
+}

@@ -19,10 +19,10 @@
     port = { type = "number", default = 50051, description = "Client-facing gRPC TLS port" },
   },
   client = {
-    hostName = { type = "string", default = "aspen1.local", description = "Farm TLS endpoint DNS name" },
+    hostName = { type = "string", default = "aspen1.local", description = "Farm TLS endpoint DNS name; the rendered builder URI plus slot suffix must fit Linux NAME_MAX (255 bytes). Explicit CA and client identity paths use root-only runtime aliases to the unchanged Clan credentials." },
     hostAddress = { type = "string", default = "", description = "Optional IP pinned to the endpoint name for clients outside its mDNS LAN" },
     port = { type = "number", default = 50051, description = "Farm TLS endpoint port" },
-    systems = { type = "array_string", default = ["x86_64-linux"], description = "One remote builder entry is generated per system" },
+    systems = { type = "array_string", default = ["x86_64-linux"], description = "One authenticated remote builder entry per system; endpoint and escaped system names must fit the module's URI length bound" },
     supportedFeatures = { type = "array_string", default = ["nixos-test", "big-parallel", "kvm"], description = "Build features provided by the farm" },
     maxJobs = { type = "number", default = 32, description = "Client's concurrent farm build limit" },
     cacheUrl = { type = "string", default = "http://100.100.103.95:39400", description = "Farm's signed niks3 binary cache" },

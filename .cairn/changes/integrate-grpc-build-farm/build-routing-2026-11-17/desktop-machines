@@ -1,0 +1,1 @@
+grpc://aspen1.local:50051?ca-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fca&client-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fcert&client-key=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fkey&system=x86_64-linux x86_64-linux - 32 1 nixos-test,big-parallel,kvm - -

@@ -1,0 +1,51 @@
+{
+  "schema": "onix.nix-build-routing.source-verification.v1",
+  "check": {
+    "argv": [
+      "nix",
+      "build",
+      "--builders",
+      "",
+      "--no-link",
+      "--no-update-lock-file",
+      "--option",
+      "substituters",
+      "https://cache.nixos.org",
+      "--option",
+      "allow-import-from-derivation",
+      "true",
+      ".#checks.x86_64-linux.builder-no-self",
+      "-L"
+    ],
+    "cwd": "/home/brittonr/git/onix-core",
+    "exit_status": 0,
+    "derivation": "/nix/store/fbkkh0f6phjd69bn507ghic5ysi441jw-builder-no-self-check.drv",
+    "generated_data": "/nix/store/s21nqjg4yzp0z25f9m6qmx5mwng2i9g6-builder-lists.json",
+    "machines_checked": 6,
+    "admitted_clients": [
+      "aspen3",
+      "bonsai",
+      "britton-desktop"
+    ],
+    "longest_reserved_lock_bytes": 226,
+    "limit_bytes": 255,
+    "credential_policy": {
+      "directory_owner": "root:root",
+      "directory_mode": "0700",
+      "file_owner": "root:root",
+      "file_mode": "0400",
+      "transport": "explicit per-route private CA and client certificate/key",
+      "private_key_copies": 0
+    },
+    "log": "builder-no-self.run.log"
+  },
+  "activation": {
+    "performed": false,
+    "full_system_switch": false
+  },
+  "nonclaims": [
+    "live remote scheduling",
+    "cache recovery",
+    "deployed credential alias integration"
+  ]
+}

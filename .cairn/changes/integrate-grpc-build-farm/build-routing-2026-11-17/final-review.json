@@ -1,0 +1,68 @@
+{
+  "schema": "onix.nix-build-routing.review.v1",
+  "observed_at": "2026-11-17",
+  "status": "workstation-lock-failure-repaired-and-activated; remote-build-completion-blocked",
+  "source_files": [
+    "modules/nix-build-farm/default.nix",
+    "modules/nix-build-farm/schema.ncl",
+    "flake-outputs/_builder-checks.nix"
+  ],
+  "scoped_activation": {
+    "host": "britton-desktop",
+    "backups": "/var/lib/onix-nix-routing/2026-11-17",
+    "applied_files": [
+      "/etc/nix/machines",
+      "/etc/tmpfiles.d/10-nix-farm-routing-repair.conf"
+    ],
+    "root_only_runtime_aliases": "/run/nix-farm/2e1ca4f16fa93410",
+    "private_keys_copied": 0,
+    "full_system_switch": false,
+    "daemon_restart": false
+  },
+  "source_check": {
+    "machines": 6,
+    "exit_status": 0,
+    "reserved_lock_bytes": 226,
+    "linux_name_max": 255
+  },
+  "actual_hook": {
+    "derivation": "/nix/store/hkyfr8cc3si7x9y7k4vfr6xqwnn41zly-onix-nix-routing-smoke-1794928847462.drv",
+    "expression": "let flake = builtins.getFlake \"git+file:///home/brittonr/git/mc\"; pkgs = flake.inputs.nixpkgs.legacyPackages.x86_64-linux; in pkgs.runCommand \"onix-nix-routing-smoke-1794928847462\" { allowSubstitutes = false; } \"printf routing-smoke-ok > $out\"",
+    "remote_only": true,
+    "local_jobs": 0,
+    "substitution": false,
+    "fallback": false,
+    "exit_status": 1,
+    "elapsed_seconds": 18.83,
+    "reached": "configured gRPC QueryValidPaths on aspen1.local:50051",
+    "observed_error": "niks3 push: creating pending closures: Post http://100.100.103.95:39400/api/pending_closures: connect: connection refused",
+    "actual_slot_zero_lock": "/nix/var/nix/current-load/grpc:__aspen1.local:50051?ca-cert=_run_nix-farm_2e1ca4f16fa93410_ca&client-cert=_run_nix-farm_2e1ca4f16fa93410_cert&client-key=_run_nix-farm_2e1ca4f16fa93410_key&system=x86_64-linux-0",
+    "actual_slot_zero_lock_bytes": 183,
+    "file_existence_evidence": "Observed by glob after real hook completed; no emulated Nix filename was used for this observation."
+  },
+  "normal_default_game_help": {
+    "argv": [
+      "nix",
+      "run",
+      "--no-update-lock-file",
+      ".",
+      "--",
+      "--help"
+    ],
+    "exit_status": 0,
+    "elapsed_seconds": 7.13
+  },
+  "cache_recovery": {
+    "user_chose": "keep 5% filesystem reserve; capacity restoration deferred",
+    "restart_authorization": "only after sufficient capacity exists",
+    "performed": false,
+    "blocked_prerequisite": "root filesystem has no available capacity for PostgreSQL; Nix farm floor requires 100 GiB",
+    "gc_unrooted_nar_gib": 0.8539000153541565
+  },
+  "nonclaims": [
+    "successful fresh remote build",
+    "recovered PostgreSQL or niks3 cache",
+    "full NixOS generation deployment",
+    "unchanged boot activation preserving selected runtime route"
+  ]
+}

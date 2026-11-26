@@ -1,0 +1,4 @@
+Observed excerpt from remote-only build-hook job bg_452; exit_status=1
+
+building '/nix/store/hkyfr8cc3si7x9y7k4vfr6xqwnn41zly-onix-nix-routing-smoke-1794928847462.drv' on 'grpc://aspen1.local:50051?ca-cert=/run/nix-farm/2e1ca4f16fa93410/ca&client-cert=/run/nix-farm/2e1ca4f16fa93410/cert&client-key=/run/nix-farm/2e1ca4f16fa93410/key&system=x86_64-linux'...
+error: gRPC QueryValidPaths on 'aspen1.local:50051' failed: error: niks3 push: creating pending closures: creating pending closure: sending request: request failed after retries: Post "http://100.100.103.95:39400/api/pending_closures": dial tcp 100.100.103.95:39400: connect: connection refused
