@@ -23,6 +23,12 @@ let { ValidateUserRefs, .. } = import "user-contracts.ncl" in
       module = { name = "users", input = "clan-core" },
       roles.default = {
         tags.nixos = {},
+        # Existing native accounts are owned by the kindling-spark tag.
+        machines = {
+          spark-e442.settings.systemUser = false,
+          spark-6d1b.settings.systemUser = false,
+          spark-a0a0.settings.systemUser = false,
+        },
         settings = {
           user = "brittonr",
           prompt = true,

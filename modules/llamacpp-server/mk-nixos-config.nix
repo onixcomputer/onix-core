@@ -474,48 +474,6 @@ in
 
   environment.systemPackages = [ llamaCppPackage ];
 
-  # r[impl onix.aspen1.qwen_flash.download]
-  clan.core.vars.generators = lib.mkIf huggingFaceTokenRequired {
-    ${generatorName} = {
-      files."env-file" = {
-        secret = true;
-        deploy = true;
-        owner = "root";
-        group = "root";
-        mode = secretFileMode;
-      };
-      prompts.huggingface-token = {
-        description = "Hugging Face read token authorized for ${modelRepo}";
-        type = "hidden";
-        persist = true;
-      };
-      runtimeInputs = [ pkgs.coreutils ];
-      script = ''
-        token="$(tr -d '\r\n' < "$prompts/huggingface-token")"
-        if [ -z "$token" ] || [ "$token" = ${lib.escapeShellArg stockSopsPlaceholder} ]; then
-          echo "Hugging Face token for ${serviceName} is unset" >&2
-          exit 1
-        fi
-        case "$token" in
-          ${huggingFaceTokenPrefix}*) ;;
-          *)
-            echo "Hugging Face token for ${serviceName} is malformed" >&2
-            exit 1
-            ;;
-        esac
-        token_body="''${token#${huggingFaceTokenPrefix}}"
-        case "$token_body" in
-          ""|*[![:alnum:]]*)
-            echo "Hugging Face token for ${serviceName} contains an invalid token body" >&2
-            exit 1
-            ;;
-          *) ;;
-        esac
-        printf 'HF_TOKEN=%s\n' "$token" > "$out/env-file"
-      '';
-    };
-  };
-
   systemd = {
     tmpfiles.rules = [
       "d ${modelsDir} ${stateDirectoryMode} root root -"
@@ -598,4 +556,47 @@ in
   };
 
   networking.firewall.allowedTCPPorts = [ port ];
+}
+// lib.optionalAttrs huggingFaceTokenRequired {
+  # r[impl onix.aspen1.qwen_flash.download]
+  clan.core.vars.generators = {
+    ${generatorName} = {
+      files."env-file" = {
+        secret = true;
+        deploy = true;
+        owner = "root";
+        group = "root";
+        mode = secretFileMode;
+      };
+      prompts.huggingface-token = {
+        description = "Hugging Face read token authorized for ${modelRepo}";
+        type = "hidden";
+        persist = true;
+      };
+      runtimeInputs = [ pkgs.coreutils ];
+      script = ''
+        token="$(tr -d '\r\n' < "$prompts/huggingface-token")"
+        if [ -z "$token" ] || [ "$token" = ${lib.escapeShellArg stockSopsPlaceholder} ]; then
+          echo "Hugging Face token for ${serviceName} is unset" >&2
+          exit 1
+        fi
+        case "$token" in
+          ${huggingFaceTokenPrefix}*) ;;
+          *)
+            echo "Hugging Face token for ${serviceName} is malformed" >&2
+            exit 1
+            ;;
+        esac
+        token_body="''${token#${huggingFaceTokenPrefix}}"
+        case "$token_body" in
+          ""|*[![:alnum:]]*)
+            echo "Hugging Face token for ${serviceName} contains an invalid token body" >&2
+            exit 1
+            ;;
+          *) ;;
+        esac
+        printf 'HF_TOKEN=%s\n' "$token" > "$out/env-file"
+      '';
+    };
+  };
 }

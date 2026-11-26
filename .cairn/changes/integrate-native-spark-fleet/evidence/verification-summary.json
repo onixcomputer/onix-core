@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-10-23T22:57:09.050306+00:00",
+  "implementation_owner": "onix-core/inventory/tags/kindling-spark.nix and machines/spark-*/configuration.nix",
+  "reusable_module_owner": "spark-nixos",
+  "initial_attempt": {
+    "exit_code": 0,
+    "no_model_restart_requirement_satisfied": false,
+    "cause": "Stopping NVIDIA CDI generator propagated through Docker Requires= and stopped all three existing DeepSeek containers.",
+    "same_existing_containers_restored": true,
+    "restored_inference_correct": true,
+    "evidence": [
+      "clan-update.json",
+      "docker-dependency-incident.log",
+      "post-switch-triage.json",
+      "existing-container-restoration.json",
+      "inference-after-restoration.json"
+    ]
+  },
+  "corrected_attempt": {
+    "command": [
+      "/nix/store/wfi4vmxqznj4wq1ip41yv90r1260dcyv-clan-cli/bin/clan",
+      "machines",
+      "update",
+      "spark-e442",
+      "spark-6d1b",
+      "spark-a0a0",
+      "--flake",
+      "/home/brittonr/git/onix-core",
+      "--host-key-check",
+      "strict",
+      "--option",
+      "builders",
+      ""
+    ],
+    "exit_code": 0,
+    "started_at_utc": "2026-10-23T22:50:57.869272+00:00",
+    "finished_at_utc": "2026-10-23T22:52:10.672887+00:00",
+    "continuous_request_count": 109,
+    "all_continuous_requests_correct": true,
+    "continuous_request_first_started_at_utc": "2026-10-23T22:50:26.593528+00:00",
+    "continuous_request_last_finished_at_utc": "2026-10-23T22:52:40.667426+00:00",
+    "post_switch_sequence_1_through_64_correct": true,
+    "hosts": [
+      {
+        "host": "spark-e442",
+        "activated_system": "/nix/store/wds7nhl2rr5c6sxlsqrrs7g0bqw4ypy5-nixos-system-spark-e442-26.11.20261020.5adc508",
+        "matches_clan_selected_system": true,
+        "no_reboot": true,
+        "kernel_path_unchanged": true,
+        "driver_path_unchanged": true,
+        "model_container_unchanged": true,
+        "model_mounts_unchanged": true,
+        "protected_unit_identities_unchanged": {
+          "docker": true,
+          "mentatd": true,
+          "spark-console": true,
+          "nvidia-persistenced": true,
+          "nvidia-container-toolkit-cdi-generator": true,
+          "gpu-clock-cap": true,
+          "systemd-networkd": true
+        },
+        "mentat_original_pid_unchanged": true,
+        "console_original_pid_unchanged": true,
+        "nvidia_persistence_original_pid_unchanged": true,
+        "fabric_and_lan_unchanged": true,
+        "routes_unchanged": true,
+        "grub_defaults_unchanged": true,
+        "confirmed": true,
+        "mentat_peer_count": 2,
+        "failed_units": "",
+        "gpu": "NVIDIA GB10, 580.173.02, 2177, 0, 9.72, 46",
+        "trial_timer_state_unchanged": true,
+        "trial_timer_observed_state": "active",
+        "original_trial_timer_observation": false,
+        "clock_sample_count": 246,
+        "peak_sm_clock_mhz": 2177,
+        "peak_gpu_utilization_percent": 91,
+        "model_pid": 224147,
+        "model_started_at": "2026-10-23T22:38:39.23827807Z",
+        "native_swap": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/var/lib/swapfile                       file\t\t16777212\t58028\t\t-2\n"
+      },
+      {
+        "host": "spark-6d1b",
+        "activated_system": "/nix/store/rw42k9r3aj9gdljczwg7hicwfvl94lra-nixos-system-spark-6d1b-26.11.20261020.5adc508",
+        "matches_clan_selected_system": true,
+        "no_reboot": true,
+        "kernel_path_unchanged": true,
+        "driver_path_unchanged": true,
+        "model_container_unchanged": true,
+        "model_mounts_unchanged": true,
+        "protected_unit_identities_unchanged": {
+          "docker": true,
+          "mentatd": true,
+          "spark-console": true,
+          "nvidia-persistenced": true,
+          "nvidia-container-toolkit-cdi-generator": true,
+          "gpu-clock-cap": true,
+          "systemd-networkd": true
+        },
+        "mentat_original_pid_unchanged": true,
+        "console_original_pid_unchanged": true,
+        "nvidia_persistence_original_pid_unchanged": true,
+        "fabric_and_lan_unchanged": true,
+        "routes_unchanged": true,
+        "grub_defaults_unchanged": true,
+        "confirmed": true,
+        "mentat_peer_count": 2,
+        "failed_units": "",
+        "gpu": "NVIDIA GB10, 580.173.02, 2190, 0, 8.82, 43",
+        "trial_timer_state_unchanged": true,
+        "trial_timer_observed_state": "active",
+        "original_trial_timer_observation": false,
+        "clock_sample_count": 246,
+        "peak_sm_clock_mhz": 2190,
+        "peak_gpu_utilization_percent": 90,
+        "model_pid": 159014,
+        "model_started_at": "2026-10-23T22:38:38.570629985Z",
+        "native_swap": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/var/lib/swapfile                       file\t\t16777212\t77004\t\t-2\n"
+      },
+      {
+        "host": "spark-a0a0",
+        "activated_system": "/nix/store/3gffx9bv75a83md7hwxi5ldj4kc4wq74-nixos-system-spark-a0a0-26.11.20261020.5adc508",
+        "matches_clan_selected_system": true,
+        "no_reboot": true,
+        "kernel_path_unchanged": true,
+        "driver_path_unchanged": true,
+        "model_container_unchanged": true,
+        "model_mounts_unchanged": true,
+        "protected_unit_identities_unchanged": {
+          "docker": true,
+          "mentatd": true,
+          "spark-console": true,
+          "nvidia-persistenced": true,
+          "nvidia-container-toolkit-cdi-generator": true,
+          "gpu-clock-cap": true,
+          "systemd-networkd": true
+        },
+        "mentat_original_pid_unchanged": true,
+        "console_original_pid_unchanged": true,
+        "nvidia_persistence_original_pid_unchanged": true,
+        "fabric_and_lan_unchanged": true,
+        "routes_unchanged": true,
+        "grub_defaults_unchanged": true,
+        "confirmed": true,
+        "mentat_peer_count": 2,
+        "failed_units": "",
+        "gpu": "NVIDIA GB10, 580.173.02, 2197, 0, 9.97, 44",
+        "trial_timer_state_unchanged": true,
+        "trial_timer_observed_state": "active",
+        "original_trial_timer_observation": false,
+        "clock_sample_count": 246,
+        "peak_sm_clock_mhz": 2197,
+        "peak_gpu_utilization_percent": 93,
+        "model_pid": 170243,
+        "model_started_at": "2026-10-23T22:38:38.551642231Z",
+        "native_swap": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/var/lib/swapfile                       file\t\t16777212\t68784\t\t-2\n"
+      }
+    ]
+  },
+  "realized_checks": {
+    "spark-native-root-admission": "/nix/store/i5jfvj91kq85znq3wfgvsq5j4q0nnfhr-spark-native-root-admission",
+    "tag-registry-sync": "/nix/store/cmddds34mr9vy8d8pwk330by6qqc58f7-tag-registry-sync"
+  },
+  "claim_limits": [
+    "The first attempt interrupted serving and is retained as a failed run.",
+    "Runtime observations cover only the three named hosts, pinned inputs and observed activation.",
+    "No new-kernel boot, firmware, sustained thermal stability, or generic GB10 correctness claim.",
+    "Manual or device-triggered CDI restarts can still stop Docker."
+  ],
+  "cairn_lifecycle": {
+    "validation_exit_code": 0,
+    "gates": {
+      "proposal": {
+        "exit_code": 0,
+        "verdict": "PASS",
+        "receipt_hash": "ec5e413a8b0f5dda4b0341de645bf0e09fe3b755231b909850e7e030a50deb20"
+      },
+      "design": {
+        "exit_code": 0,
+        "verdict": "PASS",
+        "receipt_hash": "654fd164c596a1f57a31d4f8131fc58ff2b657a453d96870a500a27ea3fa88d1"
+      },
+      "tasks": {
+        "exit_code": 0,
+        "verdict": "PASS",
+        "receipt_hash": "7f1e04600e4bd2ada5a87f645aac3be06a5034274344794cc5a70c8aba585686"
+      }
+    }
+  }
+}

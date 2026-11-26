@@ -1,0 +1,32 @@
+{
+  "kind": "real_read_only_config_probe_not_gpu_launch",
+  "status": "unavailable",
+  "reason": "Actual Torch imports attempt temporary-file writes; guard rejects before mutation. Static source support is separate, not promoted to config validation.",
+  "allowed_read_only_import_prerequisites": [
+    "verified /dev/null character-device discard output",
+    "/sbin/ldconfig -p"
+  ],
+  "results": [
+    {
+      "host": "spark-e442",
+      "started_at_utc": "2026-10-27T19:23:40.733564+00:00",
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "{\"status\": \"cpu_config_validation_unavailable\", \"error\": \"CPU read-only probe forbids file writes: /tmp/j2kb35ak\", \"static_source_support\": \"Separately recorded in profiles.ncl; not a CPU config-validation pass.\"}\n"
+    },
+    {
+      "host": "spark-a0a0",
+      "started_at_utc": "2026-10-27T19:23:40.733794+00:00",
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "{\"status\": \"cpu_config_validation_unavailable\", \"error\": \"CPU read-only probe forbids file writes: /tmp/vghb4nkd\", \"static_source_support\": \"Separately recorded in profiles.ncl; not a CPU config-validation pass.\"}\n"
+    },
+    {
+      "host": "spark-6d1b",
+      "started_at_utc": "2026-10-27T19:23:40.734226+00:00",
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "{\"status\": \"cpu_config_validation_unavailable\", \"error\": \"CPU read-only probe forbids file writes: /tmp/xusdxo9f\", \"static_source_support\": \"Separately recorded in profiles.ncl; not a CPU config-validation pass.\"}\n"
+    }
+  ]
+}

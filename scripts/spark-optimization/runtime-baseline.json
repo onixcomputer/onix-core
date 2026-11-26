@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "captured_at_utc": "2026-10-27T18:59:04.903927+00:00",
+  "method": "read_only_ssh_docker_inspect_filesystem_metadata_and_systemctl_show",
+  "authority_boundary": "No model requests, GPU launches, service changes, clocks writes, or candidate application. Config.Env filtered by explicit allowlist.",
+  "ranks": [
+    {
+      "host": "spark-e442",
+      "container_id": "1349611a0db5849489437ce7aa1affe75133f6ca8b3a6bac95acba070ae26e9a",
+      "image_id": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+      "image_reference": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+      "image_repo_digests": [],
+      "image_created": "2026-09-15T15:34:46.570393488Z",
+      "container_started_at": "2026-10-23T22:38:39.23827807Z",
+      "running": true,
+      "selected_arguments": {
+        "--tensor-parallel-size": "3",
+        "--gpu-memory-utilization": "0.78",
+        "--max-model-len": "1048576",
+        "--max-num-seqs": "32",
+        "--max-num-batched-tokens": "4096",
+        "--tool-call-parser": "deepseek_v41",
+        "--enable-auto-tool-choice": true,
+        "--reasoning-parser": "deepseek_v41",
+        "--speculative-config": "{\"method\":\"dspark\",\"num_speculative_tokens\":3,\"draft_sample_method\":\"probabilistic\",\"rejection_sample_method\":\"block\",\"enable_adaptive_verification\":false}",
+        "--compilation-config": "{\"cudagraph_mode\":\"FULL_AND_PIECEWISE\",\"cudagraph_capture_sizes\":[3,4,6,8,9,12,15,16,18,20,21,24,27,28,30,32,33,36,39,40,42,44,45,48,51,52,54,56,57,60,63,64,66,68,69,72,75,76,78,80,81,84,87,88,90,92,93,96,100,104,108,112,116,120,124,128]}",
+        "--distributed-executor-backend": "mp",
+        "--nnodes": "3",
+        "--node-rank": "0"
+      },
+      "selected_environment": {
+        "NCCL_CROSS_NIC": "1",
+        "GLOO_SOCKET_IFNAME": "enP2p1s0f1np1",
+        "NCCL_IB_HCA": "rocep1s0f0,roceP2p1s0f1",
+        "NCCL_SOCKET_IFNAME": "enP2p1s0f1np1",
+        "NCCL_IB_DISABLE": "0",
+        "VLLM_USE_BREAKABLE_CUDAGRAPH": "1"
+      },
+      "clock_query": "3003, 2177, 580.173.02",
+      "version": "0.28.1rc1.dev388+g8a728663c",
+      "model_config": {
+        "path": "/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b/config.json",
+        "architecture": ["DeepseekV41ForCausalLM"],
+        "text_fields": {
+          "model_type": "deepseek_v41_text",
+          "max_position_embeddings": 1048576,
+          "dspark_block_size": 5,
+          "num_nextn_predict_layers": 3,
+          "sample_from_anchor": null
+        },
+        "blake3": "a2ea39d91e00e8f001bd99e47b4d942ebf80be926ae80540fbbdbc8d470067b1"
+      },
+      "kernel_release": "6.17.0-1029-nvidia",
+      "clock_cap_service": "ActiveState=active\nExecStart={ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\nExecReload={ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+      "source_blake3": {
+        "config/speculative.py": "d7e9f9c7cdb073abf382f0cd559b67533b73f10a2b25991edc9c9b23ae0814df",
+        "config/compilation.py": "3f58f381b0ebb5a7ead07e7c83805694a0847fb86b4cbf60dff852576940d125",
+        "config/model.py": "14bcd253afed74e1db3ba9d95fd9abfcda5c55b3f214d0d2d14b7ef331a49884",
+        "config/parallel.py": "50157ad9696bb647848be76f352b18f0d8e0db237ef35effd1afa487e4dd0da3",
+        "engine/arg_utils.py": "ca3cb45989763ebe1d2ba47fa03bb76add5d93e184d732c98172a5e631d2b18d",
+        "v1/worker/gpu/spec_decode/dspark/speculator.py": "5b775e962b8c656441eca5312ed0287e66f83cc8cfa7dfaec06bfac7c32f2a14",
+        "v1/worker/gpu/spec_decode/dflash/speculator.py": "cff50e04d839266013da2f772371d78e27ff19ffd4923cbc561fce626c6c6d97",
+        "v1/worker/gpu/spec_decode/dspark/utils.py": "29763b002220cbd2a899323b604d5e9819de3d40abf4dcec908ebc1fd0b84bd6",
+        "v1/cudagraph_dispatcher.py": "aa206d76f3879a24042fdc14568c5f82a40408b3f81069013a114779f758cd45",
+        "v1/worker/gpu/cudagraph_utils.py": "2d8b6311db0edc93f55d8e73459b35f872a822fe60bf0ba9aba551d1eae43415",
+        "models/deepseek_v4_1/nvidia/dspark.py": "ecaa2f5753656b8116e6913e92dec5d8c6efdef80f1cb1984ee5f3f86ab317cd",
+        "transformers_utils/configs/deepseek_v4.py": "794ae1fd021dc2209be3d9ef0e89f0a07782594b9f63df6f079466ad732ab97b"
+      }
+    },
+    {
+      "host": "spark-a0a0",
+      "container_id": "c969a476184556f8d12f81e54a606fdf675c4d6c644e09069f4a87725624c1f0",
+      "image_id": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+      "image_reference": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+      "image_repo_digests": [],
+      "image_created": "2026-09-15T15:34:46.570393488Z",
+      "container_started_at": "2026-10-23T22:38:38.551642231Z",
+      "running": true,
+      "selected_arguments": {
+        "--tensor-parallel-size": "3",
+        "--gpu-memory-utilization": "0.78",
+        "--max-model-len": "1048576",
+        "--max-num-seqs": "32",
+        "--max-num-batched-tokens": "4096",
+        "--tool-call-parser": "deepseek_v41",
+        "--enable-auto-tool-choice": true,
+        "--reasoning-parser": "deepseek_v41",
+        "--speculative-config": "{\"method\":\"dspark\",\"num_speculative_tokens\":3,\"draft_sample_method\":\"probabilistic\",\"rejection_sample_method\":\"block\",\"enable_adaptive_verification\":false}",
+        "--compilation-config": "{\"cudagraph_mode\":\"FULL_AND_PIECEWISE\",\"cudagraph_capture_sizes\":[3,4,6,8,9,12,15,16,18,20,21,24,27,28,30,32,33,36,39,40,42,44,45,48,51,52,54,56,57,60,63,64,66,68,69,72,75,76,78,80,81,84,87,88,90,92,93,96,100,104,108,112,116,120,124,128]}",
+        "--distributed-executor-backend": "mp",
+        "--nnodes": "3",
+        "--node-rank": "1"
+      },
+      "selected_environment": {
+        "NCCL_SOCKET_IFNAME": "enp1s0f0np0",
+        "NCCL_IB_HCA": "rocep1s0f0,roceP2p1s0f1",
+        "NCCL_CROSS_NIC": "1",
+        "GLOO_SOCKET_IFNAME": "enp1s0f0np0",
+        "NCCL_IB_DISABLE": "0",
+        "VLLM_USE_BREAKABLE_CUDAGRAPH": "1"
+      },
+      "clock_query": "3003, 2190, 580.173.02",
+      "version": "0.28.1rc1.dev388+g8a728663c",
+      "model_config": {
+        "path": "/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b/config.json",
+        "architecture": ["DeepseekV41ForCausalLM"],
+        "text_fields": {
+          "model_type": "deepseek_v41_text",
+          "max_position_embeddings": 1048576,
+          "dspark_block_size": 5,
+          "num_nextn_predict_layers": 3,
+          "sample_from_anchor": null
+        },
+        "blake3": "a2ea39d91e00e8f001bd99e47b4d942ebf80be926ae80540fbbdbc8d470067b1"
+      },
+      "kernel_release": "6.17.0-1029-nvidia",
+      "clock_cap_service": "ActiveState=active\nExecStart={ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\nExecReload={ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+      "source_blake3": {
+        "config/speculative.py": "d7e9f9c7cdb073abf382f0cd559b67533b73f10a2b25991edc9c9b23ae0814df",
+        "config/compilation.py": "3f58f381b0ebb5a7ead07e7c83805694a0847fb86b4cbf60dff852576940d125",
+        "config/model.py": "14bcd253afed74e1db3ba9d95fd9abfcda5c55b3f214d0d2d14b7ef331a49884",
+        "config/parallel.py": "50157ad9696bb647848be76f352b18f0d8e0db237ef35effd1afa487e4dd0da3",
+        "engine/arg_utils.py": "ca3cb45989763ebe1d2ba47fa03bb76add5d93e184d732c98172a5e631d2b18d",
+        "v1/worker/gpu/spec_decode/dspark/speculator.py": "5b775e962b8c656441eca5312ed0287e66f83cc8cfa7dfaec06bfac7c32f2a14",
+        "v1/worker/gpu/spec_decode/dflash/speculator.py": "cff50e04d839266013da2f772371d78e27ff19ffd4923cbc561fce626c6c6d97",
+        "v1/worker/gpu/spec_decode/dspark/utils.py": "29763b002220cbd2a899323b604d5e9819de3d40abf4dcec908ebc1fd0b84bd6",
+        "v1/cudagraph_dispatcher.py": "aa206d76f3879a24042fdc14568c5f82a40408b3f81069013a114779f758cd45",
+        "v1/worker/gpu/cudagraph_utils.py": "2d8b6311db0edc93f55d8e73459b35f872a822fe60bf0ba9aba551d1eae43415",
+        "models/deepseek_v4_1/nvidia/dspark.py": "ecaa2f5753656b8116e6913e92dec5d8c6efdef80f1cb1984ee5f3f86ab317cd",
+        "transformers_utils/configs/deepseek_v4.py": "794ae1fd021dc2209be3d9ef0e89f0a07782594b9f63df6f079466ad732ab97b"
+      }
+    },
+    {
+      "host": "spark-6d1b",
+      "container_id": "16c2c11bb528eeff788bd1cf943e1462a8de13054b1994b982f182776335f95f",
+      "image_id": "sha256:008d95698b6828c49f9111e0e5ca7bb789a267e0dea0f2aff818855ee54375c3",
+      "image_reference": "sha256:008d95698b6828c49f9111e0e5ca7bb789a267e0dea0f2aff818855ee54375c3",
+      "image_repo_digests": [],
+      "image_created": "2026-09-15T15:34:46.570393488Z",
+      "container_started_at": "2026-10-23T22:38:38.570629985Z",
+      "running": true,
+      "selected_arguments": {
+        "--tensor-parallel-size": "3",
+        "--gpu-memory-utilization": "0.78",
+        "--max-model-len": "1048576",
+        "--max-num-seqs": "32",
+        "--max-num-batched-tokens": "4096",
+        "--tool-call-parser": "deepseek_v41",
+        "--enable-auto-tool-choice": true,
+        "--reasoning-parser": "deepseek_v41",
+        "--speculative-config": "{\"method\":\"dspark\",\"num_speculative_tokens\":3,\"draft_sample_method\":\"probabilistic\",\"rejection_sample_method\":\"block\",\"enable_adaptive_verification\":false}",
+        "--compilation-config": "{\"cudagraph_mode\":\"FULL_AND_PIECEWISE\",\"cudagraph_capture_sizes\":[3,4,6,8,9,12,15,16,18,20,21,24,27,28,30,32,33,36,39,40,42,44,45,48,51,52,54,56,57,60,63,64,66,68,69,72,75,76,78,80,81,84,87,88,90,92,93,96,100,104,108,112,116,120,124,128]}",
+        "--distributed-executor-backend": "mp",
+        "--nnodes": "3",
+        "--node-rank": "2"
+      },
+      "selected_environment": {
+        "NCCL_IB_DISABLE": "0",
+        "NCCL_IB_HCA": "rocep1s0f0,roceP2p1s0f1",
+        "NCCL_SOCKET_IFNAME": "enp1s0f0np0",
+        "VLLM_USE_BREAKABLE_CUDAGRAPH": "1",
+        "GLOO_SOCKET_IFNAME": "enp1s0f0np0",
+        "NCCL_CROSS_NIC": "1"
+      },
+      "clock_query": "3003, 2190, 580.173.02",
+      "version": "0.28.1rc1.dev388+g8a728663c",
+      "model_config": {
+        "path": "/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b/config.json",
+        "architecture": ["DeepseekV41ForCausalLM"],
+        "text_fields": {
+          "model_type": "deepseek_v41_text",
+          "max_position_embeddings": 1048576,
+          "dspark_block_size": 5,
+          "num_nextn_predict_layers": 3,
+          "sample_from_anchor": null
+        },
+        "blake3": "a2ea39d91e00e8f001bd99e47b4d942ebf80be926ae80540fbbdbc8d470067b1"
+      },
+      "kernel_release": "6.17.0-1029-nvidia",
+      "clock_cap_service": "ActiveState=active\nExecStart={ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\nExecReload={ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+      "source_blake3": {
+        "config/speculative.py": "d7e9f9c7cdb073abf382f0cd559b67533b73f10a2b25991edc9c9b23ae0814df",
+        "config/compilation.py": "3f58f381b0ebb5a7ead07e7c83805694a0847fb86b4cbf60dff852576940d125",
+        "config/model.py": "14bcd253afed74e1db3ba9d95fd9abfcda5c55b3f214d0d2d14b7ef331a49884",
+        "config/parallel.py": "50157ad9696bb647848be76f352b18f0d8e0db237ef35effd1afa487e4dd0da3",
+        "engine/arg_utils.py": "ca3cb45989763ebe1d2ba47fa03bb76add5d93e184d732c98172a5e631d2b18d",
+        "v1/worker/gpu/spec_decode/dspark/speculator.py": "5b775e962b8c656441eca5312ed0287e66f83cc8cfa7dfaec06bfac7c32f2a14",
+        "v1/worker/gpu/spec_decode/dflash/speculator.py": "cff50e04d839266013da2f772371d78e27ff19ffd4923cbc561fce626c6c6d97",
+        "v1/worker/gpu/spec_decode/dspark/utils.py": "29763b002220cbd2a899323b604d5e9819de3d40abf4dcec908ebc1fd0b84bd6",
+        "v1/cudagraph_dispatcher.py": "aa206d76f3879a24042fdc14568c5f82a40408b3f81069013a114779f758cd45",
+        "v1/worker/gpu/cudagraph_utils.py": "2d8b6311db0edc93f55d8e73459b35f872a822fe60bf0ba9aba551d1eae43415",
+        "models/deepseek_v4_1/nvidia/dspark.py": "ecaa2f5753656b8116e6913e92dec5d8c6efdef80f1cb1984ee5f3f86ab317cd",
+        "transformers_utils/configs/deepseek_v4.py": "794ae1fd021dc2209be3d9ef0e89f0a07782594b9f63df6f079466ad732ab97b"
+      }
+    }
+  ],
+  "baseline": {
+    "tensor_parallel_size": 3,
+    "max_model_len": 1048576,
+    "max_num_seqs": 32,
+    "max_num_batched_tokens": 4096,
+    "gpu_memory_utilization": 0.78,
+    "num_speculative_tokens": 3,
+    "speculative_method": "dspark",
+    "draft_sample_method": "probabilistic",
+    "rejection_sample_method": "block",
+    "enable_adaptive_verification": false,
+    "cudagraph_mode": "FULL_AND_PIECEWISE",
+    "gpu_clock_mhz": 2200
+  },
+  "source_support": {
+    "draft_tokens": [1, 2, 3],
+    "checkpoint_block_size": 5,
+    "speculative_validation": "config/speculative.py:381 positive integer; 1392-1418 DeepSeek n_predict becomes dspark_block_size; 1451-1466 only K>n_predict requires divisibility. K1/K2/K3 admitted by those pinned-source guards.",
+    "graph_derivation": "Anchor-as-first DSpark draft query uses K per request: v1/worker/gpu/spec_decode/dspark/speculator.py:46-55. Target verification uses K+1: v1/cudagraph_dispatcher.py:37 and v1/worker/gpu_model_runner.py:919. Sorted union of K*n and (K+1)*n, n=1..max_num_seqs, matches all live rank arguments.",
+    "source_hashes_equal_across_ranks": true,
+    "model_config_hashes_equal_across_ranks": true,
+    "image_identity_note": "6d1b image ID differs from head/a0a0; inspected effective source and model-config hashes above agree. Do not equate entire images."
+  },
+  "limits": [
+    "Static source inspection only; actual config instantiation, CUDA graph capture, GPU execution, model correctness and speedup have not been verified.",
+    "gpu_clock_mhz is the active service requested maximum, not instantaneous GPU MHz or hardware/application clock maxima.",
+    "Image RepoDigests are absent; image content IDs and effective source BLAKE3 values identify the observed runtime.",
+    "No whole command/environment dump, credentials, endpoint, or model weights included."
+  ],
+  "identity_recaptured_at_utc": "2026-10-27T19:05:12.005312+00:00",
+  "identity_method": "Bounded effective source/config bytes read via strict-host-key SSH/docker exec, BLAKE3 computed with local b3sum; no remote binary or filesystem writes."
+}

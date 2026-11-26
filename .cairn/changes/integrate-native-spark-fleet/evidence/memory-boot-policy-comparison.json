@@ -1,0 +1,62 @@
+{
+  "integrated": {
+    "earlyoom": false,
+    "kernelParams": [
+      "console=tty0",
+      "console=ttyS0,921600",
+      "earlycon=uart,mmio32,0x16A00000",
+      "module_blacklist=algif_aead,esp4,esp6,rxrpc",
+      "pci=pcie_bus_safe",
+      "initcall_blacklist=tegra234_cbb_init",
+      "kho=off",
+      "init_on_alloc=0",
+      "iommu.passthrough=0",
+      "sbsa_gwdt.action=1",
+      "panic=10",
+      "boot.panic_on_fail",
+      "loglevel=4",
+      "lsm=landlock,yama,bpf"
+    ],
+    "oomd": true,
+    "swapDevices": [
+      {
+        "device": "/var/lib/swapfile",
+        "options": [
+          "defaults"
+        ],
+        "priority": null
+      }
+    ],
+    "zram": false
+  },
+  "established": {
+    "earlyoom": false,
+    "kernelParams": [
+      "console=tty0",
+      "console=ttyS0,921600",
+      "earlycon=uart,mmio32,0x16A00000",
+      "module_blacklist=algif_aead,esp4,esp6,rxrpc",
+      "pci=pcie_bus_safe",
+      "initcall_blacklist=tegra234_cbb_init",
+      "kho=off",
+      "init_on_alloc=0",
+      "iommu.passthrough=0",
+      "sbsa_gwdt.action=1",
+      "panic=10",
+      "boot.panic_on_fail",
+      "loglevel=4",
+      "lsm=landlock,yama,bpf"
+    ],
+    "oomd": true,
+    "swapDevices": [
+      {
+        "device": "/var/lib/swapfile",
+        "options": [
+          "defaults"
+        ],
+        "priority": null
+      }
+    ],
+    "zram": false
+  }
+}

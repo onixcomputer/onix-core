@@ -207,6 +207,8 @@
         pre-commit-hooks.follows = "pre-commit-hooks-nix";
       };
     };
+    # Retain the validated package cohort for the already-running native Sparks.
+    spark-nixos.url = "github:OnixResearch/spark-nixos/1abf9f9efa56ba097d3728a2ecb2362d4746675f";
     niri = {
       url = "github:niri-wm/niri";
       inputs.nixpkgs.follows = "nixpkgs";

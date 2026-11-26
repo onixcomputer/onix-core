@@ -1,0 +1,341 @@
+{
+  "recorded_at_utc": "2026-10-27T19:21:12.904054+00:00",
+  "active_source_blake3": {
+    "flake.nix": "98e1b1559af169005b0cc33af41ac982ac782e054eefb9a5816a352bd30459cd",
+    "flake.lock": "8587b183180d06476f9a2e1d13cdc17c66c32e3e98574e5583ecc035cb36ebae",
+    "inventory/core/machines.ncl": "b3691912dc5cf5e1670b32e9ef2227853676e3af45b41a842582f36f7559e101",
+    "inventory/tags/kindling-spark.nix": "9aec0284f03e33361714c91ded4c2ad1941c41bd94d90349fb58b8ded5a2e680",
+    "inventory/tags/kindling-spark/native-root.nix": "35ae493bbf873865d1cb11f62a6d4720430ca6b1d838e662e322eccb9e04c381",
+    "inventory/tags/kindling-spark/install-grub.sh": "5f259881a4e4b2d823d7b27b2b57e7723c0519c402d4b12bd0d2ca855a2c4cd9",
+    "inventory/tags/kindling-spark/canonical-stack.nix": "61a3f6410b8298e4c5f32b1df02e8d12ee30653480e7ea5a6f3fd84ecbb956b3",
+    "machines/spark-e442/configuration.nix": "eca7326091b73e2246205f9de34906e6e4ddefc3ff9341f2b3ff2e04299e80a6",
+    "machines/spark-6d1b/configuration.nix": "1130731e9cd7604a06a850e717dbaccbb2ab2b6694867e10a2de26e3f9acf1aa",
+    "machines/spark-a0a0/configuration.nix": "5c2e3302b3c0394c553d8186c4b0b01ab39a234f5546c483aceb9d1bab331943",
+    "scripts/deepseek-spark-1017/dsv41-tp3-1017.sh": "6ea71417dbbb62300a91f0d0c99242ee9413afe35c049d90bcb7feb818853a33",
+    "scripts/deepseek-spark-1017/boot_dsv41_1017.sh": "6bea15c83ceba3c1aeaf81dc0edbab92cffa8c5e7233140b7018eec3cb1d904b"
+  },
+  "runtime": [
+    {
+      "host": "spark-e442",
+      "recorded_at_utc": "2026-10-27T19:21:07.372345+00:00",
+      "boot_id": "601e2751-ea77-4834-8541-f9842821b82b",
+      "system": "/nix/store/wds7nhl2rr5c6sxlsqrrs7g0bqw4ypy5-nixos-system-spark-e442-26.11.20261020.5adc508",
+      "kernel_path": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13/Image",
+      "driver_path": "/nix/store/byvzf5rrl0hbqb3f4h7kcbjzap23mdmx-graphics-drivers",
+      "units": {
+        "docker": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "16994453888",
+          "MainPID": "202162",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "16991264619",
+          "ExecStart": "{ path=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd ; argv[]=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd --config-file=/nix/store/9xnx4apldiz5arc3sjf9l9f4zhny08rs-daemon.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+          "ExecReload": "{ path=/nix/store/jrhk3caizp3v5nfh76i293jbwqr7ac1l-procps-4.0.7/bin/kill ; argv[]=/nix/store/jrhk3caizp3v5nfh76i293jbwqr7ac1l-procps-4.0.7/bin/kill -s HUP $MAINPID ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "mentatd": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "5321915285",
+          "MainPID": "60352",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "5321914975",
+          "ExecStart": "{ path=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd ; argv[]=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "spark-console": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "13910380",
+          "MainPID": "1385",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13909670",
+          "ExecStart": "{ path=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash ; argv[]=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash /nix/store/xsgfrjdic85jq9pj9jrv5y6igiaihbr3-spark-console ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "nvidia-persistenced": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "15839556",
+          "MainPID": "1259",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13660000",
+          "ExecStart": "{ path=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced ; argv[]=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced --verbose ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "nvidia-container-toolkit-cdi-generator": {
+          "ActiveState": "active",
+          "SubState": "exited",
+          "ActiveEnterTimestampMonotonic": "16991460933",
+          "MainPID": "0",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "16991297031",
+          "ExecStart": "{ path=/nix/store/46n6q3r0pkm2lcrp0nkxlknax93jhil6-nvidia-cdi-generator/bin/nvidia-cdi-generator ; argv[]=/nix/store/46n6q3r0pkm2lcrp0nkxlknax93jhil6-nvidia-cdi-generator/bin/nvidia-cdi-generator ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "gpu-clock-cap": {
+          "ActiveState": "active",
+          "SubState": "exited",
+          "ActiveEnterTimestampMonotonic": "12796538892",
+          "MainPID": "0",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "12796458026",
+          "ExecStart": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+          "ExecReload": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "systemd-networkd": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "7258349",
+          "MainPID": "1160",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "7167892",
+          "ExecStart": "{ path=/nix/store/115gmjp006v2rh6wbyxqxlhng9bqa6q4-systemd-262/lib/systemd/systemd-networkd ; argv[]=/nix/store/115gmjp006v2rh6wbyxqxlhng9bqa6q4-systemd-262/lib/systemd/systemd-networkd ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        }
+      },
+      "model": {
+        "Id": "1349611a0db5849489437ce7aa1affe75133f6ca8b3a6bac95acba070ae26e9a",
+        "Image": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+        "state": {
+          "Status": "running",
+          "Running": true,
+          "Pid": 224147,
+          "StartedAt": "2026-10-23T22:38:39.23827807Z",
+          "Restarting": false
+        },
+        "health": "healthy",
+        "restart_count": 0,
+        "engine_processes": [
+          "224147              Fri                 Oct 23 22:38:39 2026 vllm",
+          "224871              Fri                 Oct 23 22:39:06 2026 VLLM::EngineCor",
+          "225272              Fri                 Oct 23 22:39:17 2026 VLLM::Worker_TP"
+        ]
+      },
+      "serving_flags": {
+        "--served-model-name": "deepseek-v4.1-flash",
+        "--port": "8888"
+      }
+    },
+    {
+      "host": "spark-a0a0",
+      "recorded_at_utc": "2026-10-27T19:21:07.816788+00:00",
+      "boot_id": "00d467f3-8834-477e-8b6a-73cb0b6a3abd",
+      "system": "/nix/store/3gffx9bv75a83md7hwxi5ldj4kc4wq74-nixos-system-spark-a0a0-26.11.20261020.5adc508",
+      "kernel_path": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13/Image",
+      "driver_path": "/nix/store/byvzf5rrl0hbqb3f4h7kcbjzap23mdmx-graphics-drivers",
+      "units": {
+        "docker": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "14045773807",
+          "MainPID": "150001",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "14035435398",
+          "ExecStart": "{ path=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd ; argv[]=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd --config-file=/nix/store/9xnx4apldiz5arc3sjf9l9f4zhny08rs-daemon.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+          "ExecReload": "{ path=/nix/store/jrhk3caizp3v5nfh76i293jbwqr7ac1l-procps-4.0.7/bin/kill ; argv[]=/nix/store/jrhk3caizp3v5nfh76i293jbwqr7ac1l-procps-4.0.7/bin/kill -s HUP $MAINPID ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "mentatd": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "2355737181",
+          "MainPID": "27948",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "2355736778",
+          "ExecStart": "{ path=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd ; argv[]=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "spark-console": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "13257390",
+          "MainPID": "1374",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13257078",
+          "ExecStart": "{ path=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash ; argv[]=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash /nix/store/xsgfrjdic85jq9pj9jrv5y6igiaihbr3-spark-console ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "nvidia-persistenced": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "15291603",
+          "MainPID": "1287",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13120000",
+          "ExecStart": "{ path=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced ; argv[]=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced --verbose ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "nvidia-container-toolkit-cdi-generator": {
+          "ActiveState": "active",
+          "SubState": "exited",
+          "ActiveEnterTimestampMonotonic": "14035720551",
+          "MainPID": "0",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "14035487384",
+          "ExecStart": "{ path=/nix/store/46n6q3r0pkm2lcrp0nkxlknax93jhil6-nvidia-cdi-generator/bin/nvidia-cdi-generator ; argv[]=/nix/store/46n6q3r0pkm2lcrp0nkxlknax93jhil6-nvidia-cdi-generator/bin/nvidia-cdi-generator ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "gpu-clock-cap": {
+          "ActiveState": "active",
+          "SubState": "exited",
+          "ActiveEnterTimestampMonotonic": "9858021528",
+          "MainPID": "0",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "9857940455",
+          "ExecStart": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+          "ExecReload": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "systemd-networkd": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "7008419",
+          "MainPID": "1181",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "6912422",
+          "ExecStart": "{ path=/nix/store/115gmjp006v2rh6wbyxqxlhng9bqa6q4-systemd-262/lib/systemd/systemd-networkd ; argv[]=/nix/store/115gmjp006v2rh6wbyxqxlhng9bqa6q4-systemd-262/lib/systemd/systemd-networkd ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        }
+      },
+      "model": {
+        "Id": "c969a476184556f8d12f81e54a606fdf675c4d6c644e09069f4a87725624c1f0",
+        "Image": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+        "state": {
+          "Status": "running",
+          "Running": true,
+          "Pid": 170243,
+          "StartedAt": "2026-10-23T22:38:38.551642231Z",
+          "Restarting": false
+        },
+        "health": null,
+        "restart_count": 0,
+        "engine_processes": [
+          "170243              Fri                 Oct 23 22:38:38 2026 vllm",
+          "170653              Fri                 Oct 23 22:39:03 2026 VLLM::Worker_TP"
+        ]
+      },
+      "serving_flags": {
+        "--served-model-name": "deepseek-v4.1-flash",
+        "--port": "8888"
+      }
+    },
+    {
+      "host": "spark-6d1b",
+      "recorded_at_utc": "2026-10-27T19:21:12.798989+00:00",
+      "boot_id": "c11876f4-d3c7-4e4d-a6c5-5438103f1973",
+      "system": "/nix/store/rw42k9r3aj9gdljczwg7hicwfvl94lra-nixos-system-spark-6d1b-26.11.20261020.5adc508",
+      "kernel_path": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13/Image",
+      "driver_path": "/nix/store/byvzf5rrl0hbqb3f4h7kcbjzap23mdmx-graphics-drivers",
+      "units": {
+        "docker": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "13814619635",
+          "MainPID": "138410",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13812945909",
+          "ExecStart": "{ path=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd ; argv[]=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd --config-file=/nix/store/9xnx4apldiz5arc3sjf9l9f4zhny08rs-daemon.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+          "ExecReload": "{ path=/nix/store/jrhk3caizp3v5nfh76i293jbwqr7ac1l-procps-4.0.7/bin/kill ; argv[]=/nix/store/jrhk3caizp3v5nfh76i293jbwqr7ac1l-procps-4.0.7/bin/kill -s HUP $MAINPID ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "mentatd": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "2130681187",
+          "MainPID": "23540",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "2130680635",
+          "ExecStart": "{ path=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd ; argv[]=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "spark-console": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "13891735",
+          "MainPID": "1347",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13891432",
+          "ExecStart": "{ path=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash ; argv[]=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash /nix/store/xsgfrjdic85jq9pj9jrv5y6igiaihbr3-spark-console ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "nvidia-persistenced": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "15895942",
+          "MainPID": "1248",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13750001",
+          "ExecStart": "{ path=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced ; argv[]=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced --verbose ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "nvidia-container-toolkit-cdi-generator": {
+          "ActiveState": "active",
+          "SubState": "exited",
+          "ActiveEnterTimestampMonotonic": "13813157364",
+          "MainPID": "0",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "13812976618",
+          "ExecStart": "{ path=/nix/store/46n6q3r0pkm2lcrp0nkxlknax93jhil6-nvidia-cdi-generator/bin/nvidia-cdi-generator ; argv[]=/nix/store/46n6q3r0pkm2lcrp0nkxlknax93jhil6-nvidia-cdi-generator/bin/nvidia-cdi-generator ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "gpu-clock-cap": {
+          "ActiveState": "active",
+          "SubState": "exited",
+          "ActiveEnterTimestampMonotonic": "9619991701",
+          "MainPID": "0",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "9619915962",
+          "ExecStart": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }",
+          "ExecReload": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        },
+        "systemd-networkd": {
+          "ActiveState": "active",
+          "SubState": "running",
+          "ActiveEnterTimestampMonotonic": "7250323",
+          "MainPID": "1154",
+          "Result": "success",
+          "ExecMainStartTimestampMonotonic": "7156273",
+          "ExecStart": "{ path=/nix/store/115gmjp006v2rh6wbyxqxlhng9bqa6q4-systemd-262/lib/systemd/systemd-networkd ; argv[]=/nix/store/115gmjp006v2rh6wbyxqxlhng9bqa6q4-systemd-262/lib/systemd/systemd-networkd ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        }
+      },
+      "model": {
+        "Id": "16c2c11bb528eeff788bd1cf943e1462a8de13054b1994b982f182776335f95f",
+        "Image": "sha256:008d95698b6828c49f9111e0e5ca7bb789a267e0dea0f2aff818855ee54375c3",
+        "state": {
+          "Status": "running",
+          "Running": true,
+          "Pid": 159014,
+          "StartedAt": "2026-10-23T22:38:38.570629985Z",
+          "Restarting": false
+        },
+        "health": null,
+        "restart_count": 0,
+        "engine_processes": [
+          "159014              Fri                 Oct 23 22:38:38 2026 vllm",
+          "159227              Fri                 Oct 23 22:39:01 2026 VLLM::Worker_TP"
+        ]
+      },
+      "serving_flags": {
+        "--served-model-name": "deepseek-v4.1-flash",
+        "--port": "8888"
+      }
+    }
+  ],
+  "comparison": {
+    "active_sources_unchanged": true,
+    "hosts": {
+      "spark-e442": {
+        "boot_id": true,
+        "system": true,
+        "kernel_path": true,
+        "driver_path": true,
+        "protected_units_unchanged": true,
+        "model_identity_state_unchanged": true,
+        "engine_processes_unchanged": true
+      },
+      "spark-a0a0": {
+        "boot_id": true,
+        "system": true,
+        "kernel_path": true,
+        "driver_path": true,
+        "protected_units_unchanged": true,
+        "model_identity_state_unchanged": true,
+        "engine_processes_unchanged": true
+      },
+      "spark-6d1b": {
+        "boot_id": true,
+        "system": true,
+        "kernel_path": true,
+        "driver_path": true,
+        "protected_units_unchanged": true,
+        "model_identity_state_unchanged": true,
+        "engine_processes_unchanged": true
+      }
+    }
+  },
+  "limits": "Process/configuration and boot identity observations, not an inference correctness or performance check."
+}

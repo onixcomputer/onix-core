@@ -25,6 +25,7 @@ let tag_file_tags = [
   "greeter",
   "grub-theme",
   "initrd-ssh",
+  "kindling-spark",
   "laptop",
   "laptop-input",
   "media",

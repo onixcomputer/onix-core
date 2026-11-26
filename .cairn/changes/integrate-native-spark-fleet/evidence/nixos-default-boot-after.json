@@ -1,0 +1,65 @@
+[
+  {
+    "host": "spark-e442",
+    "current_system": "/nix/store/wds7nhl2rr5c6sxlsqrrs7g0bqw4ypy5-nixos-system-spark-e442-26.11.20261020.5adc508",
+    "root_device": "/dev/disk/by-uuid/d27bfd26-ff30-400e-9eca-9cdf73de9406",
+    "effective_grub_policy": "GRUB_DEFAULT=spark-nixos\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0",
+    "generated_default_values": [
+      "${next_entry}",
+      "spark-nixos"
+    ],
+    "grub_environment": {
+      "next_entry": ""
+    },
+    "normal_entry_id": "spark-nixos",
+    "normal_entry_current_generation": true,
+    "normal_entry_trial": false,
+    "dgx_recovery_entry_id": "gnulinux-simple-d27bfd26-ff30-400e-9eca-9cdf73de9406",
+    "grub_syntax_valid": true,
+    "dropin_exists": true,
+    "dropin_content": "# Persistent native Spark boot selection. Managed by onix-core operators.\nGRUB_DEFAULT=spark-nixos\n",
+    "trial_confirmed": true
+  },
+  {
+    "host": "spark-6d1b",
+    "current_system": "/nix/store/rw42k9r3aj9gdljczwg7hicwfvl94lra-nixos-system-spark-6d1b-26.11.20261020.5adc508",
+    "root_device": "/dev/disk/by-uuid/9f3cd4b6-f34e-435e-9fcf-ed7861f7cf99",
+    "effective_grub_policy": "GRUB_DEFAULT=spark-nixos\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0",
+    "generated_default_values": [
+      "${next_entry}",
+      "spark-nixos"
+    ],
+    "grub_environment": {
+      "next_entry": ""
+    },
+    "normal_entry_id": "spark-nixos",
+    "normal_entry_current_generation": true,
+    "normal_entry_trial": false,
+    "dgx_recovery_entry_id": "gnulinux-simple-9f3cd4b6-f34e-435e-9fcf-ed7861f7cf99",
+    "grub_syntax_valid": true,
+    "dropin_exists": true,
+    "dropin_content": "# Persistent native Spark boot selection. Managed by onix-core operators.\nGRUB_DEFAULT=spark-nixos\n",
+    "trial_confirmed": true
+  },
+  {
+    "host": "spark-a0a0",
+    "current_system": "/nix/store/3gffx9bv75a83md7hwxi5ldj4kc4wq74-nixos-system-spark-a0a0-26.11.20261020.5adc508",
+    "root_device": "/dev/disk/by-uuid/02a57489-a431-46d3-ab1c-3fb3dd966782",
+    "effective_grub_policy": "GRUB_DEFAULT=spark-nixos\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0",
+    "generated_default_values": [
+      "${next_entry}",
+      "spark-nixos"
+    ],
+    "grub_environment": {
+      "next_entry": ""
+    },
+    "normal_entry_id": "spark-nixos",
+    "normal_entry_current_generation": true,
+    "normal_entry_trial": false,
+    "dgx_recovery_entry_id": "gnulinux-simple-02a57489-a431-46d3-ab1c-3fb3dd966782",
+    "grub_syntax_valid": true,
+    "dropin_exists": true,
+    "dropin_content": "# Persistent native Spark boot selection. Managed by onix-core operators.\nGRUB_DEFAULT=spark-nixos\n",
+    "trial_confirmed": true
+  }
+]

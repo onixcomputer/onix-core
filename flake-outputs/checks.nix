@@ -49,6 +49,7 @@ let
   meshLlmChecks = (import ./_mesh-llm-checks.nix) innerArgs;
   dgxSparkPowerChecks = (import ./_dgx-spark-power-checks.nix) innerArgs;
   dgxDevenvChecks = (import ./_dgx-devenv-checks.nix) innerArgs;
+  sparkNativeChecks = (import ./_spark-native-checks.nix) innerArgs;
   personalRadicleNodeChecks = (import ./_personal-radicle-node-checks.nix) innerArgs;
   radicleCiRunnerChecks = (import ./_radicle-ci-runner-checks.nix) innerArgs;
   radicleCanonicalArtifactAdmissionChecks = (import ./_radicle-canonical-artifact-admission-checks.nix) innerArgs;
@@ -95,6 +96,7 @@ in
     // (meshLlmChecks.checks or { })
     // (dgxSparkPowerChecks.checks or { })
     // (dgxDevenvChecks.checks or { })
+    // sparkNativeChecks.checks
     // (personalRadicleNodeChecks.checks or { })
     // (radicleCiRunnerChecks.checks or { })
     // (radicleCanonicalArtifactAdmissionChecks.checks or { })

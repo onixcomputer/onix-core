@@ -1,0 +1,5927 @@
+[
+  {
+    "host": "spark-e442",
+    "exit_code": 0,
+    "stderr": "",
+    "samples": [
+      {
+        "recorded_at_utc": "2026-10-23T22:50:26.565940+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.67,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:27.104598+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.94,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:27.643185+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.02,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:28.197999+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.01,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:28.738731+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.06,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:29.307767+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 84,
+        "power_watts": 12.9,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:29.849859+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 84,
+        "power_watts": 14.03,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:30.416137+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 20,
+        "power_watts": 11.1,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:30.953874+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 20,
+        "power_watts": 14.16,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:31.496688+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.69,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:32.042540+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 29,
+        "power_watts": 14.15,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:32.583950+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.99,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:33.123231+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.16,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:33.664345+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.18,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:34.223692+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.48,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:34.761797+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.12,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:35.330052+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.87,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:35.869512+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.09,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:36.409441+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.07,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:36.949195+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.12,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:37.487706+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.33,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:38.030216+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 86,
+        "power_watts": 14.18,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:38.568233+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 86,
+        "power_watts": 14.21,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:39.132324+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 17,
+        "power_watts": 13.3,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:39.671126+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.24,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:40.236472+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.73,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:40.777092+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.24,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:41.315865+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.15,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:41.855376+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.28,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:42.395516+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.29,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:42.948093+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 76,
+        "power_watts": 14.22,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:43.487048+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 76,
+        "power_watts": 14.24,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:44.051792+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.23,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:44.591872+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 14.21,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:45.131284+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.89,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:45.670364+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.05,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:46.208140+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.79,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:46.749896+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 23,
+        "power_watts": 14.29,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:47.287927+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 23,
+        "power_watts": 14.26,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:47.857232+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 88,
+        "power_watts": 13.18,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:48.396457+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 88,
+        "power_watts": 14.24,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:48.963473+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 59,
+        "power_watts": 10.57,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:49.503576+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.49,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:50.045999+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.54,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:50.585597+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.13,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:51.124456+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.23,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:51.685638+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 14.14,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:52.230893+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 14.27,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:52.793070+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 88,
+        "power_watts": 12.23,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:53.332138+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 88,
+        "power_watts": 14.13,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:53.872111+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.82,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:54.410827+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.2,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:54.950745+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.18,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:55.488638+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.17,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:56.027023+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.19,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:56.577300+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.13,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:57.115767+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.15,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:57.696021+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.34,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:58.234926+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.44,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:58.780178+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.36,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:59.325538+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.52,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:59.864942+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.45,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:00.404906+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 65,
+        "power_watts": 14.23,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:00.943947+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.19,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:01.514231+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.07,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:02.052144+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.1,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:02.620183+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.2,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:03.159104+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.06,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:03.698445+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.89,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:04.242217+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.11,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:04.783532+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:05.327549+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 42,
+        "power_watts": 14.06,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:05.868634+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 42,
+        "power_watts": 14.18,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:06.415673+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 87,
+        "power_watts": 14.07,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:06.960082+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 87,
+        "power_watts": 14.07,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:07.523283+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 56,
+        "power_watts": 11.75,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:08.069408+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.22,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:08.615304+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.14,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:09.160762+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.05,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:09.705393+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.29,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:10.247643+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.16,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:10.799110+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.36,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:11.367549+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 82,
+        "power_watts": 14.14,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:11.917222+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 82,
+        "power_watts": 14.07,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:12.482489+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.31,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:13.026641+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.2,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:13.577330+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 3,
+        "power_watts": 10.66,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:14.120857+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 3,
+        "power_watts": 14.12,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:14.663708+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.92,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:15.201770+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.21,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:15.739561+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.14,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:16.289003+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 91,
+        "power_watts": 14.13,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:16.832075+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.23,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:17.403441+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.85,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:17.945071+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 14.22,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:18.516082+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 6,
+        "power_watts": 11.12,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:19.062224+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.25,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:19.606465+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.54,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:20.149463+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.14,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:20.688080+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.0,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:21.240029+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 14.21,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:21.777998+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 14.26,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:22.341532+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 13.29,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:22.880024+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 14.24,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:23.442936+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 6,
+        "power_watts": 10.78,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:23.983991+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 6,
+        "power_watts": 14.31,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:24.522379+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.77,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:25.066658+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.15,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:25.609542+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.2,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:26.152962+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 73,
+        "power_watts": 14.26,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:26.697449+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 73,
+        "power_watts": 14.29,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:27.260735+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 91,
+        "power_watts": 12.41,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:27.808224+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 91,
+        "power_watts": 14.31,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:28.353786+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 23,
+        "power_watts": 10.75,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:28.899151+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 23,
+        "power_watts": 14.29,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:29.439071+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.45,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:29.981964+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.35,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:30.519933+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.45,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:31.079903+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 49,
+        "power_watts": 13.54,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:31.629717+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.61,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:32.178639+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 55,
+        "power_watts": 11.54,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:32.720743+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 55,
+        "power_watts": 14.62,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:33.265765+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.39,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:33.810770+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.86,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:34.353845+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.57,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:34.917818+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.16,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:35.457089+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.33,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:36.020620+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.15,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:36.560177+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.32,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:37.103835+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.76,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:37.641439+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.27,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:38.179732+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.79,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:38.717675+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 51,
+        "power_watts": 14.29,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:39.255597+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 51,
+        "power_watts": 14.31,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:39.822801+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 13.81,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:40.366094+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 14.45,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:40.928332+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 34,
+        "power_watts": 11.77,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:41.466985+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 34,
+        "power_watts": 14.4,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:42.011338+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.41,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:42.552810+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.39,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:43.092068+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.9,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:43.630120+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 83,
+        "power_watts": 14.3,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:44.169097+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 83,
+        "power_watts": 14.41,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:44.739511+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 90,
+        "power_watts": 13.73,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:45.277808+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 90,
+        "power_watts": 14.4,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:45.831700+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 14,
+        "power_watts": 11.69,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:46.368995+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.34,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:46.914223+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.68,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:47.453186+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.28,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:47.992158+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.21,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:48.531234+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 88,
+        "power_watts": 14.23,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:49.072214+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 88,
+        "power_watts": 14.24,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:49.628884+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 87,
+        "power_watts": 13.42,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:50.169261+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 87,
+        "power_watts": 14.27,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:50.722339+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 4,
+        "power_watts": 10.91,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:51.260128+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 4,
+        "power_watts": 14.19,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:51.801365+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.83,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:52.339498+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.23,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:52.881838+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.2,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:53.422071+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 90,
+        "power_watts": 14.3,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:53.966983+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 90,
+        "power_watts": 14.31,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:54.517898+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.55,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:55.062352+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.49,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:55.607611+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.94,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:56.151885+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.39,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:56.694999+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.69,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:57.236587+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.25,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:57.773024+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.19,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:58.327676+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.37,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:58.869437+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.4,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:59.424560+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.79,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:59.966994+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.17,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:00.504413+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.94,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:01.048944+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.33,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:01.593435+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.29,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:02.137625+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.38,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:02.682134+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.29,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:03.245152+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.36,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:03.788546+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.38,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:04.344242+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.31,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:04.889833+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.29,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:05.435503+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.59,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:05.979903+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.29,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:06.517581+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.52,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:07.056852+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 65,
+        "power_watts": 14.9,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:07.600990+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 65,
+        "power_watts": 14.52,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:08.164180+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 87,
+        "power_watts": 13.29,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:08.702509+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 87,
+        "power_watts": 14.24,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:09.259554+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 60,
+        "power_watts": 11.18,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:09.798514+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 60,
+        "power_watts": 14.21,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:10.336630+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.8,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:10.874592+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.17,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:11.412540+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.22,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:11.950427+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 33,
+        "power_watts": 14.26,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:12.488981+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.7,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:13.041122+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 90,
+        "power_watts": 13.58,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:13.577933+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 90,
+        "power_watts": 14.46,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:14.135154+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.59,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:14.673149+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.19,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:15.211306+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.48,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:15.749868+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.36,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:16.291359+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.38,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:16.838581+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 84,
+        "power_watts": 14.37,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:17.379737+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 84,
+        "power_watts": 14.3,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:17.937453+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 79,
+        "power_watts": 12.61,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:18.474328+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 79,
+        "power_watts": 14.48,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:19.029223+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.03,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:19.571678+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.36,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:20.110083+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.01,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:20.650467+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.3,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:21.187668+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.35,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:21.733701+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.6,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:22.272231+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.68,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:22.826151+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 3,
+        "power_watts": 10.99,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:23.364998+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 3,
+        "power_watts": 14.28,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:23.903467+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.82,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:24.441666+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.3,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:24.979168+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.26,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:25.517200+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.31,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:26.056263+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.31,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:26.614242+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.28,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:27.162601+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.59,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:27.708063+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.27,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:28.253072+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.37,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:28.798340+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.79,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:29.344294+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 80,
+        "power_watts": 14.4,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:29.888966+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 80,
+        "power_watts": 14.31,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:30.472887+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 13.68,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:31.018032+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 14.41,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:31.585470+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 73,
+        "power_watts": 11.6,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:32.124783+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 73,
+        "power_watts": 14.49,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:32.669891+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.71,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:33.212504+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 31,
+        "power_watts": 14.66,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:33.758272+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 31,
+        "power_watts": 14.58,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:34.301809+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 82,
+        "power_watts": 14.24,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:34.838770+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 82,
+        "power_watts": 14.33,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:35.400602+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 75,
+        "power_watts": 12.13,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:35.939294+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 75,
+        "power_watts": 14.38,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:36.481432+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.42,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:37.027385+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.39,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:37.566306+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.92,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:38.104247+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 0,
+        "power_watts": 14.37,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:38.675379+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 21.89,
+        "temperature_c": 50
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:39.235317+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 85,
+        "power_watts": 25.29,
+        "temperature_c": 51
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:39.795192+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 79,
+        "power_watts": 25.05,
+        "temperature_c": 51
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:40.359133+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2177,
+        "gpu_utilization_percent": 79,
+        "power_watts": 24.55,
+        "temperature_c": 50
+      }
+    ]
+  },
+  {
+    "host": "spark-6d1b",
+    "exit_code": 0,
+    "stderr": "",
+    "samples": [
+      {
+        "recorded_at_utc": "2026-10-23T22:50:26.622314+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 8.79,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:27.164797+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.49,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:27.706419+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.49,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:28.247101+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:28.785620+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:29.350719+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.16,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:29.892049+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.55,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:30.450471+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.5,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:30.991630+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.61,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:31.536234+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.75,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:32.075192+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.5,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:32.620137+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.86,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:33.168923+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.48,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:33.709444+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:34.262654+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.56,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:34.800279+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.49,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:35.368447+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 82,
+        "power_watts": 11.08,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:35.909018+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 82,
+        "power_watts": 12.59,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:36.469381+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.29,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:37.014493+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.63,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:37.554546+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.65,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:38.099697+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 3,
+        "power_watts": 12.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:38.645168+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 3,
+        "power_watts": 12.6,
+        "temperature_c": 43
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:39.198253+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 81,
+        "power_watts": 12.61,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:39.745684+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 81,
+        "power_watts": 12.71,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:40.312150+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 66,
+        "power_watts": 10.87,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:40.857648+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 66,
+        "power_watts": 12.67,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:41.403941+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.71,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:41.946733+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:42.485108+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.89,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:43.030039+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.61,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:43.575827+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.7,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:44.149367+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.09,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:44.688366+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.7,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:45.254772+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.06,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:45.795646+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.58,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:46.334753+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.27,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:46.875207+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:47.414612+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.59,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:47.959458+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 69,
+        "power_watts": 12.69,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:48.503339+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.7,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:49.057369+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 82,
+        "power_watts": 11.05,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:49.596207+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 82,
+        "power_watts": 12.87,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:50.134368+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.07,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:50.678659+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.62,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:51.224350+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.32,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:51.771037+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:52.316153+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.69,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:52.873435+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.02,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:53.413854+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:53.982348+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.67,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:54.520531+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.61,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:55.064124+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.98,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:55.612822+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.55,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:56.156145+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.48,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:56.696979+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 17,
+        "power_watts": 12.63,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:57.236928+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 17,
+        "power_watts": 12.58,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:57.795196+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 87,
+        "power_watts": 12.62,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:58.342876+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 87,
+        "power_watts": 12.72,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:58.895160+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 60,
+        "power_watts": 10.4,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:59.440719+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 60,
+        "power_watts": 12.73,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:59.979264+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.07,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:00.519444+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:01.062780+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.31,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:01.600307+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:02.138787+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:02.715307+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.03,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:03.259039+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.64,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:03.823411+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.69,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:04.365987+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.64,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:04.912657+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.79,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:05.457120+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:05.997745+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.99,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:06.539691+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 74,
+        "power_watts": 12.69,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:07.082803+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.69,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:07.653465+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.19,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:08.192724+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.61,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:08.755237+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.36,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:09.294521+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:09.833322+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.01,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:10.373450+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.69,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:10.912251+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.3,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:11.459369+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 31,
+        "power_watts": 12.61,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:11.998666+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.62,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:12.574007+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 84,
+        "power_watts": 12.19,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:13.113456+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 84,
+        "power_watts": 12.65,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:13.683767+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 67,
+        "power_watts": 10.89,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:14.229530+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 67,
+        "power_watts": 12.61,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:14.779904+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.71,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:15.326784+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:15.869679+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.65,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:16.411895+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:16.960489+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.67,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:17.503279+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 84,
+        "power_watts": 12.63,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:18.049251+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.58,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:18.619549+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.66,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:19.158684+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:19.724556+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.81,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:20.273526+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.61,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:20.811867+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.36,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:21.353742+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:21.897161+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:22.437342+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 51,
+        "power_watts": 12.61,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:22.977413+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 51,
+        "power_watts": 12.63,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:23.549634+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 48,
+        "power_watts": 11.34,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:24.095561+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 48,
+        "power_watts": 12.59,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:24.647139+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 5,
+        "power_watts": 8.98,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:25.191663+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 5,
+        "power_watts": 12.64,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:25.736323+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.17,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:26.279359+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.64,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:26.818175+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.64,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:27.378286+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.62,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:27.917115+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:28.478506+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.8,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:29.021610+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:29.559399+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.73,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:30.097750+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.59,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:30.640588+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:31.187343+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 71,
+        "power_watts": 12.62,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:31.726855+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 71,
+        "power_watts": 12.63,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:32.282876+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 89,
+        "power_watts": 11.15,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:32.826538+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:33.374411+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:33.914630+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.73,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:34.454168+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.85,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:34.996960+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 72,
+        "power_watts": 12.57,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:35.540657+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:36.122364+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 77,
+        "power_watts": 12.14,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:36.662801+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:37.232523+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 14,
+        "power_watts": 10.48,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:37.771735+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 14,
+        "power_watts": 12.62,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:38.311660+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.69,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:38.850547+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.54,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:39.390617+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.79,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:39.932757+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.68,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:40.473513+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:41.042825+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 12,
+        "power_watts": 12.14,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:41.588357+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:42.162029+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.76,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:42.702053+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.69,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:43.245070+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.02,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:43.791320+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:44.335335+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.98,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:44.877359+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 26,
+        "power_watts": 12.58,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:45.423055+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 26,
+        "power_watts": 12.57,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:45.985811+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 83,
+        "power_watts": 12.48,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:46.533924+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.63,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:47.101031+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 63,
+        "power_watts": 11.02,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:47.642412+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 63,
+        "power_watts": 12.58,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:48.181935+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.54,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:48.722499+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.59,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:49.265602+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.91,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:49.814995+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:50.352971+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:50.909117+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.48,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:51.455996+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.58,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:52.014268+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.84,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:52.552720+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.63,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:53.091288+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.71,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:53.632792+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.6,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:54.176198+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.88,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:54.717656+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 90,
+        "power_watts": 12.77,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:55.257674+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 90,
+        "power_watts": 12.85,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:55.816746+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 83,
+        "power_watts": 11.42,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:56.363486+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 83,
+        "power_watts": 12.82,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:56.922244+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.51,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:57.473889+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.57,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:58.013356+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.6,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:58.557775+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.58,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:59.098642+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:59.639546+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:00.178791+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.67,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:00.747286+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.19,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:01.292277+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:01.854873+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.52,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:02.392845+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.62,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:02.930781+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.02,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:03.473604+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.59,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:04.017120+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.67,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:04.555753+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 64,
+        "power_watts": 12.67,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:05.093660+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 64,
+        "power_watts": 12.69,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:05.666502+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 84,
+        "power_watts": 11.73,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:06.208652+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.68,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:06.771576+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.55,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:07.313400+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.87,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:07.856334+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.75,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:08.408320+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:08.946820+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.67,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:09.493072+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 80,
+        "power_watts": 12.56,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:10.032534+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:10.605422+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.82,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:11.144697+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.55,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:11.705936+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.16,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:12.244876+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:12.783998+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.51,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:13.327782+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.73,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:13.868290+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.52,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:14.408151+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 86,
+        "power_watts": 12.54,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:14.946133+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 86,
+        "power_watts": 12.62,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:15.507890+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 82,
+        "power_watts": 11.78,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:16.046768+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 82,
+        "power_watts": 12.59,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:16.621933+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 1,
+        "power_watts": 9.9,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:17.164587+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 1,
+        "power_watts": 12.62,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:17.707293+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.32,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:18.250732+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.76,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:18.789929+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.41,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:19.333155+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.64,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:19.872216+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:20.438953+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.75,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:20.980968+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.56,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:21.539742+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.76,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:22.080201+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.9,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:22.618508+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.93,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:23.157065+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:23.699726+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.59,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:24.244532+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 90,
+        "power_watts": 12.65,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:24.783824+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 90,
+        "power_watts": 12.66,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:25.343373+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 88,
+        "power_watts": 10.99,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:25.884043+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 88,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:26.422892+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.79,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:26.961454+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.84,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:27.506069+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.38,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:28.045004+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.63,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:28.584827+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:29.148611+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.25,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:29.688539+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.63,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:30.230796+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.47,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:30.771499+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:31.313923+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.31,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:31.853165+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 35,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:32.391401+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 35,
+        "power_watts": 12.73,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:32.949298+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 83,
+        "power_watts": 11.29,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:33.492841+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 83,
+        "power_watts": 12.77,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:34.042504+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 6,
+        "power_watts": 9.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:34.584757+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 6,
+        "power_watts": 12.65,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:35.128418+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.53,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:35.674680+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.6,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:36.218933+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.7,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:36.769303+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 85,
+        "power_watts": 12.56,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:37.309205+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 85,
+        "power_watts": 12.57,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:37.872262+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 66,
+        "power_watts": 10.39,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:38.440950+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 66,
+        "power_watts": 16.56,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:39.003563+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 76,
+        "power_watts": 20.0,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:39.565643+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 76,
+        "power_watts": 21.99,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:40.119043+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 76,
+        "power_watts": 21.98,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:40.676270+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 84,
+        "power_watts": 21.94,
+        "temperature_c": 48
+      }
+    ]
+  },
+  {
+    "host": "spark-a0a0",
+    "exit_code": 0,
+    "stderr": "",
+    "samples": [
+      {
+        "recorded_at_utc": "2026-10-23T22:50:26.588343+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.1,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:27.125917+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.88,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:27.663075+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.83,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:28.205718+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.92,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:28.747717+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.96,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:29.317641+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.37,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:29.859147+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.97,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:30.419894+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.64,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:30.965718+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.96,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:31.504458+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.68,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:32.041915+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.93,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:32.582761+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.87,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:33.120794+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.91,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:33.658274+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.92,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:34.228962+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.63,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:34.768750+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.0,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:35.337390+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.33,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:35.878806+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.92,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:36.425907+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.13,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:36.967328+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.99,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:37.506072+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.66,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:38.046695+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 51,
+        "power_watts": 12.99,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:38.583771+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 51,
+        "power_watts": 12.99,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:39.150914+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 81,
+        "power_watts": 12.33,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:39.692902+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 81,
+        "power_watts": 13.05,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:40.254735+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 2,
+        "power_watts": 10.58,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:40.793500+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 2,
+        "power_watts": 12.93,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:41.333387+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.8,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:41.870812+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.93,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:42.415273+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.01,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:42.958161+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.01,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:43.501707+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.04,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:44.054699+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.45,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:44.593864+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.04,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:45.132349+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.81,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:45.680940+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.93,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:46.223254+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.41,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:46.761999+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 72,
+        "power_watts": 13.01,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:47.299821+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 72,
+        "power_watts": 13.02,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:47.851096+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 87,
+        "power_watts": 12.23,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:48.388136+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 87,
+        "power_watts": 12.96,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:48.931167+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 1,
+        "power_watts": 9.98,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:49.476143+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 23,
+        "power_watts": 13.44,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:50.015346+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.94,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:50.555422+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.03,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:51.093752+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.03,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:51.659558+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.95,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:52.197839+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.03,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:52.757157+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.3,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:53.296329+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:53.834011+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.13,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:54.372981+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.98,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:54.912865+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.26,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:55.458156+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 54,
+        "power_watts": 13.03,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:55.998794+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.96,
+        "temperature_c": 44
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:56.548494+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 83,
+        "power_watts": 13.0,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:57.086039+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 83,
+        "power_watts": 12.95,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:57.651125+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 24,
+        "power_watts": 10.75,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:58.189539+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 24,
+        "power_watts": 12.98,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:58.731265+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.4,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:59.270205+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.12,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:50:59.807776+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.96,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:00.352018+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.96,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:00.889764+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:01.449440+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 93,
+        "power_watts": 12.14,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:01.989408+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.11,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:02.550443+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 1,
+        "power_watts": 10.27,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:03.089117+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 1,
+        "power_watts": 12.97,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:03.630884+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.57,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:04.168701+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.06,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:04.705751+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.98,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:05.247714+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:05.786003+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.96,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:06.352238+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.07,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:06.892880+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.96,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:07.449915+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.17,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:07.987719+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.09,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:08.528443+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.18,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:09.066221+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 15,
+        "power_watts": 12.93,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:09.604212+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 15,
+        "power_watts": 12.94,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:10.145012+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 81,
+        "power_watts": 13.04,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:10.689040+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 81,
+        "power_watts": 13.07,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:11.258412+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 68,
+        "power_watts": 11.73,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:11.802978+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 68,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:12.366766+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.77,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:12.903802+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:13.441233+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.53,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:13.986573+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 19,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:14.528376+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:15.075095+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:15.621457+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.04,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:16.179959+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.1,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:16.725267+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.99,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:17.287207+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.26,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:17.824411+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:18.370394+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.74,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:18.907764+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.97,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:19.448075+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.95,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:19.987183+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 18,
+        "power_watts": 13.05,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:20.525346+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 18,
+        "power_watts": 12.97,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:21.083618+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 87,
+        "power_watts": 12.28,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:21.624939+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 87,
+        "power_watts": 13.33,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:22.189637+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 62,
+        "power_watts": 10.44,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:22.728645+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 62,
+        "power_watts": 13.19,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:23.266317+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.94,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:23.804708+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.15,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:24.346521+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.15,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:24.890130+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.11,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:25.432356+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.13,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:25.998782+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 57,
+        "power_watts": 11.42,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:26.542726+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:27.083832+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.17,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:27.622779+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.11,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:28.160654+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.62,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:28.705229+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 36,
+        "power_watts": 13.14,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:29.249534+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 36,
+        "power_watts": 13.07,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:29.805800+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 80,
+        "power_watts": 12.26,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:30.353031+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 80,
+        "power_watts": 13.03,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:30.913890+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 40,
+        "power_watts": 10.34,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:31.451371+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.11,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:31.995252+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.86,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:32.533635+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 15,
+        "power_watts": 13.14,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:33.079381+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 15,
+        "power_watts": 13.18,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:33.638835+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 85,
+        "power_watts": 12.52,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:34.177640+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 85,
+        "power_watts": 13.17,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:34.746093+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 29,
+        "power_watts": 10.66,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:35.287125+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 29,
+        "power_watts": 13.07,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:35.827838+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.29,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:36.367926+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:36.909589+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.83,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:37.449794+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:37.992530+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.06,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:38.557751+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.48,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:39.097470+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.99,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:39.666806+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.79,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:40.210057+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.11,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:40.750405+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.31,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:41.292005+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:41.834485+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.6,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:42.377094+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 18,
+        "power_watts": 13.06,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:42.915274+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 18,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:43.480555+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 78,
+        "power_watts": 12.31,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:44.020551+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.08,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:44.590725+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 74,
+        "power_watts": 10.54,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:45.129751+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 74,
+        "power_watts": 13.13,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:45.672663+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.38,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:46.212085+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:46.750864+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.66,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:47.297958+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:47.843019+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.04,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:48.411290+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.43,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:48.950628+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.08,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:49.528406+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.05,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:50.067940+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.99,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:50.611347+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.23,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:51.151167+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.1,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:51.690279+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.55,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:52.230482+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 46,
+        "power_watts": 12.99,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:52.769782+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 46,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:53.340085+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 85,
+        "power_watts": 12.51,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:53.877454+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 85,
+        "power_watts": 13.02,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:54.438632+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 47,
+        "power_watts": 10.9,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:54.978175+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 47,
+        "power_watts": 13.53,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:55.520933+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.22,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:56.058484+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.38,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:56.597911+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.4,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:57.145756+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.06,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:57.684966+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.98,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:58.255543+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.44,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:58.793698+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:59.333326+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.2,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:51:59.877212+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.06,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:00.416816+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.37,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:00.965418+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 51,
+        "power_watts": 12.97,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:01.506325+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.01,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:02.062140+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.98,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:02.602216+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.06,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:03.168377+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.42,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:03.713234+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:04.263103+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.01,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:04.802018+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.06,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:05.348452+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.95,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:05.890296+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:06.427941+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:06.989083+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.84,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:07.533245+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.21,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:08.092767+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 93,
+        "power_watts": 11.71,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:08.640367+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 93,
+        "power_watts": 13.3,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:09.212761+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 7,
+        "power_watts": 9.78,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:09.751310+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 7,
+        "power_watts": 13.1,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:10.295922+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.31,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:10.842071+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.1,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:11.390512+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:11.934454+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.1,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:12.479248+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.04,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:13.037752+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 60,
+        "power_watts": 12.15,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:13.581322+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.11,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:14.152513+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.1,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:14.693562+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.01,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:15.239467+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.92,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:15.778834+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:16.318962+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.02,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:16.862985+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 89,
+        "power_watts": 12.98,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:17.402259+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 89,
+        "power_watts": 13.0,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:17.963495+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 86,
+        "power_watts": 12.26,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:18.508120+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.29,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:19.062148+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.03,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:19.608977+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.95,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:20.148968+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.26,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:20.688282+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.09,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:21.226357+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.03,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:21.777933+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.21,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:22.323838+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.37,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:22.894437+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.43,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:23.433358+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:23.977000+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.1,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:24.523852+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.98,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:25.062420+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.79,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:25.612017+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.09,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:26.149828+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.1,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:26.702042+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 85,
+        "power_watts": 12.55,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:27.243349+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 85,
+        "power_watts": 13.32,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:27.805565+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 39,
+        "power_watts": 10.35,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:28.345354+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 39,
+        "power_watts": 13.07,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:28.882695+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.97,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:29.422910+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.06,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:29.962868+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.07,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:30.507493+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 69,
+        "power_watts": 13.13,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:31.043985+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.15,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:31.607941+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 79,
+        "power_watts": 11.4,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:32.146781+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 79,
+        "power_watts": 13.36,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:32.686755+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 10.79,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:33.228536+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.41,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:33.773938+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.14,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:34.322643+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.12,
+        "temperature_c": 47
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:34.862409+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.1,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:35.428591+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 11.6,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:35.968540+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.07,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:36.508083+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 9.91,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:37.047756+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 0,
+        "power_watts": 13.05,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:37.592578+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2197,
+        "gpu_utilization_percent": 0,
+        "power_watts": 12.11,
+        "temperature_c": 45
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:38.134529+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 32,
+        "power_watts": 13.1,
+        "temperature_c": 46
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:38.695890+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 32,
+        "power_watts": 20.32,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:39.270080+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 88,
+        "power_watts": 22.23,
+        "temperature_c": 49
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:39.830620+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 88,
+        "power_watts": 22.43,
+        "temperature_c": 48
+      },
+      {
+        "recorded_at_utc": "2026-10-23T22:52:40.390653+00:00",
+        "exit_code": 0,
+        "clock_sm_mhz": 2190,
+        "gpu_utilization_percent": 77,
+        "power_watts": 21.51,
+        "temperature_c": 48
+      }
+    ]
+  }
+]

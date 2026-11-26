@@ -1,0 +1,44 @@
+[
+  {
+    "host": "spark-e442",
+    "system": "/nix/store/5bdva7k3fm9fy7x2mmn8gs2q8krslbyp-nixos-system-spark-e442-26.11.20261020.5adc508",
+    "copy": {
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "copying 4 paths...\ncopying path '/nix/store/66ycvh98ir67acysl21v6ym7vgy0h1q9-unit-nvidia-container-toolkit-cdi-generator.service' to 'ssh-ng://brittonr@192.168.1.244'...\ncopying path '/nix/store/dmc7m1ql2zwwzc0nc6pbfaxrfa3racl7-system-units' to 'ssh-ng://brittonr@192.168.1.244'...\ncopying path '/nix/store/llx42ncq80sj903w7brca579y112qb0f-etc' to 'ssh-ng://brittonr@192.168.1.244'...\ncopying path '/nix/store/5bdva7k3fm9fy7x2mmn8gs2q8krslbyp-nixos-system-spark-e442-26.11.20261020.5adc508' to 'ssh-ng://brittonr@192.168.1.244'...\n"
+    },
+    "preview": {
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "\u001b[1;35mwarning:\u001b[0m /root/.nix-defexpr/channels exists, but channels have been disabled.\n\u001b[1;35mwarning:\u001b[0m /nix/var/nix/profiles/per-user/root/channels exists, but channels have been disabled.\n\u001b[1;35mwarning:\u001b[0m /root/.nix-defexpr/channels exists, but channels have been disabled.\nDue to https://github.com/NixOS/nix/issues/9574, Nix may still use these channels when NIX_PATH is unset.\nDelete the above directory or directories to prevent this.\nNot checking switch inhibitors (action = dry-activate)\n--- diff to current-system\n<<< /nix/store/0nbsjrs9g46zcw08n41bxizj3d947878-nixos-system-spark-e442-26.11.20261020.5adc508\n>>> /nix/store/5bdva7k3fm9fy7x2mmn8gs2q8krslbyp-nixos-system-spark-e442-26.11.20261020.5adc508\n\nPATHS: 966 -> 966 (+13, -13)\nSIZE: 5.14 GiB -> 5.14 GiB\nDIFF: +144 bytes\n---\nwould NOT stop the following changed units: nvidia-container-toolkit-cdi-generator.service\nwould activate the configuration...\nwould reload the following units: dbus-broker.service\n"
+    }
+  },
+  {
+    "host": "spark-6d1b",
+    "system": "/nix/store/n5qdkdslrjfyv21qw4av61dikay4lg54-nixos-system-spark-6d1b-26.11.20261020.5adc508",
+    "copy": {
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "copying 4 paths...\ncopying path '/nix/store/66ycvh98ir67acysl21v6ym7vgy0h1q9-unit-nvidia-container-toolkit-cdi-generator.service' to 'ssh-ng://brittonr@192.168.1.233'...\ncopying path '/nix/store/9jcxmd6a0lwmvz77lrdizxx3dk3b7s2x-system-units' to 'ssh-ng://brittonr@192.168.1.233'...\ncopying path '/nix/store/cv46yj98abhqkxkqccqz257y9xnaiv6f-etc' to 'ssh-ng://brittonr@192.168.1.233'...\ncopying path '/nix/store/n5qdkdslrjfyv21qw4av61dikay4lg54-nixos-system-spark-6d1b-26.11.20261020.5adc508' to 'ssh-ng://brittonr@192.168.1.233'...\n"
+    },
+    "preview": {
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "Not checking switch inhibitors (action = dry-activate)\n--- diff to current-system\n<<< /nix/store/0wka0kb236122ml7dcgzikhnzryv344b-nixos-system-spark-6d1b-26.11.20261020.5adc508\n>>> /nix/store/n5qdkdslrjfyv21qw4av61dikay4lg54-nixos-system-spark-6d1b-26.11.20261020.5adc508\n\nPATHS: 966 -> 966 (+13, -13)\nSIZE: 5.14 GiB -> 5.14 GiB\nDIFF: +144 bytes\n---\nwould NOT stop the following changed units: nvidia-container-toolkit-cdi-generator.service\nwould activate the configuration...\nwould reload the following units: dbus-broker.service\n"
+    }
+  },
+  {
+    "host": "spark-a0a0",
+    "system": "/nix/store/3xqyg525rggv7dk95lw9y2q4nnk4az9p-nixos-system-spark-a0a0-26.11.20261020.5adc508",
+    "copy": {
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "copying 4 paths...\ncopying path '/nix/store/66ycvh98ir67acysl21v6ym7vgy0h1q9-unit-nvidia-container-toolkit-cdi-generator.service' to 'ssh-ng://brittonr@192.168.1.234'...\ncopying path '/nix/store/xzgnmi3104a7bx0g8m2a50m4lc37qgw3-system-units' to 'ssh-ng://brittonr@192.168.1.234'...\ncopying path '/nix/store/3cfxbhw21jhwq8y066wf6xj57hsv1ll3-etc' to 'ssh-ng://brittonr@192.168.1.234'...\ncopying path '/nix/store/3xqyg525rggv7dk95lw9y2q4nnk4az9p-nixos-system-spark-a0a0-26.11.20261020.5adc508' to 'ssh-ng://brittonr@192.168.1.234'...\n"
+    },
+    "preview": {
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "\u001b[1;35mwarning:\u001b[0m /root/.nix-defexpr/channels exists, but channels have been disabled.\n\u001b[1;35mwarning:\u001b[0m /nix/var/nix/profiles/per-user/root/channels exists, but channels have been disabled.\n\u001b[1;35mwarning:\u001b[0m /root/.nix-defexpr/channels exists, but channels have been disabled.\nDue to https://github.com/NixOS/nix/issues/9574, Nix may still use these channels when NIX_PATH is unset.\nDelete the above directory or directories to prevent this.\nNot checking switch inhibitors (action = dry-activate)\n--- diff to current-system\n<<< /nix/store/ra7fks6b2widkljkawx79z1wj2idq5c1-nixos-system-spark-a0a0-26.11.20261020.5adc508\n>>> /nix/store/3xqyg525rggv7dk95lw9y2q4nnk4az9p-nixos-system-spark-a0a0-26.11.20261020.5adc508\n\nPATHS: 966 -> 966 (+13, -13)\nSIZE: 5.14 GiB -> 5.14 GiB\nDIFF: +144 bytes\n---\nwould NOT stop the following changed units: nvidia-container-toolkit-cdi-generator.service\nwould activate the configuration...\nwould reload the following units: dbus-broker.service\n"
+    }
+  }
+]

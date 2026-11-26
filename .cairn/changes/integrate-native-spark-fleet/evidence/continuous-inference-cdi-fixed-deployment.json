@@ -1,0 +1,5348 @@
+{
+  "host": "api",
+  "exit_code": 0,
+  "stderr": "",
+  "requests": [
+    {
+      "started_at_utc": "2026-10-23T22:50:26.593528+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-ae7e575609f1f4f0",
+        "object": "chat.completion",
+        "created": 1792795826,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:26.845606+00:00",
+      "elapsed_seconds": 0.252094888001011
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:27.845890+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8ea28c005bcff3a7",
+        "object": "chat.completion",
+        "created": 1792795827,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:28.061045+00:00",
+      "elapsed_seconds": 0.21512648799762246
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:29.061532+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9708d8ba038b08ae",
+        "object": "chat.completion",
+        "created": 1792795829,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:29.281214+00:00",
+      "elapsed_seconds": 0.2196856980008306
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:30.281741+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a3d03d914f283a93",
+        "object": "chat.completion",
+        "created": 1792795830,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:30.510525+00:00",
+      "elapsed_seconds": 0.2287714469966886
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:31.510800+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a26a241b9db92664",
+        "object": "chat.completion",
+        "created": 1792795831,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:31.730821+00:00",
+      "elapsed_seconds": 0.22002573200006736
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:32.731418+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a7b6a3185f40ca15",
+        "object": "chat.completion",
+        "created": 1792795832,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:32.948498+00:00",
+      "elapsed_seconds": 0.2170662620010262
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:33.948641+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-82b8b1e9443c50be",
+        "object": "chat.completion",
+        "created": 1792795833,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:34.166685+00:00",
+      "elapsed_seconds": 0.21804801400139695
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:35.167443+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a0a6b14faf8acef1",
+        "object": "chat.completion",
+        "created": 1792795835,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:35.391833+00:00",
+      "elapsed_seconds": 0.22438696899916977
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:36.392391+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a1c682022d8b6162",
+        "object": "chat.completion",
+        "created": 1792795836,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:36.615064+00:00",
+      "elapsed_seconds": 0.22267909700167365
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:37.615350+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a97b0d6aaee1110a",
+        "object": "chat.completion",
+        "created": 1792795837,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:37.862959+00:00",
+      "elapsed_seconds": 0.24761499500164064
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:38.863114+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-abbd26acb3e2eff1",
+        "object": "chat.completion",
+        "created": 1792795838,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:39.110794+00:00",
+      "elapsed_seconds": 0.24768392300029518
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:40.111325+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-87575b80b71b615c",
+        "object": "chat.completion",
+        "created": 1792795840,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:40.359054+00:00",
+      "elapsed_seconds": 0.24773657799960347
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:41.359543+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9180744edc947628",
+        "object": "chat.completion",
+        "created": 1792795841,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:41.604751+00:00",
+      "elapsed_seconds": 0.24521845799972652
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:42.605282+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a2ef59d3906f944c",
+        "object": "chat.completion",
+        "created": 1792795842,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:42.853488+00:00",
+      "elapsed_seconds": 0.24821928600067622
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:43.854016+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-afa02e8504f3c628",
+        "object": "chat.completion",
+        "created": 1792795843,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:44.100472+00:00",
+      "elapsed_seconds": 0.24647241899947403
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:45.100630+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b328ed07416e37e7",
+        "object": "chat.completion",
+        "created": 1792795845,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:45.341970+00:00",
+      "elapsed_seconds": 0.24135179400036577
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:46.342150+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9265bc79b46331ea",
+        "object": "chat.completion",
+        "created": 1792795846,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:46.587777+00:00",
+      "elapsed_seconds": 0.24563680999926873
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:47.588554+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-ac53c80919e7a17f",
+        "object": "chat.completion",
+        "created": 1792795847,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:47.833806+00:00",
+      "elapsed_seconds": 0.24524514200311387
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:48.834101+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9ece4324c9e76c74",
+        "object": "chat.completion",
+        "created": 1792795848,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:49.131394+00:00",
+      "elapsed_seconds": 0.29728577399873757
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:50.131927+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9fd6854e8fe0e469",
+        "object": "chat.completion",
+        "created": 1792795850,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:50.356349+00:00",
+      "elapsed_seconds": 0.22442043099727016
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:51.356690+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a5d80288a0f572c0",
+        "object": "chat.completion",
+        "created": 1792795851,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:51.590739+00:00",
+      "elapsed_seconds": 0.23405704899778357
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:52.591262+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a7c3345f484ab774",
+        "object": "chat.completion",
+        "created": 1792795852,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:52.819500+00:00",
+      "elapsed_seconds": 0.2282422089992906
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:53.820269+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-ad0322552cf5cfb0",
+        "object": "chat.completion",
+        "created": 1792795853,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:54.043149+00:00",
+      "elapsed_seconds": 0.22287799900004757
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:55.043455+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b992672726e111be",
+        "object": "chat.completion",
+        "created": 1792795855,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:55.259775+00:00",
+      "elapsed_seconds": 0.21632129600038752
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:56.259933+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b9f65a070f380608",
+        "object": "chat.completion",
+        "created": 1792795856,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:56.477257+00:00",
+      "elapsed_seconds": 0.21733632899849908
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:57.477769+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b8675b40a7342488",
+        "object": "chat.completion",
+        "created": 1792795857,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:57.728089+00:00",
+      "elapsed_seconds": 0.25031978900005925
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:58.728392+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9c6c9af930c79ed9",
+        "object": "chat.completion",
+        "created": 1792795858,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:50:58.987013+00:00",
+      "elapsed_seconds": 0.25861610699939774
+    },
+    {
+      "started_at_utc": "2026-10-23T22:50:59.987593+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-ac79bc7fc201563d",
+        "object": "chat.completion",
+        "created": 1792795859,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:00.209746+00:00",
+      "elapsed_seconds": 0.2221599709992006
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:01.209898+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bae2a00038ce2884",
+        "object": "chat.completion",
+        "created": 1792795861,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:01.431990+00:00",
+      "elapsed_seconds": 0.22207803400306148
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:02.432598+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a99fffb8493d99a9",
+        "object": "chat.completion",
+        "created": 1792795862,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:02.659122+00:00",
+      "elapsed_seconds": 0.22652420200029155
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:03.659705+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b9ec50f60157b0fb",
+        "object": "chat.completion",
+        "created": 1792795863,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:03.887998+00:00",
+      "elapsed_seconds": 0.22829196199745638
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:04.888490+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a063dc1e22037aa6",
+        "object": "chat.completion",
+        "created": 1792795864,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:05.110604+00:00",
+      "elapsed_seconds": 0.22211292700012564
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:06.110880+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9865d9849e0fb818",
+        "object": "chat.completion",
+        "created": 1792795866,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:06.332271+00:00",
+      "elapsed_seconds": 0.22140066399879288
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:07.332799+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a5ec6ae532d040b4",
+        "object": "chat.completion",
+        "created": 1792795867,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:07.593117+00:00",
+      "elapsed_seconds": 0.26032637100070133
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:08.593447+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-835065ef9015d169",
+        "object": "chat.completion",
+        "created": 1792795868,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:08.823526+00:00",
+      "elapsed_seconds": 0.23008775199923548
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:09.823673+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b5c0c1f5223836bd",
+        "object": "chat.completion",
+        "created": 1792795869,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:10.053183+00:00",
+      "elapsed_seconds": 0.22951899399777176
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:11.053447+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-97eaa3c06b010d0e",
+        "object": "chat.completion",
+        "created": 1792795871,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:11.281465+00:00",
+      "elapsed_seconds": 0.22802830600267043
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:12.281719+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-82d2a3e2045b32e1",
+        "object": "chat.completion",
+        "created": 1792795872,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:12.509352+00:00",
+      "elapsed_seconds": 0.22763959799704025
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:13.509848+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-97b258dcb836c912",
+        "object": "chat.completion",
+        "created": 1792795873,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:13.733342+00:00",
+      "elapsed_seconds": 0.22350091899716062
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:14.733493+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a18ee079514a45d3",
+        "object": "chat.completion",
+        "created": 1792795874,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:14.950933+00:00",
+      "elapsed_seconds": 0.21744111700172652
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:15.951423+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9d8389e08d98c322",
+        "object": "chat.completion",
+        "created": 1792795875,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:16.172615+00:00",
+      "elapsed_seconds": 0.2211886869990849
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:17.173286+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9654f91b372ef95f",
+        "object": "chat.completion",
+        "created": 1792795877,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:17.391751+00:00",
+      "elapsed_seconds": 0.21846427800119272
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:18.392241+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bfb71997f368962f",
+        "object": "chat.completion",
+        "created": 1792795878,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:18.613243+00:00",
+      "elapsed_seconds": 0.22100561200204538
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:19.613520+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-95bd46c3483fd000",
+        "object": "chat.completion",
+        "created": 1792795879,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:19.825292+00:00",
+      "elapsed_seconds": 0.21176594200005638
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:20.825572+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-95b69a23aabcef3d",
+        "object": "chat.completion",
+        "created": 1792795880,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:21.070231+00:00",
+      "elapsed_seconds": 0.24466274400037946
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:22.070376+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9feecf45d46aff7b",
+        "object": "chat.completion",
+        "created": 1792795882,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:22.309016+00:00",
+      "elapsed_seconds": 0.23864577499989537
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:23.309598+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8e06c9f72d09f622",
+        "object": "chat.completion",
+        "created": 1792795883,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:23.558098+00:00",
+      "elapsed_seconds": 0.2485020730018732
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:24.558381+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a5cfadac5a243f1f",
+        "object": "chat.completion",
+        "created": 1792795884,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:24.803358+00:00",
+      "elapsed_seconds": 0.24497994400007883
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:25.803629+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bc889645773de7a4",
+        "object": "chat.completion",
+        "created": 1792795885,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:26.049329+00:00",
+      "elapsed_seconds": 0.24569175700162305
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:27.049601+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-84220e8737621da0",
+        "object": "chat.completion",
+        "created": 1792795887,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:27.292126+00:00",
+      "elapsed_seconds": 0.24252734299807344
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:28.292365+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8acf36a2ab262067",
+        "object": "chat.completion",
+        "created": 1792795888,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:28.542653+00:00",
+      "elapsed_seconds": 0.2503092539991485
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:29.543179+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bfb7b927572e2b88",
+        "object": "chat.completion",
+        "created": 1792795889,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:29.789204+00:00",
+      "elapsed_seconds": 0.24602447800134541
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:30.789687+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bb3194ac8908141e",
+        "object": "chat.completion",
+        "created": 1792795890,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:31.036984+00:00",
+      "elapsed_seconds": 0.24729983300130698
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:32.037294+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b4be043fbdae3576",
+        "object": "chat.completion",
+        "created": 1792795892,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:32.320980+00:00",
+      "elapsed_seconds": 0.2836923300019407
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:33.321311+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a0276b5552ad7d67",
+        "object": "chat.completion",
+        "created": 1792795893,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:33.602513+00:00",
+      "elapsed_seconds": 0.2811970580005436
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:34.603056+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a96e3dffcb122655",
+        "object": "chat.completion",
+        "created": 1792795894,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:34.840702+00:00",
+      "elapsed_seconds": 0.23765001299761934
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:35.841214+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-981247515a05c06f",
+        "object": "chat.completion",
+        "created": 1792795895,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:36.071329+00:00",
+      "elapsed_seconds": 0.23012190999725135
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:37.071617+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bcee8810ab093341",
+        "object": "chat.completion",
+        "created": 1792795897,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:37.294642+00:00",
+      "elapsed_seconds": 0.22302753999974811
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:38.294789+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bc3f607c9e9d07d9",
+        "object": "chat.completion",
+        "created": 1792795898,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:38.518012+00:00",
+      "elapsed_seconds": 0.22323302900258568
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:39.518554+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9c74b3184dc89f80",
+        "object": "chat.completion",
+        "created": 1792795899,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:39.761194+00:00",
+      "elapsed_seconds": 0.2426521519992093
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:40.761544+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-867848e33428306b",
+        "object": "chat.completion",
+        "created": 1792795900,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:40.993294+00:00",
+      "elapsed_seconds": 0.2317540830008511
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:41.993583+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-912d94f0a2fd802c",
+        "object": "chat.completion",
+        "created": 1792795901,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:42.225326+00:00",
+      "elapsed_seconds": 0.23174523399939062
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:43.225835+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-935c100446a1c4b6",
+        "object": "chat.completion",
+        "created": 1792795903,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:43.454866+00:00",
+      "elapsed_seconds": 0.22904109599767253
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:44.455358+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-92b9cff675b6afb2",
+        "object": "chat.completion",
+        "created": 1792795904,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:44.684998+00:00",
+      "elapsed_seconds": 0.2296517409995431
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:45.685590+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b5720f4e54c38c17",
+        "object": "chat.completion",
+        "created": 1792795905,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:45.911813+00:00",
+      "elapsed_seconds": 0.22623554899837472
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:46.912100+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b96fb5bcf2c16502",
+        "object": "chat.completion",
+        "created": 1792795906,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:47.142075+00:00",
+      "elapsed_seconds": 0.2299792140001955
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:48.142349+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-af4a4522c5c385d2",
+        "object": "chat.completion",
+        "created": 1792795908,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:48.367822+00:00",
+      "elapsed_seconds": 0.22549083599733422
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:49.368192+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-875b90f89c3fc575",
+        "object": "chat.completion",
+        "created": 1792795909,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:49.598213+00:00",
+      "elapsed_seconds": 0.23002281300068717
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:50.598982+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b5a2831936c992d9",
+        "object": "chat.completion",
+        "created": 1792795910,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:50.833460+00:00",
+      "elapsed_seconds": 0.23447075800140738
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:51.833761+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9438040e209540f2",
+        "object": "chat.completion",
+        "created": 1792795911,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:52.056677+00:00",
+      "elapsed_seconds": 0.22290842599977623
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:53.057445+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b17e0d87e29b4115",
+        "object": "chat.completion",
+        "created": 1792795913,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:53.284302+00:00",
+      "elapsed_seconds": 0.226869087000523
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:54.284577+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bd1c5d4e3f045aa3",
+        "object": "chat.completion",
+        "created": 1792795914,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:54.564780+00:00",
+      "elapsed_seconds": 0.2801979290015879
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:55.565043+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bfb62d9bce720be2",
+        "object": "chat.completion",
+        "created": 1792795915,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:55.846707+00:00",
+      "elapsed_seconds": 0.28166010200220626
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:56.846982+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-983234132609100a",
+        "object": "chat.completion",
+        "created": 1792795916,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:57.068017+00:00",
+      "elapsed_seconds": 0.22104247099923668
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:58.068295+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b892b3c441bfc82a",
+        "object": "chat.completion",
+        "created": 1792795918,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:58.312480+00:00",
+      "elapsed_seconds": 0.24418965900258627
+    },
+    {
+      "started_at_utc": "2026-10-23T22:51:59.312622+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-85a34dd81cf64f7c",
+        "object": "chat.completion",
+        "created": 1792795919,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:51:59.539502+00:00",
+      "elapsed_seconds": 0.2268818510019628
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:00.539760+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8167470149e2bba5",
+        "object": "chat.completion",
+        "created": 1792795920,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:00.768052+00:00",
+      "elapsed_seconds": 0.22829477599952952
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:01.768339+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9573d24a02ca3da0",
+        "object": "chat.completion",
+        "created": 1792795921,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:01.990265+00:00",
+      "elapsed_seconds": 0.22193052399961744
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:02.990742+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a001afcece95b3f5",
+        "object": "chat.completion",
+        "created": 1792795922,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:03.211562+00:00",
+      "elapsed_seconds": 0.22082244899866055
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:04.211839+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-90c7424e96e95d30",
+        "object": "chat.completion",
+        "created": 1792795924,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:04.432430+00:00",
+      "elapsed_seconds": 0.22058857400043053
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:05.432698+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b185f07f070bbe3f",
+        "object": "chat.completion",
+        "created": 1792795925,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:05.647724+00:00",
+      "elapsed_seconds": 0.2150273700026446
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:06.648258+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9b5acba8044d20c5",
+        "object": "chat.completion",
+        "created": 1792795926,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:06.916781+00:00",
+      "elapsed_seconds": 0.2685293989998172
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:07.917072+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-acc58dac085242da",
+        "object": "chat.completion",
+        "created": 1792795927,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:08.131268+00:00",
+      "elapsed_seconds": 0.2142023380001774
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:09.132035+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b7f26284ae6f08e3",
+        "object": "chat.completion",
+        "created": 1792795929,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:09.353483+00:00",
+      "elapsed_seconds": 0.2214573150013166
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:10.354015+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-adf7385647c64b8e",
+        "object": "chat.completion",
+        "created": 1792795930,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:10.572768+00:00",
+      "elapsed_seconds": 0.2187529379989428
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:11.573071+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a0ff8d0038bd4677",
+        "object": "chat.completion",
+        "created": 1792795931,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:11.794870+00:00",
+      "elapsed_seconds": 0.22183626200057915
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:12.795679+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9b171e1cbeff8cc3",
+        "object": "chat.completion",
+        "created": 1792795932,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:13.042435+00:00",
+      "elapsed_seconds": 0.24675129000024754
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:14.042592+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b0b208ae64f526e6",
+        "object": "chat.completion",
+        "created": 1792795934,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:14.263056+00:00",
+      "elapsed_seconds": 0.22045637600240298
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:15.263817+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8acab1fad84e4f42",
+        "object": "chat.completion",
+        "created": 1792795935,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:15.485425+00:00",
+      "elapsed_seconds": 0.2216014740006358
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:16.485570+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-bd3a64c8a0294dc0",
+        "object": "chat.completion",
+        "created": 1792795936,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:16.706575+00:00",
+      "elapsed_seconds": 0.22101057199688512
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:17.707449+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9fd0835ffe104f13",
+        "object": "chat.completion",
+        "created": 1792795937,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:17.968372+00:00",
+      "elapsed_seconds": 0.26092559400058235
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:18.968539+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a135991a46e3b2d0",
+        "object": "chat.completion",
+        "created": 1792795938,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:19.192315+00:00",
+      "elapsed_seconds": 0.22376931599865202
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:20.192974+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a395a8553f2b6433",
+        "object": "chat.completion",
+        "created": 1792795940,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:20.419044+00:00",
+      "elapsed_seconds": 0.22608628099987982
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:21.419804+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-922f9924fd232361",
+        "object": "chat.completion",
+        "created": 1792795941,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:21.706364+00:00",
+      "elapsed_seconds": 0.28655289800008177
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:22.706521+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8fc3b99b3d9a288d",
+        "object": "chat.completion",
+        "created": 1792795942,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:22.936961+00:00",
+      "elapsed_seconds": 0.23045707199707977
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:23.937527+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a988dab61c94cfd9",
+        "object": "chat.completion",
+        "created": 1792795943,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:24.160828+00:00",
+      "elapsed_seconds": 0.22330834899912588
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:25.160996+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a8c8785e1a6b1c9a",
+        "object": "chat.completion",
+        "created": 1792795945,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:25.389558+00:00",
+      "elapsed_seconds": 0.22856769300051383
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:26.390366+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-91bf2333ba89983e",
+        "object": "chat.completion",
+        "created": 1792795946,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:26.690814+00:00",
+      "elapsed_seconds": 0.3004399179990287
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:27.691076+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a81226874085c66a",
+        "object": "chat.completion",
+        "created": 1792795947,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:27.908868+00:00",
+      "elapsed_seconds": 0.217797673001769
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:28.909438+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-91ce5f3d25c1beec",
+        "object": "chat.completion",
+        "created": 1792795948,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:29.159725+00:00",
+      "elapsed_seconds": 0.2502951700007543
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:30.160008+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9b39156a39c29eb4",
+        "object": "chat.completion",
+        "created": 1792795950,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:30.410754+00:00",
+      "elapsed_seconds": 0.2507608859996253
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:31.410931+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8322c09d1c05aa47",
+        "object": "chat.completion",
+        "created": 1792795951,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:31.677384+00:00",
+      "elapsed_seconds": 0.2664593160006916
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:32.677541+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8381e8dc1fe0b966",
+        "object": "chat.completion",
+        "created": 1792795952,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:32.977786+00:00",
+      "elapsed_seconds": 0.3002493849999155
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:33.978233+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-8a9a08844f2b413f",
+        "object": "chat.completion",
+        "created": 1792795953,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:34.202656+00:00",
+      "elapsed_seconds": 0.224425282998709
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:35.202983+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a5baadde592e3a43",
+        "object": "chat.completion",
+        "created": 1792795955,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:35.459575+00:00",
+      "elapsed_seconds": 0.256594872000278
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:36.459713+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-b809b6a8fd23a685",
+        "object": "chat.completion",
+        "created": 1792795956,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:36.697840+00:00",
+      "elapsed_seconds": 0.2381401429993275
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:37.698372+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-9b7b2db19d7d942b",
+        "object": "chat.completion",
+        "created": 1792795957,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:37.940825+00:00",
+      "elapsed_seconds": 0.2424621650025074
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:38.941181+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a757ff09f2bf0fa2",
+        "object": "chat.completion",
+        "created": 1792795958,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:39.285297+00:00",
+      "elapsed_seconds": 0.34405482100191875
+    },
+    {
+      "started_at_utc": "2026-10-23T22:52:40.285466+00:00",
+      "http_status": 200,
+      "response": {
+        "id": "chatcmpl-a4e6bc6ed6a7351e",
+        "object": "chat.completion",
+        "created": 1792795960,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "42",
+              "refusal": null,
+              "annotations": null,
+              "audio": null,
+              "function_call": null,
+              "reasoning": null
+            },
+            "logprobs": null,
+            "finish_reason": "stop",
+            "stop_reason": null,
+            "token_ids": null,
+            "routed_experts": null
+          }
+        ],
+        "service_tier": null,
+        "system_fingerprint": "vllm-0.28.1rc1.dev388+g8a728663c-tp3-cb7b62e5",
+        "usage": {
+          "prompt_tokens": 19,
+          "total_tokens": 21,
+          "completion_tokens": 2,
+          "prompt_tokens_details": null,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "prompt_logprobs": null,
+        "prompt_token_ids": null,
+        "prompt_text": null,
+        "kv_transfer_params": null,
+        "ec_transfer_params": null,
+        "metrics": null
+      },
+      "correct": true,
+      "finished_at_utc": "2026-10-23T22:52:40.667426+00:00",
+      "elapsed_seconds": 0.3819471659990086
+    }
+  ]
+}

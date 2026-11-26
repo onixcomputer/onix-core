@@ -1,0 +1,7 @@
+{
+  "command": "nix build --builders \"\" --no-link .#checks.x86_64-linux.dgx-machine-inventory",
+  "exit_code": 1,
+  "observed_error": "function 'anonymous lambda' called without required argument 'config'",
+  "error_location": "modules/llamacpp-server/mk-nixos-config.nix:1:1",
+  "scope": "Separate experimental Devenv installer check, not a native Spark host build"
+}

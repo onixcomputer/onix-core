@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-10-25T07:46:33.749027+00:00",
+  "authority": {
+    "source": "Explicit owner request in this conversation",
+    "request": "let\u2019s default to nixos",
+    "scope": "Persistent boot default on spark-e442, spark-6d1b and spark-a0a0; no reboot"
+  },
+  "immediate_outcome": "All three native Sparks persistently select the normal spark-nixos GRUB entry by stable ID.",
+  "maintenance_owner": "onix-core operators own the DGX OS boot-default drop-in; inventory/tags/kindling-spark/native-root.nix owns UUID-checked entry regeneration.",
+  "repeatable_capability": "Stable GRUB entry ID follows ordinary Clan generation updates; documented native-hook regeneration and drop-in removal restore the previous DGX OS default.",
+  "policy": {
+    "dropin": "/etc/default/grub.d/zz-spark-nixos-default.cfg on the retained DGX OS filesystem",
+    "content": "# Persistent native Spark boot selection. Managed by onix-core operators.\nGRUB_DEFAULT=spark-nixos\n",
+    "generated_default": "spark-nixos",
+    "grub_environment_unchanged": true,
+    "menu_visibility_unchanged": true
+  },
+  "hosts": [
+    {
+      "host": "spark-e442",
+      "current_system": "/nix/store/wds7nhl2rr5c6sxlsqrrs7g0bqw4ypy5-nixos-system-spark-e442-26.11.20261020.5adc508",
+      "root_device": "/dev/disk/by-uuid/d27bfd26-ff30-400e-9eca-9cdf73de9406",
+      "effective_grub_policy": "GRUB_DEFAULT=spark-nixos\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0",
+      "generated_default_values": [
+        "${next_entry}",
+        "spark-nixos"
+      ],
+      "grub_environment": {
+        "next_entry": ""
+      },
+      "normal_entry_id": "spark-nixos",
+      "normal_entry_current_generation": true,
+      "normal_entry_trial": false,
+      "dgx_recovery_entry_id": "gnulinux-simple-d27bfd26-ff30-400e-9eca-9cdf73de9406",
+      "grub_syntax_valid": true,
+      "dropin_exists": true,
+      "dropin_content": "# Persistent native Spark boot selection. Managed by onix-core operators.\nGRUB_DEFAULT=spark-nixos\n",
+      "trial_confirmed": true,
+      "runtime_continuity": {
+        "host": "spark-e442",
+        "boot_id_unchanged": true,
+        "generation_unchanged": true,
+        "protected_services_unchanged": {
+          "docker": true,
+          "mentatd": true,
+          "spark-console": true,
+          "nvidia-persistenced": true,
+          "nvidia-container-toolkit-cdi-generator": true,
+          "gpu-clock-cap": true,
+          "systemd-networkd": true
+        },
+        "model_unchanged": true,
+        "mentat_peer_count": 2,
+        "failed_units": "",
+        "confirmed": true
+      }
+    },
+    {
+      "host": "spark-6d1b",
+      "current_system": "/nix/store/rw42k9r3aj9gdljczwg7hicwfvl94lra-nixos-system-spark-6d1b-26.11.20261020.5adc508",
+      "root_device": "/dev/disk/by-uuid/9f3cd4b6-f34e-435e-9fcf-ed7861f7cf99",
+      "effective_grub_policy": "GRUB_DEFAULT=spark-nixos\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0",
+      "generated_default_values": [
+        "${next_entry}",
+        "spark-nixos"
+      ],
+      "grub_environment": {
+        "next_entry": ""
+      },
+      "normal_entry_id": "spark-nixos",
+      "normal_entry_current_generation": true,
+      "normal_entry_trial": false,
+      "dgx_recovery_entry_id": "gnulinux-simple-9f3cd4b6-f34e-435e-9fcf-ed7861f7cf99",
+      "grub_syntax_valid": true,
+      "dropin_exists": true,
+      "dropin_content": "# Persistent native Spark boot selection. Managed by onix-core operators.\nGRUB_DEFAULT=spark-nixos\n",
+      "trial_confirmed": true,
+      "runtime_continuity": {
+        "host": "spark-6d1b",
+        "boot_id_unchanged": true,
+        "generation_unchanged": true,
+        "protected_services_unchanged": {
+          "docker": true,
+          "mentatd": true,
+          "spark-console": true,
+          "nvidia-persistenced": true,
+          "nvidia-container-toolkit-cdi-generator": true,
+          "gpu-clock-cap": true,
+          "systemd-networkd": true
+        },
+        "model_unchanged": true,
+        "mentat_peer_count": 2,
+        "failed_units": "",
+        "confirmed": true
+      }
+    },
+    {
+      "host": "spark-a0a0",
+      "current_system": "/nix/store/3gffx9bv75a83md7hwxi5ldj4kc4wq74-nixos-system-spark-a0a0-26.11.20261020.5adc508",
+      "root_device": "/dev/disk/by-uuid/02a57489-a431-46d3-ab1c-3fb3dd966782",
+      "effective_grub_policy": "GRUB_DEFAULT=spark-nixos\nGRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=0",
+      "generated_default_values": [
+        "${next_entry}",
+        "spark-nixos"
+      ],
+      "grub_environment": {
+        "next_entry": ""
+      },
+      "normal_entry_id": "spark-nixos",
+      "normal_entry_current_generation": true,
+      "normal_entry_trial": false,
+      "dgx_recovery_entry_id": "gnulinux-simple-02a57489-a431-46d3-ab1c-3fb3dd966782",
+      "grub_syntax_valid": true,
+      "dropin_exists": true,
+      "dropin_content": "# Persistent native Spark boot selection. Managed by onix-core operators.\nGRUB_DEFAULT=spark-nixos\n",
+      "trial_confirmed": true,
+      "runtime_continuity": {
+        "host": "spark-a0a0",
+        "boot_id_unchanged": true,
+        "generation_unchanged": true,
+        "protected_services_unchanged": {
+          "docker": true,
+          "mentatd": true,
+          "spark-console": true,
+          "nvidia-persistenced": true,
+          "nvidia-container-toolkit-cdi-generator": true,
+          "gpu-clock-cap": true,
+          "systemd-networkd": true
+        },
+        "model_unchanged": true,
+        "mentat_peer_count": 2,
+        "failed_units": "",
+        "confirmed": true
+      }
+    }
+  ],
+  "real_inference": {
+    "http_status": 200,
+    "correct_sequence_1_through_64": true,
+    "elapsed_seconds": 3.7684136489988305
+  },
+  "evidence_files": [
+    "nixos-default-before.json",
+    "nixos-default-actions.json",
+    "nixos-default-boot-after.json",
+    "nixos-default-runtime-after.json",
+    "nixos-default-lifecycle.json"
+  ],
+  "non_claims": [
+    "No reboot performed; selecting the persistent default is verified, the next boot is not.",
+    "DGX OS recovery entries remain, but this promotion adds no automatic boot-failure fallback.",
+    "No EFI variable or firmware write commands were run.",
+    "The existing hidden zero-second GRUB menu policy is unchanged."
+  ],
+  "lifecycle": {
+    "validation_exit_code": 0,
+    "completed_tasks_gate": "PASS"
+  }
+}
