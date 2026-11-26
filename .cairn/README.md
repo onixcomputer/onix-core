@@ -16,5 +16,5 @@ nix run path:/home/brittonr/git/OnixResearch/cairn#cairn -- validate \
   --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json
 ```
 
-See `AGENTS.md` ("Cairn lifecycle") for gates and for the manual steps that
-`cairn change create` and `cairn archive` do not perform here.
+See [`docs/cairn-quickstart.md`](../docs/cairn-quickstart.md) for validation and
+change closeout. `AGENTS.md` ("Cairn lifecycle") also documents local creation workarounds.
