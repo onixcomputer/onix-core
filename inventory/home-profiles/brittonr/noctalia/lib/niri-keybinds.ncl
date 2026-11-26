@@ -296,8 +296,8 @@ in
     { key = "XF86AudioPause", spawn = ["playerctl", "play-pause"] },
     { key = "XF86AudioPlay", spawn = ["playerctl", "play-pause"] },
     { key = "XF86AudioPrev", spawn = ["playerctl", "previous"] },
-    { key = "XF86MonBrightnessUp", spawn = msg "brightness-up" },
-    { key = "XF86MonBrightnessDown", spawn = msg "brightness-down" },
+    { key = "XF86MonBrightnessUp", spawn = msg_with_arg "brightness-up" "@brightness-target@" },
+    { key = "XF86MonBrightnessDown", spawn = msg_with_arg "brightness-down" "@brightness-target@" },
     {
       key = "XF86Launch3",
       spawn = msg_with_arg "panel-toggle" "control-center",
@@ -314,6 +314,13 @@ in
     { key = "%{mod}+Shift+P", spawn = ["color-picker"] },
     { key = "%{mod}+Control+R", spawn = ["record-region"] },
     { key = "%{mod}+Shift+%{wm.close}", spawn = ["record-stop"] },
+  ],
+
+  # r[impl onix.aspen3.earwig.shortcuts]
+  # Rendered only on hosts that enable Earwig; Mod+Space remains the launcher.
+  dictation | Array SpawnBinding = [
+    { key = "%{mod}+%{wm.dictationToggle}", spawn = ["@earwig@", "toggle"] },
+    { key = "%{mod}+%{wm.dictationCancel}", spawn = ["@earwig@", "cancel"] },
   ],
 
   captureActions | Array ActionBinding = [

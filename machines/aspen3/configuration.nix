@@ -104,7 +104,12 @@ in
     ./storage.nix
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/meshtop
-    inputs.nixos-hardware.nixosModules.asus-flow-gv302x-amdgpu
+    inputs.earwig.nixosModules.default
+    # GZ302EAC is Strix Halo; do not inherit GV302X sleep/PCIe quirks.
+    inputs.nixos-hardware.nixosModules.common-cpu-amd-pstate
+    inputs.nixos-hardware.nixosModules.common-gpu-amd
+    inputs.nixos-hardware.nixosModules.common-pc-laptop
+    inputs.nixos-hardware.nixosModules.common-pc-ssd
   ];
 
   networking = {
@@ -174,6 +179,25 @@ in
     # data. Off-machine copies come from Borg (aspen1) and the encrypted
     # Restic archives on Drive.
     zfs.autoSnapshot.enable = lib.mkForce false;
+
+    # r[impl onix.aspen3.earwig.session]
+    # r[impl onix.aspen3.earwig.super_alt]
+    earwig = {
+      enable = true;
+      # Add no udev rule: brittonr's input group already lets earwig read the
+      # keyboards, and without uinput it can never sit in the input path.
+      keyboardAccess = false;
+      settings.hotkey = {
+        # Super+Alt, no other key: hold to talk; a quick tap records until the
+        # next press. A third key while they are down (a Mod+Alt binding)
+        # discards the recording at once.
+        key = "Super+Alt";
+        mode = "hold-or-toggle";
+        # Watch only: apps and niri still see both keys; no keyboard grab.
+        block = false;
+        portal = false;
+      };
+    };
 
     meshtop = {
       enable = true;

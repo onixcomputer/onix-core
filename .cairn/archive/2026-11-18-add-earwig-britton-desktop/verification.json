@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-18",
+  "change": "add-earwig-britton-desktop",
+  "earwig": {
+    "input": "adeci/earwig 9d13d1cc806bb14f97a08d61385c580534fc1e14, unchanged from add-earwig-aspen3",
+    "package": "/nix/store/v5dzanzy9r4bkx6pxqjg4mdw5llyhxwb-earwig-0.1.0, the same on both hosts"
+  },
+  "britton-desktop": {
+    "generation": "system-896",
+    "toplevel": "/nix/store/15xl7pqa74cc14yf290kpdl9xmy9dfp9-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "dryActivate": "restarts polkit and home-manager-brittonr, reloads apparmor and dbus-broker",
+    "build": {
+      "packages": "sw/bin/earwig and sw/share/earwig/models/handy-computer/parakeet-unified-en-0.6b-gguf",
+      "config": "/etc/xdg/earwig/config.toml: [hotkey] key = \"\", portal = false",
+      "unit": "user unit earwig.service: ExecStart earwig daemon, PartOf and WantedBy graphical-session.target",
+      "udev": "no earwig rule in etc/udev/rules.d",
+      "niri": "niri-config.kdl (validated by the Home Manager niri module at build) binds Mod+Space to the Noctalia launcher, Mod+Control+Space to earwig toggle and Mod+Control+Escape to earwig cancel; ~/.config/niri/config.kdl carries both earwig lines after the switch"
+    },
+    "switch": "home-manager-brittonr.service Result=success",
+    "daemon": "started by hand at 23:18:56Z: active, model parakeet-unified-en-0.6b ready on the vulkan backend (Vulkan0, weights 697.4 MiB in device memory); earwig status answered on /run/user/1555 with hotkey source socket (no key set). It reported no insert methods and no microphone because britton-desktop has no graphical session: seat0 shows only the greetd greeter, the user manager has no WAYLAND_DISPLAY, and PipeWire lists no audio sources. Stopped again; it is enabled and starts with graphical-session.target at the next niri login.",
+    "keyboards": "brittonr is in the input group (174), so the daemon opens the keyboards without earwig's udev rule; with no key set it acts only on socket commands",
+    "unrelatedFailures": "the switch output was trimmed to the restart lines; celld, celld-site and kache-rustfs were failing before this change"
+  },
+  "aspen3": {
+    "generation": "system-116 (earwig installed by the 2026-11-18 deploys from the working tree)",
+    "daemon": "started at 23:14:17Z in the running niri session (seat0, tty1): active, NRestarts 0, model ready on vulkan, insert methods input-method and paste, hotkey source socket (no key set), default audio input 48000 Hz 2 channels",
+    "niri": "~/.config/niri/config.kdl binds Mod+Control+Space to earwig toggle",
+    "keyboards": "brittonr is in the input group (174); the daemon opened the Wooting, Logitech, kanata, Asus WMI and AT keyboards"
+  },
+  "notExercised": "live microphone dictation on either host needs Britton at the machine; britton-desktop also needs a microphone, because none is attached now",
+  "cairn": {
+    "binary": "cairn 0.2.1 built from /home/brittonr/git/OnixResearch/cairn (/nix/store/2l4z63yc5b8lsd234659rz98hhxinc1v-cairn-0.2.1); the installed 0.1.0 cannot parse the policy merged there at 17:58 (field generated_agent_workflow_policy)",
+    "gates": {
+      "proposal": "PASS",
+      "design": "PASS",
+      "tasks": "PASS"
+    },
+    "validate": "valid, 0 issues, 0 findings, before merging and archiving"
+  }
+}

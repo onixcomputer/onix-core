@@ -15524,7 +15524,8 @@
         "upmpdcli": "upmpdcli",
         "wl-walls": "wl-walls",
         "wrappers": "wrappers_2",
-        "bootvine": "bootvine"
+        "bootvine": "bootvine",
+        "earwig": "earwig"
       }
     },
     "rust-overlay": {
@@ -22968,6 +22969,71 @@
         "type": "github"
       }
     },
+    "crane_116": {
+      "locked": {
+        "lastModified": 1793669695,
+        "narHash": "sha256-9EtV4I6Ohw0tjidL31TMOKHhW/QGVG8NuGiemzIaNCs=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "788369ed71ed9d84ef72cb056e4d920050d5b32c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "nixbot": {
+      "inputs": {
+        "nixpkgs": [
+          "earwig",
+          "nixpkgs"
+        ],
+        "treefmt-nix": [
+          "earwig",
+          "treefmt-nix"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794475042,
+        "narHash": "sha256-3LONGj1ZR+wtga6LnmL2gfeXntRA9w7LXGssZx9Tfac=",
+        "owner": "Mic92",
+        "repo": "nixbot",
+        "rev": "171a8c77d6e8e2b5b99ce5870c042a2dbc2cda62",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Mic92",
+        "repo": "nixbot",
+        "type": "github"
+      }
+    },
+    "earwig": {
+      "inputs": {
+        "crane": "crane_116",
+        "nixbot": "nixbot",
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "treefmt-nix": [
+          "treefmt-nix"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794905972,
+        "narHash": "sha256-D5+TyLwaFWvpqPIXcd2Jt5PMhnkvJmlGVSQimupnUXc=",
+        "owner": "adeci",
+        "repo": "earwig",
+        "rev": "9d13d1cc806bb14f97a08d61385c580534fc1e14",
+        "type": "github"
+      },
+      "original": {
+        "owner": "adeci",
+        "repo": "earwig",
+        "type": "github"
+      }
+    },
     "flake-parts_24": {
       "inputs": {
         "nixpkgs-lib": [
@@ -23088,7 +23154,7 @@
         "type": "github"
       }
     },
-    "crane_116": {
+    "crane_117": {
       "locked": {
         "lastModified": 1754269165,
         "narHash": "sha256-0tcS8FHd4QjbCVoxN9jI+PjHgA4vc/IjkUSp+N3zy0U=",
@@ -23139,7 +23205,7 @@
     "ki-editor_2": {
       "inputs": {
         "alejandra": "alejandra_2",
-        "crane": "crane_116",
+        "crane": "crane_117",
         "flake-utils": "flake-utils_124",
         "nixpkgs": [
           "nixpkgs"
@@ -23721,7 +23787,7 @@
         "type": "github"
       }
     },
-    "crane_117": {
+    "crane_118": {
       "locked": {
         "lastModified": 1743700120,
         "narHash": "sha256-8BjG/P0xnuCyVOXlYRwdI1B8nVtyYLf3oDwPSimqREY=",
@@ -23825,7 +23891,7 @@
     },
     "charon_8": {
       "inputs": {
-        "crane": "crane_117",
+        "crane": "crane_118",
         "flake-compat": "flake-compat_35",
         "flake-utils": "flake-utils_126",
         "nixpkgs": "nixpkgs_145",
@@ -23977,7 +24043,7 @@
         "url": "ssh://git@github.com/OnixResearch/onix-artifact.git"
       }
     },
-    "crane_118": {
+    "crane_119": {
       "locked": {
         "lastModified": 1773857772,
         "narHash": "sha256-5xsK26KRHf0WytBtsBnQYC/lTWDhQuT57HJ7SzuqZcM=",
@@ -24087,7 +24153,7 @@
     },
     "slotcar_66": {
       "inputs": {
-        "crane": "crane_118",
+        "crane": "crane_119",
         "dylint-src": "dylint-src_79",
         "flake-utils": "flake-utils_128",
         "nixpkgs": "nixpkgs_147",
@@ -24133,7 +24199,7 @@
         "type": "github"
       }
     },
-    "crane_119": {
+    "crane_120": {
       "locked": {
         "lastModified": 1773857772,
         "narHash": "sha256-5xsK26KRHf0WytBtsBnQYC/lTWDhQuT57HJ7SzuqZcM=",
@@ -24242,7 +24308,7 @@
     "slotcar_65": {
       "inputs": {
         "cairn": "cairn_68",
-        "crane": "crane_119",
+        "crane": "crane_120",
         "dylint-src": "dylint-src_80",
         "flake-utils": "flake-utils_129",
         "nixpkgs": "nixpkgs_148",
@@ -24335,7 +24401,7 @@
         "type": "github"
       }
     },
-    "crane_120": {
+    "crane_121": {
       "locked": {
         "lastModified": 1773857772,
         "narHash": "sha256-5xsK26KRHf0WytBtsBnQYC/lTWDhQuT57HJ7SzuqZcM=",
@@ -24443,7 +24509,7 @@
     },
     "slotcar_68": {
       "inputs": {
-        "crane": "crane_120",
+        "crane": "crane_121",
         "dylint-src": "dylint-src_81",
         "flake-utils": "flake-utils_130",
         "nixpkgs": "nixpkgs_149",
@@ -24487,7 +24553,7 @@
         "type": "github"
       }
     },
-    "crane_121": {
+    "crane_122": {
       "locked": {
         "lastModified": 1773857772,
         "narHash": "sha256-5xsK26KRHf0WytBtsBnQYC/lTWDhQuT57HJ7SzuqZcM=",
@@ -24594,7 +24660,7 @@
     "slotcar_67": {
       "inputs": {
         "cairn": "cairn_69",
-        "crane": "crane_121",
+        "crane": "crane_122",
         "dylint-src": "dylint-src_82",
         "flake-utils": "flake-utils_131",
         "nixpkgs": "nixpkgs_150",
@@ -24640,7 +24706,7 @@
         "url": "ssh://git@github.com/OnixResearch/cairn.git"
       }
     },
-    "crane_122": {
+    "crane_123": {
       "locked": {
         "lastModified": 1773857772,
         "narHash": "sha256-5xsK26KRHf0WytBtsBnQYC/lTWDhQuT57HJ7SzuqZcM=",
@@ -24739,7 +24805,7 @@
         "type": "github"
       }
     },
-    "crane_123": {
+    "crane_124": {
       "locked": {
         "lastModified": 1765145449,
         "narHash": "sha256-aBVHGWWRzSpfL++LubA0CwOOQ64WNLegrYHwsVuVN7A=",
@@ -24890,7 +24956,7 @@
     },
     "nickel-1-17-0_11": {
       "inputs": {
-        "crane": "crane_123",
+        "crane": "crane_124",
         "flake-utils": "flake-utils_133",
         "nixpkgs": "nixpkgs_151",
         "pre-commit-hooks": "pre-commit-hooks_14",
@@ -24956,7 +25022,7 @@
         "aeneas": "aeneas_8",
         "aeneasCharon": "aeneasCharon_7",
         "cairn": "cairn_66",
-        "crane": "crane_122",
+        "crane": "crane_123",
         "dylint-src": "dylint-src_83",
         "flake-utils": "flake-utils_132",
         "lean4-src": "lean4-src_7",

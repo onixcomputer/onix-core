@@ -21,6 +21,11 @@
       inputs.rust-overlay.follows = "rust-overlay";
     };
 
+    earwig = {
+      url = "github:adeci/earwig";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.treefmt-nix.follows = "treefmt-nix";
+    };
 
     # Shared Onix package overlay. Package definitions live there, not in pkgs/.
     onixpkgs = {

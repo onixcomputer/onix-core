@@ -1,0 +1,82 @@
+{
+  "date": "2026-11-17",
+  "change": "add-earwig-aspen3",
+  "source": {
+    "url": "https://github.com/adeci/earwig",
+    "revision": "9d13d1cc806bb14f97a08d61385c580534fc1e14",
+    "narHash": "sha256-D5+TyLwaFWvpqPIXcd2Jt5PMhnkvJmlGVSQimupnUXc=",
+    "follows": ["nixpkgs", "treefmt-nix"],
+    "lockResolution": "The explicitly generated candidate matched the current lock byte-for-byte. Earwig was already present when the pre-command snapshot was taken; that snapshot does not independently prove the earlier automatic lock update preserved every input."
+  },
+  "configuration": {
+    "status": "passed",
+    "systemDerivation": "/nix/store/0mxb95qy0hz1cji0fmjs0qjy72cp4vzb-nixos-system-aspen3-26.11.20261106.4fe25e1.drv",
+    "package": "/nix/store/v5dzanzy9r4bkx6pxqjg4mdw5llyhxwb-earwig-0.1.0",
+    "model": {
+      "id": "parakeet-unified-en-0.6b",
+      "repo": "handy-computer/parakeet-unified-en-0.6b-gguf",
+      "revision": "7e948f21b7bdbac698d3318db9d350f1096f3b6c",
+      "file": "parakeet-unified-en-0.6b-Q8_0.gguf",
+      "path": "/nix/store/f6q6l9xl04yw7jfqbidf9c2rxynjws2q-parakeet-unified-en-0.6b-Q8_0.gguf"
+    },
+    "assertions": [
+      "Earwig is enabled and included in aspen3 system packages",
+      "The upstream default model is selected",
+      "The daemon is wanted by and part of graphical-session.target",
+      "The daemon starts after and wants xdg-desktop-portal.service",
+      "Raw keyboard access is disabled; the hotkey key is empty and portal registration is false",
+      "PipeWire and its PulseAudio interface remain enabled",
+      "Enabled-host bindings invoke the configured executable for toggle/cancel",
+      "Disabled-host binding rendering has no Earwig commands",
+      "Both rendering paths preserve the Mod+Space Noctalia launcher",
+      "britton-desktop does not enable Earwig"
+    ]
+  },
+  "lifecycle": {
+    "proposalGate": "passed",
+    "designGate": "passed",
+    "tasksGate": "passed",
+    "installedValidation": {
+      "status": "passed",
+      "activeChanges": 54,
+      "issues": [],
+      "findings": [],
+      "receiptHash": "2f5877f1f61dc04396a641b6e857aa1bf614c36d402d9cb9600b79ab7f3dc88b"
+    },
+    "canonicalValidationAttempt": "Timed out after 180 seconds while building local Cairn through the configured gRPC builder. Installed Cairn validated successfully with the same explicit canonical policy."
+  },
+  "realization": {
+    "status": "passed",
+    "packageAndModelBuilt": true,
+    "cli": [
+      {"command": "earwig --version", "exitCode": 0, "stdout": "earwig 0.1.0"},
+      {"command": "earwig --help", "exitCode": 0},
+      {"command": "earwig models list", "exitCode": 0, "installedDefault": "parakeet-unified-en-0.6b", "displayedSize": "731 MB"}
+    ],
+    "isolatedUserDirectories": true
+  },
+  "niri": {
+    "status": "passed",
+    "aspen3Config": "/nix/store/nax42i18chvvp1gmrfxhmkgc1x293q0w-niri-config.kdl",
+    "disabledHostConfig": "/nix/store/11i7xs09cfvvgq8h096f5a5vyc1a56xz-niri-config.kdl",
+    "validationOutputs": [
+      "/nix/store/ax48rj6rdlwv8fmwcl52ch103v3hwi0r-niri-config-validate",
+      "/nix/store/1jjjhc2ds8b8bmw9cxmc0wv4dy4plc5r-niri-config-validate"
+    ],
+    "artifactAssertions": [
+      "Aspen3 has configured-package toggle and cancel commands",
+      "britton-desktop has no Earwig command",
+      "Both configurations retain the Noctalia launcher",
+      "The dictation bindings do not allow activation while locked"
+    ]
+  },
+  "formatting": {
+    "changedFlakeAndRendererFiles": "passed",
+    "machineFile": "The formatter reports an unrelated existing wireless.iwd.settings layout difference; it was left untouched."
+  },
+  "nonClaims": [
+    "No production system was deployed or activated",
+    "No microphone recording or live dictation was performed",
+    "The evaluated system derivation is not a completed full-system build"
+  ]
+}

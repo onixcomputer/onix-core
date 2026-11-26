@@ -313,6 +313,7 @@ in
     ../../modules/swarm-news/site.nix
     ../../modules/kiln-fleet/agent-host.nix
     ../../modules/kiln-fleet/coordinator.nix
+    inputs.earwig.nixosModules.default
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/drift-rustfs/nixos.nix
     inputs.tenstorrent-nix.nixosModules.default
@@ -443,6 +444,16 @@ in
 
     # Override greeter session for niri
     greetd.settings.default_session.command = "${pkgs.tuigreet}/bin/tuigreet --time --cmd /etc/profiles/per-user/brittonr/bin/niri-session";
+    # r[impl onix.britton_desktop.earwig.session]
+    earwig = {
+      enable = true;
+      # Niri owns the shortcuts; do not grant applications raw keyboard access.
+      keyboardAccess = false;
+      settings.hotkey = {
+        key = "";
+        portal = false;
+      };
+    };
 
     # Qualcomm EDL mode access
     udev.extraRules = ''

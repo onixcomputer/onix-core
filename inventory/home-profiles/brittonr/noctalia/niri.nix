@@ -28,6 +28,12 @@ let
       config
       pkgs
       ;
+    brightnessTarget = if hostName == "aspen3" then "eDP-1" else "current";
+    earwigPackage =
+      if osConfig != null && (osConfig.services.earwig.enable or false) then
+        osConfig.services.earwig.package
+      else
+        null;
   };
 
   niriPackage = inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri;
