@@ -1,13 +1,42 @@
 {
   inputs,
+  lib,
+  pkgs,
   ...
 }:
+let
+  # Herdr's desktop app and the herdr-core it drives come from the pinned
+  # llm-agents package set, as on aspen3. The wrapped `herdr` below stays the
+  # fleet terminal multiplexer and plugin source.
+  herdrAppPackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.herdr-app;
+  ompPackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp;
+
+  # The laptop shares britton-desktop's Underclass pool over the same SSH
+  # tunnel as aspen3. The pool's proxy key stays on the desktop and is read
+  # over SSH by the OMP provider when it starts.
+  # macOS's local-network policy blocks the Nix store OpenSSH from a
+  # LaunchAgent, so use the system SSH. The desktop's mDNS name is unreliable
+  # from launchd; target its LAN address and keep the name as the host-key
+  # alias. The remote `cat` resolves through the desktop's PATH.
+  underclassProviderConfig = pkgs.writeText "omp-underclass-provider.json" (
+    builtins.toJSON {
+      baseUrl = "http://127.0.0.1:8080/v1";
+      apiKey = "!/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 -o HostName=192.168.1.252 -o HostKeyAlias=britton-desktop.local britton-desktop cat /run/secrets/vars/per-machine/britton-desktop/underclass/proxy-key";
+    }
+  );
+  underclassExtension = pkgs.runCommand "omp-underclass-provider" { } ''
+    mkdir -p $out
+    cp ${../../modules/llm-agents/underclass.ts} $out/index.ts
+    cp ${underclassProviderConfig} $out/provider.json
+  '';
+in
 {
   imports = [
     # Shared cross-platform modules
     ../../inventory/tags/common/shared-nix.nix
     ../../inventory/tags/common/shared-users.nix
     ../../inventory/tags/common/shared-dev.nix
+    ../../inventory/tags/common/herdr-iroh.nix
 
     # nix-index + comma
     inputs.nix-index-database.darwinModules.nix-index
@@ -43,6 +72,11 @@
 
   nixpkgs.hostPlatform = "aarch64-darwin";
   nixpkgs.config.allowUnfree = true;
+
+  # The account predates the shared Darwin uid (555); nix-darwin cannot
+  # change an existing uid, and Home Manager refuses to activate when its
+  # home.uid differs from the account. Declare the actual uid for this host.
+  users.users.brittonr.uid = lib.mkForce 501;
 
   system = {
     stateVersion = 6;
@@ -121,6 +155,89 @@
   # nix-index + comma
   programs.nix-index-database.comma.enable = true;
   programs.direnv.enable = true;
+
+  # The wrapped Herdr core (fleet plugin bundle + Nickel-rendered config from
+  # the herdr Home Manager profile) and the desktop app. aspen3 installs the
+  # core system-wide and the app in the user profile; britton-air matches it.
+  environment.systemPackages = [ pkgs.herdr ];
+
+  home-manager.users.brittonr = {
+    imports = [ ./darwin-relay.nix ];
+
+    home.packages = [
+      herdrAppPackage
+      ompPackage
+    ];
+
+    home.file.".omp/agent/extensions/underclass".source = underclassExtension;
+
+    # Mesh-LLM's Underclass pool is loopback-only on britton-desktop. Keep the
+    # same local 8080 endpoint as aspen3 by forwarding it over SSH.
+    launchd.agents.underclass-ssh-tunnel = {
+      enable = true;
+      config = {
+        ProgramArguments = [
+          "/usr/bin/ssh"
+          "-4"
+          "-T"
+          "-N"
+          "-o"
+          "BatchMode=yes"
+          "-o"
+          "StrictHostKeyChecking=yes"
+          "-o"
+          "ExitOnForwardFailure=yes"
+          "-o"
+          "ServerAliveInterval=30"
+          "-o"
+          "ServerAliveCountMax=3"
+          "-o"
+          "HostName=192.168.1.252"
+          "-o"
+          "HostKeyAlias=britton-desktop.local"
+          "-L"
+          "127.0.0.1:8080:127.0.0.1:8080"
+          "britton-desktop"
+        ];
+        RunAtLoad = true;
+        KeepAlive = true;
+        WorkingDirectory = "/Users/brittonr";
+        EnvironmentVariables = {
+          HOME = "/Users/brittonr";
+          PATH = "/run/current-system/sw/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+        };
+        StandardOutPath = "/Users/brittonr/Library/Logs/underclass-ssh-tunnel.log";
+        StandardErrorPath = "/Users/brittonr/Library/Logs/underclass-ssh-tunnel.err.log";
+      };
+    };
+
+    # Saved-machine targets shared with aspen3. The laptop reaches the two LAN
+    # Macs by their mDNS names; instantfill-vm stays the tailnet name and is
+    # reachable once Tailscale joins this host.
+    programs.ssh = {
+      enable = true;
+      settings = {
+        britton-desktop = {
+          HostName = "britton-desktop.local";
+          User = "brittonr";
+          IdentityFile = "~/.ssh/framework";
+          IdentitiesOnly = true;
+        };
+        cproof-brittonr = {
+          HostName = "cproof-brittonr.local";
+          User = "brittonr";
+          IdentityFile = "~/.ssh/framework";
+          IdentitiesOnly = true;
+        };
+        instantfill-vm = {
+          HostName = "instantfill-vm.tailc6809.ts.net";
+          User = "britton";
+          IdentityFile = "~/.ssh/framework";
+          IdentitiesOnly = true;
+        };
+      };
+    };
+  };
 
   # Linux builder VM for aarch64-linux builds on Apple Silicon
   # Uses Apple Virtualization.framework via nix-darwin

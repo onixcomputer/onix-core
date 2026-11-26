@@ -1,0 +1,724 @@
+{
+  "host": "aspen3",
+  "managementTarget": "root@100.108.13.4",
+  "deployment": "activated-full-system",
+  "activated": true,
+  "requestedSystem": "/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6",
+  "currentSystem": "/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6",
+  "previousSystem": "/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6",
+  "systemProfile": "/nix/var/nix/profiles/system-103-link",
+  "build": {
+    "status": "prebuilt-full-system-succeeded",
+    "proof": "artifact://282",
+    "drvPath": "/nix/store/xd5nfj89ls5572q8hxbanp76jasq6n8f-nixos-system-aspen3-26.11.20261028.58deea6.drv",
+    "source": "Parent-composed complete preserved 72nlf71zz0pnr6mm47yfd8yjnllw1wpp-source baseline plus requested shared Herdr module/input. Replay expression retained by parent in aggregate.preservedBaselineBuild.",
+    "rebuiltByThisWorker": false
+  },
+  "copy": {
+    "status": "succeeded",
+    "pathCount": 19,
+    "command": "nix --option min-free 0 --option max-free 0 copy --no-check-sigs --to 'ssh-ng://root@100.108.13.4?remote-program=/root/onix-herdr-iroh-nix-daemon' /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6",
+    "gcRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen3",
+    "rootedBeforePreview": true,
+    "receivingAutoGCStallMitigation": "Supplied root-owned0700 wrapper and all remote Nix operations export min-free=0/max-free=0. No Nix daemon restart.",
+    "desktopNotifiedCopyRootReady": true,
+    "wrapperRemoved": true
+  },
+  "scopeReview": {
+    "supportedDryActivateRc": 0,
+    "checkBypassed": false,
+    "previewStopped": [
+      "polkit.service"
+    ],
+    "previewReloaded": [
+      "dbus-broker.service"
+    ],
+    "previewStarted": [
+      "polkit.service"
+    ],
+    "appOrCompositorDowngrades": false,
+    "nixDaemonUnitByteIdentical": true,
+    "displayManagerUnitByteIdentical": true,
+    "userManagerUnitByteIdentical": true,
+    "homeManagerGenerationServiceByteIdentical": true,
+    "systemUserUnitsDifference": "Only dbus-broker restart-trigger overrides; no Niri/HM/Herdr/agent unit drift.",
+    "grokReconciliation": {
+      "package": "/nix/store/41ddzczd65087s6i40kbamg3pr03affx-grok-bot-0.77.0",
+      "decision": "Parent explicitly reconciled pending install-grok-bot-aspen3-profile change: system addition is exact already-installed user-profile bits, not a new version or service. Proceed approved; leave user profile and other change retirement untouched.",
+      "source": ".cairn/changes/install-grok-bot-aspen3-profile/design.md:55-60,81-100",
+      "userProfileBeforeAndAfter": "/nix/store/jv911qc88wg8b7gjgg9v05lgxk0n0y4m-profile",
+      "manifestSha256BeforeAndAfter": "0405b5ce9dd5289ea9af7887ec2b8e1bc457cbe5b924465ea37aea94006d106d",
+      "profileUnchanged": true,
+      "grokServiceAbsent": true,
+      "launchedByWorker": false
+    }
+  },
+  "sopsMetadataComparison": {
+    "allNormalAndForUsersMetadataEqual": true,
+    "proof": "Full old/new activate diff changes only systemConfig and etc tree; both normal and for-users installer binary and manifest references are identical, therefore all names/targets/sourcefile/uid/gid/owner/group/mode bytes identical. Only manifest metadata was read; no referenced encrypted or plaintext secret file was opened.",
+    "normalCount": 24,
+    "forUsersCount": 1,
+    "normalManifest": "/nix/store/sa9a95v4plvnhspjzl7b186gcwjpd20f-manifest.json",
+    "normalManifestSha256": "3da9f1f2505702dac4a50fae44aad9dacd50242c58d491ac1287542b90a695df",
+    "forUsersManifest": "/nix/store/v2d4mw427nhlisn7pcvihqic6d4jhk3b-manifest-for-users.json",
+    "forUsersManifestSha256": "f6f4a8241dacb444a222db7c746bc2be56ab035a731f708c8367300efc4f3356"
+  },
+  "activation": {
+    "method": "nix-env --profile /nix/var/nix/profiles/system --set exact prebuilt toplevel; exact toplevel/bin/switch-to-configuration switch",
+    "rc": 4,
+    "acceptedWithExplainedBaselineWarning": true,
+    "warningUnit": "celld.service",
+    "warningExplanation": "celld was already autorestarting before activation due to RustFS connection refused (journal00:19:10 and00:19:21 before05:19:25Z immediate baseline, restart counter2685). Full switch encountered it again; readback later active/running,Result=success. No unrelated repair command run.",
+    "postSwitchFailedUnits": [],
+    "baselineFailedUnits": [
+      "audio-off.service",
+      "borgbackup-job-aspen1.service",
+      "celld-site-storage-provision.service"
+    ],
+    "baselineFailureStateAfter": "Full system reactivation cleared prior failed states: audio-off and borgbackup inactive/dead success; celld-site-storage-provision active/exited success. No manual unit repairs or USB/network changes.",
+    "unexplainedNewFailuresObserved": false
+  },
+  "relay": {
+    "active": true,
+    "enabled": true,
+    "connected": true,
+    "listenerReady": true,
+    "user": "brittonr",
+    "mainPid": 321026,
+    "start": "Thu2026-11-05 00:19:43EST",
+    "package": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0",
+    "publicEndpointId": "700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc",
+    "identityReadback": "Actual service package herdr-iroh id --state-dir /var/lib/herdr-iroh, run as brittonr only after service created key; matches listener-ready journal ID.",
+    "stateDirectory": {
+      "path": "/var/lib/herdr-iroh",
+      "owner": "brittonr",
+      "group": "brittonr",
+      "mode": "0700",
+      "inode": 836389
+    },
+    "secretKey": {
+      "path": "/var/lib/herdr-iroh/secret_key",
+      "owner": "brittonr",
+      "group": "brittonr",
+      "mode": "0600",
+      "inode": 832750,
+      "bytesReadPrintedCopiedByWorker": false
+    },
+    "identityCreatedByService": true,
+    "policy": {
+      "renderedConfig": "/nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml",
+      "relays": true,
+      "relayTimeoutMs": 900000,
+      "peerName": "britton-grok",
+      "endpointId": "8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311",
+      "methods": "full"
+    }
+  },
+  "preservation": {
+    "protectedProcessCount": 16,
+    "protectedPidStartRowsEqual": true,
+    "protectedProcessesBefore": [
+      " 205765 Wed Nov  4 16:58:18 2026 .herdr-gpui-wra",
+      " 206029 Wed Nov  4 16:58:19 2026 herdr",
+      " 207455 Wed Nov  4 16:58:21 2026 omp",
+      " 207494 Wed Nov  4 16:58:21 2026 omp",
+      " 207511 Wed Nov  4 16:58:21 2026 omp",
+      " 207519 Wed Nov  4 16:58:21 2026 omp",
+      " 207563 Wed Nov  4 16:58:21 2026 omp",
+      " 207583 Wed Nov  4 16:58:21 2026 omp",
+      " 214659 Wed Nov  4 16:59:05 2026 omp daemon brok",
+      " 218978 Wed Nov  4 16:59:28 2026 omp daemon brok",
+      " 221021 Wed Nov  4 16:59:39 2026 omp daemon brok",
+      " 221732 Wed Nov  4 16:59:42 2026 omp daemon brok",
+      " 228214 Wed Nov  4 17:00:18 2026 omp daemon brok",
+      " 230384 Wed Nov  4 17:00:30 2026 omp",
+      " 313707 Wed Nov  4 17:05:17 2026 omp",
+      " 370612 Wed Nov  4 17:07:08 2026 omp daemon brok"
+    ],
+    "protectedProcessesAfter": [
+      " 205765 Wed Nov  4 16:58:18 2026 .herdr-gpui-wra",
+      " 206029 Wed Nov  4 16:58:19 2026 herdr",
+      " 207455 Wed Nov  4 16:58:21 2026 omp",
+      " 207494 Wed Nov  4 16:58:21 2026 omp",
+      " 207511 Wed Nov  4 16:58:21 2026 omp",
+      " 207519 Wed Nov  4 16:58:21 2026 omp",
+      " 207563 Wed Nov  4 16:58:21 2026 omp",
+      " 207583 Wed Nov  4 16:58:21 2026 omp",
+      " 214659 Wed Nov  4 16:59:05 2026 omp daemon brok",
+      " 218978 Wed Nov  4 16:59:28 2026 omp daemon brok",
+      " 221021 Wed Nov  4 16:59:39 2026 omp daemon brok",
+      " 221732 Wed Nov  4 16:59:42 2026 omp daemon brok",
+      " 228214 Wed Nov  4 17:00:18 2026 omp daemon brok",
+      " 230384 Wed Nov  4 17:00:30 2026 omp",
+      " 313707 Wed Nov  4 17:05:17 2026 omp",
+      " 370612 Wed Nov  4 17:07:08 2026 omp daemon brok"
+    ],
+    "herdr": {
+      "pid": 206029,
+      "start": "Wed Nov 4 16:58:19 2026",
+      "version": "0.9.3",
+      "protocol": 22,
+      "restarted": false
+    },
+    "socket": {
+      "path": "/home/brittonr/.config/herdr/herdr.sock",
+      "owner": "brittonr",
+      "group": "brittonr",
+      "mode": "0600",
+      "inode": 200491,
+      "preserved": true
+    },
+    "localBackendPongBefore": {
+      "id": "onix-herdr-iroh-deploy-preservation",
+      "result": {
+        "type": "pong",
+        "version": "0.9.3",
+        "protocol": 22,
+        "capabilities": {
+          "live_handoff": true,
+          "detached_server_daemon": false,
+          "endpoint_protocol_generation": 1,
+          "surface_interest": true,
+          "health_check": true,
+          "ssh_agent_registration": true
+        }
+      }
+    },
+    "localBackendPongAfter": {
+      "id": "onix-herdr-iroh-deploy-preservation",
+      "result": {
+        "type": "pong",
+        "version": "0.9.3",
+        "protocol": 22,
+        "capabilities": {
+          "live_handoff": true,
+          "detached_server_daemon": false,
+          "endpoint_protocol_generation": 1,
+          "surface_interest": true,
+          "health_check": true,
+          "ssh_agent_registration": true
+        }
+      }
+    },
+    "probeInterpreterIssue": "First post-switch probe could not execute unrooted Python env from rejected artifact; no socket request sent. Reissued identical explicit Unix-socket request with Python retained by actual live Hermes closure; pong0.9.3/protocol22.",
+    "niriPidStartUnchanged": true,
+    "niriPid": 170295,
+    "niriStart": "Wed2026-11-04 10:33:56EST",
+    "nixDaemonPid": 2652,
+    "nixDaemonStart": "Wed2026-11-04 09:47:56EST",
+    "nixDaemonRestarted": false,
+    "userManagerPid": 2270,
+    "displayManagerPid": 7253,
+    "statelessFirewallSha256Before": "751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e",
+    "statelessFirewallSha256After": "751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e",
+    "herdrStartedStoppedRestarted": false,
+    "sessionCreated": false,
+    "secretMigrationPerformed": false,
+    "firewallChanged": false,
+    "unrelatedUnitsRepaired": false,
+    "usbOrNetworkRepairPerformed": false
+  },
+  "authorizedBotPing": "user-owned post-handoff; not performed; no bot key available. Listener readiness and local pong are not a remote bot-to-host pong claim.",
+  "repoBuildsTestsLintersFormatters": "not run; assigned actual deployment/closure/dry-activation/runtime probes only",
+  "rejectedAttempts": [
+    {
+      "host": "aspen3",
+      "managementTarget": "root@100.108.13.4",
+      "deployment": "held-unsafe-full-system-preview",
+      "activated": false,
+      "requestedSystem": "/nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6",
+      "currentSystem": "/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6",
+      "systemProfile": "/nix/var/nix/profiles/system-102-link",
+      "build": {
+        "status": "prebuilt-full-system-succeeded",
+        "proof": "artifact://209:5045-5057",
+        "rebuiltByThisWorker": false,
+        "drvPath": "/nix/store/gskw3qdqhr4skiyis1ikyn5j0shcv7hw-nixos-system-aspen3-26.11.20261028.58deea6.drv"
+      },
+      "copy": {
+        "status": "succeeded",
+        "pathCount": 81,
+        "command": "nix --option min-free 0 --option max-free 0 copy --no-check-sigs --to 'ssh-ng://root@100.108.13.4?remote-program=/root/onix-herdr-iroh-nix-daemon' /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6",
+        "gcRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen3",
+        "rootedBeforePreview": true,
+        "receivingAutoGCStallMitigation": "Provided root-owned 0700 wrapper exports min-free=0/max-free=0; all remote Nix operations used same values. System Nix daemon not restarted.",
+        "wrapperRemoved": true
+      },
+      "holdReasons": [
+        {
+          "kind": "supported-pre-switch-check-failed",
+          "command": "/nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/bin/switch-to-configuration dry-activate",
+          "rc": 1,
+          "check": "update-diff",
+          "detail": "dix rejects --force-correctness; pre-switch checks abort before activation preview. No check bypass or alternate artifact used."
+        },
+        {
+          "kind": "unrelated-runtime-input-drift",
+          "detail": "Full closure downgrades live profile omp18.13.1 to18.12.5, Hermes0.22.5 to0.22.2, Claude2.1.311 to2.1.306, Noctalia5.4.0 to5.3.0, qwen-code0.26.1 to0.25.3 and changes Niri fcbc971 to aee25c9. Running terminal omp processes remain18.12.6; installed profile version is18.13.1."
+        },
+        {
+          "kind": "active-compositor-unit-drift",
+          "detail": "Desired Home Manager generation changes niri.service ExecStart while the live user unit is active at PID170295; additional lisgd-niri, niri-sticky-daemon and noctalia-niri-sync unit contents differ. Safe non-disruptive full activation not established."
+        }
+      ],
+      "relay": {
+        "active": false,
+        "enabled": false,
+        "connected": false,
+        "listenerReady": false,
+        "loadState": "not-found",
+        "publicEndpointId": null,
+        "identityReadback": "not run: no service activation or service-created key; ID command would create identity",
+        "stateDirectory": "/var/lib/herdr-iroh",
+        "stateDirectoryAbsentBeforeAndAfter": true,
+        "secretKeyAbsentBeforeAndAfter": true,
+        "actualModes": "not applicable; service never created state/key",
+        "desiredStateMode": "0700",
+        "desiredKeyMode": "0600",
+        "serviceUser": "brittonr",
+        "package": "/nix/store/39khv0mf3r1n4v2bj32ihwzrx7vgali0-herdr-iroh-0.1.0",
+        "policy": {
+          "renderedConfig": "/nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml",
+          "relays": true,
+          "relayTimeoutMs": 900000,
+          "peerName": "britton-grok",
+          "endpointId": "8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311",
+          "methods": "full"
+        }
+      },
+      "preservation": {
+        "systemAndProfileUnchanged": true,
+        "protectedProcessBaselineMatchesAfter": true,
+        "protectedConfigurationMatchesAfter": true,
+        "herdr": {
+          "pid": 206029,
+          "start": "Wed Nov 4 16:58:19 2026",
+          "version": "0.9.3",
+          "protocol": 22,
+          "restarted": false
+        },
+        "socket": {
+          "path": "/home/brittonr/.config/herdr/herdr.sock",
+          "owner": "brittonr",
+          "group": "brittonr",
+          "mode": "0600",
+          "inode": 200491,
+          "preserved": true
+        },
+        "localBackendPong": {
+          "id": "onix-herdr-iroh-deploy-preservation",
+          "result": {
+            "type": "pong",
+            "version": "0.9.3",
+            "protocol": 22,
+            "capabilities": {
+              "live_handoff": true,
+              "detached_server_daemon": false,
+              "endpoint_protocol_generation": 1,
+              "surface_interest": true,
+              "health_check": true,
+              "ssh_agent_registration": true
+            }
+          }
+        },
+        "statelessFirewallSha256Before": "751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e",
+        "statelessFirewallSha256After": "751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e",
+        "baselineFailedUnits": [
+          "audio-off.service",
+          "borgbackup-job-aspen1.service",
+          "celld-site-storage-provision.service"
+        ],
+        "failedUnitSetUnchanged": true,
+        "nixDaemonPid": 2652,
+        "nixDaemonStart": "Wed 2026-11-04 09:47:56 EST",
+        "nixDaemonRestarted": false,
+        "sessionCreated": false,
+        "secretBytesReadPrintedCopied": false,
+        "firewallChanged": false,
+        "unrelatedUnitsRepaired": false
+      },
+      "provenance": {
+        "liveSystemDeriver": "/nix/store/83nrfdh9p0mcwx6mrzd8a37n8d4fvkfg-nixos-system-aspen3-26.11.20261028.58deea6.drv",
+        "liveHomeManagerGeneration": "/nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation",
+        "derivationFilesNotRetained": [
+          "live-system",
+          "omp18.13.1",
+          "hermes0.22.5"
+        ],
+        "runtimeClosureFlakeSource": "/nix/store/90a7m6klv8g0ii6dc4k8cxs67mzl1z0v-source",
+        "runtimeClosureFlakeSourceDescription": "noctalia-shell plugins, not full system source",
+        "acceptedFullSystemLineageReconstructed": false
+      },
+      "authorizedBotPing": "user-owned post-handoff; not performed; no bot secret available",
+      "repoBuildsTestsLintersFormatters": "not run; operational closure comparison, supported dry-activate, and actual local backend/preservation probes were explicitly assigned",
+      "nextPrerequisite": "Supply a fully rebuilt artifact preserving accepted full runtime input lineage and passing the existing supported pre-switch checks. No rebuild or source repair performed by this deployment worker.",
+      "receipts": {
+        "baseline": {
+          "command": "hostname; date -u +%FT%TZ; readlink -f /run/current-system; readlink -f /nix/var/nix/profiles/system; ps -p 205765,206029,207455,207494,207511,207519,207563,207583,214659,218978,221021,221732,228214,230384,313707,370612 -o pid,lstart,comm; stat -c '%U %G %a %i %n' /home/brittonr/.config/herdr/herdr.sock; systemctl --failed --no-legend; nft --stateless list ruleset | sha256sum; if test -e /var/lib/herdr-iroh; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh; else echo relay-state-absent; fi; if test -e /var/lib/herdr-iroh/secret_key; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh/secret_key; else echo relay-key-absent; fi",
+          "rc": 0,
+          "stdout": "aspen3\n2026-11-05T04:30:05Z\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n    PID                  STARTED COMMAND\n 205765 Wed Nov  4 16:58:18 2026 .herdr-gpui-wra\n 206029 Wed Nov  4 16:58:19 2026 herdr\n 207455 Wed Nov  4 16:58:21 2026 omp\n 207494 Wed Nov  4 16:58:21 2026 omp\n 207511 Wed Nov  4 16:58:21 2026 omp\n 207519 Wed Nov  4 16:58:21 2026 omp\n 207563 Wed Nov  4 16:58:21 2026 omp\n 207583 Wed Nov  4 16:58:21 2026 omp\n 214659 Wed Nov  4 16:59:05 2026 omp daemon brok\n 218978 Wed Nov  4 16:59:28 2026 omp daemon brok\n 221021 Wed Nov  4 16:59:39 2026 omp daemon brok\n 221732 Wed Nov  4 16:59:42 2026 omp daemon brok\n 228214 Wed Nov  4 17:00:18 2026 omp daemon brok\n 230384 Wed Nov  4 17:00:30 2026 omp\n 313707 Wed Nov  4 17:05:17 2026 omp\n 370612 Wed Nov  4 17:07:08 2026 omp daemon brok\nbrittonr brittonr 600 200491 /home/brittonr/.config/herdr/herdr.sock\n\u25cf audio-off.service                    loaded failed failed Mute audio before suspend\n\u25cf borgbackup-job-aspen1.service        loaded failed failed BorgBackup job aspen1\n\u25cf celld-site-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for celld-site\n751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e  -\nrelay-state-absent\nrelay-key-absent\n",
+          "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+        },
+        "wrapperMetadata": {
+          "command": "stat -c \"%U %G %a %n\" /root/onix-herdr-iroh-nix-daemon; cat /root/onix-herdr-iroh-nix-daemon",
+          "rc": 0,
+          "stdout": "root root 700 /root/onix-herdr-iroh-nix-daemon\n#!/bin/sh\nexport NIX_CONFIG='min-free = 0\nmax-free = 0'\nexec /run/current-system/sw/bin/nix-daemon \"$@\"\n",
+          "stderr": ""
+        },
+        "protectedConfigurationBaseline": {
+          "command": "for p in kernel kernel-modules initrd; do printf '%s ' \"$p\"; readlink -f \"/run/current-system/$p\"; done; systemctl show nix-daemon.service --property=MainPID,ExecMainStartTimestamp,FragmentPath; systemctl show user@1555.service --property=MainPID,ExecMainStartTimestamp; systemctl show display-manager.service --property=MainPID,ExecMainStartTimestamp; readlink -f /run/current-system/sw/bin/herdr; readlink -f /etc/systemd/system/firewall.service; readlink -f /etc/systemd/user/herdr.service; readlink -f /etc/systemd/system/home-manager-brittonr.service",
+          "rc": 0,
+          "stdout": "kernel /nix/store/y01zxghc3c4cfbm1vmzhm84a4xbq8z8a-linux-6.18.59/bzImage\nkernel-modules /nix/store/sfaizqp2hl0nx40j9pa1zlzgj2r9a8wq-linux-6.18.59-modules\ninitrd /nix/store/4xbqcxx6gns2zrpm860idp20bc52qz7l-initrd-linux-6.18.59/initrd\nFragmentPath=/etc/systemd/system/nix-daemon.service\nMainPID=2652\nExecMainStartTimestamp=Wed 2026-11-04 09:47:56 EST\nMainPID=2270\nExecMainStartTimestamp=Wed 2026-11-04 09:47:51 EST\nMainPID=7253\nExecMainStartTimestamp=Wed 2026-11-04 09:49:30 EST\n/nix/store/nwk5kfxgmzssqgz51qkm5ilnm38651n4-herdr/bin/herdr\n/nix/store/r03p4k6wzpb331lmn93i754rdrcfq5g9-system-units/firewall.service\n/nix/store/4586iyva95vyrmfjrd1q0q7arfkv8115-user-units/herdr.service\n/nix/store/0zgqdw1nn83pg781ds6hwb0srfd04iy4-unit-home-manager-brittonr.service/home-manager-brittonr.service\n",
+          "stderr": ""
+        },
+        "protectedUnitHashesBaseline": {
+          "command": "sha256sum /etc/systemd/system/nix-daemon.service /etc/systemd/system/firewall.service /etc/systemd/user/herdr.service /etc/systemd/system/display-manager.service /etc/systemd/system/user@.service; systemctl show herdr-iroh.service --property=LoadState,ActiveState,UnitFileState",
+          "rc": 0,
+          "stdout": "f1dbb9364a994dd2c3d86c5494683acb5851c892fbfc7f3245fd8dabdf756cb1  /etc/systemd/system/nix-daemon.service\ndb5c4727d88a27efd0b329e559ab096ba2b7c98f679bb58f54c120540f027825  /etc/systemd/system/display-manager.service\nfd8acf6c4a2eaa94461c61f3380242a76e8d18400755acd6bbe1029b4dbfd0b5  /etc/systemd/system/user@.service\nLoadState=not-found\nActiveState=inactive\nUnitFileState=\n",
+          "stderr": "sha256sum: /etc/systemd/system/firewall.service: No such file or directory\nsha256sum: /etc/systemd/user/herdr.service: No such file or directory\n"
+        },
+        "protectedUnitHashesDesired": {
+          "rc": 1,
+          "stdout": "f1dbb9364a994dd2c3d86c5494683acb5851c892fbfc7f3245fd8dabdf756cb1  /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/nix-daemon.service\n801062df4f9117ef9b076805ea9e211ba4e0d887f395b485e1cca09595e43373  /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/display-manager.service\nfd8acf6c4a2eaa94461c61f3380242a76e8d18400755acd6bbe1029b4dbfd0b5  /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/user@.service\n",
+          "stderr": "sha256sum: /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/firewall.service: No such file or directory\nsha256sum: /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/user/herdr.service: No such file or directory\n"
+        },
+        "gcRoot": {
+          "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; nix-store --realise /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6 --add-root /nix/var/nix/gcroots/onix-herdr-iroh-aspen3; readlink -f /nix/var/nix/gcroots/onix-herdr-iroh-aspen3",
+          "rc": 0,
+          "stdout": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen3\n/nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6\n",
+          "stderr": ""
+        },
+        "closureComparison": {
+          "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; nix store diff-closures /run/current-system /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6",
+          "rc": 0,
+          "stdout": "claude-code: 2.1.311 \u2192 2.1.306, \u001b[32;1m-3.1 MiB\u001b[0m\ngrok-bot: \u2205 \u2192 0.72.1, \u001b[31;1m353.9 MiB\u001b[0m\nherdr-iroh: \u2205 \u2192 0.1.0, \u001b[31;1m27.1 MiB\u001b[0m\nherdr-iroh-server.toml: \u2205 \u2192 \u03b5\nhermes-agent: 0.22.5 \u2192 0.22.2, \u001b[32;1m-16.7 MiB\u001b[0m\nhermes-frontend: 0.22.5 \u2192 0.22.2, \u001b[32;1m-152.9 KiB\u001b[0m\nhm-session-vars: \u03b5 \u2192 \u2205\nhm-session-vars.nu: \u03b5 \u2192 \u2205\nhm_homebrittonr.confignushellenv.nu: \u03b5 \u2192 \u2205\nhome-configuration-reference: \u001b[32;1m-11.8 KiB\u001b[0m\nindex-x86_64: \u001b[31;1m34.5 KiB\u001b[0m\nindex-x86_64-linux: \u001b[31;1m10.2 KiB\u001b[0m\nmercury: 6f9be1d, 6f9be1d-fish \u2192 25cc254, 25cc254-fish, \u001b[31;1m12.0 KiB\u001b[0m\nniri-aee25c9: \u2205 \u2192 \u03b5, \u001b[31;1m38.6 MiB\u001b[0m\nniri-fcbc971: \u03b5 \u2192 \u2205, \u001b[32;1m-38.6 MiB\u001b[0m\nnoctalia: 5.4.0, 5.4.0-fish \u2192 5.3.0, 5.3.0-fish, \u001b[32;1m-1.2 MiB\u001b[0m\nnoctalia-ssh-askpass: 0.2.0, 0.2.0-fish \u2192 0.1.0, 0.1.0-fish, \u001b[31;1m117.9 KiB\u001b[0m\nomp: 18.13.1 \u2192 18.12.5, \u001b[32;1m-1.2 MiB\u001b[0m\nopenspec: 1.15.0 \u2192 1.14.3, \u001b[32;1m-61.2 KiB\u001b[0m\npi: 1.4.0 \u2192 1.3.0, \u001b[32;1m-47.7 KiB\u001b[0m\npython3.14-anthropic: 0.87.0 \u2192 1.8.0, \u001b[31;1m9.0 MiB\u001b[0m\nqwen-code: 0.26.1 \u2192 0.25.3, \u001b[31;1m8.3 MiB\u001b[0m\nsops-install-secrets: \u001b[32;1m-1.6 MiB\u001b[0m\nsource: \u001b[32;1m-17.0 MiB\u001b[0m\nunit-herdr-iroh.service: \u2205 \u2192 \u03b5\n",
+          "stderr": ""
+        },
+        "dryActivate": {
+          "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/bin/switch-to-configuration dry-activate",
+          "rc": 1,
+          "stdout": "",
+          "stderr": "Not checking switch inhibitors (action = dry-activate)\n--- diff to current-system\nerror: unrecognized argument '--force-correctness'\n\nUsage: dix [OPTION]... COMMAND\n\nFor more information, try '--help'.\nPre-switch check 'update-diff' failed\nPre-switch checks failed\n"
+        },
+        "unitComparison": {
+          "command": "diff -u /run/current-system/etc/systemd/system/home-manager-brittonr.service /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/home-manager-brittonr.service; diff -r --brief /run/current-system/etc/systemd/user /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/user",
+          "rc": 1,
+          "stdout": "--- /run/current-system/etc/systemd/system/home-manager-brittonr.service\t1969-12-31 19:00:01.000000000 -0500\n+++ /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/home-manager-brittonr.service\t1969-12-31 19:00:01.000000000 -0500\n@@ -13,7 +13,7 @@\n Environment=\"TZDIR=/nix/store/fsrw69w5mx838p7xydbdvywhwl6wnbjw-tzdata-2026e/share/zoneinfo\"\n Environment=\"XDG_DATA_DIRS=/run/current-system/sw/share\"\n X-StopIfChanged=false\n-ExecStart=/nix/store/swvvjfx46c4wrhf6apihdi3pj6py3lbb-hm-setup-env /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation\n+ExecStart=/nix/store/swvvjfx46c4wrhf6apihdi3pj6py3lbb-hm-setup-env /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation\n ExecStartPre=/nix/store/09qar5nlv08i6q1kiijfp7s4sjlc4f0q-unit-script-home-manager-brittonr-pre-start/bin/home-manager-brittonr-pre-start\n RemainAfterExit=yes\n SyslogIdentifier=hm-activate-brittonr\nFiles /run/current-system/etc/systemd/user/dbus-broker.service.d/overrides.conf and /nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/user/dbus-broker.service.d/overrides.conf differ\n",
+          "stderr": ""
+        },
+        "homeManagerUnitComparison": {
+          "command": "old=$(systemctl show home-manager-brittonr.service --property=ExecStart --value | grep -o '/nix/store/[a-z0-9]*-home-manager-generation' | head -n 1); printf 'OLD_HOME_MANAGER=%s\\n' \"$old\"; diff -r --brief \"$old/home-files/.config/systemd/user\" /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user",
+          "rc": 1,
+          "stdout": "OLD_HOME_MANAGER=/nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation\nFiles /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/graphical-session.target.wants/lisgd-niri.service and /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/graphical-session.target.wants/lisgd-niri.service differ\nFiles /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/graphical-session.target.wants/niri-sticky-daemon.service and /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/graphical-session.target.wants/niri-sticky-daemon.service differ\nFiles /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/lisgd-niri.service and /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/lisgd-niri.service differ\nFiles /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/niri.service and /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/niri.service differ\nFiles /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/niri-sticky-daemon.service and /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/niri-sticky-daemon.service differ\nFiles /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/noctalia-niri-sync.service and /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/noctalia-niri-sync.service differ\n",
+          "stderr": ""
+        },
+        "protectedHomeUnitsDiff": {
+          "command": "diff -u /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/niri.service /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/niri.service; runuser -u brittonr -- env XDG_RUNTIME_DIR=/run/user/1555 systemctl --user show niri.service --property=ActiveState,MainPID,ExecMainStartTimestamp",
+          "rc": 0,
+          "stdout": "--- /nix/store/8l6jjzcbs8j7g9qiw9aav6yrdw64jzkw-home-manager-generation/home-files/.config/systemd/user/niri.service\t1969-12-31 19:00:01.000000000 -0500\n+++ /nix/store/4sik0nmmdrh3r073v62a5py1yvdxi6kf-home-manager-generation/home-files/.config/systemd/user/niri.service\t1969-12-31 19:00:01.000000000 -0500\n@@ -1,7 +1,7 @@\n [Service]\n Environment=XDG_SEAT=seat0\n Environment=XDG_VTNR=1\n-ExecStart=/nix/store/2a6w12l4s2blb3q4s73d17r8ddfp0bjd-niri/bin/niri --session\n+ExecStart=/nix/store/32hal2k0102dyxbxrsl3wjh618c6n5ir-niri/bin/niri --session\n Slice=session.slice\n Type=notify\n \nActiveState=active\nMainPID=170295\nExecMainStartTimestamp=Wed 2026-11-04 10:33:56 EST\n",
+          "stderr": ""
+        },
+        "localBackendPong": {
+          "command": "runuser -u brittonr -- /nix/store/lj44r55dqqphv74c9qfdjxfn7f45vpsz-python3-3.14.8-env/bin/python3 -c 'import socket,json\ns=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)\ns.settimeout(5)\ns.connect('\"'\"'/home/brittonr/.config/herdr/herdr.sock'\"'\"')\ns.sendall((json.dumps({'\"'\"'id'\"'\"':'\"'\"'onix-herdr-iroh-deploy-preservation'\"'\"','\"'\"'method'\"'\"':'\"'\"'ping'\"'\"','\"'\"'params'\"'\"':{}})+'\"'\"'\\n'\"'\"').encode())\ndata=b'\"'\"''\"'\"'\nwhile b'\"'\"'\\n'\"'\"' not in data and len(data)<65536:\n chunk=s.recv(4096)\n if not chunk:break\n data+=chunk\ns.close()\nprint(data.decode())\n'",
+          "rc": 0,
+          "stdout": "{\"id\":\"onix-herdr-iroh-deploy-preservation\",\"result\":{\"type\":\"pong\",\"version\":\"0.9.3\",\"protocol\":22,\"capabilities\":{\"live_handoff\":true,\"detached_server_daemon\":false,\"endpoint_protocol_generation\":1,\"surface_interest\":true,\"health_check\":true,\"ssh_agent_registration\":true}}}\n\n",
+          "stderr": ""
+        },
+        "wrapperCleanup": {
+          "command": "rm -- /root/onix-herdr-iroh-nix-daemon && if test ! -e /root/onix-herdr-iroh-nix-daemon; then echo deployment-wrapper-removed; else exit 1; fi",
+          "rc": 0,
+          "stdout": "deployment-wrapper-removed\n",
+          "stderr": ""
+        },
+        "after": {
+          "command": "hostname; date -u +%FT%TZ; readlink -f /run/current-system; readlink -f /nix/var/nix/profiles/system; ps -p 205765,206029,207455,207494,207511,207519,207563,207583,214659,218978,221021,221732,228214,230384,313707,370612 -o pid,lstart,comm; stat -c '%U %G %a %i %n' /home/brittonr/.config/herdr/herdr.sock; systemctl --failed --no-legend; nft --stateless list ruleset | sha256sum; if test -e /var/lib/herdr-iroh; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh; else echo relay-state-absent; fi; if test -e /var/lib/herdr-iroh/secret_key; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh/secret_key; else echo relay-key-absent; fi",
+          "rc": 0,
+          "stdout": "aspen3\n2026-11-05T04:33:54Z\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n    PID                  STARTED COMMAND\n 205765 Wed Nov  4 16:58:18 2026 .herdr-gpui-wra\n 206029 Wed Nov  4 16:58:19 2026 herdr\n 207455 Wed Nov  4 16:58:21 2026 omp\n 207494 Wed Nov  4 16:58:21 2026 omp\n 207511 Wed Nov  4 16:58:21 2026 omp\n 207519 Wed Nov  4 16:58:21 2026 omp\n 207563 Wed Nov  4 16:58:21 2026 omp\n 207583 Wed Nov  4 16:58:21 2026 omp\n 214659 Wed Nov  4 16:59:05 2026 omp daemon brok\n 218978 Wed Nov  4 16:59:28 2026 omp daemon brok\n 221021 Wed Nov  4 16:59:39 2026 omp daemon brok\n 221732 Wed Nov  4 16:59:42 2026 omp daemon brok\n 228214 Wed Nov  4 17:00:18 2026 omp daemon brok\n 230384 Wed Nov  4 17:00:30 2026 omp\n 313707 Wed Nov  4 17:05:17 2026 omp\n 370612 Wed Nov  4 17:07:08 2026 omp daemon brok\nbrittonr brittonr 600 200491 /home/brittonr/.config/herdr/herdr.sock\n\u25cf audio-off.service                    loaded failed failed Mute audio before suspend\n\u25cf borgbackup-job-aspen1.service        loaded failed failed BorgBackup job aspen1\n\u25cf celld-site-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for celld-site\n751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e  -\nrelay-state-absent\nrelay-key-absent\n",
+          "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+        },
+        "protectedConfigurationAfter": {
+          "command": "for p in kernel kernel-modules initrd; do printf '%s ' \"$p\"; readlink -f \"/run/current-system/$p\"; done; systemctl show nix-daemon.service --property=MainPID,ExecMainStartTimestamp,FragmentPath; systemctl show user@1555.service --property=MainPID,ExecMainStartTimestamp; systemctl show display-manager.service --property=MainPID,ExecMainStartTimestamp; readlink -f /run/current-system/sw/bin/herdr; readlink -f /etc/systemd/system/firewall.service; readlink -f /etc/systemd/user/herdr.service; readlink -f /etc/systemd/system/home-manager-brittonr.service",
+          "rc": 0,
+          "stdout": "kernel /nix/store/y01zxghc3c4cfbm1vmzhm84a4xbq8z8a-linux-6.18.59/bzImage\nkernel-modules /nix/store/sfaizqp2hl0nx40j9pa1zlzgj2r9a8wq-linux-6.18.59-modules\ninitrd /nix/store/4xbqcxx6gns2zrpm860idp20bc52qz7l-initrd-linux-6.18.59/initrd\nFragmentPath=/etc/systemd/system/nix-daemon.service\nMainPID=2652\nExecMainStartTimestamp=Wed 2026-11-04 09:47:56 EST\nMainPID=2270\nExecMainStartTimestamp=Wed 2026-11-04 09:47:51 EST\nMainPID=7253\nExecMainStartTimestamp=Wed 2026-11-04 09:49:30 EST\n/nix/store/nwk5kfxgmzssqgz51qkm5ilnm38651n4-herdr/bin/herdr\n/nix/store/r03p4k6wzpb331lmn93i754rdrcfq5g9-system-units/firewall.service\n/nix/store/4586iyva95vyrmfjrd1q0q7arfkv8115-user-units/herdr.service\n/nix/store/0zgqdw1nn83pg781ds6hwb0srfd04iy4-unit-home-manager-brittonr.service/home-manager-brittonr.service\n",
+          "stderr": ""
+        },
+        "systemProfileAndRelayAfter": {
+          "command": "readlink /nix/var/nix/profiles/system; readlink -f /nix/var/nix/profiles/system; readlink -f /nix/var/nix/gcroots/onix-herdr-iroh-aspen3; systemctl show herdr-iroh.service --property=LoadState,ActiveState,SubState,UnitFileState,MainPID; if test -e /var/lib/herdr-iroh/secret_key; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh/secret_key; else echo relay-key-absent; fi",
+          "rc": 0,
+          "stdout": "system-102-link\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nUnitFileState=\nMainPID=0\nrelay-key-absent\n",
+          "stderr": ""
+        },
+        "localBackendPongAfter": {
+          "command": "runuser -u brittonr -- /nix/store/lj44r55dqqphv74c9qfdjxfn7f45vpsz-python3-3.14.8-env/bin/python3 -c 'import socket,json\ns=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)\ns.settimeout(5)\ns.connect('\"'\"'/home/brittonr/.config/herdr/herdr.sock'\"'\"')\ns.sendall((json.dumps({'\"'\"'id'\"'\"':'\"'\"'onix-herdr-iroh-deploy-preservation'\"'\"','\"'\"'method'\"'\"':'\"'\"'ping'\"'\"','\"'\"'params'\"'\"':{}})+'\"'\"'\\n'\"'\"').encode())\ndata=b'\"'\"''\"'\"'\nwhile b'\"'\"'\\n'\"'\"' not in data and len(data)<65536:\n chunk=s.recv(4096)\n if not chunk:break\n data+=chunk\ns.close()\nprint(data.decode())\n'",
+          "rc": 0,
+          "stdout": "{\"id\":\"onix-herdr-iroh-deploy-preservation\",\"result\":{\"type\":\"pong\",\"version\":\"0.9.3\",\"protocol\":22,\"capabilities\":{\"live_handoff\":true,\"detached_server_daemon\":false,\"endpoint_protocol_generation\":1,\"surface_interest\":true,\"health_check\":true,\"ssh_agent_registration\":true}}}\n\n",
+          "stderr": ""
+        },
+        "liveSystemProvenance": {
+          "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; nix-store -q --deriver /run/current-system; nix-store -q --references /run/current-system; readlink -f /run/current-system/sw/bin/omp; readlink -f /run/current-system/sw/bin/niri; readlink -f /run/current-system/sw/bin/hermes; readlink -f /run/current-system/sw/bin/claude; readlink -f /run/current-system/sw/bin/noctalia",
+          "rc": 0,
+          "stdout": "/nix/store/83nrfdh9p0mcwx6mrzd8a37n8d4fvkfg-nixos-system-aspen3-26.11.20261028.58deea6.drv\n/nix/store/0vr3l0sxz3arj2jlk44wsp0f0m4b4yli-getent-glibc-2.44-57\n/nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-glibc-2.44-57\n/nix/store/j64r0mf0yy7pvcbavlqidfnpsdnrldj2-glibc-2.44-57-bin\n/nix/store/82qxn7mh0g7wdfg7a82ndpnsai03bk5y-shadow-4.20.3\n/nix/store/2lgg8jqyzjp60svh7kmp39kqwnig31p2-util-linux-2.42.4-bin\n/nix/store/3hk1ngk4hsk4s53v2s7sg096irdania4-acl-2.4.0\n/nix/store/alal124kklhnav6h2d7444iz3z0kq0f2-libapparmor-5.0.2\n/nix/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12\n/nix/store/d03jsfz5lq08cc8s9f4bdnnxs91bb40r-kmod-31\n/nix/store/fgwmn1g1n1v3kw4nj7g6bl3n2g1wrpgr-audit-4.2.1-lib\n/nix/store/g5r5v78yig5lf2srpcm1dwcnzs2g522v-libbpf-1.8.0\n/nix/store/gn6svwq2sl76fdvcypx6hnczll34ffyq-libseccomp-2.6.1-lib\n/nix/store/lazac5vw20j0pyahzbaxz8z8hyf7m9zf-openssl-3.5.9\n/nix/store/zsvigijjqf64yym31xg8y8ab37q1bdkg-util-linux-minimal-2.42.4-lib\n/nix/store/l5w7843yw9c27hxcdrl4pnqxkmb0n8qg-tpm2-tss-4.2.0\n/nix/store/lli1anw5ddf2qppf78vhp9l5bxlqgz52-kmod-31-lib\n/nix/store/m3mqq2v5pdzxgf74zv1mdwn07z9a5b0d-cryptsetup-2.8.8\n/nix/store/p5dwcn4wpyjmhnnzj6iwwwjynyc6yif0-pcre2-10.49\n/nix/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262\n/nix/store/6awpfcv4lkmk67qf6ca73m076zcfbczp-glibc-locales-2.44-57\n/nix/store/99v13ig4382mngi6ggf0csqi7rfa04j5-findutils-4.11.0\n/nix/store/c3f45pxlb81gzz4w1nym7lpznfypva7s-gnugrep-3.12\n/nix/store/kwyi4bq5s2qgwbhz6cs4gjy57c2zdxws-bash-interactive-5.3p20\n/nix/store/xswr8h7w9lnk906wlp2v3gm4vihci28q-system-path\n/nix/store/4npn8blsky4karwnc3lfrrc62wxfnqwb-etc\n/nix/store/4xbqcxx6gns2zrpm860idp20bc52qz7l-initrd-linux-6.18.59\n/nix/store/nnm9gdr70ihc6zc9298mzz8jpcgaciql-bash-5.3p20\n/nix/store/9wlgyg5pqqfz7xkns91dpsw6jqvjgnqi-install-grub.sh\n/nix/store/aq1343n34055wp5s4i2202jyfm3jdmcf-switch-inhibitors\n/nix/store/awcf90hlp8w2m9z39cxnrr4jgzqg23c0-firmware\n/nix/store/b0qf6msa8nzshx1bhlkyd9zjcq9v7n16-perl-5.42.3-env\n/nix/store/dyx8qsmgnsz2csfzwn723gbd2jvp0j7g-update-users-groups.pl\n/nix/store/isl7hjxa1690lj18rp37mwlpnb9rqgda-perl-5.42.3-env\n/nix/store/mhxn5kwnri3z9hdzi3x0980id65p0icn-lib.sh\n/nix/store/nlz0wrp7yjl42hj6mc7cgmpkwm2wdrv6-pre-switch-checks\n/nix/store/pxp39sqs8rnihn13p3xc6m12lnql0lzk-users-groups.json\n/nix/store/rbm3h5hgnlp8la2fdxndr6h5mpn6xlnv-sops-install-secrets-0.0.1\n/nix/store/rg5rf512szdxmnj9qal3wfdnpfsx38qi-setup-etc.pl\n/nix/store/sa9a95v4plvnhspjzl7b186gcwjpd20f-manifest.json\n/nix/store/sfaizqp2hl0nx40j9pa1zlzgj2r9a8wq-linux-6.18.59-modules\n/nix/store/smx742ba4wml4ky016lclld3s5hzw83b-local-cmds\n/nix/store/v2d4mw427nhlisn7pcvihqic6d4jhk3b-manifest-for-users.json\n/nix/store/vrzlq62ap8yfwlacva2wqm4njd00pzqx-mounts.sh\n/nix/store/y01zxghc3c4cfbm1vmzhm84a4xbq8z8a-linux-6.18.59\n/nix/store/ywm4hn4cgx2ngbnchbzgqbqr22qlqc74-switch-to-configuration-0.1.0\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/16cdbjxpwfagnlah98944payb1y5l7xw-omp-18.13.1/bin/omp\n/nix/store/xswr8h7w9lnk906wlp2v3gm4vihci28q-system-path/bin/niri\n/nix/store/lj4cdy1k9jbpqz4aigqhj7vrnxl4c8la-hermes-agent-0.22.5/bin/hermes\n/nix/store/456zmdyxd4dvlxb54fsxhkq3si3pn96w-claude-code-2.1.311/bin/claude\n/nix/store/xswr8h7w9lnk906wlp2v3gm4vihci28q-system-path/bin/noctalia\n",
+          "stderr": ""
+        },
+        "liveDerivationInputs": {
+          "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; nix derivation show /nix/store/83nrfdh9p0mcwx6mrzd8a37n8d4fvkfg-nixos-system-aspen3-26.11.20261028.58deea6.drv | jq 'to_entries[] | {derivation:.key,inputSrcs:.value.inputSrcs,inputDrvs:(.value.inputDrvs|keys)}'",
+          "rc": 0,
+          "stdout": "",
+          "stderr": "error: path '/nix/store/83nrfdh9p0mcwx6mrzd8a37n8d4fvkfg-nixos-system-aspen3-26.11.20261028.58deea6.drv' is not a valid store path\n"
+        },
+        "livePackageDerivers": {
+          "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; for cmd in omp niri hermes claude noctalia; do p=$(readlink -f /run/current-system/sw/bin/$cmd); printf '%s %s\\n' \"$cmd\" \"$p\"; p=${p%/bin/*}; nix-store -q --deriver \"$p\"; done",
+          "rc": 0,
+          "stdout": "omp /nix/store/16cdbjxpwfagnlah98944payb1y5l7xw-omp-18.13.1/bin/omp\n/nix/store/dnysg0116l2y4788i9iaas3c7bgd7pnj-omp-18.13.1.drv\nniri /nix/store/xswr8h7w9lnk906wlp2v3gm4vihci28q-system-path/bin/niri\n/nix/store/awc79xyjxijz5wz73r4qppbszlgzhnvh-system-path.drv\nhermes /nix/store/lj4cdy1k9jbpqz4aigqhj7vrnxl4c8la-hermes-agent-0.22.5/bin/hermes\n/nix/store/fdj6mjjxl3si96wl07n0ibs5bw8j7ysn-hermes-agent-0.22.5.drv\nclaude /nix/store/456zmdyxd4dvlxb54fsxhkq3si3pn96w-claude-code-2.1.311/bin/claude\n/nix/store/kffj98qd4rq7asjdgsf7rz9752ndnzhc-claude-code-2.1.311.drv\nnoctalia /nix/store/xswr8h7w9lnk906wlp2v3gm4vihci28q-system-path/bin/noctalia\n/nix/store/awc79xyjxijz5wz73r4qppbszlgzhnvh-system-path.drv\n",
+          "stderr": ""
+        },
+        "liveClosureSources": {
+          "command": "NIX_CONFIG=min-free=0,max-free=0 nix-store -qR /run/current-system (retaining only *-source paths)",
+          "rc": 0,
+          "sourcePaths": [
+            "/nix/store/hnchj205k2yln7vmaqc84ccghf0sfpq0-sbcl-nibbles-20250622-git-source",
+            "/nix/store/0q1had0lfn3pl6mw91na6pxf36677n3m-source",
+            "/nix/store/0sv23rvkgra9j7sqrcipi4jbiikx1m2l-sbcl-iterate-release-b0f9a9c6-git-source",
+            "/nix/store/f15zf2vqy5rds6izwyndhm3ym7m9p8h6-source",
+            "/nix/store/vcl7rkfi9rcnrpyhfkvmilnsf2avlzqn-source",
+            "/nix/store/jc1zv5xzwd5fy90xy133b2365mxn6npd-sbcl-alexandria-20241012-git-source",
+            "/nix/store/r0jzi2rxfnc9ig88x3advr1p8ny902ia-source",
+            "/nix/store/jf4ymzb64vz5a7q9f1qg933cskrbw2cm-sbcl-split-sequence-v2.0.1-source",
+            "/nix/store/109m98ag71wqhig7fwk7xs9mvzk24iyk-source",
+            "/nix/store/j8kggyjg8bwpjd03bd39dmin7rbmqz9a-sbcl-named-readtables-20250622-git-source",
+            "/nix/store/flc2ra2ap7708pa5y5ynz27wivdjv0wm-sbcl-fare-utils-20230214-git-source",
+            "/nix/store/7vrhc30896jld1625nd0c5xnv6h9ysdc-sbcl-fare-quasiquote-20200925-git-source",
+            "/nix/store/3w4lpd4w7ly2qxgimz3fq0w4gnck776x-sbcl-cl-utilities-1.2.4-source",
+            "/nix/store/9q8f0fvnz9v9xirnibjksq6sg1mgxwpy-sbcl-global-vars-20141106-git-source",
+            "/nix/store/7bgyr3hk633jivq47nixb8270lj3s33k-sbcl-babel-20241012-git-source",
+            "/nix/store/drhsl9vlqki0xqsr9y2f21fpn5wb6xy8-sbcl-trivial-features-20250622-git-source",
+            "/nix/store/nqwfchzqrgvngd58s7w77c42rmz580jx-sbcl-trivial-gray-streams-20241012-git-source",
+            "/nix/store/k41j006y1rmhis9v8mcv4znyf2fr2yq1-sbcl-trivial-garbage-20231021-git-source",
+            "/nix/store/ild09mj5rjdmad2bvvqmffph8im9wz68-sbcl-bordeaux-threads-v0.9.4-source",
+            "/nix/store/f60nzrivjlqhmk02jcf1y9j2803gzj9g-sbcl-usocket-0.8.8-source",
+            "/nix/store/yg7jbnm1xhb4ids2s2qqmlai8asfbpm6-sbcl-cl+ssl-20250622-git-source",
+            "/nix/store/dqh4y01c25g5srbylbkhyy3jfwll7cqr-sbcl-flexi-streams-20241012-git-source",
+            "/nix/store/qqv06f22pl3bfsf903qzsgqlfm16xy43-sbcl-idna-20120107-git-source",
+            "/nix/store/na7yxd4kyikcw8abv5i0zgw8ylak8lkn-sbcl-quri-20241012-git-source",
+            "/nix/store/bbkglyvnmzg7f4zzgq6msy76f62ymckf-source",
+            "/nix/store/k8fzysrihbidfxrqq9n285xg9zgm798p-source",
+            "/nix/store/d2194a1in10dzjbhvl3g0ykdg2abrx7h-source",
+            "/nix/store/na0jah3avd0xhpkawqrwxpia3ycgzcyl-source",
+            "/nix/store/zkm8g3hqgw5nx58d0zrsq5jl9pa32wd7-source",
+            "/nix/store/ia7icx1azsgx50qmz9hl6kr9p972fjza-source",
+            "/nix/store/7nyj675q9zhymjrl112vcg1fs5s6062f-source",
+            "/nix/store/y79mvl3gxj1d57s5kgrm23ha0ylhj4w5-sbcl-cl-base64-20201016-git-source",
+            "/nix/store/j3y07n0xcdky45c0syf1hr20b93hckw8-source",
+            "/nix/store/a7m9yvk7spnsimc758dh20c9qjz6mlhh-sbcl-lisp-namespace-20221106-git-source",
+            "/nix/store/g2l8rcajqyy5gxyry4splfhl9d5p2rn5-sbcl-closer-mop-20250622-git-source",
+            "/nix/store/hh0d4cphsm9a55gq0dfajdjkyvr7xqrk-sbcl-trivia-20241012-git-source",
+            "/nix/store/yfijv17zgyqmhqsc3h8g587p95a1nk0a-sbcl-trivial-cltl2-20211230-git-source",
+            "/nix/store/jfl227dn389p8vvmdcrrq7gf2cj889dp-sbcl-trivial-indent-20250622-git-source",
+            "/nix/store/d8zw676gd2hl5gzw47k6warag68m01zp-source",
+            "/nix/store/x8ig83nhirzq46ryswvr7bkiqiwjp1mj-sbcl-documentation-utils-20250622-git-source",
+            "/nix/store/rbm3nrnvv73iyi8mscm23ih48fy6hbib-sbcl-com.inuoe.jzon-v1.1.4-source",
+            "/nix/store/abvxv8i0nk26xiyj21hcgyh3vb18f534-sbcl-ironclad-v0.61-source",
+            "/nix/store/ac9a06kgkrncjqwiahb9gibc6zl0z99a-sbcl-cl-ppcre-20250622-git-source",
+            "/nix/store/zkqdgvm4ki9nk4n75c91v3lpdg91hplf-source",
+            "/nix/store/qyh5v4xq819jl7cci0sr1zxh41xfd8qr-sbcl-puri-20201016-git-source",
+            "/nix/store/8afnsdxxgbj4ccrsplara90cpcllkcbp-source",
+            "/nix/store/px593zah06i8vqjxcd9pmz3jixlbzyip-source",
+            "/nix/store/g191jpgvhnx1lh3nf2mdn0s1khk6x4k8-sbcl-chipz-20230618-git-source",
+            "/nix/store/6zl6zq7mgyqjlzjakmw77r60hxfk0xhs-sbcl-chunga-20241012-git-source",
+            "/nix/store/f205500bfb95fdr9ag19zvqg286bfir1-sbcl-drakma-v2.0.10-source",
+            "/nix/store/frws930nr13wcyv92fwiw1xlbi65270f-gef-source",
+            "/nix/store/smkvv7988r446gfpzyspqyvicw61fwv0-gef-extras-source",
+            "/nix/store/ir1mbjf68wjyh9kxvcvj29c4jir9ay7c-source",
+            "/nix/store/swsnvmx31xajw3l1wjc26dc56iqgkwcn-source",
+            "/nix/store/42ikxb2i4hccrw7kvi9vg1py3m26mxs7-source",
+            "/nix/store/90a7m6klv8g0ii6dc4k8cxs67mzl1z0v-source",
+            "/nix/store/f8jp1hhr24f0pcsdzymzf79ca532420a-source"
+          ],
+          "stderr": ""
+        },
+        "liveClosureFlakeSources": {
+          "command": "for p in /nix/store/0q1had0lfn3pl6mw91na6pxf36677n3m-source /nix/store/f15zf2vqy5rds6izwyndhm3ym7m9p8h6-source /nix/store/vcl7rkfi9rcnrpyhfkvmilnsf2avlzqn-source /nix/store/r0jzi2rxfnc9ig88x3advr1p8ny902ia-source /nix/store/109m98ag71wqhig7fwk7xs9mvzk24iyk-source /nix/store/bbkglyvnmzg7f4zzgq6msy76f62ymckf-source /nix/store/k8fzysrihbidfxrqq9n285xg9zgm798p-source /nix/store/d2194a1in10dzjbhvl3g0ykdg2abrx7h-source /nix/store/na0jah3avd0xhpkawqrwxpia3ycgzcyl-source /nix/store/zkm8g3hqgw5nx58d0zrsq5jl9pa32wd7-source /nix/store/ia7icx1azsgx50qmz9hl6kr9p972fjza-source /nix/store/7nyj675q9zhymjrl112vcg1fs5s6062f-source /nix/store/j3y07n0xcdky45c0syf1hr20b93hckw8-source /nix/store/d8zw676gd2hl5gzw47k6warag68m01zp-source /nix/store/zkqdgvm4ki9nk4n75c91v3lpdg91hplf-source /nix/store/8afnsdxxgbj4ccrsplara90cpcllkcbp-source /nix/store/px593zah06i8vqjxcd9pmz3jixlbzyip-source /nix/store/ir1mbjf68wjyh9kxvcvj29c4jir9ay7c-source /nix/store/swsnvmx31xajw3l1wjc26dc56iqgkwcn-source /nix/store/42ikxb2i4hccrw7kvi9vg1py3m26mxs7-source /nix/store/90a7m6klv8g0ii6dc4k8cxs67mzl1z0v-source /nix/store/f8jp1hhr24f0pcsdzymzf79ca532420a-source; do if test -f \"$p/flake.lock\"; then printf \"%s\\n\" \"$p\"; fi; done",
+          "rc": 0,
+          "stdout": "/nix/store/90a7m6klv8g0ii6dc4k8cxs67mzl1z0v-source\n",
+          "stderr": ""
+        },
+        "liveSourceDerivationAvailability": {
+          "command": "for p in /nix/store/dnysg0116l2y4788i9iaas3c7bgd7pnj-omp-18.13.1.drv /nix/store/fdj6mjjxl3si96wl07n0ibs5bw8j7ysn-hermes-agent-0.22.5.drv; do if test -e \"$p\"; then printf 'present %s\\n' \"$p\"; else printf 'not-retained %s\\n' \"$p\"; fi; done",
+          "rc": 0,
+          "stdout": "not-retained /nix/store/dnysg0116l2y4788i9iaas3c7bgd7pnj-omp-18.13.1.drv\nnot-retained /nix/store/fdj6mjjxl3si96wl07n0ibs5bw8j7ysn-hermes-agent-0.22.5.drv\n",
+          "stderr": ""
+        }
+      }
+    }
+  ],
+  "receipts": {
+    "baseline": {
+      "command": "hostname; date -u +%FT%TZ; readlink -f /run/current-system; readlink -f /nix/var/nix/profiles/system; ps -p 205765,206029,207455,207494,207511,207519,207563,207583,214659,218978,221021,221732,228214,230384,313707,370612 -o pid,lstart,comm; stat -c '%U %G %a %i %n' /home/brittonr/.config/herdr/herdr.sock; systemctl --failed --no-legend; nft --stateless list ruleset | sha256sum; if test -e /var/lib/herdr-iroh; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh; else echo relay-state-absent; fi; if test -e /var/lib/herdr-iroh/secret_key; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh/secret_key; else echo relay-key-absent; fi",
+      "rc": 0,
+      "stdout": "aspen3\n2026-11-05T05:12:02Z\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n    PID                  STARTED COMMAND\n 205765 Wed Nov  4 16:58:18 2026 .herdr-gpui-wra\n 206029 Wed Nov  4 16:58:19 2026 herdr\n 207455 Wed Nov  4 16:58:21 2026 omp\n 207494 Wed Nov  4 16:58:21 2026 omp\n 207511 Wed Nov  4 16:58:21 2026 omp\n 207519 Wed Nov  4 16:58:21 2026 omp\n 207563 Wed Nov  4 16:58:21 2026 omp\n 207583 Wed Nov  4 16:58:21 2026 omp\n 214659 Wed Nov  4 16:59:05 2026 omp daemon brok\n 218978 Wed Nov  4 16:59:28 2026 omp daemon brok\n 221021 Wed Nov  4 16:59:39 2026 omp daemon brok\n 221732 Wed Nov  4 16:59:42 2026 omp daemon brok\n 228214 Wed Nov  4 17:00:18 2026 omp daemon brok\n 230384 Wed Nov  4 17:00:30 2026 omp\n 313707 Wed Nov  4 17:05:17 2026 omp\n 370612 Wed Nov  4 17:07:08 2026 omp daemon brok\nbrittonr brittonr 600 200491 /home/brittonr/.config/herdr/herdr.sock\n\u25cf audio-off.service                    loaded failed failed Mute audio before suspend\n\u25cf borgbackup-job-aspen1.service        loaded failed failed BorgBackup job aspen1\n\u25cf celld-site-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for celld-site\n751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e  -\nrelay-state-absent\nrelay-key-absent\n",
+      "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+    },
+    "protectedConfigurationBaseline": {
+      "command": "for p in kernel kernel-modules initrd; do printf '%s ' \"$p\"; readlink -f \"/run/current-system/$p\"; done; systemctl show nix-daemon.service --property=MainPID,ExecMainStartTimestamp,FragmentPath; systemctl show user@1555.service --property=MainPID,ExecMainStartTimestamp; systemctl show display-manager.service --property=MainPID,ExecMainStartTimestamp; readlink -f /run/current-system/sw/bin/herdr; readlink -f /etc/systemd/system/firewall.service; readlink -f /etc/systemd/user/herdr.service; readlink -f /etc/systemd/system/home-manager-brittonr.service",
+      "rc": 0,
+      "stdout": "kernel /nix/store/y01zxghc3c4cfbm1vmzhm84a4xbq8z8a-linux-6.18.59/bzImage\nkernel-modules /nix/store/sfaizqp2hl0nx40j9pa1zlzgj2r9a8wq-linux-6.18.59-modules\ninitrd /nix/store/4xbqcxx6gns2zrpm860idp20bc52qz7l-initrd-linux-6.18.59/initrd\nFragmentPath=/etc/systemd/system/nix-daemon.service\nMainPID=2652\nExecMainStartTimestamp=Wed 2026-11-04 09:47:56 EST\nMainPID=2270\nExecMainStartTimestamp=Wed 2026-11-04 09:47:51 EST\nMainPID=7253\nExecMainStartTimestamp=Wed 2026-11-04 09:49:30 EST\n/nix/store/nwk5kfxgmzssqgz51qkm5ilnm38651n4-herdr/bin/herdr\n/nix/store/r03p4k6wzpb331lmn93i754rdrcfq5g9-system-units/firewall.service\n/nix/store/4586iyva95vyrmfjrd1q0q7arfkv8115-user-units/herdr.service\n/nix/store/0zgqdw1nn83pg781ds6hwb0srfd04iy4-unit-home-manager-brittonr.service/home-manager-brittonr.service\n",
+      "stderr": ""
+    },
+    "wrapperMetadata": {
+      "command": "stat -c \"%U %G %a %n\" /root/onix-herdr-iroh-nix-daemon; cat /root/onix-herdr-iroh-nix-daemon",
+      "rc": 0,
+      "stdout": "root root 700 /root/onix-herdr-iroh-nix-daemon\n#!/bin/sh\nexport NIX_CONFIG='min-free = 0\nmax-free = 0'\nexec /run/current-system/sw/bin/nix-daemon \"$@\"\n",
+      "stderr": ""
+    },
+    "localBackendPongBefore": {
+      "command": "runuser -u brittonr -- /nix/store/lj44r55dqqphv74c9qfdjxfn7f45vpsz-python3-3.14.8-env/bin/python3 -c 'import socket,json\ns=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)\ns.settimeout(5)\ns.connect('\"'\"'/home/brittonr/.config/herdr/herdr.sock'\"'\"')\ns.sendall((json.dumps({'\"'\"'id'\"'\"':'\"'\"'onix-herdr-iroh-deploy-preservation'\"'\"','\"'\"'method'\"'\"':'\"'\"'ping'\"'\"','\"'\"'params'\"'\"':{}})+'\"'\"'\\n'\"'\"').encode())\ndata=b'\"'\"''\"'\"'\nwhile b'\"'\"'\\n'\"'\"' not in data and len(data)<65536:\n chunk=s.recv(4096)\n if not chunk:break\n data+=chunk\ns.close()\nprint(data.decode())\n'",
+      "rc": 0,
+      "stdout": "{\"id\":\"onix-herdr-iroh-deploy-preservation\",\"result\":{\"type\":\"pong\",\"version\":\"0.9.3\",\"protocol\":22,\"capabilities\":{\"live_handoff\":true,\"detached_server_daemon\":false,\"endpoint_protocol_generation\":1,\"surface_interest\":true,\"health_check\":true,\"ssh_agent_registration\":true}}}\n\n",
+      "stderr": ""
+    },
+    "gcRoot": {
+      "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; nix-store --realise /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6 --add-root /nix/var/nix/gcroots/onix-herdr-iroh-aspen3; readlink -f /nix/var/nix/gcroots/onix-herdr-iroh-aspen3",
+      "rc": 0,
+      "stdout": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen3\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n",
+      "stderr": ""
+    },
+    "closureComparison": {
+      "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; nix store diff-closures /run/current-system /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6",
+      "rc": 0,
+      "stdout": "grok-bot: \u2205 \u2192 0.77.0, \u001b[31;1m368.7 MiB\u001b[0m\nherdr-iroh: \u2205 \u2192 0.1.0, \u001b[31;1m27.1 MiB\u001b[0m\nherdr-iroh-server.toml: \u2205 \u2192 \u03b5\nunit-herdr-iroh.service: \u2205 \u2192 \u03b5\n",
+      "stderr": ""
+    },
+    "dryActivate": {
+      "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/bin/switch-to-configuration dry-activate",
+      "rc": 0,
+      "stdout": "",
+      "stderr": "Not checking switch inhibitors (action = dry-activate)\n--- diff to current-system\n<<< /nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n>>> /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n\nADDED (4)\n[A+] grok-bot                0.77.0, +369 MiB\n[A+] herdr-iroh              0.1.0, +27.1 MiB\n[A.] herdr-iroh-server.toml  <none>\n[A.] unit-herdr-iroh.service <none>\n\nPATHS: 4820 -> 4824 (+21, -17)\nSIZE: 55.6 GiB -> 56.0 GiB (+396 MiB)\n---\nwould stop the following units: polkit.service\nwould activate the configuration...\nwould reload the following units: dbus-broker.service\nwould start the following units: polkit.service\n"
+    },
+    "protectedUnitComparison": {
+      "command": "diff -u /run/current-system/etc/systemd/system/home-manager-brittonr.service /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/home-manager-brittonr.service; diff -r --brief /run/current-system/etc/systemd/user /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/user; for u in nix-daemon.service display-manager.service user@.service; do cmp /run/current-system/etc/systemd/system/$u /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/$u || exit; done",
+      "rc": 0,
+      "stdout": "Files /run/current-system/etc/systemd/user/dbus-broker.service.d/overrides.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/user/dbus-broker.service.d/overrides.conf differ\n",
+      "stderr": ""
+    },
+    "systemUnitScope": {
+      "command": "diff -r --brief /run/current-system/etc/systemd/system /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system; readlink -f /run/current-system/sw/bin/grok-bot; readlink -f /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/sw/bin/grok-bot; systemctl show grok-bot.service --property=LoadState,ActiveState,MainPID,ExecStart",
+      "rc": 0,
+      "stdout": "Files /run/current-system/etc/systemd/system/dbus-broker.service.d/overrides.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/dbus-broker.service.d/overrides.conf differ\nOnly in /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system: herdr-iroh.service\nFiles /run/current-system/etc/systemd/system/mandb.service and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/mandb.service differ\nOnly in /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/multi-user.target.wants: herdr-iroh.service\nFiles /run/current-system/etc/systemd/system/multi-user.target.wants/mandb.service and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/multi-user.target.wants/mandb.service differ\nFiles /run/current-system/etc/systemd/system/polkit.service.d/overrides.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/polkit.service.d/overrides.conf differ\n/nix/store/xswr8h7w9lnk906wlp2v3gm4vihci28q-system-path/bin/grok-bot\n/nix/store/41ddzczd65087s6i40kbamg3pr03affx-grok-bot-0.77.0/bin/grok-bot\nLoadState=not-found\nActiveState=inactive\nMainPID=0\n",
+      "stderr": ""
+    },
+    "sopsManifestReferences": {
+      "command": "diff -u /run/current-system/activate /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/activate; sha256sum /nix/store/sa9a95v4plvnhspjzl7b186gcwjpd20f-manifest.json /nix/store/v2d4mw427nhlisn7pcvihqic6d4jhk3b-manifest-for-users.json; for p in /nix/store/sa9a95v4plvnhspjzl7b186gcwjpd20f-manifest.json /nix/store/v2d4mw427nhlisn7pcvihqic6d4jhk3b-manifest-for-users.json; do printf '%s\\n' \"$p\"; jq '{count:(.secrets|length),secrets:[.secrets[]|{name,sopsFile,path,uid,gid,owner,group,mode}]}' \"$p\"; done",
+      "rc": 0,
+      "stdout": "--- /run/current-system/activate\t1969-12-31 19:00:01.000000000 -0500\n+++ /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/activate\t1969-12-31 19:00:01.000000000 -0500\n@@ -5,7 +5,7 @@\n \n source /nix/store/mhxn5kwnri3z9hdzi3x0980id65p0icn-lib.sh\n \n-systemConfig='/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6'\n+systemConfig='/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6'\n \n export PATH=/empty\n for i in /nix/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12 /nix/store/c3f45pxlb81gzz4w1nym7lpznfypva7s-gnugrep-3.12 /nix/store/99v13ig4382mngi6ggf0csqi7rfa04j5-findutils-4.11.0 /nix/store/0vr3l0sxz3arj2jlk44wsp0f0m4b4yli-getent-glibc-2.44-57 /nix/store/j64r0mf0yy7pvcbavlqidfnpsdnrldj2-glibc-2.44-57-bin /nix/store/82qxn7mh0g7wdfg7a82ndpnsai03bk5y-shadow-4.20.3 /nix/store/2lgg8jqyzjp60svh7kmp39kqwnig31p2-util-linux-2.42.4-bin; do\n@@ -70,7 +70,7 @@\n _localstatus=0\n # Set up the statically computed bits of /etc.\n echo \"setting up /etc...\"\n-/nix/store/b0qf6msa8nzshx1bhlkyd9zjcq9v7n16-perl-5.42.3-env/bin/perl /nix/store/rg5rf512szdxmnj9qal3wfdnpfsx38qi-setup-etc.pl /nix/store/4npn8blsky4karwnc3lfrrc62wxfnqwb-etc/etc\n+/nix/store/b0qf6msa8nzshx1bhlkyd9zjcq9v7n16-perl-5.42.3-env/bin/perl /nix/store/rg5rf512szdxmnj9qal3wfdnpfsx38qi-setup-etc.pl /nix/store/kxkkj5v8pzfa8w2nbgcip7yyzjb32q90-etc/etc\n \n if (( _localstatus > 0 )); then\n   printf \"Activation script snippet '%s' failed (%s)\\n\" \"etc\" \"$_localstatus\"\n3da9f1f2505702dac4a50fae44aad9dacd50242c58d491ac1287542b90a695df  /nix/store/sa9a95v4plvnhspjzl7b186gcwjpd20f-manifest.json\nf6f4a8241dacb444a222db7c746bc2be56ab035a731f708c8367300efc4f3356  /nix/store/v2d4mw427nhlisn7pcvihqic6d4jhk3b-manifest-for-users.json\n/nix/store/sa9a95v4plvnhspjzl7b186gcwjpd20f-manifest.json\n{\n  \"count\": 24,\n  \"secrets\": [\n    {\n      \"name\": \"vars/per-machine/aspen3/borgbackup/borgbackup.repokey\",\n      \"sopsFile\": \"/nix/store/h2v79zsda7iba0dylxs513gv18fplcns-per-machine-aspen3-borgbackup_borgbackup.repokey\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/borgbackup/borgbackup.repokey\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/borgbackup/borgbackup.ssh\",\n      \"sopsFile\": \"/nix/store/vbd5h53i4p58g4sddmx217cq5b5rns2v-per-machine-aspen3-borgbackup_borgbackup.ssh\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/borgbackup/borgbackup.ssh\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/grafana/admin_password\",\n      \"sopsFile\": \"/nix/store/g4zdn60hg8v700iiwm0niz18hfphksas-per-machine-aspen3-grafana_admin_password\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/grafana/admin_password\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"grafana\",\n      \"group\": \"grafana\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/grafana/secret_key\",\n      \"sopsFile\": \"/nix/store/2yvz7zg4hglfg1mmrm150fgh3ds68458-per-machine-aspen3-grafana_secret_key\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/grafana/secret_key\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"grafana\",\n      \"group\": \"grafana\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/iroh-ssh-aspen3/irohssh_ed25519\",\n      \"sopsFile\": \"/nix/store/bq4gwjzp4vnizjw9jahxlmnwrzb2jqga-per-machine-aspen3-iroh-ssh-aspen3_irohssh_ed25519\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/iroh-ssh-aspen3/irohssh_ed25519\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/nix-build-farm-client/ca-cert\",\n      \"sopsFile\": \"/nix/store/4wcgpzy4xkccyk1k125zgbr7i1kaz14r-per-machine-aspen3-nix-build-farm-client_ca-cert\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/ca-cert\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/nix-build-farm-client/cert\",\n      \"sopsFile\": \"/nix/store/6qhhgsaknxb3bxq3bkn1b5kk66vd9rb0-per-machine-aspen3-nix-build-farm-client_cert\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/cert\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/nix-build-farm-client/key\",\n      \"sopsFile\": \"/nix/store/b6x9n99hqb3p82rjsqp9q2z4wn92wgw8-per-machine-aspen3-nix-build-farm-client_key\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/key\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/nix-builder-ssh/id_ed25519\",\n      \"sopsFile\": \"/nix/store/fv1nwrbml78kscrzmzipkvq3ll8qlrsi-per-machine-aspen3-nix-builder-ssh_id_ed25519\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/nix-builder-ssh/id_ed25519\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/nix-signing-key/key\",\n      \"sopsFile\": \"/nix/store/fphv4ybksqk2xghxc9sx1h563hqa74a0-per-machine-aspen3-nix-signing-key_key\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/nix-signing-key/key\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/openssh/ssh.id_ed25519\",\n      \"sopsFile\": \"/nix/store/cdrvsg18awxv67gzb932r6r2wgsrsvwc-per-machine-aspen3-openssh_ssh.id_ed25519\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/openssh/ssh.id_ed25519\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/per-machine/aspen3/radicle-seed-replica-radicle-forge-aspen3-seed/node-private-key\",\n      \"sopsFile\": \"/nix/store/z29y74kgmv55vyrh6ii0wvh5zjx9ginc-per-machine-aspen3-radicle-seed-replica-radicle-forge-aspen3-seed_node-private-key\",\n      \"path\": \"/run/secrets/vars/per-machine/aspen3/radicle-seed-replica-radicle-forge-aspen3-seed/node-private-key\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/berkeley-mono-font/font_data\",\n      \"sopsFile\": \"/nix/store/4rrpzv09hfg6wyh8wfnzlahf7i1lf608-shared-berkeley-mono-font_font_data\",\n      \"path\": \"/run/secrets/vars/shared/berkeley-mono-font/font_data\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0444\"\n    },\n    {\n      \"name\": \"vars/shared/celld-celld-lab/aws-env\",\n      \"sopsFile\": \"/nix/store/qgrw81lzqa932c31rc1ax7097c32r55d-shared-celld-celld-lab_aws-env\",\n      \"path\": \"/run/secrets/vars/shared/celld-celld-lab/aws-env\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"celld\",\n      \"group\": \"celld\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/celld-site-celld/aws-env\",\n      \"sopsFile\": \"/nix/store/kip9g5vqwk0viy3jcybmgcyhhnk1ipm5-shared-celld-site-celld_aws-env\",\n      \"path\": \"/run/secrets/vars/shared/celld-site-celld/aws-env\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"celld-site\",\n      \"group\": \"celld-site\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/celld-site-celld/publisher-aws-env\",\n      \"sopsFile\": \"/nix/store/mls45p2crny1fjfckd4c87zg2rkf1ww1-shared-celld-site-celld_publisher-aws-env\",\n      \"path\": \"/run/secrets/vars/shared/celld-site-celld/publisher-aws-env\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"brittonr\",\n      \"group\": \"celld-site\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/kache-rustfs-kache-remote/aws-env\",\n      \"sopsFile\": \"/nix/store/i7m48vm8isp90ika74m9210l9n92wh08-shared-kache-rustfs-kache-remote_aws-env\",\n      \"path\": \"/run/secrets/vars/shared/kache-rustfs-kache-remote/aws-env\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"brittonr\",\n      \"group\": \"users\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen1\",\n      \"sopsFile\": \"/nix/store/glrihk8ylh1mdbdmqi24ykycgqap0lmb-shared-mesh-llm-mesh-llm-private-inference-invites_aspen1\",\n      \"path\": \"/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen1\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen2\",\n      \"sopsFile\": \"/nix/store/cfynzg5cm3zfrgqy8d0x8k9jg01cii7j-shared-mesh-llm-mesh-llm-private-inference-invites_aspen2\",\n      \"path\": \"/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen2\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen3\",\n      \"sopsFile\": \"/nix/store/913pf1v14mjq55wq2x6yzlsil8kdndia-shared-mesh-llm-mesh-llm-private-inference-invites_aspen3\",\n      \"path\": \"/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen3\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/mesh-llm-mesh-llm-private-inference-invites/britton-desktop\",\n      \"sopsFile\": \"/nix/store/swzvhgcl3rvw9v7272lfvklyyfqjnc85-shared-mesh-llm-mesh-llm-private-inference-invites_britton-desktop\",\n      \"path\": \"/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/britton-desktop\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/niks3-nix-cache-api/api-token\",\n      \"sopsFile\": \"/nix/store/zl128ky8p2whwriqx1xxzyyypsx5fcz3-shared-niks3-nix-cache-api_api-token\",\n      \"path\": \"/run/secrets/vars/shared/niks3-nix-cache-api/api-token\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"niks3-uploaders\",\n      \"mode\": \"0440\"\n    },\n    {\n      \"name\": \"vars/shared/rustfs-rustfs-cluster/env-file\",\n      \"sopsFile\": \"/nix/store/ch1b31h1gfrdfl7dhzypz76ysq88jidw-shared-rustfs-rustfs-cluster_env-file\",\n      \"path\": \"/run/secrets/vars/shared/rustfs-rustfs-cluster/env-file\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    },\n    {\n      \"name\": \"vars/shared/tailscale-br-tailnet/auth_key\",\n      \"sopsFile\": \"/nix/store/n201cry338k6js7c9dl68q2anmk4qq55-shared-tailscale-br-tailnet_auth_key\",\n      \"path\": \"/run/secrets/vars/shared/tailscale-br-tailnet/auth_key\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    }\n  ]\n}\n/nix/store/v2d4mw427nhlisn7pcvihqic6d4jhk3b-manifest-for-users.json\n{\n  \"count\": 1,\n  \"secrets\": [\n    {\n      \"name\": \"vars/per-machine/aspen3/user-password-brittonr/user-password-hash\",\n      \"sopsFile\": \"/nix/store/0zcxxf6r0n6b5nmrf40pzxn519br9wqi-per-machine-aspen3-user-password-brittonr_user-password-hash\",\n      \"path\": \"/run/secrets-for-users/vars/per-machine/aspen3/user-password-brittonr/user-password-hash\",\n      \"uid\": 0,\n      \"gid\": 0,\n      \"owner\": \"root\",\n      \"group\": \"root\",\n      \"mode\": \"0400\"\n    }\n  ]\n}\n",
+      "stderr": ""
+    },
+    "homeCompositorScope": {
+      "command": "runuser -u brittonr -- env XDG_RUNTIME_DIR=/run/user/1555 systemctl --user show niri.service --property=ActiveState,MainPID,ExecMainStartTimestamp; cmp /run/current-system/etc/systemd/system/home-manager-brittonr.service /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/home-manager-brittonr.service && echo identical-home-manager-unit; cmp /run/current-system/sw/bin/herdr /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/sw/bin/herdr && echo identical-herdr-cli; diff -u /run/current-system/etc/systemd/system/dbus-broker.service.d/overrides.conf /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/dbus-broker.service.d/overrides.conf; diff -u /run/current-system/etc/systemd/system/polkit.service.d/overrides.conf /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/polkit.service.d/overrides.conf",
+      "rc": 1,
+      "stdout": "ActiveState=active\nMainPID=170295\nExecMainStartTimestamp=Wed 2026-11-04 10:33:56 EST\nidentical-home-manager-unit\nidentical-herdr-cli\n--- /run/current-system/etc/systemd/system/dbus-broker.service.d/overrides.conf\t1969-12-31 19:00:01.000000000 -0500\n+++ /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/dbus-broker.service.d/overrides.conf\t1969-12-31 19:00:01.000000000 -0500\n@@ -1,6 +1,6 @@\n [Unit]\n RequiresMountsFor=/tmp\n-X-Restart-Triggers=/nix/store/46fqd5f19cv1a95pq1n8daiq1cvggf8l-X-Restart-Triggers-dbus-broker\n+X-Restart-Triggers=/nix/store/8h73h04h529mxbiskcadiv0vm722rpy5-X-Restart-Triggers-dbus-broker\n \n [Service]\n Environment=\"LD_LIBRARY_PATH=/nix/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262/lib:/nix/store/v7bmkdih6dp2v092s1is66v88c7xqp78-nss-mdns-0.15.1/lib\"\n--- /run/current-system/etc/systemd/system/polkit.service.d/overrides.conf\t1969-12-31 19:00:01.000000000 -0500\n+++ /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/polkit.service.d/overrides.conf\t1969-12-31 19:00:01.000000000 -0500\n@@ -1,6 +1,6 @@\n [Unit]\n X-Reload-Triggers=/nix/store/c7hcw4a5fqq60j3m8k46wyjqi8qn9w6r-X-Reload-Triggers-polkit\n-X-Restart-Triggers=/nix/store/ly3a228d1qngm42g3fkpycxf4p23r7ql-X-Restart-Triggers-polkit\n+X-Restart-Triggers=/nix/store/673niss251pfrxhc7m5pz5jnmbk3dds9-X-Restart-Triggers-polkit\n \n [Service]\n Environment=\"LOCALE_ARCHIVE=/nix/store/6awpfcv4lkmk67qf6ca73m076zcfbczp-glibc-locales-2.44-57/lib/locale/locale-archive\"\n",
+      "stderr": ""
+    },
+    "newOldEtcScope": {
+      "command": "diff -r --brief /run/current-system/etc /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc",
+      "rc": 1,
+      "stdout": "Files /run/current-system/etc/dbus-1/session.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/dbus-1/session.conf differ\nFiles /run/current-system/etc/dbus-1/system.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/dbus-1/system.conf differ\nFiles /run/current-system/etc/systemd/system/dbus-broker.service.d/overrides.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/dbus-broker.service.d/overrides.conf differ\nOnly in /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system: herdr-iroh.service\nFiles /run/current-system/etc/systemd/system/mandb.service and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/mandb.service differ\nOnly in /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/multi-user.target.wants: herdr-iroh.service\nFiles /run/current-system/etc/systemd/system/multi-user.target.wants/mandb.service and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/multi-user.target.wants/mandb.service differ\nFiles /run/current-system/etc/systemd/system/polkit.service.d/overrides.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/polkit.service.d/overrides.conf differ\nFiles /run/current-system/etc/systemd/user/dbus-broker.service.d/overrides.conf and /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/user/dbus-broker.service.d/overrides.conf differ\n",
+      "stderr": ""
+    },
+    "homeManagerGenerationSame": {
+      "command": "cmp /run/current-system/etc/systemd/system/home-manager-brittonr.service /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/etc/systemd/system/home-manager-brittonr.service && echo exact-home-manager-generation-service-identical; readlink /run/current-system/bin/switch-to-configuration; readlink /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/bin/switch-to-configuration; sha256sum /run/current-system/bin/switch-to-configuration /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/bin/switch-to-configuration",
+      "rc": 0,
+      "stdout": "exact-home-manager-generation-service-identical\nc7e300f06907cf0a8cac6a61c95129b856fc0847f84c740a52c9dbbf52495f06  /run/current-system/bin/switch-to-configuration\ncfe36aafbeeb162631437c5c83ed5f200c82a5e362026f27ba783499a5bed258  /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/bin/switch-to-configuration\n",
+      "stderr": ""
+    },
+    "immediateBaseline": {
+      "command": "hostname; date -u +%FT%TZ; readlink -f /run/current-system; readlink -f /nix/var/nix/profiles/system; ps -p 205765,206029,207455,207494,207511,207519,207563,207583,214659,218978,221021,221732,228214,230384,313707,370612 -o pid,lstart,comm; stat -c '%U %G %a %i %n' /home/brittonr/.config/herdr/herdr.sock; systemctl --failed --no-legend; nft --stateless list ruleset | sha256sum; if test -e /var/lib/herdr-iroh; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh; else echo relay-state-absent; fi; if test -e /var/lib/herdr-iroh/secret_key; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh/secret_key; else echo relay-key-absent; fi",
+      "rc": 0,
+      "stdout": "aspen3\n2026-11-05T05:19:25Z\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n    PID                  STARTED COMMAND\n 205765 Wed Nov  4 16:58:18 2026 .herdr-gpui-wra\n 206029 Wed Nov  4 16:58:19 2026 herdr\n 207455 Wed Nov  4 16:58:21 2026 omp\n 207494 Wed Nov  4 16:58:21 2026 omp\n 207511 Wed Nov  4 16:58:21 2026 omp\n 207519 Wed Nov  4 16:58:21 2026 omp\n 207563 Wed Nov  4 16:58:21 2026 omp\n 207583 Wed Nov  4 16:58:21 2026 omp\n 214659 Wed Nov  4 16:59:05 2026 omp daemon brok\n 218978 Wed Nov  4 16:59:28 2026 omp daemon brok\n 221021 Wed Nov  4 16:59:39 2026 omp daemon brok\n 221732 Wed Nov  4 16:59:42 2026 omp daemon brok\n 228214 Wed Nov  4 17:00:18 2026 omp daemon brok\n 230384 Wed Nov  4 17:00:30 2026 omp\n 313707 Wed Nov  4 17:05:17 2026 omp\n 370612 Wed Nov  4 17:07:08 2026 omp daemon brok\nbrittonr brittonr 600 200491 /home/brittonr/.config/herdr/herdr.sock\n\u25cf audio-off.service                    loaded failed failed Mute audio before suspend\n\u25cf borgbackup-job-aspen1.service        loaded failed failed BorgBackup job aspen1\n\u25cf celld-site-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for celld-site\n751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e  -\nrelay-state-absent\nrelay-key-absent\n",
+      "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+    },
+    "grokUserProfileBefore": {
+      "command": "readlink -f /home/brittonr/.nix-profile; readlink -f /home/brittonr/.nix-profile/bin/grok-bot; sha256sum /home/brittonr/.nix-profile/manifest.json; test -x /home/brittonr/.nix-profile/bin/grok-bot",
+      "rc": 0,
+      "stdout": "/nix/store/jv911qc88wg8b7gjgg9v05lgxk0n0y4m-profile\n/nix/store/41ddzczd65087s6i40kbamg3pr03affx-grok-bot-0.77.0/bin/grok-bot\n0405b5ce9dd5289ea9af7887ec2b8e1bc457cbe5b924465ea37aea94006d106d  /home/brittonr/.nix-profile/manifest.json\n",
+      "stderr": ""
+    },
+    "niriImmediateBaseline": {
+      "command": "runuser -u brittonr -- env XDG_RUNTIME_DIR=/run/user/1555 systemctl --user show niri.service --property=ActiveState,MainPID,ExecMainStartTimestamp",
+      "rc": 0,
+      "stdout": "ActiveState=active\nMainPID=170295\nExecMainStartTimestamp=Wed 2026-11-04 10:33:56 EST\n",
+      "stderr": ""
+    },
+    "fullSystemSwitch": {
+      "command": "export NIX_CONFIG='min-free = 0\nmax-free = 0'; nix-env --profile /nix/var/nix/profiles/system --set /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6 && /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6/bin/switch-to-configuration switch",
+      "rc": 4,
+      "stdout": "setting up /etc...\n\u25cf celld.service - Self-hosted Durable Objects node celld\n     Loaded: loaded (/etc/systemd/system/celld.service; enabled; preset: ignored)\n     Active: activating (auto-restart) (Result: exit-code) since Thu 2026-11-05 00:19:44 EST; 3s ago\n Invocation: 62f86f4c13eb42f8bfba31bcef312427\n    Process: 321022 ExecStart=/nix/store/z2fwvhkzm8jyylr2kk306qn8c9l0ap8a-celld-0.3.0/bin/celld (code=exited, status=1/FAILURE)\n   Main PID: 321022 (code=exited, status=1/FAILURE)\n         IP: 120B in, 180B out\n         IO: 0B read, 0B written\n   Mem peak: 16.8M\n        CPU: 255ms\n",
+      "stderr": "Checking switch inhibitors... done\n--- diff to current-system\n<<< /nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n>>> /nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n\nADDED (4)\n[A+] grok-bot                0.77.0, +369 MiB\n[A+] herdr-iroh              0.1.0, +27.1 MiB\n[A.] herdr-iroh-server.toml  <none>\n[A.] unit-herdr-iroh.service <none>\n\nPATHS: 4820 -> 4824 (+21, -17)\nSIZE: 55.6 GiB -> 56.0 GiB (+396 MiB)\n---\nupdating GRUB 2 menu...\nstopping the following units: polkit.service\nactivating the configuration...\nreloading user units for root...\nreloading the following user units: dbus-broker.service\nrestarting the following user units: nixos-activation.service\nreloading user units for brittonr...\nreloading the following user units: dbus-broker.service\nrestarting the following user units: nixos-activation.service\nrestarting sysinit-reactivation.target\nreloading the following units: dbus-broker.service\nstarting the following units: polkit.service\nthe following new units were started: celld-site-ingress.service, celld-site.service, herdr-iroh.service, kache-rustfs.service, mandb.service, NetworkManager-dispatcher.service, rustfs.service, sysinit-reactivation.target, systemd-ask-password-console.path, systemd-tmpfiles-resetup.service\nwarning: the following units failed: celld.service\n"
+    },
+    "after": {
+      "command": "hostname; date -u +%FT%TZ; readlink -f /run/current-system; readlink -f /nix/var/nix/profiles/system; ps -p 205765,206029,207455,207494,207511,207519,207563,207583,214659,218978,221021,221732,228214,230384,313707,370612 -o pid,lstart,comm; stat -c '%U %G %a %i %n' /home/brittonr/.config/herdr/herdr.sock; systemctl --failed --no-legend; nft --stateless list ruleset | sha256sum; if test -e /var/lib/herdr-iroh; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh; else echo relay-state-absent; fi; if test -e /var/lib/herdr-iroh/secret_key; then stat -c '%U %G %a %i %n' /var/lib/herdr-iroh/secret_key; else echo relay-key-absent; fi",
+      "rc": 0,
+      "stdout": "aspen3\n2026-11-05T05:19:57Z\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n    PID                  STARTED COMMAND\n 205765 Wed Nov  4 16:58:18 2026 .herdr-gpui-wra\n 206029 Wed Nov  4 16:58:19 2026 herdr\n 207455 Wed Nov  4 16:58:21 2026 omp\n 207494 Wed Nov  4 16:58:21 2026 omp\n 207511 Wed Nov  4 16:58:21 2026 omp\n 207519 Wed Nov  4 16:58:21 2026 omp\n 207563 Wed Nov  4 16:58:21 2026 omp\n 207583 Wed Nov  4 16:58:21 2026 omp\n 214659 Wed Nov  4 16:59:05 2026 omp daemon brok\n 218978 Wed Nov  4 16:59:28 2026 omp daemon brok\n 221021 Wed Nov  4 16:59:39 2026 omp daemon brok\n 221732 Wed Nov  4 16:59:42 2026 omp daemon brok\n 228214 Wed Nov  4 17:00:18 2026 omp daemon brok\n 230384 Wed Nov  4 17:00:30 2026 omp\n 313707 Wed Nov  4 17:05:17 2026 omp\n 370612 Wed Nov  4 17:07:08 2026 omp daemon brok\nbrittonr brittonr 600 200491 /home/brittonr/.config/herdr/herdr.sock\n751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e  -\nbrittonr brittonr 700 836389 /var/lib/herdr-iroh\nbrittonr brittonr 600 832750 /var/lib/herdr-iroh/secret_key\n",
+      "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+    },
+    "relayRuntime": {
+      "command": "systemctl show herdr-iroh.service --property=LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecMainStartTimestamp,User,ExecStart; systemctl is-enabled herdr-iroh.service; stat -c \"%U %G %a %i %n\" /var/lib/herdr-iroh /var/lib/herdr-iroh/secret_key; journalctl -u herdr-iroh.service --no-pager -n 45",
+      "rc": 0,
+      "stdout": "LoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=321026\nExecMainStartTimestamp=Thu 2026-11-05 00:19:43 EST\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Thu 2026-11-05 00:19:43 EST] ; stop_time=[n/a] ; pid=321026 ; code=(null) ; status=0/0 }\nUser=brittonr\nenabled\nbrittonr brittonr 700 836389 /var/lib/herdr-iroh\nbrittonr brittonr 600 832750 /var/lib/herdr-iroh/secret_key\nNov 05 00:19:43 aspen3 systemd[1]: Started herdr API over iroh.\nNov 05 00:19:44 aspen3 herdr-iroh[321026]: 2026-11-05T05:19:44.255487Z  INFO iroh does not need an open inbound port; peers use relays unless relays are disabled socket=/home/brittonr/.config/herdr/herdr.sock peers=1 relays=true\nNov 05 00:19:46 aspen3 herdr-iroh[321026]: 2026-11-05T05:19:46.334407Z  INFO iroh relay connected\nNov 05 00:19:46 aspen3 herdr-iroh[321026]: 2026-11-05T05:19:46.334628Z  INFO herdr-iroh listener ready endpoint_id=700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc\nNov 05 00:19:46 aspen3 herdr-iroh[321026]: {\"allowed_peers\":1,\"endpoint_id\":\"700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc\",\"socket_path\":\"/home/brittonr/.config/herdr/herdr.sock\",\"ticket\":\"endpointabyayzztnz2i5icieris37kh34qfb6t77cqh7bla2xrdlhq4cuunyaiaenuhi5dqom5c6l3vonstcljrfzzgk3dbpexg4mbonfzg62bonruw42zof4\",\"ticket_path\":\"/var/lib/herdr-iroh/endpoint.ticket\"}\n",
+      "stderr": ""
+    },
+    "localBackendPongAfter": {
+      "command": "runuser -u brittonr -- /nix/store/lj44r55dqqphv74c9qfdjxfn7f45vpsz-python3-3.14.8-env/bin/python3 -c 'import socket,json\ns=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)\ns.settimeout(5)\ns.connect('\"'\"'/home/brittonr/.config/herdr/herdr.sock'\"'\"')\ns.sendall((json.dumps({'\"'\"'id'\"'\"':'\"'\"'onix-herdr-iroh-deploy-preservation'\"'\"','\"'\"'method'\"'\"':'\"'\"'ping'\"'\"','\"'\"'params'\"'\"':{}})+'\"'\"'\\n'\"'\"').encode())\ndata=b'\"'\"''\"'\"'\nwhile b'\"'\"'\\n'\"'\"' not in data and len(data)<65536:\n chunk=s.recv(4096)\n if not chunk:break\n data+=chunk\ns.close()\nprint(data.decode())\n'",
+      "rc": 1,
+      "stdout": "",
+      "stderr": "runuser: failed to execute /nix/store/lj44r55dqqphv74c9qfdjxfn7f45vpsz-python3-3.14.8-env/bin/python3: No such file or directory\n"
+    },
+    "niriAfter": {
+      "command": "runuser -u brittonr -- env XDG_RUNTIME_DIR=/run/user/1555 systemctl --user show niri.service --property=ActiveState,MainPID,ExecMainStartTimestamp",
+      "rc": 0,
+      "stdout": "ActiveState=active\nMainPID=170295\nExecMainStartTimestamp=Wed 2026-11-04 10:33:56 EST\n",
+      "stderr": ""
+    },
+    "protectedConfigurationAfter": {
+      "command": "for p in kernel kernel-modules initrd; do printf '%s ' \"$p\"; readlink -f \"/run/current-system/$p\"; done; systemctl show nix-daemon.service --property=MainPID,ExecMainStartTimestamp,FragmentPath; systemctl show user@1555.service --property=MainPID,ExecMainStartTimestamp; systemctl show display-manager.service --property=MainPID,ExecMainStartTimestamp; readlink -f /run/current-system/sw/bin/herdr; readlink -f /etc/systemd/system/firewall.service; readlink -f /etc/systemd/user/herdr.service; readlink -f /etc/systemd/system/home-manager-brittonr.service",
+      "rc": 0,
+      "stdout": "kernel /nix/store/y01zxghc3c4cfbm1vmzhm84a4xbq8z8a-linux-6.18.59/bzImage\nkernel-modules /nix/store/sfaizqp2hl0nx40j9pa1zlzgj2r9a8wq-linux-6.18.59-modules\ninitrd /nix/store/4xbqcxx6gns2zrpm860idp20bc52qz7l-initrd-linux-6.18.59/initrd\nFragmentPath=/etc/systemd/system/nix-daemon.service\nMainPID=2652\nExecMainStartTimestamp=Wed 2026-11-04 09:47:56 EST\nMainPID=2270\nExecMainStartTimestamp=Wed 2026-11-04 09:47:51 EST\nMainPID=7253\nExecMainStartTimestamp=Wed 2026-11-04 09:49:30 EST\n/nix/store/nwk5kfxgmzssqgz51qkm5ilnm38651n4-herdr/bin/herdr\n/nix/store/j7xplal6m6qwmbw65d38v77196qa3w4m-system-units/firewall.service\n/nix/store/grmhla454iv50968l379ar7g2igib2ab-user-units/herdr.service\n/nix/store/0zgqdw1nn83pg781ds6hwb0srfd04iy4-unit-home-manager-brittonr.service/home-manager-brittonr.service\n",
+      "stderr": ""
+    },
+    "grokUserProfileAfter": {
+      "command": "readlink -f /home/brittonr/.nix-profile; readlink -f /home/brittonr/.nix-profile/bin/grok-bot; sha256sum /home/brittonr/.nix-profile/manifest.json; test -x /home/brittonr/.nix-profile/bin/grok-bot",
+      "rc": 0,
+      "stdout": "/nix/store/jv911qc88wg8b7gjgg9v05lgxk0n0y4m-profile\n/nix/store/41ddzczd65087s6i40kbamg3pr03affx-grok-bot-0.77.0/bin/grok-bot\n0405b5ce9dd5289ea9af7887ec2b8e1bc457cbe5b924465ea37aea94006d106d  /home/brittonr/.nix-profile/manifest.json\n",
+      "stderr": ""
+    },
+    "relayId": {
+      "command": "test -f /var/lib/herdr-iroh/secret_key && runuser -u brittonr -- /nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh id --state-dir /var/lib/herdr-iroh",
+      "rc": 0,
+      "stdout": "{\"endpoint_id\":\"700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+      "stderr": ""
+    },
+    "localBackendPongAfterRetainedInterpreter": {
+      "command": "runuser -u brittonr -- /nix/store/xahxrjs30p3mw0a42bqg9ikgkikskw8m-python3-3.14.8/bin/python3 -c 'import socket,json\ns=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)\ns.settimeout(5)\ns.connect('\"'\"'/home/brittonr/.config/herdr/herdr.sock'\"'\"')\ns.sendall((json.dumps({'\"'\"'id'\"'\"':'\"'\"'onix-herdr-iroh-deploy-preservation'\"'\"','\"'\"'method'\"'\"':'\"'\"'ping'\"'\"','\"'\"'params'\"'\"':{}})+'\"'\"'\\n'\"'\"').encode())\ndata=b'\"'\"''\"'\"'\nwhile b'\"'\"'\\n'\"'\"' not in data and len(data)<65536:\n chunk=s.recv(4096)\n if not chunk:break\n data+=chunk\ns.close()\nprint(data.decode())\n'",
+      "rc": 0,
+      "stdout": "{\"id\":\"onix-herdr-iroh-deploy-preservation\",\"result\":{\"type\":\"pong\",\"version\":\"0.9.3\",\"protocol\":22,\"capabilities\":{\"live_handoff\":true,\"detached_server_daemon\":false,\"endpoint_protocol_generation\":1,\"surface_interest\":true,\"health_check\":true,\"ssh_agent_registration\":true}}}\n\n",
+      "stderr": ""
+    },
+    "preexistingCelldFailure": {
+      "command": "journalctl -u celld.service --since \"2026-11-04 23:50:00\" --until \"2026-11-05 00:19:24\" --no-pager -n 35; systemctl show celld.service --property=ActiveState,SubState,Result,NRestarts,ExecStart; systemctl --failed --no-legend; systemctl show audio-off.service borgbackup-job-aspen1.service celld-site-storage-provision.service --property=Id,ActiveState,SubState,Result",
+      "rc": 0,
+      "stdout": "Nov 05 00:19:10 aspen3 celld[315156]: 2026-11-05T05:19:10.996067Z  INFO object_store::aws::builder: Using Static credential provider\nNov 05 00:19:11 aspen3 celld[315156]: 2026-11-05T05:19:11.008562Z  INFO object_store::client::retry: Encountered transport error backing off for 0.1 seconds, retry 1 of 2: error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:11 aspen3 celld[315156]: 2026-11-05T05:19:11.110598Z  INFO object_store::client::retry: Encountered transport error backing off for 0.15379298 seconds, retry 2 of 2: error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:11 aspen3 celld[315156]: Error: bucket unavailable or inaccessible: s3://onix-celld-lab\nNov 05 00:19:11 aspen3 celld[315156]: Caused by:\nNov 05 00:19:11 aspen3 celld[315156]:     0: validate s3://onix-celld-lab\nNov 05 00:19:11 aspen3 celld[315156]:     1: Generic S3 error: Error performing list request: Error after 2 retries in 258.776241ms, max_retries:2, retry_timeout:30s, source:error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:11 aspen3 celld[315156]:     2: Error performing list request: Error after 2 retries in 258.776241ms, max_retries:2, retry_timeout:30s, source:error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:11 aspen3 celld[315156]:     3: Error after 2 retries in 258.776241ms, max_retries:2, retry_timeout:30s, source:error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:11 aspen3 celld[315156]:     4: error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:11 aspen3 celld[315156]:     5: client error (Connect)\nNov 05 00:19:11 aspen3 celld[315156]:     6: tcp connect error\nNov 05 00:19:11 aspen3 celld[315156]:     7: Connection refused (os error 111)\nNov 05 00:19:11 aspen3 systemd[1]: celld.service: Main process exited, code=exited, status=1/FAILURE\nNov 05 00:19:11 aspen3 systemd[1]: celld.service: Failed with result 'exit-code'.\nNov 05 00:19:11 aspen3 systemd[1]: celld.service: Consumed 206ms CPU time over 10.478s wall clock time, 16.1M memory peak, 120B incoming IP traffic, 180B outgoing IP traffic.\nNov 05 00:19:21 aspen3 systemd[1]: celld.service: Scheduled restart job, restart counter is at 2685.\nNov 05 00:19:21 aspen3 systemd[1]: Started Self-hosted Durable Objects node celld.\nNov 05 00:19:21 aspen3 celld[316896]: 2026-11-05T05:19:21.539319Z  INFO object_store::aws::builder: Using Static credential provider\nNov 05 00:19:21 aspen3 celld[316896]: 2026-11-05T05:19:21.552271Z  INFO object_store::aws::builder: Using Static credential provider\nNov 05 00:19:21 aspen3 celld[316896]: 2026-11-05T05:19:21.564604Z  INFO object_store::client::retry: Encountered transport error backing off for 0.1 seconds, retry 1 of 2: error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:21 aspen3 celld[316896]: 2026-11-05T05:19:21.666651Z  INFO object_store::client::retry: Encountered transport error backing off for 0.16356413 seconds, retry 2 of 2: error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:21 aspen3 celld[316896]: Error: bucket unavailable or inaccessible: s3://onix-celld-lab\nNov 05 00:19:21 aspen3 celld[316896]: Caused by:\nNov 05 00:19:21 aspen3 celld[316896]:     0: validate s3://onix-celld-lab\nNov 05 00:19:21 aspen3 celld[316896]:     1: Generic S3 error: Error performing list request: Error after 2 retries in 267.675325ms, max_retries:2, retry_timeout:30s, source:error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:21 aspen3 celld[316896]:     2: Error performing list request: Error after 2 retries in 267.675325ms, max_retries:2, retry_timeout:30s, source:error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:21 aspen3 celld[316896]:     3: Error after 2 retries in 267.675325ms, max_retries:2, retry_timeout:30s, source:error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:21 aspen3 celld[316896]:     4: error sending request for url (http://100.108.13.4:39000/onix-celld-lab?list-type=2)\nNov 05 00:19:21 aspen3 celld[316896]:     5: client error (Connect)\nNov 05 00:19:21 aspen3 celld[316896]:     6: tcp connect error\nNov 05 00:19:21 aspen3 celld[316896]:     7: Connection refused (os error 111)\nNov 05 00:19:21 aspen3 systemd[1]: celld.service: Main process exited, code=exited, status=1/FAILURE\nNov 05 00:19:21 aspen3 systemd[1]: celld.service: Failed with result 'exit-code'.\nNov 05 00:19:21 aspen3 systemd[1]: celld.service: Consumed 205ms CPU time over 10.562s wall clock time, 15.1M memory peak, 120B incoming IP traffic, 180B outgoing IP traffic.\nActiveState=active\nSubState=running\nResult=success\nNRestarts=3\nExecStart={ path=/nix/store/z2fwvhkzm8jyylr2kk306qn8c9l0ap8a-celld-0.3.0/bin/celld ; argv[]=/nix/store/z2fwvhkzm8jyylr2kk306qn8c9l0ap8a-celld-0.3.0/bin/celld ; ignore_errors=no ; start_time=[Thu 2026-11-05 00:19:54 EST] ; stop_time=[n/a] ; pid=322998 ; code=(null) ; status=0/0 }\nId=audio-off.service\nActiveState=inactive\nSubState=dead\nResult=success\n\nId=borgbackup-job-aspen1.service\nActiveState=inactive\nSubState=dead\nResult=success\n\nId=celld-site-storage-provision.service\nActiveState=active\nSubState=exited\nResult=success\n",
+      "stderr": ""
+    },
+    "profileAndPolicyAfter": {
+      "command": "readlink /nix/var/nix/profiles/system; readlink -f /nix/var/nix/profiles/system; readlink -f /run/current-system; cat /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml; systemctl is-active herdr-iroh.service; systemctl is-enabled herdr-iroh.service; stat -c \"%U %G %a %i %n\" /var/lib/herdr-iroh /var/lib/herdr-iroh/secret_key /home/brittonr/.config/herdr/herdr.sock",
+      "rc": 0,
+      "stdout": "system-103-link\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\nrelays = true\nrelay_timeout_ms = 900000\n\n\n[peers.\"britton-grok\"]\nendpoint_id = \"8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311\"\nmethods = \"full\"\n\nactive\nenabled\nbrittonr brittonr 700 836389 /var/lib/herdr-iroh\nbrittonr brittonr 600 832750 /var/lib/herdr-iroh/secret_key\nbrittonr brittonr 600 200491 /home/brittonr/.config/herdr/herdr.sock\n",
+      "stderr": ""
+    },
+    "wrapperCleanup": {
+      "command": "rm -- /root/onix-herdr-iroh-nix-daemon && if test ! -e /root/onix-herdr-iroh-nix-daemon; then echo deployment-wrapper-removed; else exit 1; fi",
+      "rc": 0,
+      "stdout": "deployment-wrapper-removed\n",
+      "stderr": ""
+    }
+  }
+}

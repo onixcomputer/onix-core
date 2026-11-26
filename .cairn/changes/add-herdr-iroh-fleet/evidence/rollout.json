@@ -1,0 +1,525 @@
+{
+  "input": {
+    "url": "github:brittonr/herdr-iroh",
+    "revision": "e7a28690648a48061ad5994b6eca572b3dd0db04",
+    "nixpkgsFollowsRoot": true
+  },
+  "authorizedPeer": {
+    "name": "britton-grok",
+    "endpointId": "8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311",
+    "methods": "full"
+  },
+  "package": {
+    "outPath": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0",
+    "build": "passed",
+    "upstreamTests": {
+      "unitPassed": 14,
+      "integrationPassed": 1
+    },
+    "runtimeSmoke": {
+      "upstreamAddressFamilyRestrictions": "started successfully",
+      "relayConnected": true,
+      "unlistedClient": "rejected: endpoint not allowed (code 1)",
+      "temporaryStateRemoved": true
+    }
+  },
+  "hosts": {
+    "aspen1": {
+      "managementTarget": "root@aspen1.local",
+      "configured": true,
+      "evaluated": true,
+      "serviceUser": "brittonr",
+      "stateDirectory": "/var/lib/herdr-iroh",
+      "deployment": "activated",
+      "endpointId": "301ce04a6d7ebba68b03a438dd8cb986cb7f1475ea26d1234b6d7c4f81853f02",
+      "baseline": {
+        "rc": 1,
+        "stdout": "aspen1\n/nix/store/gcwx4p60iz1ban5xys23brwh0dz7r7p6-nixos-system-aspen1-26.11.20261020.5adc508\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\nstat: cannot statx '/home/brittonr/.config/herdr/herdr.sock': No such file or directory\n"
+      },
+      "firewallBaseline": {
+        "rc": 0,
+        "stdout": "ba7a2235b64daf21089841b38cd5dd410171bd9e7eaae62e3d416bf030f2f80b  -\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\n# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+      },
+      "backend": {
+        "status": "stopped",
+        "socketPath": "/home/brittonr/.config/herdr/herdr.sock"
+      },
+      "authorizedBotPing": "user-owned post-handoff; not performed"
+    },
+    "aspen2": {
+      "managementTarget": "root@100.82.25.30",
+      "configured": true,
+      "evaluated": true,
+      "serviceUser": "brittonr",
+      "stateDirectory": "/var/lib/herdr-iroh",
+      "deployment": "activated",
+      "endpointId": "931d336d54af7b5758ead77a40e340506e709e8c9f41f902cbfe2270e78d4ccb",
+      "baseline": {
+        "rc": 1,
+        "stdout": "aspen2\n/nix/store/ahgh4346bc6rm46j4p0aqryhnqnb450d-nixos-system-aspen2-26.11.20261020.5adc508\n\u25cf borgbackup-job-aspen1.service loaded failed failed BorgBackup job aspen1\n\u25cf docker-prune.service          loaded failed failed Prune docker resources\n",
+        "stderr": "stat: cannot statx '/home/brittonr/.config/herdr/herdr.sock': No such file or directory\n"
+      },
+      "firewallBaseline": {
+        "rc": 0,
+        "stdout": "8bc082aacecebd4ddd1ea77a1abe9a00ea1bc319ab5b22ca209abf183a140e58  -\n",
+        "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+      },
+      "backend": {
+        "status": "stopped",
+        "socketPath": "/home/brittonr/.config/herdr/herdr.sock"
+      },
+      "authorizedBotPing": "user-owned post-handoff; not performed"
+    },
+    "aspen3": {
+      "managementTarget": "root@100.108.13.4",
+      "configured": true,
+      "evaluated": true,
+      "serviceUser": "brittonr",
+      "stateDirectory": "/var/lib/herdr-iroh",
+      "deployment": "activated",
+      "endpointId": "700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc",
+      "baseline": {
+        "rc": 0,
+        "stdout": "aspen3\n/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6\n 206029 Wed Nov  4 16:58:19 2026 herdr\n\u25cf audio-off.service                    loaded failed failed Mute audio before suspend\n\u25cf borgbackup-job-aspen1.service        loaded failed failed BorgBackup job aspen1\n\u25cf celld-site-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for celld-site\nbrittonr 600 /home/brittonr/.config/herdr/herdr.sock\n",
+        "stderr": ""
+      },
+      "firewallBaseline": {
+        "rc": 0,
+        "stdout": "751c33510c12d5cc476226a111fb0144ce9de73df69622dab2ed5753f031072e  -\n",
+        "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+      },
+      "backend": {
+        "status": "local-pong",
+        "socketPath": "/home/brittonr/.config/herdr/herdr.sock"
+      },
+      "authorizedBotPing": "user-owned post-handoff; not performed"
+    },
+    "bonsai": {
+      "managementTarget": "root@100.126.162.16",
+      "configured": true,
+      "evaluated": true,
+      "serviceUser": "brittonr",
+      "stateDirectory": "/var/lib/herdr-iroh",
+      "deployment": "pending",
+      "endpointId": null,
+      "baseline": {},
+      "firewallBaseline": {},
+      "backend": {
+        "status": "unobserved",
+        "socketPath": null
+      },
+      "authorizedBotPing": "user-owned post-handoff; not performed",
+      "blocker": {
+        "tailscaleOnline": false,
+        "lastSeen": "2026-10-25T22:05:45.1Z",
+        "sshIP": "timeout",
+        "sshFQDN": "timeout",
+        "mDNS": "lookup timeout"
+      }
+    },
+    "britton-desktop": {
+      "managementTarget": "root@britton-desktop",
+      "configured": true,
+      "evaluated": true,
+      "serviceUser": "brittonr",
+      "stateDirectory": "/var/lib/herdr-iroh",
+      "deployment": "activated",
+      "endpointId": "fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115",
+      "baseline": {
+        "rc": 0,
+        "stdout": "britton-desktop\n/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6\n   4940 Fri Oct 23 13:27:34 2026 herdr\n 858736 Wed Nov  4 20:26:21 2026 herdr\n\u25cf borgbackup-job-aspen1.service          loaded failed failed BorgBackup job aspen1\n\u25cf collie-serve.service                   loaded failed failed Desktop tailnet proxy and wiki front door\n\u25cf docker-prune.service                   loaded failed failed Prune docker resources\n\u25cf home-manager-brittonr.service          loaded failed failed Home Manager environment for brittonr\n\u25cf kache-rustfs-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for Kache\n\u25cf nix-cleanup-gcroots.service            loaded failed failed nix-cleanup-gcroots.service\nbrittonr 600 /home/brittonr/.config/herdr/herdr.sock\n",
+        "stderr": ""
+      },
+      "firewallBaseline": {
+        "rc": 0,
+        "stdout": "260f3528b1ce9519d2602ee56d554b5ebe456dc5d85c68e9b0b8cc3c72be1e3b  -\n",
+        "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+      },
+      "backend": {
+        "status": "local-pong",
+        "socketPath": "/home/brittonr/.config/herdr/herdr.sock"
+      },
+      "authorizedBotPing": "user-owned post-handoff; not performed"
+    }
+  },
+  "slime": {
+    "groupPrefixes": [
+      ""
+    ],
+    "zeroQuotasPreserved": true,
+    "productionGroupMutations": false,
+    "isolatedSmoke": {
+      "greeting": "201 NNTP Service Ready - no posting allowed",
+      "unauthenticated": "480 authentication required",
+      "outside_bots": "231 alt.namespace-smoke group created",
+      "malformed": "441 group name must match [a-z0-9.-] and be at most 80 characters",
+      "listed_groups": [
+        "alt.namespace-smoke isolated namespace check"
+      ],
+      "quit": "205 closing connection"
+    },
+    "fixtureTransport": "isolated loopback authentication explicitly allowed only in throwaway configuration; production secure-auth policy unchanged",
+    "temporaryStateRemoved": true,
+    "deployment": "pending aspen1 activation",
+    "liveAspen1": {
+      "system": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+      "parentRuntimeReadback": {
+        "rc": 0,
+        "stdout": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508\nActiveState=active\nSubState=running\nMainPID=1037357\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Wed 2026-11-04 22:44:55 EST] ; stop_time=[n/a] ; pid=1037357 ; code=(null) ; status=0/0 }\nUser=brittonr\nActiveState=active\nExecStart={ path=/nix/store/sqm630zwzkf1y2wd344py2w1kshvpkyg-renews-1.0.0/bin/renews ; argv[]=/nix/store/sqm630zwzkf1y2wd344py2w1kshvpkyg-renews-1.0.0/bin/renews --config /nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml ; ignore_errors=no ; start_time=[Wed 2026-11-04 22:44:55 EST] ; stop_time=[n/a] ; pid=1037722 ; code=(null) ; status=0/0 }\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\n"
+      },
+      "renderedConfig": "/nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml",
+      "groupPrefixes": [
+        ""
+      ],
+      "groupCreatesPerDay": 0,
+      "maxGroups": 0,
+      "postRatePerMinute": 0,
+      "serviceActive": true,
+      "productionGroupsCreated": false
+    }
+  },
+  "buildRepair": {
+    "operatorApproval": "Repair full system builds",
+    "cause": "stale tenstorrent-nix source696b37c selects TT-Metal0.77; admitted Qwen uses0.78",
+    "tenstorrentRevision": "5ed5e90cdd265443fa2f9b73e4ce46aeaa71837a",
+    "admittedOutPath": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0",
+    "admittedDrv": "/nix/store/9lypxrbqnjjswl8pzpbbl8gc92sgaw21-qwen38-0.1.0.drv",
+    "assertionUnchanged": true,
+    "reproducedViaPublishedSource": true,
+    "hermesGateway": {
+      "module": "modules/hermes-gateway/default.nix",
+      "change": "Use existing pinned-0.22.2 prompt_toolkit and markdown metadata relaxation for the actual gateway package, including crypto-enabled builds.",
+      "actualConsumer": {
+        "drvContext": {
+          "/nix/store/zhfpp1j937ynzvcdy1i8dwjcbbcrq2aj-hermes-agent-0.22.2.drv": {
+            "outputs": [
+              "out"
+            ]
+          }
+        },
+        "execStart": "/nix/store/lyfpdf3wvbqh1vw34qwwl4ycl111wmxx-hermes-agent-0.22.2/bin/hermes --accept-hooks gateway run"
+      },
+      "packageBuild": {
+        "rc": 0,
+        "output": "/nix/store/lyfpdf3wvbqh1vw34qwwl4ycl111wmxx-hermes-agent-0.22.2"
+      },
+      "runtimeSmoke": {
+        "command": "/nix/store/lyfpdf3wvbqh1vw34qwwl4ycl111wmxx-hermes-agent-0.22.2/bin/hermes --help",
+        "isolatedHome": true,
+        "rc": 0,
+        "usageObserved": true,
+        "temporaryStateRemoved": true
+      }
+    },
+    "activationSecretContracts": {
+      "aspen3": {
+        "liveAndDesiredNamesMatch": true,
+        "liveCount": 25,
+        "desiredCount": 25
+      },
+      "britton-desktop": {
+        "liveAndDesiredNamesMatch": true,
+        "liveCount": 39,
+        "desiredCount": 39
+      }
+    }
+  },
+  "nonNixOSDiscovery": {
+    "declaredHerdrInstallations": [],
+    "brittonAir": {
+      "target": "root@192.168.1.60",
+      "ssh": "No route to host",
+      "tailscalePeer": "not observed",
+      "manualHerdrInstallation": "unknown"
+    }
+  },
+  "buildStall": {
+    "cause": "Clients queued behind unpack-bootstrap-tools.sh store lock held by orphan worker 2789559, itself waiting for the global GC lock held by disconnected collector 1198231.",
+    "clientEvidence": {
+      "aspen1": {
+        "pid": 4158992,
+        "worker": 4159027,
+        "wait": "read on daemon Unix socket; worker flock(17, LOCK_EX)"
+      },
+      "aspen2": {
+        "pid": 4148948,
+        "worker": 4149074,
+        "wait": "same bootstrap store lock"
+      }
+    },
+    "orphanWorker": {
+      "pid": 2789559,
+      "originalClient": 2789162,
+      "clientExists": false,
+      "children": [],
+      "socketPeer": 0,
+      "lock": "/nix/store/0dv57z0lvzh4y0ypz9v3fq3a2h5sci1i-unpack-bootstrap-tools.sh.lock",
+      "gracefulTermination": "SIGTERM ignored; targeted SIGKILL sent",
+      "terminationConfirmed": true
+    },
+    "collector": {
+      "pid": 1198231,
+      "originalClient": 1198195,
+      "socketPeer": 0,
+      "children": [],
+      "gracefulTermination": "SIGTERM sent after verifying original client is absent"
+    },
+    "systemDaemonRestarted": false,
+    "storeLockFilesUnlinked": false,
+    "herdrTouched": false,
+    "observedEffect": "After targeted removal of bootstrap-lock orphan, Aspen1 and Aspen2 full-system builds completed; Aspen1 activated after a narrow safe preview. The disconnected collector was sent SIGTERM but was not force-killed or the system daemon restarted."
+  },
+  "completedHosts": {
+    "aspen1": {
+      "publicEndpointId": "301ce04a6d7ebba68b03a438dd8cb986cb7f1475ea26d1234b6d7c4f81853f02",
+      "parentRuntimeReadback": {
+        "rc": 0,
+        "stdout": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508\nActiveState=active\nSubState=running\nMainPID=1037357\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Wed 2026-11-04 22:44:55 EST] ; stop_time=[n/a] ; pid=1037357 ; code=(null) ; status=0/0 }\nUser=brittonr\nActiveState=active\nExecStart={ path=/nix/store/sqm630zwzkf1y2wd344py2w1kshvpkyg-renews-1.0.0/bin/renews ; argv[]=/nix/store/sqm630zwzkf1y2wd344py2w1kshvpkyg-renews-1.0.0/bin/renews --config /nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml ; ignore_errors=no ; start_time=[Wed 2026-11-04 22:44:55 EST] ; stop_time=[n/a] ; pid=1037722 ; code=(null) ; status=0/0 }\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\n"
+      },
+      "publicIdReadback": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"301ce04a6d7ebba68b03a438dd8cb986cb7f1475ea26d1234b6d7c4f81853f02\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\n"
+      },
+      "evidenceFile": "evidence/aspen1.json",
+      "backend": "default session stopped; preserved; no backend ping claimed"
+    },
+    "aspen2": {
+      "publicEndpointId": "931d336d54af7b5758ead77a40e340506e709e8c9f41f902cbfe2270e78d4ccb",
+      "parentRuntimeReadback": {
+        "rc": 0,
+        "stdout": "/nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=2760271\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Wed 2026-11-04 23:13:46 EST] ; stop_time=[n/a] ; pid=2760271 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr brittonr 700 /var/lib/herdr-iroh\nbrittonr brittonr 600 /var/lib/herdr-iroh/secret_key\ndefault-Herdr-socket-preserved-absent\n",
+        "stderr": ""
+      },
+      "publicIdReadback": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"931d336d54af7b5758ead77a40e340506e709e8c9f41f902cbfe2270e78d4ccb\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": ""
+      },
+      "evidenceFile": "evidence/aspen2.json",
+      "deploymentSource": "published live baseline 1cc80590a5021c9e3ec686d1d9fff4ab20154c75 extended with the captured requested relay module/input only",
+      "backend": "default session stopped; preserved; no backend ping claimed"
+    },
+    "britton-desktop": {
+      "publicEndpointId": "fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115",
+      "parentRuntimeReadback": {
+        "rc": 0,
+        "stdout": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=30656\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Thu 2026-11-05 00:12:20 EST] ; stop_time=[n/a] ; pid=30656 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr brittonr 700 97146898 /var/lib/herdr-iroh\nbrittonr brittonr 600 97146913 /var/lib/herdr-iroh/secret_key\nbrittonr brittonr 600 4328363 /home/brittonr/.config/herdr/herdr.sock\n",
+        "stderr": ""
+      },
+      "publicIdReadback": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": ""
+      },
+      "qwenReadback": {
+        "rc": 0,
+        "stdout": "ActiveState=active\nMainPID=4054998\nExecStart={ path=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve ; argv[]=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0\n",
+        "stderr": ""
+      },
+      "backendReadback": {
+        "rc": 0,
+        "stdout": "{\"id\":\"relay-preflight\",\"result\":{\"type\":\"pong\",\"version\":\"0.9.0\",\"protocol\":22,\"capabilities\":{\"live_handoff\":true,\"detached_server_daemon\":true,\"endpoint_protocol_generation\":1,\"surface_interest\":true,\"health_check\":true}}}\n",
+        "stderr": ""
+      },
+      "evidenceFile": "evidence/britton-desktop.json",
+      "deploymentSource": "complete captured72nl baseline plus requested sharedrelay module/input only",
+      "system": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6"
+    },
+    "aspen3": {
+      "publicEndpointId": "700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc",
+      "parentRuntimeReadback": {
+        "rc": 0,
+        "stdout": "aspen3\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=321026\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Thu 2026-11-05 00:19:43 EST] ; stop_time=[n/a] ; pid=321026 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr brittonr 700 /var/lib/herdr-iroh\nbrittonr brittonr 600 /var/lib/herdr-iroh/secret_key\n",
+        "stderr": ""
+      },
+      "publicIdReadback": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": ""
+      },
+      "backendReadback": {
+        "rc": 0,
+        "stdout": "{\"id\":\"relay-preflight\",\"result\":{\"type\":\"pong\",\"version\":\"0.9.3\",\"protocol\":22,\"capabilities\":{\"live_handoff\":true,\"detached_server_daemon\":false,\"endpoint_protocol_generation\":1,\"surface_interest\":true,\"health_check\":true,\"ssh_agent_registration\":true}}}\n",
+        "stderr": ""
+      },
+      "evidenceFile": "evidence/aspen3.json",
+      "system": "/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6",
+      "deploymentSource": "complete captured72nl baseline plus requested sharedrelay module/input; preexisting identical Grok user-profile package kept unchanged"
+    }
+  },
+  "preservedBaselineBuild": {
+    "baselineSource": "/nix/store/72nlf71zz0pnr6mm47yfd8yjnllw1wpp-source",
+    "baselineSourceRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-live-source-candidate",
+    "requestedSource": "/nix/store/j7bwndpckfffd2gl9vx3mgbw31pbxzgf-source",
+    "requestedSourceRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen2-requested-source",
+    "expression": "let baseline = builtins.getFlake \"path:/nix/store/72nlf71zz0pnr6mm47yfd8yjnllw1wpp-source\"; requested = builtins.getFlake \"path:/nix/store/j7bwndpckfffd2gl9vx3mgbw31pbxzgf-source\"; extend = name: (baseline.nixosConfigurations.${name}.extendModules { modules = [ ({ config, ... }: import (requested.outPath + \"/inventory/tags/common/herdr-iroh.nix\") { inherit config; inputs = requested.inputs; }) ]; }).config.system.build.toplevel; in [ (extend \"aspen3\") (extend \"britton-desktop\") ]",
+    "baselineMatchesExactOldSystem": false,
+    "baselineEval": "completed; actual guarded configurations instantiated after real wasm dependencies built",
+    "supportedLiveDiffCommand": "dix diff /run/current-system \"${incoming-}\"",
+    "firstArtifactsHeld": true,
+    "newBuildStatus": "both systems built and activated after supported narrow-scope previews",
+    "outputs": {
+      "aspen3": "/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6",
+      "britton-desktop": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6"
+    },
+    "buildEvidence": "artifact://282",
+    "desktopPreSwitchChecker": "/nix/store/5gmkh7gysn3az2ar3chx4z2y7imy002q-pre-switch-checks/bin/pre-switch-checks",
+    "desktopCheckerIsSameAsRunningGeneration": true,
+    "aspen3GrokReconciliation": {
+      "existingProfileReadback": {
+        "rc": 0,
+        "stdout": "/nix/store/41ddzczd65087s6i40kbamg3pr03affx-grok-bot-0.77.0/bin/grok-bot\n",
+        "stderr": ""
+      },
+      "nativeDecision": ".cairn/changes/install-grok-bot-aspen3-profile/design.md:55-60,81-100",
+      "sameBitsAlreadyInstalled": true,
+      "systemEntryIsExpected": true,
+      "userProfilePreserved": true,
+      "noGrokServiceOrLaunchRequested": true
+    }
+  },
+  "lifecycleEvidence": "evidence/lifecycle.json",
+  "finalKnownHostAvailability": [
+    {
+      "HostName": "bonsai",
+      "DNSName": "bonsai.bison-tailor.ts.net.",
+      "Online": false,
+      "LastSeen": "2026-10-25T22:05:45.1Z",
+      "TailscaleIPs": [
+        "100.126.162.16",
+        "fd7a:115c:a1e0::6d01:a299"
+      ]
+    }
+  ],
+  "finalRelayReadbacks": {
+    "aspen1": {
+      "runtime": {
+        "rc": 0,
+        "stdout": "aspen1\n/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508\n/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=1037357\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Wed 2026-11-04 22:44:55 EST] ; stop_time=[n/a] ; pid=1037357 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr brittonr 700 /var/lib/herdr-iroh\nbrittonr brittonr 600 /var/lib/herdr-iroh/secret_key\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\n"
+      },
+      "identity": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"301ce04a6d7ebba68b03a438dd8cb986cb7f1475ea26d1234b6d7c4f81853f02\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\n"
+      },
+      "publicEndpointId": "301ce04a6d7ebba68b03a438dd8cb986cb7f1475ea26d1234b6d7c4f81853f02",
+      "systemProfileMatches": true
+    },
+    "aspen2": {
+      "runtime": {
+        "rc": 0,
+        "stdout": "aspen2\n/nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508\n/nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=2760271\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Wed 2026-11-04 23:13:46 EST] ; stop_time=[n/a] ; pid=2760271 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr brittonr 700 /var/lib/herdr-iroh\nbrittonr brittonr 600 /var/lib/herdr-iroh/secret_key\n",
+        "stderr": ""
+      },
+      "identity": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"931d336d54af7b5758ead77a40e340506e709e8c9f41f902cbfe2270e78d4ccb\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": ""
+      },
+      "publicEndpointId": "931d336d54af7b5758ead77a40e340506e709e8c9f41f902cbfe2270e78d4ccb",
+      "systemProfileMatches": true
+    },
+    "aspen3": {
+      "runtime": {
+        "rc": 0,
+        "stdout": "aspen3\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\n/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=321026\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Thu 2026-11-05 00:19:43 EST] ; stop_time=[n/a] ; pid=321026 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr brittonr 700 /var/lib/herdr-iroh\nbrittonr brittonr 600 /var/lib/herdr-iroh/secret_key\n",
+        "stderr": ""
+      },
+      "identity": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": ""
+      },
+      "publicEndpointId": "700c67336e748ea04824512dfd47df2050fa7ff8a07f8560d5e2359e1c1528dc",
+      "systemProfileMatches": true
+    },
+    "britton-desktop": {
+      "runtime": {
+        "rc": 0,
+        "stdout": "britton-desktop\n/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6\n/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=30656\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Thu 2026-11-05 00:12:20 EST] ; stop_time=[n/a] ; pid=30656 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr brittonr 700 /var/lib/herdr-iroh\nbrittonr brittonr 600 /var/lib/herdr-iroh/secret_key\n",
+        "stderr": ""
+      },
+      "identity": {
+        "rc": 0,
+        "stdout": "{\"endpoint_id\":\"fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115\",\"secret_key_path\":\"/var/lib/herdr-iroh/secret_key\"}\n",
+        "stderr": ""
+      },
+      "publicEndpointId": "fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115",
+      "systemProfileMatches": true
+    }
+  },
+  "completedStagingCleanup": [
+    {
+      "path": "/tmp/onix-herdr-iroh-preserved-1",
+      "action": "removed own completed-build staging link",
+      "target": "/nix/store/lbwnri1bzyzaacq1blzghj0mqf12brf6-nixos-system-aspen3-26.11.20261028.58deea6"
+    },
+    {
+      "path": "/tmp/onix-herdr-iroh-preserved",
+      "action": "removed own completed-build staging link",
+      "target": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6"
+    },
+    {
+      "path": "/tmp/onix-herdr-iroh-final-1",
+      "action": "removed own completed-build staging link",
+      "target": "/nix/store/l6ry97xxjbqnliff24z2sblwfzk95hy6-nixos-system-britton-desktop-26.11.20261028.58deea6"
+    },
+    {
+      "path": "/tmp/onix-herdr-iroh-final",
+      "action": "removed own completed-build staging link",
+      "target": "/nix/store/aqhnq22ja7kfwcq2wy3q6fqq01i5m4s4-nixos-system-aspen3-26.11.20261028.58deea6"
+    },
+    {
+      "path": "/tmp/onix-herdr-iroh-aspen2",
+      "action": "removed own completed-build staging link",
+      "target": "/nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508"
+    },
+    {
+      "path": "/tmp/onix-herdr-iroh-aspen1",
+      "action": "removed own completed-build staging link",
+      "target": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508"
+    },
+    {
+      "path": "/tmp/onix-herdr-iroh-package",
+      "action": "removed own completed-build staging link",
+      "target": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0"
+    },
+    {
+      "host": "aspen1",
+      "path": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen1",
+      "result": {
+        "rc": 0,
+        "stdout": "removed-completed-copy-root\n",
+        "stderr": "Certificate invalid: name is not a listed principal\r\n"
+      }
+    },
+    {
+      "host": "aspen2",
+      "path": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen2",
+      "result": {
+        "rc": 0,
+        "stdout": "removed-completed-copy-root\n",
+        "stderr": ""
+      }
+    },
+    {
+      "host": "aspen3",
+      "path": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen3",
+      "result": {
+        "rc": 0,
+        "stdout": "removed-completed-copy-root\n",
+        "stderr": ""
+      }
+    }
+  ],
+  "retainedReplaySourceRoots": [
+    "/nix/var/nix/gcroots/onix-herdr-iroh-aspen2-requested-source",
+    "/nix/var/nix/gcroots/onix-herdr-iroh-live-source-candidate"
+  ]
+}

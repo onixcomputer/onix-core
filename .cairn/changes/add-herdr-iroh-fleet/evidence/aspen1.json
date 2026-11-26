@@ -1,0 +1,132 @@
+{
+  "host": "aspen1",
+  "managementTarget": "root@aspen1.local",
+  "sshOptions": ["BatchMode=yes", "StrictHostKeyChecking=yes"],
+  "status": "activated_listener_ready_backend_intentionally_stopped",
+  "observedAtUtc": "2026-11-05T03:44:57Z",
+  "before": {
+    "currentSystem": "/nix/store/gcwx4p60iz1ban5xys23brwh0dz7r7p6-nixos-system-aspen1-26.11.20261020.5adc508",
+    "systemProfileGeneration": "system-619-link",
+    "relayService": "inactive; no installed unit",
+    "stateDirectoryExists": false,
+    "secretKeyExists": false,
+    "protectedExecutableProcessNames": ["herdr", "claude", "codex", "omp"],
+    "protectedExecutableProcesses": [],
+    "defaultHerdrSession": "stopped",
+    "herdrSocket": "/home/brittonr/.config/herdr/herdr.sock",
+    "herdrSocketExists": false,
+    "herdrUnixListeners": [],
+    "failedUnits": [],
+    "renews": {
+      "activeState": "active",
+      "enabled": true,
+      "pid": 3283001,
+      "started": "Tue 2026-11-03 01:38:37 EST",
+      "groupPrefixes": ["bots."],
+      "groupCreatesPerDay": 0,
+      "maxGroups": 0,
+      "postRatePerMinute": 0
+    }
+  },
+  "build": {
+    "command": "env NIX_CONFIG=$'eval-cache = false\\nbuilders =\\nmin-free = 0\\nmax-free = 0' nix build .#nixosConfigurations.aspen1.config.system.build.toplevel --out-link /tmp/onix-herdr-iroh-aspen1 --option eval-cache false --option builders '' --option min-free 0 --option max-free 0 --print-build-logs",
+    "exitCode": 0,
+    "output": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+    "logArtifact": "artifact://140",
+    "note": "Earlier evaluations were cancelled only when superseded by parent source changes or cache-free evaluation. Final build completed after the parent resolved the workstation Nix GC/store lock blockage. No host configuration edits by this worker."
+  },
+  "copy": {
+    "command": "env NIX_CONFIG=$'eval-cache = false\\nbuilders =\\nmin-free = 0\\nmax-free = 0' NIX_SSHOPTS='-o BatchMode=yes -o StrictHostKeyChecking=yes' nix copy --to 'ssh-ng://root@aspen1.local?remote-store=local?min-free=0&max-free=0' /nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508 --option builders '' --option min-free 0 --option max-free 0",
+    "exitCode": 0,
+    "copiedPaths": 22,
+    "warnings": ["unknown setting 'max-free'", "unknown setting 'min-free'", "SSH certificate name not a listed principal; strict trusted host-key access succeeded"],
+    "targetGcRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen1"
+  },
+  "preview": {
+    "commands": [
+      "nix-store --add-root /nix/var/nix/gcroots/onix-herdr-iroh-aspen1 --realise /nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+      "nix store diff-closures /run/current-system /nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+      "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508/bin/switch-to-configuration dry-activate"
+    ],
+    "exitCode": 0,
+    "closureDelta": "herdr-iroh 0.1.0 +27.1 MiB; added relay config and unit; no package removals or version downgrades",
+    "paths": "3626 -> 3629 (+24, -21)",
+    "wouldStopAndStart": ["accounts-daemon.service", "polkit.service", "renews-iroh.service"],
+    "wouldReload": ["dbus-broker.service"],
+    "scopeDecision": "Safe: intended new relay, user-requested renews prefix update, routine package-path-dependent accounts/polkit/dbus refresh. No Herdr, protected process, critical component rollback, firewall or host identity changes."
+  },
+  "activation": {
+    "method": "standard NixOS system-profile and switch-to-configuration sequence; activates the exact reviewed artifact without a second Clan evaluation",
+    "command": "nix-env --profile /nix/var/nix/profiles/system --set /nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508 && /nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508/bin/switch-to-configuration switch",
+    "exitCode": 0,
+    "switchInhibitors": "checked successfully; no bypass",
+    "bootloader": "GRUB 2 menu updated by supported switch",
+    "logArtifact": "artifact://185",
+    "newUnitsStarted": ["herdr-iroh.service", "mandb.service", "NetworkManager-dispatcher.service"]
+  },
+  "after": {
+    "currentSystem": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+    "systemProfileTarget": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+    "systemProfileGeneration": "system-620-link",
+    "relay": {
+      "activeState": "active",
+      "subState": "running",
+      "unitFileState": "enabled",
+      "user": "brittonr",
+      "pid": 1037357,
+      "started": "Wed 2026-11-04 22:44:55 EST",
+      "execStart": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh",
+      "publicEndpointId": "301ce04a6d7ebba68b03a438dd8cb986cb7f1475ea26d1234b6d7c4f81853f02",
+      "idCommand": "test -f /var/lib/herdr-iroh/secret_key && runuser -u brittonr -- /nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh id --state-dir /var/lib/herdr-iroh",
+      "idReadAfterServiceCreatedKey": true,
+      "journal": [
+        "2026-11-05T03:44:55.461468Z INFO iroh does not need an open inbound port; peers use relays unless relays are disabled socket=/home/brittonr/.config/herdr/herdr.sock peers=1 relays=true",
+        "2026-11-05T03:44:57.503166Z INFO iroh relay connected",
+        "2026-11-05T03:44:57.503192Z INFO herdr-iroh listener ready endpoint_id=301ce04a6d7ebba68b03a438dd8cb986cb7f1475ea26d1234b6d7c4f81853f02"
+      ],
+      "stateDirectory": {"path": "/var/lib/herdr-iroh", "owner": "brittonr", "group": "brittonr", "mode": "0700"},
+      "secretKey": {"path": "/var/lib/herdr-iroh/secret_key", "owner": "brittonr", "group": "brittonr", "mode": "0600", "contentsRead": false},
+      "umask": "0077",
+      "relays": true,
+      "allowedPeer": {"name": "britton-grok", "endpointId": "8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311", "methods": "full"}
+    },
+    "protectedExecutableProcesses": [],
+    "defaultHerdrSession": "stopped",
+    "herdrSocketExists": false,
+    "herdrUnixListeners": [],
+    "backendPing": "not exercised: intentionally stopped backend preserved",
+    "renews": {
+      "activeState": "active",
+      "subState": "running",
+      "pid": 1037722,
+      "user": "renews",
+      "started": "Wed 2026-11-04 22:44:55 EST",
+      "execStart": "/nix/store/sqm630zwzkf1y2wd344py2w1kshvpkyg-renews-1.0.0/bin/renews --config /nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml",
+      "renderedGroupPolicyCommand": "grep -E '^(group_prefixes|group_creates_per_day|max_groups|post_rate_per_minute)[[:space:]]*=' /nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml",
+      "renderedGroupPolicy": ["group_prefixes = [ \"\" ]", "group_creates_per_day = 0", "max_groups = 0", "post_rate_per_minute = 0"],
+      "productionGroupsCreated": false,
+      "productionMessagesPosted": false,
+      "accountSecretsQueried": false
+    },
+    "failedUnits": [],
+    "acceptanceArtifact": "artifact://187"
+  },
+  "firewall": {
+    "configurationCommand": "sha256sum /etc/systemd/system/nftables.service /nix/store/cd6kf1kyv1c39bz2fziqmizvbmp5qilx-nftables-rules",
+    "rulesetCommand": "nft --stateless list ruleset | sha256sum",
+    "unitSha256BeforeAndAfter": "a61db6c160b523a1e21f99b93ab5a46f57c9cbbe173eb8eb4e2f52e837ca5f63",
+    "rulesFileSha256BeforeAndAfter": "9d0b384f6f45190d201877e6858acf8b2563aa622bbfe921ad0b175204db0391",
+    "liveStatelessRulesetSha256BeforeAndAfter": "ba7a2235b64daf21089841b38cd5dd410171bd9e7eaae62e3d416bf030f2f80b",
+    "changed": false
+  },
+  "authorizedBotPing": "user-owned post-handoff verification; not performed or claimed",
+  "safety": {
+    "herdrStartedStoppedRestarted": false,
+    "rebooted": false,
+    "secretKeyBytesReadOrCopied": false,
+    "keyRotated": false,
+    "otherHostsTouched": false,
+    "repositoryTestsLintersFormattersRun": false,
+    "temporaryRuntimeUnitsInstalled": false
+  }
+}

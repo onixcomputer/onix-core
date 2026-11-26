@@ -1,0 +1,2155 @@
+{
+  "host": "britton-desktop",
+  "managementTarget": "root@britton-desktop",
+  "deployment": "activated",
+  "activated": true,
+  "system": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6",
+  "profile": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6",
+  "generation": 878,
+  "generationLink": "system-878-link",
+  "previousSystem": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+  "previousGeneration": 877,
+  "observedAt": "2026-11-05T05:12:35.969350+00:00",
+  "build": {
+    "status": "supplied prebuilt full system; no worker build",
+    "parentProof": "artifact://282",
+    "composition": "Full retained72nlf baseline plus ONLY requested common herdr-iroh module/input from rooted j7bwnd source",
+    "sourceRecord": ".cairn/changes/add-herdr-iroh-fleet/evidence/rollout.json#preservedBaselineBuild",
+    "exactOldSystemHashReproduced": false,
+    "safetyBasis": "Actual full closure and supported unit preview before activation, not an assumed identical source."
+  },
+  "safePreview": {
+    "artifact": "artifact://288",
+    "dryActivateCommand": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6/bin/switch-to-configuration dry-activate",
+    "exitCode": 0,
+    "diffProvider": "Supported dix diff, no pre-switch check bypass",
+    "closure": {
+      "oldPaths": 5624,
+      "newPaths": 5627,
+      "addedPaths": 20,
+      "removedPaths": 17,
+      "addedPackages": [
+        "herdr-iroh 0.1.0",
+        "herdr-iroh-server.toml",
+        "unit-herdr-iroh.service"
+      ],
+      "applicationDowngrades": false,
+      "sizeDelta": "+27.1 MiB"
+    },
+    "wouldStop": [
+      "polkit.service"
+    ],
+    "wouldStart": [
+      "polkit.service"
+    ],
+    "wouldReload": [
+      "dbus-broker.service"
+    ],
+    "protectedRestartPlanned": false,
+    "unitComparison": {
+      "unitDifferences": [
+        {
+          "name": "herdr-iroh.service",
+          "oldExists": false,
+          "newExists": true
+        },
+        {
+          "name": "mandb.service",
+          "old": "[Unit]\n\n[Service]\nEnvironment=\"LOCALE_ARCHIVE=/nix/store/6awpfcv4lkmk67qf6ca73m076zcfbczp-glibc-locales-2.44-57/lib/locale/locale-archive\"\nEnvironment=\"PATH=/nix/store/zw0mlwj6iz4zkyln3qq06d5wzhp9dnjx-man-db-2.13.1/bin:/nix/store/hsv6gv4p5cvlgzqgj0ylszssifr2vh6x-rsync-3.5.0/bin:/nix/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12/bin:/nix/store/99v13ig4382mngi6ggf0csqi7rfa04j5-findutils-4.11.0/bin:/nix/store/c3f45pxlb81gzz4w1nym7lpznfypva7s-gnugrep-3.12/bin:/nix/store/9wc73n5izv0m7ppjbibi4hbr68rba1lj-gnused-4.10/bin:/nix/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262/bin:/nix/store/zw0mlwj6iz4zkyln3qq06d5wzhp9dnjx-man-db-2.13.1/sbin:/nix/store/hsv6gv4p5cvlgzqgj0ylszssifr2vh6x-rsync-3.5.0/sbin:/nix/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12/sbin:/nix/store/99v13ig4382mngi6ggf0csqi7rfa04j5-findutils-4.11.0/sbin:/nix/store/c3f45pxlb81gzz4w1nym7lpznfypva7s-gnugrep-3.12/sbin:/nix/store/9wc73n5izv0m7ppjbibi4hbr68rba1lj-gnused-4.10/sbin:/nix/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262/sbin\"\nEnvironment=\"TZDIR=/nix/store/fsrw69w5mx838p7xydbdvywhwl6wnbjw-tzdata-2026e/share/zoneinfo\"\nBindReadOnlyPaths=/dev/null:/etc/man_db.conf\nCacheDirectory=man\nExecStart=/nix/store/nkgc1xlk6gyqp1118ry0b02s3lh4l5b3-unit-script-mandb-start/bin/mandb-start \nProtectSystem=strict\nRuntimeDirectory=mandb\nUser=mandb\n\n[Install]\nWantedBy=multi-user.target\n",
+          "new": "[Unit]\n\n[Service]\nEnvironment=\"LOCALE_ARCHIVE=/nix/store/6awpfcv4lkmk67qf6ca73m076zcfbczp-glibc-locales-2.44-57/lib/locale/locale-archive\"\nEnvironment=\"PATH=/nix/store/zw0mlwj6iz4zkyln3qq06d5wzhp9dnjx-man-db-2.13.1/bin:/nix/store/hsv6gv4p5cvlgzqgj0ylszssifr2vh6x-rsync-3.5.0/bin:/nix/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12/bin:/nix/store/99v13ig4382mngi6ggf0csqi7rfa04j5-findutils-4.11.0/bin:/nix/store/c3f45pxlb81gzz4w1nym7lpznfypva7s-gnugrep-3.12/bin:/nix/store/9wc73n5izv0m7ppjbibi4hbr68rba1lj-gnused-4.10/bin:/nix/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262/bin:/nix/store/zw0mlwj6iz4zkyln3qq06d5wzhp9dnjx-man-db-2.13.1/sbin:/nix/store/hsv6gv4p5cvlgzqgj0ylszssifr2vh6x-rsync-3.5.0/sbin:/nix/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12/sbin:/nix/store/99v13ig4382mngi6ggf0csqi7rfa04j5-findutils-4.11.0/sbin:/nix/store/c3f45pxlb81gzz4w1nym7lpznfypva7s-gnugrep-3.12/sbin:/nix/store/9wc73n5izv0m7ppjbibi4hbr68rba1lj-gnused-4.10/sbin:/nix/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262/sbin\"\nEnvironment=\"TZDIR=/nix/store/fsrw69w5mx838p7xydbdvywhwl6wnbjw-tzdata-2026e/share/zoneinfo\"\nBindReadOnlyPaths=/dev/null:/etc/man_db.conf\nCacheDirectory=man\nExecStart=/nix/store/9769h6kkcddlzjaw2wi0r6l6pw1jzdgi-unit-script-mandb-start/bin/mandb-start \nProtectSystem=strict\nRuntimeDirectory=mandb\nUser=mandb\n\n[Install]\nWantedBy=multi-user.target\n"
+        }
+      ],
+      "protectedUnits": {
+        "qwen38-p150x2.service": {
+          "sameBytes": true,
+          "oldTarget": "/nix/store/44n9xkd222a1agjlbbyvfdiqa5qy9qlh-unit-qwen38-p150x2.service/qwen38-p150x2.service",
+          "newTarget": "/nix/store/44n9xkd222a1agjlbbyvfdiqa5qy9qlh-unit-qwen38-p150x2.service/qwen38-p150x2.service"
+        },
+        "nix-daemon.service": {
+          "sameBytes": true,
+          "oldTarget": "/nix/store/6rwk5j1qqk7na4la5m2ka34p734braxa-nix-2.36.0/lib/systemd/system/nix-daemon.service",
+          "newTarget": "/nix/store/6rwk5j1qqk7na4la5m2ka34p734braxa-nix-2.36.0/lib/systemd/system/nix-daemon.service"
+        },
+        "home-manager-brittonr.service": {
+          "sameBytes": true,
+          "oldTarget": "/nix/store/9pd6hjaj091aljv46zgidi919kfy927x-unit-home-manager-brittonr.service/home-manager-brittonr.service",
+          "newTarget": "/nix/store/9pd6hjaj091aljv46zgidi919kfy927x-unit-home-manager-brittonr.service/home-manager-brittonr.service"
+        }
+      }
+    }
+  },
+  "sopsMetadataComparison": {
+    "sameManifestStorePaths": true,
+    "sameManifestBytes": true,
+    "normalManifest": "/nix/store/xi7wz6hapyjpja7aiif2sl645dgyqkxn-manifest.json",
+    "forUsersManifest": "/nix/store/f6zdxrzrkqr9q3z9cj6q6znalrar1rhx-manifest-for-users.json",
+    "sameInstallerPackage": true,
+    "secretCount": 39,
+    "metadata": {
+      "/nix/store/f6zdxrzrkqr9q3z9cj6q6znalrar1rhx-manifest-for-users.json": {
+        "sha256": "f922843cfeb80e960552d42d52295324a0b4255c89b474f3783d95e39447f309",
+        "metadata": [
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/user-password-brittonr/user-password-hash",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/user-password-brittonr/user-password-hash",
+            "owner": "root",
+            "path": "/run/secrets-for-users/vars/per-machine/britton-desktop/user-password-brittonr/user-password-hash",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/221lh458mf08507h07wjk1x1c3rhbpga-per-machine-britton-desktop-user-password-brittonr_user-password-hash",
+            "uid": 0
+          }
+        ]
+      },
+      "/nix/store/xi7wz6hapyjpja7aiif2sl645dgyqkxn-manifest.json": {
+        "sha256": "cf6cf437842316ada8008647d6c6d36dee68943b9a2c1d18b0aa405ca0688c2f",
+        "metadata": [
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/borgbackup/borgbackup.repokey",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/borgbackup/borgbackup.repokey",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/borgbackup/borgbackup.repokey",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/bb14s610ypqlzmxxdd0z6svchq7dm4bm-per-machine-britton-desktop-borgbackup_borgbackup.repokey",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/borgbackup/borgbackup.ssh",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/borgbackup/borgbackup.ssh",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/borgbackup/borgbackup.ssh",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/59ljjzmgj6i50lpgidbrbfs2vci61izy-per-machine-britton-desktop-borgbackup_borgbackup.ssh",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "grafana",
+            "key": "vars/per-machine/britton-desktop/grafana/admin_password",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/grafana/admin_password",
+            "owner": "grafana",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/grafana/admin_password",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/jzfi8vhpi5k59fakni8vqk7xhxd73cg1-per-machine-britton-desktop-grafana_admin_password",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "grafana",
+            "key": "vars/per-machine/britton-desktop/grafana/secret_key",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/grafana/secret_key",
+            "owner": "grafana",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/grafana/secret_key",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/bqadr8309padyfm7r0mppjglx29ah5gz-per-machine-britton-desktop-grafana_secret_key",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/iroh-ssh-britton-desktop/irohssh_ed25519",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/iroh-ssh-britton-desktop/irohssh_ed25519",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/iroh-ssh-britton-desktop/irohssh_ed25519",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/m0vjnzfhq2q37gjs1q84iiiz2fxxkizs-per-machine-britton-desktop-iroh-ssh-britton-desktop_irohssh_ed25519",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/nix-build-farm-client/ca-cert",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/nix-build-farm-client/ca-cert",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/ca-cert",
+            "reloadUnits": [],
+            "restartUnits": [
+              "nix-daemon.service"
+            ],
+            "sopsFile": "/nix/store/p69lvxz0m8bs0h2pgdhy22asfvfsa083-per-machine-britton-desktop-nix-build-farm-client_ca-cert",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/nix-build-farm-client/cert",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/nix-build-farm-client/cert",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/cert",
+            "reloadUnits": [],
+            "restartUnits": [
+              "nix-daemon.service"
+            ],
+            "sopsFile": "/nix/store/v8kkk7fhigck8ym9ffs236jb55s3z5x8-per-machine-britton-desktop-nix-build-farm-client_cert",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/nix-build-farm-client/key",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/nix-build-farm-client/key",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/key",
+            "reloadUnits": [],
+            "restartUnits": [
+              "nix-daemon.service"
+            ],
+            "sopsFile": "/nix/store/5032bzqvqv3fbpxsx2nf22qi3x7950ph-per-machine-britton-desktop-nix-build-farm-client_key",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/nix-builder-ssh/id_ed25519",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/nix-builder-ssh/id_ed25519",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/nix-builder-ssh/id_ed25519",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/wrrsqs0n3s1ygz9xpl0kd46lxdl5lmcd-per-machine-britton-desktop-nix-builder-ssh_id_ed25519",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/nix-signing-key/key",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/nix-signing-key/key",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/nix-signing-key/key",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/6zbx9ri76gkjnn4qfx2imabblpjcgnvc-per-machine-britton-desktop-nix-signing-key_key",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/openssh/ssh.id_ed25519",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/openssh/ssh.id_ed25519",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/openssh/ssh.id_ed25519",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/ysarpz7n1qbvx9v41qbmbj5cb9bv20s6-per-machine-britton-desktop-openssh_ssh.id_ed25519",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/radicle-seed-replica-radicle-forge-secondary-seed/node-private-key",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/radicle-seed-replica-radicle-forge-secondary-seed/node-private-key",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/radicle-seed-replica-radicle-forge-secondary-seed/node-private-key",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/1ghzv2m15r0q5f01zflr3dd26zd3sjgn-per-machine-britton-desktop-radicle-seed-replica-radicle-forge-secondary-seed_node-private-key",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/tailscale-traefik/cloudflare_email",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/tailscale-traefik/cloudflare_email",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/tailscale-traefik/cloudflare_email",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/1m6q165hxfcpdy7xxfada6jwm32r2zar-per-machine-britton-desktop-tailscale-traefik_cloudflare_email",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/tailscale-traefik/cloudflare_token",
+            "mode": "0600",
+            "name": "vars/per-machine/britton-desktop/tailscale-traefik/cloudflare_token",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/tailscale-traefik/cloudflare_token",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/i7nxj42zm8siklzd6j5768mndkm2x7kn-per-machine-britton-desktop-tailscale-traefik_cloudflare_token",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/tailscale-traefik/tailscale_auth_key",
+            "mode": "0600",
+            "name": "vars/per-machine/britton-desktop/tailscale-traefik/tailscale_auth_key",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/tailscale-traefik/tailscale_auth_key",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/gsydfz7ah1xnb714if8b9g96p5kfmih8-per-machine-britton-desktop-tailscale-traefik_tailscale_auth_key",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/tailscale-traefik/traefik_env",
+            "mode": "0600",
+            "name": "vars/per-machine/britton-desktop/tailscale-traefik/traefik_env",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/tailscale-traefik/traefik_env",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/l6qng356s5b0b1jggjqwmwdqwwp9zrm5-per-machine-britton-desktop-tailscale-traefik_traefik_env",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/underclass/env-file",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/underclass/env-file",
+            "owner": "root",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/underclass/env-file",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/zbx7r4721jma8gp112c1rk24528p9i3l-per-machine-britton-desktop-underclass_env-file",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/underclass/proxy-key",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/underclass/proxy-key",
+            "owner": "brittonr",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/underclass/proxy-key",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/v2cck1gg82n00dqramhnj2lxn6nmf58r-per-machine-britton-desktop-underclass_proxy-key",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/per-machine/britton-desktop/underclass/ui-token",
+            "mode": "0400",
+            "name": "vars/per-machine/britton-desktop/underclass/ui-token",
+            "owner": "brittonr",
+            "path": "/run/secrets/vars/per-machine/britton-desktop/underclass/ui-token",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/r85v8fpq7z0z8amq0va04p1d9mjchbs2-per-machine-britton-desktop-underclass_ui-token",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/berkeley-mono-font/font_data",
+            "mode": "0444",
+            "name": "vars/shared/berkeley-mono-font/font_data",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/berkeley-mono-font/font_data",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/4rrpzv09hfg6wyh8wfnzlahf7i1lf608-shared-berkeley-mono-font_font_data",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "celld",
+            "key": "vars/shared/celld-celld-lab/aws-env",
+            "mode": "0400",
+            "name": "vars/shared/celld-celld-lab/aws-env",
+            "owner": "celld",
+            "path": "/run/secrets/vars/shared/celld-celld-lab/aws-env",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/qgrw81lzqa932c31rc1ax7097c32r55d-shared-celld-celld-lab_aws-env",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "celld-site",
+            "key": "vars/shared/celld-site-celld/aws-env",
+            "mode": "0400",
+            "name": "vars/shared/celld-site-celld/aws-env",
+            "owner": "celld-site",
+            "path": "/run/secrets/vars/shared/celld-site-celld/aws-env",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/kip9g5vqwk0viy3jcybmgcyhhnk1ipm5-shared-celld-site-celld_aws-env",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "celld-site",
+            "key": "vars/shared/celld-site-celld/publisher-aws-env",
+            "mode": "0400",
+            "name": "vars/shared/celld-site-celld/publisher-aws-env",
+            "owner": "brittonr",
+            "path": "/run/secrets/vars/shared/celld-site-celld/publisher-aws-env",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/mls45p2crny1fjfckd4c87zg2rkf1ww1-shared-celld-site-celld_publisher-aws-env",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "users",
+            "key": "vars/shared/drift-rustfs-brittonr/env-file",
+            "mode": "0400",
+            "name": "vars/shared/drift-rustfs-brittonr/env-file",
+            "owner": "brittonr",
+            "path": "/run/secrets/vars/shared/drift-rustfs-brittonr/env-file",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/vgbkb04a6fg2icm2nhx000bzjkn7sixi-shared-drift-rustfs-brittonr_env-file",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/hermes-gateway-hermes-matrix-gateway/env-file",
+            "mode": "0400",
+            "name": "vars/shared/hermes-gateway-hermes-matrix-gateway/env-file",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/hermes-gateway-hermes-matrix-gateway/env-file",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/0gx5rdzbylf8rsphy0kjx7q608fh6z05-shared-hermes-gateway-hermes-matrix-gateway_env-file",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/hermes-gateway-hermes-matrix-gateway/matrix-access-token",
+            "mode": "0400",
+            "name": "vars/shared/hermes-gateway-hermes-matrix-gateway/matrix-access-token",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/hermes-gateway-hermes-matrix-gateway/matrix-access-token",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/bfb8nsc0x6sgbvyhq2da4hlndpnyps26-shared-hermes-gateway-hermes-matrix-gateway_matrix-access-token",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "users",
+            "key": "vars/shared/kache-rustfs-kache-remote/aws-env",
+            "mode": "0400",
+            "name": "vars/shared/kache-rustfs-kache-remote/aws-env",
+            "owner": "brittonr",
+            "path": "/run/secrets/vars/shared/kache-rustfs-kache-remote/aws-env",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/i7m48vm8isp90ika74m9210l9n92wh08-shared-kache-rustfs-kache-remote_aws-env",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen1",
+            "mode": "0400",
+            "name": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen1",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen1",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/glrihk8ylh1mdbdmqi24ykycgqap0lmb-shared-mesh-llm-mesh-llm-private-inference-invites_aspen1",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen2",
+            "mode": "0400",
+            "name": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen2",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen2",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/cfynzg5cm3zfrgqy8d0x8k9jg01cii7j-shared-mesh-llm-mesh-llm-private-inference-invites_aspen2",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen3",
+            "mode": "0400",
+            "name": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen3",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/aspen3",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/913pf1v14mjq55wq2x6yzlsil8kdndia-shared-mesh-llm-mesh-llm-private-inference-invites_aspen3",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/britton-desktop",
+            "mode": "0400",
+            "name": "vars/shared/mesh-llm-mesh-llm-private-inference-invites/britton-desktop",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/mesh-llm-mesh-llm-private-inference-invites/britton-desktop",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/swzvhgcl3rvw9v7272lfvklyyfqjnc85-shared-mesh-llm-mesh-llm-private-inference-invites_britton-desktop",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "niks3-uploaders",
+            "key": "vars/shared/niks3-nix-cache-api/api-token",
+            "mode": "0440",
+            "name": "vars/shared/niks3-nix-cache-api/api-token",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/niks3-nix-cache-api/api-token",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/zl128ky8p2whwriqx1xxzyyypsx5fcz3-shared-niks3-nix-cache-api_api-token",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/rustfs-rustfs-cluster/env-file",
+            "mode": "0400",
+            "name": "vars/shared/rustfs-rustfs-cluster/env-file",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/rustfs-rustfs-cluster/env-file",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/ch1b31h1gfrdfl7dhzypz76ysq88jidw-shared-rustfs-rustfs-cluster_env-file",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/thunderbird-thunderbird-desktop/fastmail-app-password",
+            "mode": "0400",
+            "name": "vars/shared/thunderbird-thunderbird-desktop/fastmail-app-password",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/thunderbird-thunderbird-desktop/fastmail-app-password",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/xlczai6hp9sb049mpfi7a1k36njkn1hm-shared-thunderbird-thunderbird-desktop_fastmail-app-password",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/thunderbird-thunderbird-desktop/fastmail-email",
+            "mode": "0400",
+            "name": "vars/shared/thunderbird-thunderbird-desktop/fastmail-email",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/thunderbird-thunderbird-desktop/fastmail-email",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/9wswxqdhqij4gcx6rfwbbzkl8ycmjyai-shared-thunderbird-thunderbird-desktop_fastmail-email",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/thunderbird-thunderbird-desktop/gmail-app-password",
+            "mode": "0400",
+            "name": "vars/shared/thunderbird-thunderbird-desktop/gmail-app-password",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/thunderbird-thunderbird-desktop/gmail-app-password",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/vnyn97m7102g99jks1ijxdlbgffci0n0-shared-thunderbird-thunderbird-desktop_gmail-app-password",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "root",
+            "key": "vars/shared/thunderbird-thunderbird-desktop/gmail-email",
+            "mode": "0400",
+            "name": "vars/shared/thunderbird-thunderbird-desktop/gmail-email",
+            "owner": "root",
+            "path": "/run/secrets/vars/shared/thunderbird-thunderbird-desktop/gmail-email",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/1abd4kb0yab65m2301ll0afj1361m1m3-shared-thunderbird-thunderbird-desktop_gmail-email",
+            "uid": 0
+          },
+          {
+            "format": "binary",
+            "gid": 0,
+            "group": "users",
+            "key": "vars/shared/thunderbird-thunderbird-desktop/login-json",
+            "mode": "0400",
+            "name": "vars/shared/thunderbird-thunderbird-desktop/login-json",
+            "owner": "brittonr",
+            "path": "/run/secrets/vars/shared/thunderbird-thunderbird-desktop/login-json",
+            "reloadUnits": [],
+            "restartUnits": [],
+            "sopsFile": "/nix/store/dlk37imlpicxkxys1f22sgaba9x72235-shared-thunderbird-thunderbird-desktop_login-json",
+            "uid": 0
+          }
+        ]
+      }
+    },
+    "comparedFields": [
+      "name",
+      "path",
+      "sopsFile",
+      "key",
+      "owner",
+      "uid",
+      "group",
+      "gid",
+      "mode",
+      "format",
+      "restartUnits",
+      "reloadUnits"
+    ],
+    "secretPlaintextRead": false,
+    "migrationPerformed": false
+  },
+  "activation": {
+    "profileCommand": "nix-env --option min-free 0 --option max-free 0 --profile /nix/var/nix/profiles/system --set /nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6",
+    "switchCommand": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6/bin/switch-to-configuration switch",
+    "exitCode": 4,
+    "completed": true,
+    "preSwitchChecksPassed": true,
+    "grubMenuUpdated": true,
+    "newUnitsReported": [
+      "herdr-iroh.service",
+      "kache-rustfs.service",
+      "NetworkManager-dispatcher.service"
+    ],
+    "failedUnitsReported": [
+      "celld-site.service",
+      "celld.service",
+      "collie-serve.service",
+      "home-manager-brittonr.service",
+      "llamacpp-server-supra-router.service"
+    ],
+    "exit4Classification": "Expected preexisting failures, not a rollback or failed system cutover: exact new current-system/profile, healthy relay, and every protected baseline match observed. Three autorestarting units have failure records predating activation; collie/Home Manager were captured failed in immediate baseline. No unrelated unit repaired.",
+    "historicalFailureCutoffUTC": "2026-11-05T05:11:53Z",
+    "preexistingFailureEvidence": {
+      "celld-site.service": [
+        {
+          "timestampUsec": "1793855498524680",
+          "message": "celld-site.service: Main process exited, code=exited, status=1/FAILURE"
+        },
+        {
+          "timestampUsec": "1793855498524969",
+          "message": "celld-site.service: Failed with result 'exit-code'."
+        },
+        {
+          "timestampUsec": "1793855508525925",
+          "message": "celld-site.service: Scheduled restart job, restart counter is at 35420."
+        },
+        {
+          "timestampUsec": "1793855509824740",
+          "message": "celld-site.service: Main process exited, code=exited, status=1/FAILURE"
+        },
+        {
+          "timestampUsec": "1793855509824973",
+          "message": "celld-site.service: Failed with result 'exit-code'."
+        }
+      ],
+      "celld.service": [
+        {
+          "timestampUsec": "1793855499360969",
+          "message": "celld.service: Main process exited, code=exited, status=1/FAILURE"
+        },
+        {
+          "timestampUsec": "1793855499361077",
+          "message": "celld.service: Failed with result 'exit-code'."
+        },
+        {
+          "timestampUsec": "1793855509423040",
+          "message": "celld.service: Scheduled restart job, restart counter is at 15725."
+        },
+        {
+          "timestampUsec": "1793855511116039",
+          "message": "celld.service: Main process exited, code=exited, status=1/FAILURE"
+        },
+        {
+          "timestampUsec": "1793855511116482",
+          "message": "celld.service: Failed with result 'exit-code'."
+        }
+      ],
+      "llamacpp-server-supra-router.service": [
+        {
+          "timestampUsec": "1793855500822032",
+          "message": "llamacpp-server-supra-router.service: Main process exited, code=exited, status=1/FAILURE"
+        },
+        {
+          "timestampUsec": "1793855500822139",
+          "message": "llamacpp-server-supra-router.service: Failed with result 'exit-code'."
+        },
+        {
+          "timestampUsec": "1793855512502543",
+          "message": "llamacpp-server-supra-router.service: Scheduled restart job, restart counter is at 50935."
+        },
+        {
+          "timestampUsec": "1793855512737617",
+          "message": "llamacpp-server-supra-router.service: Main process exited, code=exited, status=1/FAILURE"
+        },
+        {
+          "timestampUsec": "1793855512737745",
+          "message": "llamacpp-server-supra-router.service: Failed with result 'exit-code'."
+        }
+      ],
+      "collie-serve.service": [],
+      "home-manager-brittonr.service": []
+    },
+    "homeManagerFailure": "Existing foreign meshtop.service would be clobbered; attachment retained, no repair.",
+    "noCheckBypass": true
+  },
+  "baseline": {
+    "at": "2026-11-05T05:11:53.021995+00:00",
+    "system": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+    "profile": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+    "generationLink": "system-877-link",
+    "processes": [
+      {
+        "pid": 4940,
+        "comm": "herdr",
+        "startTicks": "2676",
+        "startTime": "Fri Oct 23 13:27:34 2026"
+      },
+      {
+        "pid": 597452,
+        "comm": "omp daemon brok",
+        "startTicks": "53889439",
+        "startTime": "Thu Oct 29 19:08:42 2026"
+      },
+      {
+        "pid": 933355,
+        "comm": "omp",
+        "startTicks": "92405544",
+        "startTime": "Tue Nov  3 05:08:03 2026"
+      },
+      {
+        "pid": 942043,
+        "comm": "herdr",
+        "startTicks": "107299685",
+        "startTime": "Wed Nov  4 22:30:24 2026"
+      },
+      {
+        "pid": 1024278,
+        "comm": "omp daemon brok",
+        "startTicks": "106579175",
+        "startTime": "Wed Nov  4 20:30:19 2026"
+      },
+      {
+        "pid": 1731122,
+        "comm": "omp",
+        "startTicks": "63746083",
+        "startTime": "Fri Oct 30 22:31:28 2026"
+      },
+      {
+        "pid": 1892063,
+        "comm": "omp daemon brok",
+        "startTicks": "63852518",
+        "startTime": "Fri Oct 30 22:49:13 2026"
+      },
+      {
+        "pid": 1903499,
+        "comm": "omp",
+        "startTicks": "63860239",
+        "startTime": "Fri Oct 30 22:50:30 2026"
+      },
+      {
+        "pid": 1910868,
+        "comm": "omp daemon brok",
+        "startTicks": "63864038",
+        "startTime": "Fri Oct 30 22:51:08 2026"
+      },
+      {
+        "pid": 1935453,
+        "comm": "omp",
+        "startTicks": "63866910",
+        "startTime": "Fri Oct 30 22:51:37 2026"
+      },
+      {
+        "pid": 1969165,
+        "comm": "omp",
+        "startTicks": "63868200",
+        "startTime": "Fri Oct 30 22:51:50 2026"
+      },
+      {
+        "pid": 1972044,
+        "comm": "omp",
+        "startTicks": "63869282",
+        "startTime": "Fri Oct 30 22:52:00 2026"
+      },
+      {
+        "pid": 2266996,
+        "comm": "omp daemon brok",
+        "startTicks": "63958118",
+        "startTime": "Fri Oct 30 23:06:49 2026"
+      },
+      {
+        "pid": 2321398,
+        "comm": "omp",
+        "startTicks": "90748487",
+        "startTime": "Tue Nov  3 00:31:52 2026"
+      },
+      {
+        "pid": 2444130,
+        "comm": "omp daemon brok",
+        "startTicks": "63995686",
+        "startTime": "Fri Oct 30 23:13:04 2026"
+      },
+      {
+        "pid": 2446439,
+        "comm": "omp",
+        "startTicks": "80154097",
+        "startTime": "Sun Nov  1 19:06:08 2026"
+      },
+      {
+        "pid": 2732970,
+        "comm": "omp",
+        "startTicks": "64011589",
+        "startTime": "Fri Oct 30 23:15:43 2026"
+      },
+      {
+        "pid": 2793981,
+        "comm": "omp daemon brok",
+        "startTicks": "64397028",
+        "startTime": "Sat Oct 31 00:19:58 2026"
+      },
+      {
+        "pid": 2829921,
+        "comm": "omp",
+        "startTicks": "64266223",
+        "startTime": "Fri Oct 30 23:58:10 2026"
+      },
+      {
+        "pid": 2835985,
+        "comm": "omp daemon brok",
+        "startTicks": "64267036",
+        "startTime": "Fri Oct 30 23:58:18 2026"
+      },
+      {
+        "pid": 2837286,
+        "comm": "omp",
+        "startTicks": "80224564",
+        "startTime": "Sun Nov  1 19:17:53 2026"
+      },
+      {
+        "pid": 3351339,
+        "comm": "omp",
+        "startTicks": "70761528",
+        "startTime": "Sat Oct 31 18:00:43 2026"
+      },
+      {
+        "pid": 3436832,
+        "comm": "omp",
+        "startTicks": "90978500",
+        "startTime": "Tue Nov  3 01:10:13 2026"
+      },
+      {
+        "pid": 3790479,
+        "comm": "omp",
+        "startTicks": "107830617",
+        "startTime": "Wed Nov  4 23:58:54 2026"
+      },
+      {
+        "pid": 3843001,
+        "comm": "omp daemon brok",
+        "startTicks": "70769160",
+        "startTime": "Sat Oct 31 18:01:59 2026"
+      },
+      {
+        "pid": 4054998,
+        "comm": "python3.13",
+        "startTicks": "52888543",
+        "startTime": "Thu Oct 29 16:21:53 2026"
+      },
+      {
+        "pid": 4173934,
+        "comm": "omp",
+        "startTicks": "107116014",
+        "startTime": "Wed Nov  4 21:59:48 2026"
+      }
+    ],
+    "socket": {
+      "uid": 1555,
+      "mode": "0o600",
+      "inode": 4328363
+    },
+    "firewall": {
+      "rc": 0,
+      "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n",
+      "sha256": "260f3528b1ce9519d2602ee56d554b5ebe456dc5d85c68e9b0b8cc3c72be1e3b"
+    },
+    "qwen": {
+      "rc": 0,
+      "stdout": "DropInPaths=/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf\nMainPID=4054998\nExecMainStartTimestamp=Thu 2026-10-29 16:21:54 EDT\nExecStart={ path=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve ; argv[]=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n",
+      "stderr": ""
+    },
+    "qwenPackage": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0",
+    "qwenCmdline": "/nix/store/qwm7vyvj1jbr0q65jdmshfqk6k9l4isc-python3-3.13.13-env/bin/python -m qwen36_service.server --decode-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/decode-profile.json --decode-mode candidate --trace-reuse-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/trace-reuse-profile.json --runtime-identity /nix/store/lz9hma19v7hfhc53fldq6qhdkyyyjmrh-tt-metal-0.78.0 --package-identity /nix/store/wlbzj42qsynbn2isa5xgf988yrad1nxd-qwen36-execution-identity-0.1.0 --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ",
+    "failures": {
+      "rc": 0,
+      "stdout": "borgbackup-job-aspen1.service          loaded failed failed BorgBackup job aspen1\ncollie-serve.service                   loaded failed failed Desktop tailnet proxy and wiki front door\ndocker-prune.service                   loaded failed failed Prune docker resources\nhome-manager-brittonr.service          loaded failed failed Home Manager environment for brittonr\nkache-rustfs-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for Kache\nnix-cleanup-gcroots.service            loaded failed failed nix-cleanup-gcroots.service\n",
+      "stderr": ""
+    },
+    "relay": {
+      "rc": 0,
+      "stdout": "LoadState=not-found\nActiveState=inactive\nUnitFileState=\nMainPID=0\n",
+      "stderr": ""
+    },
+    "nixDaemon": {
+      "rc": 0,
+      "stdout": "MainPID=3889361\nExecMainStartTimestamp=Thu 2026-10-29 16:16:48 EDT\n",
+      "stderr": ""
+    }
+  },
+  "after": {
+    "at": "2026-11-05T05:12:35.969350+00:00",
+    "system": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6",
+    "profile": "/nix/store/mjlm0kyrfyb37d0jlnqw49r13h5qhigp-nixos-system-britton-desktop-26.11.20261028.58deea6",
+    "generationLink": "system-878-link",
+    "processes": [
+      {
+        "pid": 4940,
+        "comm": "herdr",
+        "startTicks": "2676",
+        "startTime": "Fri Oct 23 13:27:34 2026"
+      },
+      {
+        "pid": 597452,
+        "comm": "omp daemon brok",
+        "startTicks": "53889439",
+        "startTime": "Thu Oct 29 19:08:42 2026"
+      },
+      {
+        "pid": 933355,
+        "comm": "omp",
+        "startTicks": "92405544",
+        "startTime": "Tue Nov  3 05:08:03 2026"
+      },
+      {
+        "pid": 942043,
+        "comm": "herdr",
+        "startTicks": "107299685",
+        "startTime": "Wed Nov  4 22:30:24 2026"
+      },
+      {
+        "pid": 1024278,
+        "comm": "omp daemon brok",
+        "startTicks": "106579175",
+        "startTime": "Wed Nov  4 20:30:19 2026"
+      },
+      {
+        "pid": 1731122,
+        "comm": "omp",
+        "startTicks": "63746083",
+        "startTime": "Fri Oct 30 22:31:28 2026"
+      },
+      {
+        "pid": 1892063,
+        "comm": "omp daemon brok",
+        "startTicks": "63852518",
+        "startTime": "Fri Oct 30 22:49:13 2026"
+      },
+      {
+        "pid": 1903499,
+        "comm": "omp",
+        "startTicks": "63860239",
+        "startTime": "Fri Oct 30 22:50:30 2026"
+      },
+      {
+        "pid": 1910868,
+        "comm": "omp daemon brok",
+        "startTicks": "63864038",
+        "startTime": "Fri Oct 30 22:51:08 2026"
+      },
+      {
+        "pid": 1935453,
+        "comm": "omp",
+        "startTicks": "63866910",
+        "startTime": "Fri Oct 30 22:51:37 2026"
+      },
+      {
+        "pid": 1969165,
+        "comm": "omp",
+        "startTicks": "63868200",
+        "startTime": "Fri Oct 30 22:51:50 2026"
+      },
+      {
+        "pid": 1972044,
+        "comm": "omp",
+        "startTicks": "63869282",
+        "startTime": "Fri Oct 30 22:52:00 2026"
+      },
+      {
+        "pid": 2266996,
+        "comm": "omp daemon brok",
+        "startTicks": "63958118",
+        "startTime": "Fri Oct 30 23:06:49 2026"
+      },
+      {
+        "pid": 2321398,
+        "comm": "omp",
+        "startTicks": "90748487",
+        "startTime": "Tue Nov  3 00:31:52 2026"
+      },
+      {
+        "pid": 2444130,
+        "comm": "omp daemon brok",
+        "startTicks": "63995686",
+        "startTime": "Fri Oct 30 23:13:04 2026"
+      },
+      {
+        "pid": 2446439,
+        "comm": "omp",
+        "startTicks": "80154097",
+        "startTime": "Sun Nov  1 19:06:08 2026"
+      },
+      {
+        "pid": 2732970,
+        "comm": "omp",
+        "startTicks": "64011589",
+        "startTime": "Fri Oct 30 23:15:43 2026"
+      },
+      {
+        "pid": 2793981,
+        "comm": "omp daemon brok",
+        "startTicks": "64397028",
+        "startTime": "Sat Oct 31 00:19:58 2026"
+      },
+      {
+        "pid": 2829921,
+        "comm": "omp",
+        "startTicks": "64266223",
+        "startTime": "Fri Oct 30 23:58:10 2026"
+      },
+      {
+        "pid": 2835985,
+        "comm": "omp daemon brok",
+        "startTicks": "64267036",
+        "startTime": "Fri Oct 30 23:58:18 2026"
+      },
+      {
+        "pid": 2837286,
+        "comm": "omp",
+        "startTicks": "80224564",
+        "startTime": "Sun Nov  1 19:17:53 2026"
+      },
+      {
+        "pid": 3351339,
+        "comm": "omp",
+        "startTicks": "70761528",
+        "startTime": "Sat Oct 31 18:00:43 2026"
+      },
+      {
+        "pid": 3436832,
+        "comm": "omp",
+        "startTicks": "90978500",
+        "startTime": "Tue Nov  3 01:10:13 2026"
+      },
+      {
+        "pid": 3790479,
+        "comm": "omp",
+        "startTicks": "107830617",
+        "startTime": "Wed Nov  4 23:58:54 2026"
+      },
+      {
+        "pid": 3843001,
+        "comm": "omp daemon brok",
+        "startTicks": "70769160",
+        "startTime": "Sat Oct 31 18:01:59 2026"
+      },
+      {
+        "pid": 4054998,
+        "comm": "python3.13",
+        "startTicks": "52888543",
+        "startTime": "Thu Oct 29 16:21:53 2026"
+      },
+      {
+        "pid": 4173934,
+        "comm": "omp",
+        "startTicks": "107116014",
+        "startTime": "Wed Nov  4 21:59:48 2026"
+      }
+    ],
+    "socket": {
+      "uid": 1555,
+      "mode": "0o600",
+      "inode": 4328363
+    },
+    "firewall": {
+      "rc": 0,
+      "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n",
+      "sha256": "260f3528b1ce9519d2602ee56d554b5ebe456dc5d85c68e9b0b8cc3c72be1e3b"
+    },
+    "qwen": {
+      "rc": 0,
+      "stdout": "DropInPaths=/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf\nMainPID=4054998\nExecMainStartTimestamp=Thu 2026-10-29 16:21:54 EDT\nExecStart={ path=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve ; argv[]=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n",
+      "stderr": ""
+    },
+    "qwenPackage": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0",
+    "qwenCmdline": "/nix/store/qwm7vyvj1jbr0q65jdmshfqk6k9l4isc-python3-3.13.13-env/bin/python -m qwen36_service.server --decode-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/decode-profile.json --decode-mode candidate --trace-reuse-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/trace-reuse-profile.json --runtime-identity /nix/store/lz9hma19v7hfhc53fldq6qhdkyyyjmrh-tt-metal-0.78.0 --package-identity /nix/store/wlbzj42qsynbn2isa5xgf988yrad1nxd-qwen36-execution-identity-0.1.0 --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ",
+    "failures": {
+      "rc": 0,
+      "stdout": "home-manager-brittonr.service loaded failed failed Home Manager environment for brittonr\n",
+      "stderr": ""
+    },
+    "relay": {
+      "rc": 0,
+      "stdout": "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\nMainPID=30656\n",
+      "stderr": ""
+    },
+    "nixDaemon": {
+      "rc": 0,
+      "stdout": "MainPID=3889361\nExecMainStartTimestamp=Thu 2026-10-29 16:16:48 EDT\n",
+      "stderr": ""
+    }
+  },
+  "preservation": {
+    "processes": true,
+    "socket": true,
+    "qwen": true,
+    "qwenPackage": true,
+    "qwenCmdline": true,
+    "firewall": true,
+    "nixDaemon": true
+  },
+  "protectedQwen": {
+    "mainPID": 4054998,
+    "mainStartTimestamp": "Thu 2026-10-29 16:21:54 EDT",
+    "package": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0",
+    "PIDAndStartPreserved": true,
+    "packagePreserved": true,
+    "execStartAndDropInPreserved": true,
+    "runningCommandLinePreserved": true,
+    "dropIn": "/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf"
+  },
+  "backend": {
+    "socket": "/home/brittonr/.config/herdr/herdr.sock",
+    "user": "brittonr",
+    "mode": "0600",
+    "inode": 4328363,
+    "request": {
+      "id": "fleet-preservation",
+      "method": "ping",
+      "params": {}
+    },
+    "probeUser": "brittonr",
+    "timeoutSeconds": 5,
+    "before": {
+      "id": "fleet-preservation",
+      "result": {
+        "type": "pong",
+        "version": "0.9.0",
+        "protocol": 22,
+        "capabilities": {
+          "live_handoff": true,
+          "detached_server_daemon": true,
+          "endpoint_protocol_generation": 1,
+          "surface_interest": true,
+          "health_check": true
+        }
+      }
+    },
+    "after": {
+      "id": "fleet-preservation",
+      "result": {
+        "type": "pong",
+        "version": "0.9.0",
+        "protocol": 22,
+        "capabilities": {
+          "live_handoff": true,
+          "detached_server_daemon": true,
+          "endpoint_protocol_generation": 1,
+          "surface_interest": true,
+          "health_check": true
+        }
+      }
+    },
+    "exitCodeBefore": 0,
+    "exitCodeAfter": 0,
+    "status": "local-pong",
+    "sessionsCreated": false
+  },
+  "relay": {
+    "active": true,
+    "enabled": true,
+    "connected": true,
+    "listenerReady": true,
+    "mainPID": 30656,
+    "startTimestamp": "Thu 2026-11-05 00:12:20 EST",
+    "user": "brittonr",
+    "package": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0",
+    "execStart": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh",
+    "socket": "/home/brittonr/.config/herdr/herdr.sock",
+    "stateDirectory": "/var/lib/herdr-iroh",
+    "stateDirectoryMode": "0700",
+    "keyMode": "0600",
+    "metadata": {
+      "/var/lib/herdr-iroh": {
+        "uid": 1555,
+        "mode": "0o700",
+        "inode": 97146898
+      },
+      "/var/lib/herdr-iroh/secret_key": {
+        "uid": 1555,
+        "mode": "0o600",
+        "inode": 97146913
+      },
+      "/var/lib/herdr-iroh/endpoint.ticket": {
+        "uid": 1555,
+        "mode": "0o600",
+        "inode": 97146805
+      }
+    },
+    "publicEndpointId": "fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115",
+    "identityCommand": "runuser -u brittonr -- /nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh id --state-dir /var/lib/herdr-iroh",
+    "identityCommandExitCode": 0,
+    "identityJSON": {
+      "endpoint_id": "fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115",
+      "secret_key_path": "/var/lib/herdr-iroh/secret_key"
+    },
+    "keyCreatedByService": true,
+    "privateKeyReadPrintedOrCopied": false,
+    "peerPolicy": {
+      "name": "britton-grok",
+      "endpointId": "8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311",
+      "methods": "full"
+    },
+    "logs": [
+      "2026-11-05T05:12:21.456099Z  INFO iroh does not need an open inbound port; peers use relays unless relays are disabled socket=/home/brittonr/.config/herdr/herdr.sock peers=1 relays=true",
+      "2026-11-05T05:12:23.552029Z  INFO iroh relay connected",
+      "2026-11-05T05:12:23.552071Z  INFO herdr-iroh listener ready endpoint_id=fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115"
+    ],
+    "serviceReadback": {
+      "rc": 0,
+      "stdout": "ActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=30656\nExecMainStartTimestamp=Thu 2026-11-05 00:12:20 EST\nExecStart={ path=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh ; argv[]=/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh ; ignore_errors=no ; start_time=[Thu 2026-11-05 00:12:20 EST] ; stop_time=[n/a] ; pid=30656 ; code=(null) ; status=0/0 }\nUser=brittonr\nbrittonr 700 /var/lib/herdr-iroh\nbrittonr 600 secret_key\nbrittonr 600 endpoint.ticket\nStarted herdr API over iroh.\n2026-11-05T05:12:21.456099Z  INFO iroh does not need an open inbound port; peers use relays unless relays are disabled socket=/home/brittonr/.config/herdr/herdr.sock peers=1 relays=true\n2026-11-05T05:12:23.552029Z  INFO iroh relay connected\n2026-11-05T05:12:23.552071Z  INFO herdr-iroh listener ready endpoint_id=fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115\n{\"allowed_peers\":1,\"endpoint_id\":\"fd84a45387385d77e9ce2f5fa92548c42e412bbe54e83c18e441065bea30d115\",\"socket_path\":\"/home/brittonr/.config/herdr/herdr.sock\",\"ticket\":\"endpointad6yjjctq44f257jzyxv7kjfjdcc4qjlxzkoqpay4raqmw7kgdirkaiaenuhi5dqom5c6l3vonstcljrfzzgk3dbpexg4mbonfzg62bonruw42zof4\",\"ticket_path\":\"/var/lib/herdr-iroh/endpoint.ticket\"}\n",
+      "stderr": ""
+    }
+  },
+  "foreignAttachments": {
+    "meshtopLink": "/nix/store/svh5j0yrcd1nj1q6rcvkj7qhc3nv87ls-meshtop.service/meshtop.service",
+    "qwenDropinSHA256": "475571f9ca330a0d7b9975ca2947068cec88721ba71554220f30dc8e4a7e9b6f"
+  },
+  "firewall": {
+    "beforeSHA256": "260f3528b1ce9519d2602ee56d554b5ebe456dc5d85c68e9b0b8cc3c72be1e3b",
+    "afterSHA256": "260f3528b1ce9519d2602ee56d554b5ebe456dc5d85c68e9b0b8cc3c72be1e3b",
+    "unchanged": true,
+    "changedByWorker": false
+  },
+  "nixDaemon": {
+    "preserved": true,
+    "restartPerformed": false,
+    "copyGuard": "No daemon restart in supported preview; desired base unit byte-identical. Aspen3 peer separately confirmed corrected full system copy and GC root ready."
+  },
+  "authorizedBotPing": "User-owned post-handoff; no bot key available and not performed. Local pong and relay readiness do not assert authenticated remote pong.",
+  "rejectedAttempts": [
+    {
+      "host": "britton-desktop",
+      "managementTarget": "root@britton-desktop",
+      "deployment": "HOLD",
+      "activated": false,
+      "requestedSystem": "/nix/store/l6ry97xxjbqnliff24z2sblwfzk95hy6-nixos-system-britton-desktop-26.11.20261028.58deea6",
+      "build": "Prebuilt full system supplied by parent; present on host; no build performed",
+      "observedAt": "2026-11-05T04:31:52.051764+00:00",
+      "blockers": [
+        {
+          "kind": "pre-switch-check-failure",
+          "exitCode": 1,
+          "check": "update-diff",
+          "invocation": "/nix/store/vj5r43hnny9zrc85xjcl0wv030kd7n38-dix-3.0.0/bin/dix --force-correctness /run/current-system /nix/store/l6ry97xxjbqnliff24z2sblwfzk95hy6-nixos-system-britton-desktop-26.11.20261028.58deea6",
+          "observedError": "error: unrecognized argument '--force-correctness'",
+          "consequence": "Supported dry-activate aborts before the unit-action preview. No supported switch attempted and no check bypassed."
+        },
+        {
+          "kind": "unrelated-drift",
+          "observed": "Closure downgrades terminal agent/desktop packages and changes active Hermes Matrix gateway ExecStart; desired Home Manager meshtop unit differs from foreign live link.",
+          "consequence": "Not accepted as relay-only safe activation. Attachments not removed, model not restarted, unrelated units not repaired."
+        }
+      ],
+      "preview": {
+        "command": "/nix/store/l6ry97xxjbqnliff24z2sblwfzk95hy6-nixos-system-britton-desktop-26.11.20261028.58deea6/bin/switch-to-configuration dry-activate",
+        "exitCode": 1,
+        "stdout": "--- diff to current-system\n",
+        "stderr": "Not checking switch inhibitors (action = dry-activate)\nerror: unrecognized argument '--force-correctness'\n\nUsage: dix [OPTION]... COMMAND\n\nFor more information, try '--help'.\nPre-switch check 'update-diff' failed\nPre-switch checks failed\n",
+        "sourceArtifact": "artifact://223",
+        "unitActionPreviewReached": false
+      },
+      "closure": {
+        "command": "nix --extra-experimental-features nix-command --option min-free 0 --option max-free 0 store diff-closures /run/current-system /nix/store/l6ry97xxjbqnliff24z2sblwfzk95hy6-nixos-system-britton-desktop-26.11.20261028.58deea6",
+        "exitCode": 0,
+        "sourceArtifact": "artifact://223",
+        "summary": [
+          "claude-code: 2.1.311 -> 2.1.306",
+          "herdr-iroh: absent -> 0.1.0",
+          "herdr-iroh-server.toml: added",
+          "hermes-agent: 0.22.5 -> 0.22.2",
+          "hermes-frontend: 0.22.5 -> 0.22.2",
+          "mercury: 6f9be1d -> 25cc254",
+          "niri: fcbc971 -> aee25c9",
+          "noctalia: 5.4.0 -> 5.3.0",
+          "noctalia-ssh-askpass: 0.2.0 -> 0.1.0",
+          "omp: 18.13.1 -> 18.12.5",
+          "openspec: 1.15.0 -> 1.14.3",
+          "pi: 1.4.0 -> 1.3.0",
+          "python3.14-anthropic: 0.87.0 -> 1.8.0",
+          "sops-install-secrets: -1.6 MiB",
+          "unit-herdr-iroh.service: added"
+        ],
+        "old": {
+          "rc": 0,
+          "count": 5624,
+          "admittedQwenPresent": true
+        },
+        "new": {
+          "rc": 0,
+          "count": 5627,
+          "admittedQwenPresent": true
+        }
+      },
+      "unitComparison": {
+        "changedSystemUnits": [
+          "apparmor.service",
+          "herdr-iroh.service",
+          "hermes-gateway-hermes-matrix-gateway.service",
+          "home-manager-brittonr.service",
+          "mandb.service"
+        ],
+        "protected": {
+          "qwen38-p150x2.service": {
+            "oldExists": true,
+            "newExists": true,
+            "sameBytes": true,
+            "oldTarget": "/nix/store/44n9xkd222a1agjlbbyvfdiqa5qy9qlh-unit-qwen38-p150x2.service/qwen38-p150x2.service",
+            "newTarget": "/nix/store/44n9xkd222a1agjlbbyvfdiqa5qy9qlh-unit-qwen38-p150x2.service/qwen38-p150x2.service"
+          },
+          "nix-daemon.service": {
+            "oldExists": true,
+            "newExists": true,
+            "sameBytes": true,
+            "oldTarget": "/nix/store/6rwk5j1qqk7na4la5m2ka34p734braxa-nix-2.36.0/lib/systemd/system/nix-daemon.service",
+            "newTarget": "/nix/store/6rwk5j1qqk7na4la5m2ka34p734braxa-nix-2.36.0/lib/systemd/system/nix-daemon.service"
+          },
+          "herdr.service": {
+            "oldExists": false,
+            "newExists": false,
+            "sameBytes": null,
+            "oldTarget": "/nix/store/b1giaqqldn7rvah1y81jpdyy7a76gka5-system-units/herdr.service",
+            "newTarget": "/nix/store/k83fbg9mrli5sj2wr178yvzygdcv9vjj-system-units/herdr.service"
+          }
+        },
+        "activeHermesGateway": {
+          "mainPID": 3891131,
+          "startTime": "Thu 2026-10-29 16:16:54 EDT",
+          "oldExecStart": "/nix/store/vvrgsvza91zgfs46zvg8qzn7zffklmzq-hermes-agent-0.22.5/bin/hermes --accept-hooks gateway run",
+          "newExecStart": "/nix/store/lyfpdf3wvbqh1vw34qwwl4ycl111wmxx-hermes-agent-0.22.2/bin/hermes --accept-hooks gateway run"
+        },
+        "nixDaemonRestart": "Base unit identical; dry action preview blocked. No activation and no daemon restart performed."
+      },
+      "foreignAttachments": {
+        "qwen": {
+          "path": "/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf",
+          "effect": "Clears ExecStart and points serving command to operator current profile.",
+          "retained": true,
+          "package": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0"
+        },
+        "meshtop": {
+          "liveLink": "/nix/store/svh5j0yrcd1nj1q6rcvkj7qhc3nv87ls-meshtop.service/meshtop.service",
+          "desiredExists": true,
+          "desiredTarget": "/nix/store/1fgadq4nwmla1hvq4kpifj6fmzizkrvw-meshtop.service/meshtop.service",
+          "sameBytes": false,
+          "unitTargetInOldClosure": false,
+          "unitTargetInNewClosure": false,
+          "liveExecPackage": "/nix/store/xm1622ay07qcdpn9k71lk2yp3b63jdxn-meshtop-0.1.0",
+          "desiredExecPackage": "/nix/store/s8g3awrrzfqvdlg1dvml2c1jwcz4gzzd-meshtop-0.1.0",
+          "retained": true,
+          "activationAttempted": false
+        }
+      },
+      "initialBaselineSource": "artifact://219 (2026-11-04T23:29:24-05:00); no state-changing operation followed",
+      "preciseReadOnlyBaseline": {
+        "at": "2026-11-05T04:31:09.084619+00:00",
+        "system": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+        "profile": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+        "generationLink": "system-877-link",
+        "processes": [
+          {
+            "pid": 4940,
+            "comm": "herdr",
+            "startTicks": "2676",
+            "startTime": "Fri Oct 23 13:27:34 2026"
+          },
+          {
+            "pid": 597452,
+            "comm": "omp daemon brok",
+            "startTicks": "53889439",
+            "startTime": "Thu Oct 29 19:08:42 2026"
+          },
+          {
+            "pid": 933355,
+            "comm": "omp",
+            "startTicks": "92405544",
+            "startTime": "Tue Nov  3 05:08:03 2026"
+          },
+          {
+            "pid": 942043,
+            "comm": "herdr",
+            "startTicks": "107299685",
+            "startTime": "Wed Nov  4 22:30:24 2026"
+          },
+          {
+            "pid": 1024278,
+            "comm": "omp daemon brok",
+            "startTicks": "106579175",
+            "startTime": "Wed Nov  4 20:30:19 2026"
+          },
+          {
+            "pid": 1731122,
+            "comm": "omp",
+            "startTicks": "63746083",
+            "startTime": "Fri Oct 30 22:31:28 2026"
+          },
+          {
+            "pid": 1892063,
+            "comm": "omp daemon brok",
+            "startTicks": "63852518",
+            "startTime": "Fri Oct 30 22:49:13 2026"
+          },
+          {
+            "pid": 1903499,
+            "comm": "omp",
+            "startTicks": "63860239",
+            "startTime": "Fri Oct 30 22:50:30 2026"
+          },
+          {
+            "pid": 1910868,
+            "comm": "omp daemon brok",
+            "startTicks": "63864038",
+            "startTime": "Fri Oct 30 22:51:08 2026"
+          },
+          {
+            "pid": 1935453,
+            "comm": "omp",
+            "startTicks": "63866910",
+            "startTime": "Fri Oct 30 22:51:37 2026"
+          },
+          {
+            "pid": 1969165,
+            "comm": "omp",
+            "startTicks": "63868200",
+            "startTime": "Fri Oct 30 22:51:50 2026"
+          },
+          {
+            "pid": 1972044,
+            "comm": "omp",
+            "startTicks": "63869282",
+            "startTime": "Fri Oct 30 22:52:00 2026"
+          },
+          {
+            "pid": 2266996,
+            "comm": "omp daemon brok",
+            "startTicks": "63958118",
+            "startTime": "Fri Oct 30 23:06:49 2026"
+          },
+          {
+            "pid": 2321398,
+            "comm": "omp",
+            "startTicks": "90748487",
+            "startTime": "Tue Nov  3 00:31:52 2026"
+          },
+          {
+            "pid": 2444130,
+            "comm": "omp daemon brok",
+            "startTicks": "63995686",
+            "startTime": "Fri Oct 30 23:13:04 2026"
+          },
+          {
+            "pid": 2446439,
+            "comm": "omp",
+            "startTicks": "80154097",
+            "startTime": "Sun Nov  1 19:06:08 2026"
+          },
+          {
+            "pid": 2732970,
+            "comm": "omp",
+            "startTicks": "64011589",
+            "startTime": "Fri Oct 30 23:15:43 2026"
+          },
+          {
+            "pid": 2793981,
+            "comm": "omp daemon brok",
+            "startTicks": "64397028",
+            "startTime": "Sat Oct 31 00:19:58 2026"
+          },
+          {
+            "pid": 2829921,
+            "comm": "omp",
+            "startTicks": "64266223",
+            "startTime": "Fri Oct 30 23:58:10 2026"
+          },
+          {
+            "pid": 2835985,
+            "comm": "omp daemon brok",
+            "startTicks": "64267036",
+            "startTime": "Fri Oct 30 23:58:18 2026"
+          },
+          {
+            "pid": 2837286,
+            "comm": "omp",
+            "startTicks": "80224564",
+            "startTime": "Sun Nov  1 19:17:53 2026"
+          },
+          {
+            "pid": 3351339,
+            "comm": "omp",
+            "startTicks": "70761528",
+            "startTime": "Sat Oct 31 18:00:43 2026"
+          },
+          {
+            "pid": 3436832,
+            "comm": "omp",
+            "startTicks": "90978500",
+            "startTime": "Tue Nov  3 01:10:13 2026"
+          },
+          {
+            "pid": 3843001,
+            "comm": "omp daemon brok",
+            "startTicks": "70769160",
+            "startTime": "Sat Oct 31 18:01:59 2026"
+          },
+          {
+            "pid": 4054998,
+            "comm": "python3.13",
+            "startTicks": "52888543",
+            "startTime": "Thu Oct 29 16:21:53 2026"
+          },
+          {
+            "pid": 4173934,
+            "comm": "omp",
+            "startTicks": "107116014",
+            "startTime": "Wed Nov  4 21:59:48 2026"
+          }
+        ],
+        "socket": {
+          "uid": 1555,
+          "mode": "0o600",
+          "inode": 4328363
+        },
+        "firewall": {
+          "rc": 0,
+          "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+        },
+        "qwen": {
+          "rc": 0,
+          "stdout": "DropInPaths=/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf\nMainPID=4054998\nExecMainStartTimestamp=Thu 2026-10-29 16:21:54 EDT\nExecStart={ path=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve ; argv[]=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n",
+          "stderr": ""
+        },
+        "qwenPackage": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0",
+        "qwenCmdline": "/nix/store/qwm7vyvj1jbr0q65jdmshfqk6k9l4isc-python3-3.13.13-env/bin/python -m qwen36_service.server --decode-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/decode-profile.json --decode-mode candidate --trace-reuse-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/trace-reuse-profile.json --runtime-identity /nix/store/lz9hma19v7hfhc53fldq6qhdkyyyjmrh-tt-metal-0.78.0 --package-identity /nix/store/wlbzj42qsynbn2isa5xgf988yrad1nxd-qwen36-execution-identity-0.1.0 --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ",
+        "failures": {
+          "rc": 0,
+          "stdout": "borgbackup-job-aspen1.service          loaded failed failed BorgBackup job aspen1\ncollie-serve.service                   loaded failed failed Desktop tailnet proxy and wiki front door\ndocker-prune.service                   loaded failed failed Prune docker resources\nhome-manager-brittonr.service          loaded failed failed Home Manager environment for brittonr\nkache-rustfs-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for Kache\nnix-cleanup-gcroots.service            loaded failed failed nix-cleanup-gcroots.service\n",
+          "stderr": ""
+        },
+        "relay": {
+          "rc": 0,
+          "stdout": "LoadState=not-found\nActiveState=inactive\nUnitFileState=\nMainPID=0\n",
+          "stderr": ""
+        },
+        "firewallSHA256": "260f3528b1ce9519d2602ee56d554b5ebe456dc5d85c68e9b0b8cc3c72be1e3b"
+      },
+      "finalReadback": {
+        "at": "2026-11-05T04:31:52.051764+00:00",
+        "system": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+        "profile": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+        "generationLink": "system-877-link",
+        "processes": [
+          {
+            "pid": 4940,
+            "comm": "herdr",
+            "startTicks": "2676",
+            "startTime": "Fri Oct 23 13:27:34 2026"
+          },
+          {
+            "pid": 597452,
+            "comm": "omp daemon brok",
+            "startTicks": "53889439",
+            "startTime": "Thu Oct 29 19:08:42 2026"
+          },
+          {
+            "pid": 933355,
+            "comm": "omp",
+            "startTicks": "92405544",
+            "startTime": "Tue Nov  3 05:08:03 2026"
+          },
+          {
+            "pid": 942043,
+            "comm": "herdr",
+            "startTicks": "107299685",
+            "startTime": "Wed Nov  4 22:30:24 2026"
+          },
+          {
+            "pid": 1024278,
+            "comm": "omp daemon brok",
+            "startTicks": "106579175",
+            "startTime": "Wed Nov  4 20:30:19 2026"
+          },
+          {
+            "pid": 1731122,
+            "comm": "omp",
+            "startTicks": "63746083",
+            "startTime": "Fri Oct 30 22:31:28 2026"
+          },
+          {
+            "pid": 1892063,
+            "comm": "omp daemon brok",
+            "startTicks": "63852518",
+            "startTime": "Fri Oct 30 22:49:13 2026"
+          },
+          {
+            "pid": 1903499,
+            "comm": "omp",
+            "startTicks": "63860239",
+            "startTime": "Fri Oct 30 22:50:30 2026"
+          },
+          {
+            "pid": 1910868,
+            "comm": "omp daemon brok",
+            "startTicks": "63864038",
+            "startTime": "Fri Oct 30 22:51:08 2026"
+          },
+          {
+            "pid": 1935453,
+            "comm": "omp",
+            "startTicks": "63866910",
+            "startTime": "Fri Oct 30 22:51:37 2026"
+          },
+          {
+            "pid": 1969165,
+            "comm": "omp",
+            "startTicks": "63868200",
+            "startTime": "Fri Oct 30 22:51:50 2026"
+          },
+          {
+            "pid": 1972044,
+            "comm": "omp",
+            "startTicks": "63869282",
+            "startTime": "Fri Oct 30 22:52:00 2026"
+          },
+          {
+            "pid": 2266996,
+            "comm": "omp daemon brok",
+            "startTicks": "63958118",
+            "startTime": "Fri Oct 30 23:06:49 2026"
+          },
+          {
+            "pid": 2321398,
+            "comm": "omp",
+            "startTicks": "90748487",
+            "startTime": "Tue Nov  3 00:31:52 2026"
+          },
+          {
+            "pid": 2444130,
+            "comm": "omp daemon brok",
+            "startTicks": "63995686",
+            "startTime": "Fri Oct 30 23:13:04 2026"
+          },
+          {
+            "pid": 2446439,
+            "comm": "omp",
+            "startTicks": "80154097",
+            "startTime": "Sun Nov  1 19:06:08 2026"
+          },
+          {
+            "pid": 2732970,
+            "comm": "omp",
+            "startTicks": "64011589",
+            "startTime": "Fri Oct 30 23:15:43 2026"
+          },
+          {
+            "pid": 2793981,
+            "comm": "omp daemon brok",
+            "startTicks": "64397028",
+            "startTime": "Sat Oct 31 00:19:58 2026"
+          },
+          {
+            "pid": 2829921,
+            "comm": "omp",
+            "startTicks": "64266223",
+            "startTime": "Fri Oct 30 23:58:10 2026"
+          },
+          {
+            "pid": 2835985,
+            "comm": "omp daemon brok",
+            "startTicks": "64267036",
+            "startTime": "Fri Oct 30 23:58:18 2026"
+          },
+          {
+            "pid": 2837286,
+            "comm": "omp",
+            "startTicks": "80224564",
+            "startTime": "Sun Nov  1 19:17:53 2026"
+          },
+          {
+            "pid": 3351339,
+            "comm": "omp",
+            "startTicks": "70761528",
+            "startTime": "Sat Oct 31 18:00:43 2026"
+          },
+          {
+            "pid": 3436832,
+            "comm": "omp",
+            "startTicks": "90978500",
+            "startTime": "Tue Nov  3 01:10:13 2026"
+          },
+          {
+            "pid": 3843001,
+            "comm": "omp daemon brok",
+            "startTicks": "70769160",
+            "startTime": "Sat Oct 31 18:01:59 2026"
+          },
+          {
+            "pid": 4054998,
+            "comm": "python3.13",
+            "startTicks": "52888543",
+            "startTime": "Thu Oct 29 16:21:53 2026"
+          },
+          {
+            "pid": 4173934,
+            "comm": "omp",
+            "startTicks": "107116014",
+            "startTime": "Wed Nov  4 21:59:48 2026"
+          }
+        ],
+        "socket": {
+          "uid": 1555,
+          "mode": "0o600",
+          "inode": 4328363
+        },
+        "firewall": {
+          "rc": 0,
+          "stderr": "# Warning: table ip filter is managed by iptables-nft, do not touch!\n# Warning: table ip nat is managed by iptables-nft, do not touch!\n# Warning: table ip6 filter is managed by iptables-nft, do not touch!\n# Warning: table ip6 nat is managed by iptables-nft, do not touch!\n# Warning: table ip mangle is managed by iptables-nft, do not touch!\n# Warning: table ip6 mangle is managed by iptables-nft, do not touch!\n"
+        },
+        "qwen": {
+          "rc": 0,
+          "stdout": "DropInPaths=/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf\nMainPID=4054998\nExecMainStartTimestamp=Thu 2026-10-29 16:21:54 EDT\nExecStart={ path=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve ; argv[]=/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n",
+          "stderr": ""
+        },
+        "qwenPackage": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0",
+        "qwenCmdline": "/nix/store/qwm7vyvj1jbr0q65jdmshfqk6k9l4isc-python3-3.13.13-env/bin/python -m qwen36_service.server --decode-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/decode-profile.json --decode-mode candidate --trace-reuse-profile /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0/share/qwen36/trace-reuse-profile.json --runtime-identity /nix/store/lz9hma19v7hfhc53fldq6qhdkyyyjmrh-tt-metal-0.78.0 --package-identity /nix/store/wlbzj42qsynbn2isa5xgf988yrad1nxd-qwen36-execution-identity-0.1.0 --host 127.0.0.1 --port 8000 --model-path /home/brittonr/models/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0 --model-alias Qwen3.8-27B --max-sequence-length 131072 --max-generation-tokens 8192 --require-systemd-notify --continuous-slot-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/continuous-slot-policy-b8.json --prefix-cache-policy /home/brittonr/.local/state/qwen38-p150x2/current/share/qwen36/prefix-cache-policy.json ",
+        "failures": {
+          "rc": 0,
+          "stdout": "borgbackup-job-aspen1.service          loaded failed failed BorgBackup job aspen1\ncollie-serve.service                   loaded failed failed Desktop tailnet proxy and wiki front door\ndocker-prune.service                   loaded failed failed Prune docker resources\nhome-manager-brittonr.service          loaded failed failed Home Manager environment for brittonr\nkache-rustfs-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for Kache\nnix-cleanup-gcroots.service            loaded failed failed nix-cleanup-gcroots.service\n",
+          "stderr": ""
+        },
+        "relay": {
+          "rc": 0,
+          "stdout": "LoadState=not-found\nActiveState=inactive\nUnitFileState=\nMainPID=0\n",
+          "stderr": ""
+        },
+        "firewallSHA256": "260f3528b1ce9519d2602ee56d554b5ebe456dc5d85c68e9b0b8cc3c72be1e3b"
+      },
+      "preservation": {
+        "system": true,
+        "profile": true,
+        "generationLink": true,
+        "processes": true,
+        "socket": true,
+        "qwen": true,
+        "qwenPackage": true,
+        "qwenCmdline": true,
+        "failures": true,
+        "relay": true,
+        "firewallSHA256": true
+      },
+      "backend": {
+        "socket": "/home/brittonr/.config/herdr/herdr.sock",
+        "user": "brittonr",
+        "mode": "0600",
+        "request": {
+          "id": "fleet-preservation",
+          "method": "ping",
+          "params": {}
+        },
+        "probeUser": "brittonr",
+        "timeoutSeconds": 5,
+        "before": {
+          "id": "fleet-preservation",
+          "result": {
+            "type": "pong",
+            "version": "0.9.0",
+            "protocol": 22,
+            "capabilities": {
+              "live_handoff": true,
+              "detached_server_daemon": true,
+              "endpoint_protocol_generation": 1,
+              "surface_interest": true,
+              "health_check": true
+            }
+          }
+        },
+        "after": {
+          "id": "fleet-preservation",
+          "result": {
+            "type": "pong",
+            "version": "0.9.0",
+            "protocol": 22,
+            "capabilities": {
+              "live_handoff": true,
+              "detached_server_daemon": true,
+              "endpoint_protocol_generation": 1,
+              "surface_interest": true,
+              "health_check": true
+            }
+          }
+        },
+        "exitCodeBefore": 0,
+        "exitCodeAfter": 0,
+        "sessionsCreated": false,
+        "status": "local-pong"
+      },
+      "relay": {
+        "active": false,
+        "enabled": false,
+        "connected": false,
+        "listenerReady": false,
+        "publicEndpointId": null,
+        "stateDirectoryExists": false,
+        "privateKeyRead": false,
+        "idCommandRun": false,
+        "reason": "Service not installed/live; no service-created key exists, so id was not invoked and no key/state created manually.",
+        "desired": {
+          "package": "/nix/store/39khv0mf3r1n4v2bj32ihwzrx7vgali0-herdr-iroh-0.1.0",
+          "user": "brittonr",
+          "stateDirectory": "/var/lib/herdr-iroh",
+          "stateDirectoryMode": "0700",
+          "umask": "0077",
+          "config": "/nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml",
+          "peer": {
+            "name": "britton-grok",
+            "endpointId": "8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311",
+            "methods": "full"
+          }
+        },
+        "actualKeyMode": null
+      },
+      "authorizedBotPing": "User-owned post-handoff; no bot key available and not performed",
+      "coordination": "Aspen3 confirmed exact system copy and GC root complete. Desktop did not activate or restart Nix daemon.",
+      "actionsNotTaken": [
+        "rebuild",
+        "profile generation change",
+        "switch",
+        "NIXOS_NO_CHECK bypass",
+        "Herdr restart",
+        "Qwen restart",
+        "terminal-agent restart",
+        "session creation",
+        "secret migration",
+        "firewall change",
+        "foreign attachment removal",
+        "unrelated failure repair"
+      ],
+      "sourceProvenance": {
+        "recoveredAt": "2026-11-05",
+        "liveSystemDeriver": "/nix/store/j11av8yc1wjvkh58bn1x2nhq6rnd90zp-nixos-system-britton-desktop-26.11.20261028.58deea6.drv",
+        "liveRuntimeClosureContainsFullOnixSource": false,
+        "storeScanMethod": "Read-only inspection of retained /nix/store/*-source/flake.lock roots; selected roots with niri input. No evaluation or build.",
+        "candidate": {
+          "path": "/nix/store/72nlf71zz0pnr6mm47yfd8yjnllw1wpp-source",
+          "narInfo": {
+            "ca": "fixed:r:sha256:0z38gg5k0vgyl50nn9d8di4m2ncyay4p044vwr2r9f232kvb7qh7",
+            "deriver": null,
+            "narHash": "sha256-B+Kz9hRDuJRF5psQcIlXnllRSWyoJWtBof5tMMt7aHw=",
+            "narSize": 30554912,
+            "references": [],
+            "registrationTime": 1793489782,
+            "signatures": [],
+            "storeDir": "/nix/store",
+            "ultimate": false,
+            "version": 1
+          },
+          "lockSHA256": "a6ef40bcfc1a22946faab0fd1bcdeac842c94c4550e9b92b91c0d0e951018b6e",
+          "lockedInputs": {
+            "llm-agents": {
+              "lastModified": 1793103329,
+              "narHash": "sha256-YpKslbxJYK4aMcI+JjqbUUmd5iA9h7/sahVrdU8j4Rc=",
+              "owner": "numtide",
+              "repo": "llm-agents.nix",
+              "rev": "b4356aceeec72ec5fd8aa4f24964ed70c95ec45a",
+              "type": "github"
+            },
+            "llm-agents-herdr": {
+              "lastModified": 1791198201,
+              "narHash": "sha256-6H6s0kCkfrqkmcWNUkTpxIKFJGwvX30xhXppGTzh7ds=",
+              "owner": "numtide",
+              "repo": "llm-agents.nix",
+              "rev": "3a0663dd7292a437e5ff58cc69a7692e0655744f",
+              "type": "github"
+            },
+            "niri": {
+              "lastModified": 1793091370,
+              "narHash": "sha256-PM8tinYBMFRZfRkOiRZPbgBdDK0tMlsqpeupa2b8CcU=",
+              "owner": "niri-wm",
+              "repo": "niri",
+              "rev": "fcbc971cf49a987b1e8d5ff1d64da6b1f61a1787",
+              "type": "github"
+            },
+            "noctalia": {
+              "lastModified": 1793130622,
+              "narHash": "sha256-zVxfmQflNEPlwMSbXHj3jN1WR//fy+4xo6Sq7Ed2q94=",
+              "owner": "noctalia-dev",
+              "repo": "noctalia-shell",
+              "rev": "e4cbd957f145e55e86dc6e4529beb26f07c0b483",
+              "type": "github"
+            },
+            "noctalia-plugins": {
+              "lastModified": 1793059493,
+              "narHash": "sha256-gtmuvl9AcCqnb++XPjKn/i5nyuVT9MZNOJLyb/MCuss=",
+              "owner": "Mic92",
+              "repo": "noctalia-plugins",
+              "rev": "4a5bf307969c6382b1063490d48042073142e6a3",
+              "type": "github"
+            },
+            "onixpkgs": {
+              "lastModified": 1793297597,
+              "narHash": "sha256-nt+e35ToyvEptq8Nl1SGrRNtlKPeIiWit9/dQCoH3vY=",
+              "ref": "refs/heads/main",
+              "rev": "4b7c4295f9f7672ce96d2e326cfd2b87f4a65d2e",
+              "revCount": 10,
+              "type": "git",
+              "url": "ssh://git@github.com/OnixResearch/onixpkgs.git"
+            },
+            "nixpkgs": {
+              "lastModified": 1793195608,
+              "narHash": "sha256-lNZLwWf5tYNKjothaoFq/VZYvzaclmLafjgMdUlpJPQ=",
+              "owner": "NixOS",
+              "repo": "nixpkgs",
+              "rev": "58deea654ec5dd0644f31c840a07c29fa0592528",
+              "type": "github"
+            },
+            "tenstorrent-nix": {
+              "lastModified": 1793219287,
+              "narHash": "sha256-4dgWpK6NQqw2FjEpyP0KPP8wgqxOZrRDomsHodWiIA0=",
+              "ref": "refs/heads/main",
+              "rev": "5ed5e90cdd265443fa2f9b73e4ce46aeaa71837a",
+              "revCount": 790,
+              "type": "git",
+              "url": "ssh://git@github.com/OnixResearch/tenstorrent.nix.git"
+            },
+            "mercury-cli": {
+              "lastModified": 1792708699,
+              "narHash": "sha256-EUrKCp2I3djhmKrgCFkE9ToHv9Ni3YUXQZEP7LnwoZc=",
+              "owner": "MercuryTechnologies",
+              "repo": "mercury-cli",
+              "rev": "6f9be1d7697fca669f5e0883e55742ab34bdd620",
+              "type": "github"
+            },
+            "nix-index-database": {
+              "lastModified": 1792915725,
+              "narHash": "sha256-v75hPw5NJ+mRRcwUzKi2OQtVSVv1hgq6ceAlPQB2kEE=",
+              "owner": "nix-community",
+              "repo": "nix-index-database",
+              "rev": "93696586f3463024cceb089353539be95a38ae2b",
+              "type": "github"
+            },
+            "underclass": {
+              "lastModified": 1793327228,
+              "narHash": "sha256-DLNHw5BtXZx5Zzgl+kkvkCmLDzTk9yuly27qbKloL28=",
+              "owner": "brittonr",
+              "repo": "underclass",
+              "rev": "773c236d2c12df427a84be7570b900f9353985a7",
+              "type": "github"
+            }
+          },
+          "rootContains": [
+            "flake.nix",
+            "flake.lock",
+            "machines",
+            "modules",
+            "inventory",
+            "deploy",
+            "pkgs"
+          ],
+          "hasHerdrIrohInput": false,
+          "referrers": [],
+          "matchesObservedRuntime": [
+            "Niri fcbc971",
+            "Mercury 6f9be1d",
+            "admitted nixpkgs 58deea6",
+            "admitted onixpkgs 4b7c429",
+            "admitted TT revision 5ed5e90"
+          ],
+          "provenanceStatus": "Candidate only: original full deployment snapshot not proven. No source referrer, runtime-closure reference, or matching fetcher-cache row establishes direct linkage to generation877."
+        },
+        "otherRetainedFullSource": {
+          "path": "/nix/store/j7bwndpckfffd2gl9vx3mgbw31pbxzgf-source",
+          "lockedInputs": {
+            "llm-agents": {
+              "lastModified": 1792577217,
+              "narHash": "sha256-YRvnXVnyZGr6+v118Lb4pTtzLzeJet2Y69qf00katjQ=",
+              "owner": "numtide",
+              "repo": "llm-agents.nix",
+              "rev": "4c0e549dab7167b1fe7433af15adf892a299fb83",
+              "type": "github"
+            },
+            "llm-agents-herdr": {
+              "lastModified": 1791198201,
+              "narHash": "sha256-6H6s0kCkfrqkmcWNUkTpxIKFJGwvX30xhXppGTzh7ds=",
+              "owner": "numtide",
+              "repo": "llm-agents.nix",
+              "rev": "3a0663dd7292a437e5ff58cc69a7692e0655744f",
+              "type": "github"
+            },
+            "niri": {
+              "lastModified": 1792506153,
+              "narHash": "sha256-uN+SmXUGHMQQjPGYjQ7VPiC+PkFO8N5KNGQSOXZAwbY=",
+              "owner": "niri-wm",
+              "repo": "niri",
+              "rev": "aee25c9efcfa85b6029d5d1a2b7aaac7d87ae9d1",
+              "type": "github"
+            },
+            "noctalia": {
+              "lastModified": 1792571353,
+              "narHash": "sha256-GsL/FqnR8wvb35V0H69N5Op5UFO0PDsoM9E2ekkpsvY=",
+              "owner": "noctalia-dev",
+              "repo": "noctalia-shell",
+              "rev": "8daaa253ac3ea793677f53b4d0be5dc1dd88f8e4",
+              "type": "github"
+            },
+            "noctalia-plugins": {
+              "lastModified": 1785369277,
+              "narHash": "sha256-BNBAan0/yqD30DS8nbi+TdO9PZuFJpqIQu/h2VA+JII=",
+              "owner": "Mic92",
+              "repo": "noctalia-plugins",
+              "rev": "228af6bdacba987d962c72d8b2fb35e4549bb09f",
+              "type": "github"
+            },
+            "onixpkgs": {
+              "lastModified": 1790778510,
+              "narHash": "sha256-thAq9cTPgL3yyHcpOiYPdGFj71GS3HdXBrs7Ow05zEM=",
+              "ref": "refs/heads/main",
+              "rev": "0d58932c059cbbb2cbdb82ffd1cce9c3f00d5c1a",
+              "revCount": 9,
+              "type": "git",
+              "url": "ssh://git@github.com/OnixResearch/onixpkgs.git"
+            },
+            "nixpkgs": {
+              "lastModified": 1792506237,
+              "narHash": "sha256-Q/8KLB6jNfpaUN1HAedE/u/Et9feE/zYSsutBLKrCFk=",
+              "owner": "NixOS",
+              "repo": "nixpkgs",
+              "rev": "5adc50831c259f87faeb09ddf930d43597197473",
+              "type": "github"
+            },
+            "tenstorrent-nix": {
+              "lastModified": 1793219287,
+              "narHash": "sha256-4dgWpK6NQqw2FjEpyP0KPP8wgqxOZrRDomsHodWiIA0=",
+              "ref": "refs/heads/main",
+              "rev": "5ed5e90cdd265443fa2f9b73e4ce46aeaa71837a",
+              "revCount": 790,
+              "type": "git",
+              "url": "ssh://git@github.com/OnixResearch/tenstorrent.nix.git"
+            },
+            "mercury-cli": {
+              "lastModified": 1786509855,
+              "narHash": "sha256-yCnBNeMy157m1ShcIGNAx626uCPLLLugUty0miYouao=",
+              "owner": "MercuryTechnologies",
+              "repo": "mercury-cli",
+              "rev": "25cc254e78eddfbbd4f13cfc90a0beca930a2c0e",
+              "type": "github"
+            },
+            "nix-index-database": {
+              "lastModified": 1792309949,
+              "narHash": "sha256-2DAEMk8YkV8OF6N2uw9jQ016cYoNkcgnq50AShwWxNw=",
+              "owner": "nix-community",
+              "repo": "nix-index-database",
+              "rev": "1b4d1758fa6053c5d6284254a793134fa602fbff",
+              "type": "github"
+            },
+            "underclass": {
+              "lastModified": 1793327228,
+              "narHash": "sha256-DLNHw5BtXZx5Zzgl+kkvkCmLDzTk9yuly27qbKloL28=",
+              "owner": "brittonr",
+              "repo": "underclass",
+              "rev": "773c236d2c12df427a84be7570b900f9353985a7",
+              "type": "github"
+            }
+          },
+          "status": "Contains herdr-iroh and older desktop inputs; not the candidate matching live Niri/Mercury."
+        },
+        "fetcherCachesCheckedReadOnly": [
+          "/root/.cache/nix/fetcher-cache-v4.sqlite",
+          "/home/brittonr/.cache/nix/fetcher-cache-v4.sqlite",
+          "/root/.cache/nix/fetcher-cache-v3.sqlite"
+        ],
+        "fetcherMatchForCandidatePathOrNar": false,
+        "liveRegistry": {
+          "nixpkgs": "/nix/store/f8jp1hhr24f0pcsdzymzf79ca532420a-source"
+        },
+        "restrictions": "No builds, Nix evaluation, shared-source edits, profile changes, restarts, switches, or rebuild candidates applied."
+      },
+      "checksPerformed": "Read-only actual host baseline, full-closure comparison, supported dry-activate attempt, explicit existing Unix-socket ping, final continuity readback. No builds/tests/lints/formatters."
+    }
+  ],
+  "checksPerformed": "Actual host full-closure comparison, supported dry-activate, SOPS metadata/path identity comparison, immediate before/after process/start/socket/package/firewall preservation, existing Unix-socket ping, service/connection/listener/public-ID/state-permission readback, and historical failure classification. No worker builds/tests/lints/formatters.",
+  "unrelatedRepairsPerformed": false
+}

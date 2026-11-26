@@ -108,6 +108,8 @@ let
   kliPackageName = "kli";
   invalidKliPackageName = "kli-bogus";
   libreWolfPackageName = "librewolf";
+  herdrAppPackageName = "herdr-app";
+  invalidHerdrAppPackageName = "herdr-app-bogus";
   packageName = package: package.pname or (lib.getName package);
   packagePriority = package: package.meta.priority or lib.meta.defaultPriority;
   findHomePackageNamed =
@@ -181,6 +183,14 @@ let
   aspen3SystemTouchpadTapping = aspen3Config.services.libinput.touchpad.tapping;
   aspen3NiriInstallActivation = aspen3Home.home.activation.installNiriConfig.data;
   aspen3NiriInstallActivationFile = pkgs.writeText "aspen3-install-niri-config" aspen3NiriInstallActivation;
+  aspen3HerdrAppPackage = findHomePackageNamed herdrAppPackageName aspen3Home;
+  aspen3HerdrAppVersion =
+    if aspen3HerdrAppPackage == null then "missing" else aspen3HerdrAppPackage.version;
+  aspen3HerdrAppExecutable =
+    if aspen3HerdrAppPackage == null then
+      "/missing-herdr-app/bin/herdr-app"
+    else
+      "${aspen3HerdrAppPackage}/bin/herdr-app";
   aspen3WildcardMultiFingerBindings = lib.filter (
     binding: binding.fingers > 1 && binding.edge == wildcardGestureEdge
   ) aspen3Home.gestures.lisgd.bindings;
@@ -731,6 +741,25 @@ let
     }
   ];
 
+  # r[verify onix.aspen3.herdr_app.install]
+  # r[verify onix.aspen3.herdr_app.source]
+  # r[verify onix.aspen3.herdr_app.scope]
+  # r[verify onix.aspen3.herdr_app.core]
+  aspen3HerdrAppAssertions = [
+    {
+      name = "positive: aspen3 installs the Herdr desktop app";
+      condition = hasHomePackageNamed herdrAppPackageName aspen3Home;
+    }
+    {
+      name = "negative: britton-desktop does not install the Herdr desktop app";
+      condition = !hasHomePackageNamed herdrAppPackageName desktopHome;
+    }
+    {
+      name = "negative: aspen3 excludes a bogus Herdr desktop app package";
+      condition = !hasHomePackageNamed invalidHerdrAppPackageName aspen3Home;
+    }
+  ];
+
   devToolAssertionsFor =
     expectedName: invalidName:
     lib.concatLists (
@@ -789,6 +818,10 @@ let
   failedNames = lib.concatMapStringsSep "; " (assertion: assertion.name) failedAssertions;
   failedPalmAssertions = lib.filter (assertion: !assertion.condition) palmAssertions;
   failedPalmNames = lib.concatMapStringsSep "; " (assertion: assertion.name) failedPalmAssertions;
+  failedHerdrAppAssertions = lib.filter (assertion: !assertion.condition) aspen3HerdrAppAssertions;
+  failedHerdrAppNames = lib.concatMapStringsSep "; " (
+    assertion: assertion.name
+  ) failedHerdrAppAssertions;
   failedCairnDevToolAssertions = lib.filter (assertion: !assertion.condition) cairnDevToolAssertions;
   failedCairnDevToolNames = lib.concatMapStringsSep "; " (
     assertion: assertion.name
@@ -829,6 +862,18 @@ let
     ${lib.concatMapStringsSep "\n" (
       assertion: "- ${assertion.name}: ${if assertion.condition then "PASS" else "FAIL"}"
     ) palmAssertions}
+  '';
+  herdrAppReport = builtins.toFile "aspen3-herdr-app-report.txt" ''
+    aspen3 Herdr desktop app check
+
+    Effective values:
+    - home-manager.users.brittonr.home.packages contains ${herdrAppPackageName} = ${boolString (hasHomePackageNamed herdrAppPackageName aspen3Home)}
+    - herdr-app package version = ${aspen3HerdrAppVersion}
+
+    Assertions:
+    ${lib.concatMapStringsSep "\n" (
+      assertion: "- ${assertion.name}: ${if assertion.condition then "PASS" else "FAIL"}"
+    ) aspen3HerdrAppAssertions}
   '';
   cairnDevToolReport = builtins.toFile "brittonr-cairn-dev-tool-report.txt" ''
     brittonr Cairn dev tool check
@@ -917,6 +962,49 @@ in
           ''
       else
         throw "aspen3-input-palm-rejection failed: ${failedPalmNames}";
+
+    aspen3-herdr-app =
+      if failedHerdrAppAssertions != [ ] then
+        throw "aspen3-herdr-app failed: ${failedHerdrAppNames}"
+      else
+        pkgs.runCommand "aspen3-herdr-app"
+          {
+            inherit herdrAppReport;
+            herdrAppExecutable = aspen3HerdrAppExecutable;
+          }
+          ''
+            set -eu
+            export HOME="$TMPDIR"
+
+            if [ ! -x "$herdrAppExecutable" ]; then
+              echo "positive: aspen3 must install the Herdr desktop app executable" >&2
+              exit 1
+            fi
+
+            core_bin_dir="$(${pkgs.gnugrep}/bin/grep -o "/nix/store/[^']*-herdr-core-[^/]*/bin" "$herdrAppExecutable" | head -n 1)"
+            if [ -z "$core_bin_dir" ]; then
+              echo "positive: the herdr-app wrapper must put herdr-core on the app's PATH" >&2
+              exit 1
+            fi
+
+            core_version="$("$core_bin_dir/herdr-core" --version 2>/dev/null || true)"
+            case "$core_version" in
+              "hc "*)
+                ;;
+              *)
+                echo "positive: herdr-core must answer as herdr-core (got '$core_version')" >&2
+                exit 1
+                ;;
+            esac
+
+            app_root="''${herdrAppExecutable%/bin/herdr-app}"
+            if [ ! -f "$app_root/share/applications/herdr-app.desktop" ]; then
+              echo "positive: herdr-app must ship its desktop entry" >&2
+              exit 1
+            fi
+
+            cp "$herdrAppReport" "$out"
+          '';
 
     librewolf-search-configuration = libreWolfSearchConfiguration;
     kache-wrapper-workspace-wrapper-bypass = kacheWrapperWorkspaceWrapperBypass;

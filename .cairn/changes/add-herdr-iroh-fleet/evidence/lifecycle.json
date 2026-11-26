@@ -1,0 +1,378 @@
+{
+  "validation": {
+    "command": "env 'NIX_CONFIG=eval-cache = false\nbuilders =\nmin-free = 0\nmax-free = 0' nix run 'path:/home/brittonr/git/OnixResearch/cairn#cairn' -- validate --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+    "exitCode": 0,
+    "result": {
+      "layout": "cairn",
+      "policy": "cairn-default",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "receipt_hash": "1afed428ba6c8d9b145f69fb67e067b6b90dd1d85a4cf94ba1ab513940ee194d",
+      "changes": 39,
+      "issues": [],
+      "change_issues": [],
+      "spec_issues": [],
+      "spec_findings": [],
+      "profile_issues": [],
+      "findings": [],
+      "cross_repo_dependencies": [],
+      "cross_repo_evidence_issues": [],
+      "ownSpecSubstance": [
+        {
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/herdr-iroh-fleet/spec.md",
+          "requirement_blocks": 7,
+          "scenario_blocks": 11,
+          "substantive_requirement_blocks": 7
+        },
+        {
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/renews-iroh/spec.md",
+          "requirement_blocks": 2,
+          "scenario_blocks": 2,
+          "substantive_requirement_blocks": 2
+        },
+        {
+          "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/tenstorrent-vllm-serving/spec.md",
+          "requirement_blocks": 1,
+          "scenario_blocks": 1,
+          "substantive_requirement_blocks": 1
+        }
+      ]
+    },
+    "stderr": "this derivation will be built:\n  /nix/store/s1f4v3mkmnhmiqs36gamla32h8x99v7b-cairn-0.1.0.drv\nbuilding '/nix/store/s1f4v3mkmnhmiqs36gamla32h8x99v7b-cairn-0.1.0.drv'...\n"
+  },
+  "gates": {
+    "proposal": {
+      "command": "env 'NIX_CONFIG=eval-cache = false\nbuilders =\nmin-free = 0\nmax-free = 0' nix run 'path:/home/brittonr/git/OnixResearch/cairn#cairn' -- gate proposal add-herdr-iroh-fleet --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "exitCode": 0,
+      "result": {
+        "acceptance_ids": [],
+        "change": "add-herdr-iroh-fleet",
+        "evidence_summary": {
+          "docs_only": 0,
+          "fixture": 0,
+          "formal": 0,
+          "mode": "advisory",
+          "model": 0,
+          "probe": 0,
+          "property": 0
+        },
+        "input_hash": "1e202d1d8d591f2fdeb9eeb65fd94653078d70a08d9b24a48d37c4696df6adfb",
+        "issues": [],
+        "layout": "cairn",
+        "non_claims": [
+          "workflow state proves only the selected policy graph and observed structural artifact facts",
+          "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+          "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+          "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts"
+        ],
+        "policy": "cairn-default",
+        "policy_hash": "c8276321e0e82c524e09ad9357fa48a9d38ac8590263ee6f79c51a328dc6037d",
+        "policy_selection": {
+          "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+          "installation_receipt": false,
+          "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+          "source": "explicit"
+        },
+        "probe_evidence": null,
+        "profile_identity_hash": "cd63008d3ff12e6c159f7eebe8e85ca68158a4796f3216c122f8a277fa6e46e8",
+        "receipt_hash": "314dd849b029f79e5084ae3652b43dc6d0d73fb82c9acabc5cd81144ac4a7e7f",
+        "review_receipt_hashes": [],
+        "spec_effect": "delta",
+        "stage": "proposal",
+        "substance": [
+          {
+            "checkbox_tasks": 0,
+            "kind": "proposal",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/proposal.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 57,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          }
+        ],
+        "task_ordering": null,
+        "valid": true,
+        "verdict": "PASS",
+        "workflow_profile": "spec-driven",
+        "workflow_profile_compatibility_fallback": false,
+        "workflow_profile_source": "change_create",
+        "workflow_profile_version": 1
+      },
+      "stderr": ""
+    },
+    "design": {
+      "command": "env 'NIX_CONFIG=eval-cache = false\nbuilders =\nmin-free = 0\nmax-free = 0' nix run 'path:/home/brittonr/git/OnixResearch/cairn#cairn' -- gate design add-herdr-iroh-fleet --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "exitCode": 0,
+      "result": {
+        "acceptance_ids": [],
+        "change": "add-herdr-iroh-fleet",
+        "evidence_summary": {
+          "docs_only": 0,
+          "fixture": 0,
+          "formal": 0,
+          "mode": "advisory",
+          "model": 0,
+          "probe": 0,
+          "property": 0
+        },
+        "input_hash": "6b6f6fd3142c0023a3e1ee12327998fa19fd88f65615680a4d563d6a07c27354",
+        "issues": [],
+        "layout": "cairn",
+        "non_claims": [
+          "workflow state proves only the selected policy graph and observed structural artifact facts",
+          "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+          "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+          "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts"
+        ],
+        "policy": "cairn-default",
+        "policy_hash": "c8276321e0e82c524e09ad9357fa48a9d38ac8590263ee6f79c51a328dc6037d",
+        "policy_selection": {
+          "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+          "installation_receipt": false,
+          "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+          "source": "explicit"
+        },
+        "probe_evidence": null,
+        "profile_identity_hash": "cd63008d3ff12e6c159f7eebe8e85ca68158a4796f3216c122f8a277fa6e46e8",
+        "receipt_hash": "dcbd8076664b27b9ec3e77ed95f872a568662d7f90816c0b0138bfc8312874b8",
+        "review_receipt_hashes": [],
+        "spec_effect": "delta",
+        "stage": "design",
+        "substance": [
+          {
+            "checkbox_tasks": 0,
+            "kind": "design",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/design.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 252,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "proposal",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/proposal.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 57,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "delta_spec",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/herdr-iroh-fleet/spec.md",
+            "requirement_blocks": 7,
+            "scenario_blocks": 11,
+            "substantive_lines": 115,
+            "substantive_requirement_blocks": 7,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "delta_spec",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/renews-iroh/spec.md",
+            "requirement_blocks": 2,
+            "scenario_blocks": 2,
+            "substantive_lines": 18,
+            "substantive_requirement_blocks": 2,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "delta_spec",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/tenstorrent-vllm-serving/spec.md",
+            "requirement_blocks": 1,
+            "scenario_blocks": 1,
+            "substantive_lines": 13,
+            "substantive_requirement_blocks": 1,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          }
+        ],
+        "task_ordering": null,
+        "valid": true,
+        "verdict": "PASS",
+        "workflow_profile": "spec-driven",
+        "workflow_profile_compatibility_fallback": false,
+        "workflow_profile_source": "change_create",
+        "workflow_profile_version": 1
+      },
+      "stderr": ""
+    },
+    "tasks": {
+      "command": "env 'NIX_CONFIG=eval-cache = false\nbuilders =\nmin-free = 0\nmax-free = 0' nix run 'path:/home/brittonr/git/OnixResearch/cairn#cairn' -- gate tasks add-herdr-iroh-fleet --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "exitCode": 0,
+      "result": {
+        "acceptance_ids": [],
+        "change": "add-herdr-iroh-fleet",
+        "evidence_summary": {
+          "docs_only": 0,
+          "fixture": 0,
+          "formal": 0,
+          "mode": "advisory",
+          "model": 0,
+          "probe": 0,
+          "property": 0
+        },
+        "input_hash": "2c8b85ba0e5c821261facdeed6754d95b069a88306df3676510287b2883d1da1",
+        "issues": [],
+        "layout": "cairn",
+        "non_claims": [
+          "workflow state proves only the selected policy graph and observed structural artifact facts",
+          "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+          "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+          "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts"
+        ],
+        "policy": "cairn-default",
+        "policy_hash": "c8276321e0e82c524e09ad9357fa48a9d38ac8590263ee6f79c51a328dc6037d",
+        "policy_selection": {
+          "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+          "installation_receipt": false,
+          "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+          "source": "explicit"
+        },
+        "probe_evidence": {
+          "declarations_present": false,
+          "probes": []
+        },
+        "profile_identity_hash": "cd63008d3ff12e6c159f7eebe8e85ca68158a4796f3216c122f8a277fa6e46e8",
+        "receipt_hash": "248c7018a1de7fde8f1a25e3481df77ca62a5e346e3cbb2a9e8fe5f46956205a",
+        "review_receipt_hashes": [],
+        "spec_effect": "delta",
+        "stage": "tasks",
+        "substance": [
+          {
+            "checkbox_tasks": 0,
+            "kind": "design",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/design.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 252,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "proposal",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/proposal.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 57,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "delta_spec",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/herdr-iroh-fleet/spec.md",
+            "requirement_blocks": 7,
+            "scenario_blocks": 11,
+            "substantive_lines": 115,
+            "substantive_requirement_blocks": 7,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "delta_spec",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/renews-iroh/spec.md",
+            "requirement_blocks": 2,
+            "scenario_blocks": 2,
+            "substantive_lines": 18,
+            "substantive_requirement_blocks": 2,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "delta_spec",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/specs/tenstorrent-vllm-serving/spec.md",
+            "requirement_blocks": 1,
+            "scenario_blocks": 1,
+            "substantive_lines": 13,
+            "substantive_requirement_blocks": 1,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 27,
+            "kind": "tasks",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/add-herdr-iroh-fleet/tasks.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 53,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 27,
+            "task_done": 23,
+            "task_in_progress": 0,
+            "task_todo": 4
+          }
+        ],
+        "task_ordering": {
+          "active": false,
+          "edges": [],
+          "issues": [],
+          "nodes": [],
+          "order": [],
+          "ready_tasks": [],
+          "valid": true
+        },
+        "valid": true,
+        "verdict": "PASS",
+        "workflow_profile": "spec-driven",
+        "workflow_profile_compatibility_fallback": false,
+        "workflow_profile_source": "change_create",
+        "workflow_profile_version": 1
+      },
+      "stderr": ""
+    }
+  }
+}
