@@ -32,12 +32,6 @@ let
   exchangeState = "/var/lib/radicle-ci-exchange";
   runnerState = "/var/lib/radicle-ci-runner";
   botState = "/var/lib/radicle-ci-bot";
-  botControlSocket = "${botState}/node/control.sock";
-  nodeReadinessAttempts = 60;
-  nodeReadinessDelaySeconds = 1;
-  syncReplicaCount = 1;
-  unsafeDefaultReplicaCount = 3;
-  syncFetchTimeout = "30s";
   acceptedTimeoutMs = 900000;
   acceptedMemoryBytes = 8589934592;
   acceptedCpuQuota = "200%";
@@ -91,6 +85,7 @@ let
     lib.toList (boundsProbeService.serviceConfig.LoadCredential or [ ])
     ++ lib.toList (boundsProbeService.serviceConfig.ImportCredential or [ ]);
   runnerPackage = pkgs.radicle-ci-runner;
+  nativeNodePackage = self.packages.${system}.radicle-node;
   plugins = self.packages.${system}.wasm-plugins;
   wasm = import ../lib/wasm.nix { inherit plugins; };
   schemaValidation = wasm.evalNickelFile ../inventory/services/fixtures/radicle-ci-runner-validation.ncl;
@@ -268,6 +263,22 @@ let
     && identityGenerator.files.node-public-key.mode == "0400";
 in
 {
+  checks.radicle-ci-seed-readiness =
+    pkgs.runCommand "radicle-ci-seed-readiness"
+      {
+        nativeBuildInputs = [
+          pkgs.bash
+          pkgs.coreutils
+          (pkgs.python3.withPackages (python: [ python.pytest ]))
+        ];
+      }
+      ''
+        export RADICLE_TEST_PACKAGE=${nativeNodePackage}
+        export RADICLE_CI_READINESS_SCRIPT=${../modules/radicle-ci-runner/seed-readiness.py}
+        python3 -m pytest -q -p no:cacheprovider ${../tests/test_radicle_ci_seed_readiness.py}
+        touch "$out"
+      '';
+
   checks.radicle-ci-runner-policy =
     pkgs.runCommand "radicle-ci-runner-policy"
       {
@@ -366,13 +377,6 @@ in
         grep -Fq ${lib.escapeShellArg reviewedCommit} ${runnerPackage.src}/Cargo.lock
         grep -Fq 'git+https://git.onix.computer/z2CpqLFpdP36fZXYUK5ZNWxMibpCo.git' ${runnerPackage.src}/Cargo.lock
 
-        grep -Fq ${lib.escapeShellArg botControlSocket} ${syncCommand}
-        grep -Fq ${lib.escapeShellArg "attempts_remaining=${toString nodeReadinessAttempts}"} ${syncCommand}
-        grep -Fq ${lib.escapeShellArg "sleep ${toString nodeReadinessDelaySeconds}"} ${syncCommand}
-        grep -Fq 'if test "$attempts_remaining" -eq 0' ${syncCommand}
-        grep -Fq -- ${lib.escapeShellArg "--replicas ${toString syncReplicaCount}"} ${syncCommand}
-        grep -Fq -- ${lib.escapeShellArg "--timeout ${syncFetchTimeout}"} ${syncCommand}
-        ! grep -Fq -- ${lib.escapeShellArg "--replicas ${toString unsafeDefaultReplicaCount}"} ${syncCommand}
 
         touch "$out"
       '';

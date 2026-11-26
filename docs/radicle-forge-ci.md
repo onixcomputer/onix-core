@@ -58,8 +58,13 @@ are enforced by both `bounded-exec` at exact revision
 
 1. `radicle-ci-node.service` runs the loopback-only bot node.
 2. `radicle-ci-sync.timer` starts `radicle-ci-sync.service`.
-3. The sync reconciles the bot's fail-closed policy to the pilot RID and fetches
-   only from the pinned production seed.
+3. The sync reconciles the bot's fail-closed policy to the pilot RID, establishes
+   a connection to the pinned production seed using the native control socket's
+   structured result, then fetches only from that seed. Readiness has a seventeen-
+   second overall deadline, five-second attempt caps and one-second retry delays;
+   fast refusals do not end the window early. Refusal prevents fetch.
+   Radicle 1.10.3's CLI exits zero even for a disconnected result, so CLI exit
+   status and systemd service activity are not treated as seed readiness.
 4. `radicle-ci-input-hydrator.service` prepares only the immutable reviewed
    flake's locked inputs and remains active after successful hydration.
 5. `radicle-ci-scan.service` reads the bot's local storage, verifies delegates

@@ -360,6 +360,8 @@ in
                   sleep ${toString nodeReadinessDelaySeconds}
                 done
                 ${policyReconciler}/bin/radicle-policy-reconciler ${nodePackage}/bin/rad ${lib.escapeShellArg settings.rid}
+                ${pkgs.python3}/bin/python3 ${./seed-readiness.py} \
+                  ${lib.escapeShellArg botControlSocket} ${lib.escapeShellArg productionSeed}
                 ${nodePackage}/bin/rad sync \
                   --fetch \
                   --seed ${lib.escapeShellArg settings.productionSeedNodeId} \

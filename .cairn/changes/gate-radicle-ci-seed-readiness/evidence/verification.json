@@ -1,0 +1,61 @@
+{
+  "schema": "onix.radicle-ci.seed-readiness-verification.v1",
+  "date": "2026-11-06",
+  "owner": "Onix Core Radicle CI module maintainers",
+  "outcome": "Configured pinned-seed native readiness gates fetch within a 17-second overall deadline; no live deployment",
+  "durable_capability": "Hermetic native loopback regression and bounded structured-control admission reused by the maintained sync service",
+  "checks": {
+    "native_nix": {
+      "command": "nix build --builders '' --option build-hook '' --no-write-lock-file --option allow-import-from-derivation true --no-link -L .#checks.x86_64-linux.radicle-ci-seed-readiness .#checks.x86_64-linux.radicle-ci-runner-policy",
+      "result": "passed",
+      "native_cases": 6,
+      "duration_seconds": 22.48,
+      "derivation": "/nix/store/1c54vy52gkn3mb6z1arfvyp5v6ris4xq-radicle-ci-seed-readiness.drv",
+      "cases": [
+        "Exact connected result accepted; disconnected/unknown/contradictory results refused",
+        "Malformed JSON refused",
+        "Oversized otherwise-valid connected response refused",
+        "Truncated response refused",
+        "Real seed starts after 3.5 seconds; native connection succeeds; already-connected admission succeeds",
+        "Unavailable real seed refuses within the readiness budget and issues no fetch"
+      ]
+    },
+    "root_pytest": {
+      "interpreter": "/nix/store/f3arkbyfwb22dya0knlln2sfxhhqssic-python3-3.14.8-env/bin/python3",
+      "passed": 127,
+      "skipped": 2,
+      "skip_reason": "Native node cases run in the dedicated pinned Nix check",
+      "environment_note": "Plain system python later lacked pytest; used the successful native-check Python environment instead"
+    },
+    "ruff": "format and focused check passed",
+    "nixfmt": "Focused module and check-file --check passed",
+    "canonical_cairn": "valid:true, issues:[]"
+  },
+  "failed_before": {
+    "derivation": "/nix/store/j4zaqzyyqyl2xdf0vjglq188zf1y6z0h-radicle-ci-seed-readiness.drv",
+    "native_cases_failed": 2,
+    "cause": "Radicle 1.10.3 rad node connect exits zero while reporting a disconnected native result; CLI exit-status gate wrongly admitted unavailable seed",
+    "resolution": "Removed shell gate and require exact structured native ConnectResult through private bot socket"
+  },
+  "source_blake3": {
+    "modules/radicle-ci-runner/default.nix": "20a3479dd9919c48c2f7bc703a94ba71b73b49a59cd17a933074d599ed97bb7d",
+    "modules/radicle-ci-runner/seed-readiness.py": "ec176c930b779c3747aaeb6b08b072c7915c477f82023a7e2e45711519842d00",
+    "tests/test_radicle_ci_seed_readiness.py": "c14a0610b2e1fd74e3eaa1453522c6b9b67b4ffe5befc3267d15d58483a72a7b",
+    "flake-outputs/_radicle-ci-runner-checks.nix": "600a3062aa8cd039b517dbe10c08932594e2ab2c49051f0172fb12ca095967de"
+  },
+  "unchanged": [
+    "Pinned repository RID",
+    "Pinned production seed NID/address",
+    "Replica count 1",
+    "Fetch timeout 30 seconds",
+    "Outer systemd timeout 120 seconds",
+    "Bot/runner authority separation",
+    "flake.lock"
+  ],
+  "nonclaims": [
+    "No deployment or host service restart",
+    "No production sync, signing, push, announcement or publication",
+    "Readiness is point-in-time, not continuous peer availability or stronger protocol authentication",
+    "No unrelated repository changes committed or staged by this task beyond intent-to-add for new fix inputs"
+  ]
+}
