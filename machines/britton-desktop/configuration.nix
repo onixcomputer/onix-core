@@ -458,6 +458,10 @@ in
 
     chrony.enable = true;
 
+    # r[impl onix.workstation_scheduling.desktop_stock]
+    # Keep stock scheduling while isolating sched_ext warnings on enp13s0's IRQ thread.
+    scx-loader.enable = false;
+
     # Override greeter session for niri
     greetd.settings.default_session.command = "${pkgs.tuigreet}/bin/tuigreet --time --cmd /etc/profiles/per-user/brittonr/bin/niri-session";
 
