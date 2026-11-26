@@ -16,6 +16,7 @@ let
     vm-loki = import ../tests/loki.nix { inherit pkgs; };
     vm-harmonia = import ../tests/harmonia.nix { inherit pkgs; };
     vm-monitoring-stack = import ../tests/monitoring-stack.nix { inherit pkgs; };
+    vm-aspen3-optional-nvme = import ../tests/aspen3-optional-nvme.nix { inherit pkgs; };
   };
 in
 {

@@ -1,0 +1,171 @@
+{
+  "change": "enable-aspen3-npu-and-repair-usb-ssd",
+  "recorded_at_utc": "2026-11-13T05:00:19.509Z",
+  "status": "npu_admitted_storage_offline_recovery_blocked",
+  "complete": false,
+  "runtime_evidence": [
+    "npu-verification.json",
+    "ssd-verification.json"
+  ],
+  "checks": [
+    {
+      "name": "hardware-proposal",
+      "command": [
+        "/run/current-system/sw/bin/nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "gate",
+        "proposal",
+        "enable-aspen3-npu-and-repair-usb-ssd",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "58b9f397c6e807547777ad3a40cbc88dcd089789a1985480e5fa9456587bb369",
+      "input_hash": "6a4b6562f11d9b4ef787a288be726c968c630938615f5586b4d5cef4707ca6f5",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "changes": null,
+      "specs_validated": null
+    },
+    {
+      "name": "hardware-design",
+      "command": [
+        "/run/current-system/sw/bin/nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "gate",
+        "design",
+        "enable-aspen3-npu-and-repair-usb-ssd",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "acb329b44f01094a7508c0baba1907db919b1177b59fda4c8a85fc94dd8709a5",
+      "input_hash": "89c5eba20cc0564692228e53fdc563ceb88e330d8d0016f069fa3b83f5644602",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "changes": null,
+      "specs_validated": null
+    },
+    {
+      "name": "hardware-tasks",
+      "command": [
+        "/run/current-system/sw/bin/nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "gate",
+        "tasks",
+        "enable-aspen3-npu-and-repair-usb-ssd",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "8795ab826bacdb8ea92a948d6bac8a3f16d256e9a4f068ce2eaa4684599f6446",
+      "input_hash": "b3be459b49024965e2964bd4c1548723d1b31b8ba6858fb2f44d430d1dde7a43",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "changes": null,
+      "specs_validated": null
+    },
+    {
+      "name": "matrix-design",
+      "command": [
+        "/run/current-system/sw/bin/nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "gate",
+        "design",
+        "optimize-aspen3-hardware",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "427a2c36d33bdd0c7216d899085a7a1b44f9d7ff20f2e65c9e55abfba7411d94",
+      "input_hash": "f0f83398077e17847bc6d45f98253933dd40b8d1aa06e0f6c47da7c85171f8a9",
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "changes": null,
+      "specs_validated": null
+    },
+    {
+      "name": "native-validation",
+      "command": [
+        "/run/current-system/sw/bin/nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "validate",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": null,
+      "issues": [],
+      "receipt_hash": "f9311aadf82e845cf6660b74fb7b1d85ed86818cb4ebcd4c3d9e06e1adfeaf5a",
+      "input_hash": null,
+      "policy_selection": {
+        "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+        "installation_receipt": false,
+        "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+        "source": "explicit"
+      },
+      "changes": 50,
+      "specs_validated": 94
+    }
+  ],
+  "approved_storage_containment_exit_code": 0,
+  "owned_staging_root_removed": true,
+  "remaining_prerequisites": [
+    "Physical connection isolation using a direct host port and known-good cable; the individual failing component is not yet proven.",
+    "A backup/recovery decision and explicit approval before offline filesystem checking or repair, followed by approved integrity verification and service restoration."
+  ],
+  "non_claims": [
+    "Cairn gates and validation establish structural lifecycle validity, not hardware reliability or data integrity.",
+    "The earlier bounded SSD integrity pass was followed by a transport/journal failure and is not a lasting repair claim.",
+    "Storage units are stopped at runtime, not persistently masked; reboot or manual activation can reactivate the mount."
+  ]
+}
