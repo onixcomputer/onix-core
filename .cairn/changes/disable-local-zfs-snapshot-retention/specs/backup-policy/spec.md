@@ -20,3 +20,10 @@ r[onix.backup.no_local_snapshots] Britton-desktop and aspen3 MUST disable the Cl
 - WHEN the new configuration is activated
 - THEN those snapshots remain in place
 - AND only new snapshot creation stops.
+
+## REMOVED Requirements
+
+### Requirement: Aspen3 uses the selected lean local snapshot policy
+r[onix.backup.aspen3_snapshots] Aspen3 MUST disable the 15-minute snapshot timer and retain 8 hourly, 7 daily, 4 weekly and 1 monthly local snapshots through the standard NixOS ZFS policy.
+
+Removal rationale: the local window filled `zroot/home` and pinned deleted data; `onix.backup.no_local_snapshots` replaces it with no local retention on aspen3 and britton-desktop.
