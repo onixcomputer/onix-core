@@ -1,0 +1,60 @@
+{
+  "date": "2026-11-18",
+  "change": "deploy-swarm-news-secretspec",
+  "renews": {
+    "pushed": {
+      "1017e10c54a6e60eb7421bfdace081e1b17955bd": "SecretSpec for iroh-news credentials and `$SECRET{}` config values",
+      "e26fa8fc6716722f8759a7a356b6b6fdcd7e9347": "renews-iroh config arrays get commas between entries; module check parses multi-entry arrays with tomllib"
+    },
+    "ci": "GitHub CI fails on both commits and on 215ebb2 before them with the same error: sqlx-postgres 0.7.4 `!: Decode` (E0277) under the runner's newer stable Rust. Local Rust 1.96 checks, clippy gates and tests pass."
+  },
+  "lock": {
+    "renews": "a6bb3d3 -> e26fa8f",
+    "otherNodesChanged": []
+  },
+  "llamacppCheck": "aspen1's toplevel failed while llamacpp-rocm-qwen4exp-10809 ran CTest: test-download-model could not resolve huggingface.co and test-generate-models had no GPU backend. shared-nix.nix now sets doCheck = false for it, as for llamacpp-rocm-rpc.",
+  "slime": {
+    "renderedConfig": "/nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml at a6bb3d3, 1017e10 and e26fa8f",
+    "endpointId": "a06dd91a400564f6b9ad8638ec339986748a06d8b5fb51143dbe5f030aff9fe7, the only id logged since 2026-11-01",
+    "nntpGreeting": "201 on 127.0.0.1:119 after the switch; no errors in renews-iroh since the restart"
+  },
+  "hosts": {
+    "aspen1": {
+      "generation": "system-623",
+      "toplevel": "/nix/store/2dwwcvsjf57qz4gcjsr75lg6cgd7mrk1-nixos-system-aspen1-26.11.20261106.4fe25e1",
+      "dryActivate": "renews package update, swarm unit/config/init/secrets, swarm skill; restarts renews-iroh, accounts-daemon, grafana, polkit, home-manager",
+      "firstSwitch": "generation 622 started renews-iroh-swarm, which failed in ExecStartPre: TOML parse error `invalid array` at the second allowed peer. Stopped the unit, fixed renews (e26fa8f) and switched again.",
+      "swarm": "renews-iroh-swarm active; endpoint id 08235f9b97cb3c4ef881803936f7b0e7203023fd751454f7ceac5688ea4fd029 equals vars/per-machine/aspen1/swarm-news-server/endpoint-id/value; 201 on 127.0.0.1:1119",
+      "copy": "/ has 84G free, below min-free 100 GiB, so the receiving daemon started auto-GC. Copied through a temporary remote-program that sets min-free = 0, rooted the toplevel, checked all 3650 closure paths valid, then removed the root and wrapper after the switch.",
+      "preexistingFailure": "celld.service: RustFS at 100.100.103.95:39000 answers 503; 2106 failure lines between 12:00 and the switch"
+    },
+    "britton-desktop": {
+      "generation": "system-891",
+      "toplevel": "/nix/store/g70g0zmrjb5ml2xvgb1hdhhp694hxm6y-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+      "approved": "Britton approved switching with the other pending work in the tree: bookshelf-intake removed; underclass, kiln canary/CI lattice, calibre-server, grafana, polkit, nix-daemon and home-manager restarted; nix-farm tmpfiles drop-in added",
+      "swarm": "swarm-news groups lists bots.announce, bots.claims and bots.general; the skill is in ~/.agents, ~/.claude and ~/.gemini/config",
+      "preexistingFailure": "kache-rustfs.service: 2772 failure lines between 06:00 and the switch"
+    },
+    "aspen3": {
+      "generation": "system-114",
+      "toplevel": "/nix/store/6gvh9c1j3ysl3a16l84210fz4f8qfx95-nixos-system-aspen3-26.11.20261106.4fe25e1",
+      "approved": "Britton approved switching with Earwig 0.1.0, its 697 MiB model and user unit, and the nix-farm drop-in",
+      "switch": "exit 0, no failed units",
+      "swarm": "swarm-news status reports {mode: auto, project: swarm-news, key: state_file}; posted article 1 <006db9fa9dc019d5c99316ea0dc816d1ede53358@aspen1.swarm.local> to bots.announce, read back from britton-desktop"
+    },
+    "britton-air": {
+      "status": "deferred by Britton on 2026-11-18 and handed to serve-swarm-on-tailnet, which also requires britton-air to join the tailnet",
+      "reason": "unreachable: ssh to 192.168.1.60 reports no route to host, its ARP entry is FAILED, ping gets no reply, britton-air.local does not resolve, and it is not on the tailnet",
+      "evaluated": "darwinConfigurations.britton-air evaluates with renews e26fa8f to /nix/store/pl85j6gl8ln5rnnsyaj9a5irag6y6fd5-darwin-system-26.11.bb0b90d.drv and installs swarm-news; copy, build, `clan vars upload britton-air`, activation and approval remain"
+    }
+  },
+  "cairn": {
+    "gates": {
+      "proposal": "PASS",
+      "design": "PASS",
+      "tasks": "PASS"
+    },
+    "validate": "valid, 0 issues, 0 findings",
+    "archive": "archived after handing britton-air to serve-swarm-on-tailnet"
+  }
+}

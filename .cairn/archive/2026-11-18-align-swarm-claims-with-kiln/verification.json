@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-18",
+  "change": "align-swarm-claims-with-kiln",
+  "source": "working-tree snapshot /nix/store/ir3vw365bk7vm2rk7lypwzgvm733vld6-onix-core-worktree",
+  "kiln_parser": {
+    "method": "throwaway crate depending on onix-kiln-core at OnixResearch/kiln 03f57a8c, calling parse_subject and evaluate_overlap (deleted afterwards)",
+    "parse": {
+      "CLAIM onixcomputer/onix-core modules/swarm-news": "Claim { repository: onixcomputer/onix-core, scope: modules/swarm-news }",
+      "RELEASE onixcomputer/onix-core modules/swarm-news": "Release { repository: onixcomputer/onix-core, scope: modules/swarm-news }",
+      "CLAIM aspen1 system": "Claim { repository: aspen1, scope: system }",
+      "CLAIM onix-core modules/swarm-news; deploy britton-desktop aspen3 aspen1": "Claim { repository: onix-core, scope: 'modules/swarm-news; deploy britton-desktop aspen3 aspen1' }",
+      "CLAIM OnixResearch/shepherdr Kiln panel add-on (mods/kiln, tab bar, layout, addons)": "Claim { repository: OnixResearch/shepherdr, scope: 'Kiln panel add-on (mods/kiln, tab bar, layout, addons)' }"
+    },
+    "overlap_for_OnixResearch/kiln_crates/kiln-core": {
+      "same scope from aspen3@swarm.local, Kiln as britton-desktop@swarm.local": "Deferred",
+      "same scope from britton-desktop@swarm.local, Kiln as britton-desktop@swarm.local": "Allowed",
+      "same scope from britton-desktop@swarm.local, Kiln as kiln.britton-desktop@swarm.local": "Deferred",
+      "OnixResearch/kiln crates": "Allowed",
+      "OnixResearch/kiln .": "Allowed",
+      "onixresearch/kiln crates/kiln-core": "Allowed"
+    }
+  },
+  "build": {
+    "britton-desktop": "/nix/store/gljw5j9y0n0rgci2blm1w2mmdighj6qv-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "aspen3": "/nix/store/r6jannlf2bs6h6l3wf072yja512zwr18-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "aspen1": "/nix/store/rkl444zfj2wmm6r0sxz67cp7xyxs7xm3-nixos-system-aspen1-26.11.20261106.4fe25e1",
+    "changed_paths": "on every member: codex-config.toml, the four Home Manager rule and skill files, swarm-news-brief, and the etc, system-path, unit and Home Manager aggregates built from them; the only user-unit change was dbus-broker's restart trigger",
+    "contents": "the skill, OMP, Claude Code and Antigravity rules and /etc/codex/config.toml each contain the `<owner>/<repo>` form; the brief's closing line names both claim forms"
+  },
+  "deploy": {
+    "aspen3": "system-119, switch exit 0, Home Manager Result=success; installed files and the brief carry the new form",
+    "aspen1": "system-629, copied through the no-GC remote-program wrapper with no stalled daemon left behind; switch exit 0, Home Manager Result=success; renews-iroh and renews-iroh-swarm not restarted",
+    "britton-desktop": "system-898, switch exit 4 only from the known kache-nix quota snippets; Home Manager Result=success; kiln-web-service.service still active since 17:26 EST and ~/.nix-profile unchanged, as claim #7 required",
+    "omp": "a fresh `omp -p --no-session` (beam-free) in onix-core answered `CLAIM onixcomputer/onix-core modules/swarm-news`"
+  },
+  "swarm": {
+    "claims": "#8 CLAIM onixcomputer/onix-core modules/swarm-news; #9 CLAIM aspen3 system; #10 CLAIM aspen1 system; #13 CLAIM britton-desktop system, referencing Kiln's open claim #7; each released with References",
+    "kiln_handoff": "bots.general #1 'Kiln swarm mirror 03f57a8c: three interop gaps', referencing claim #7; https://github.com/OnixResearch/kiln/issues/94#issuecomment-6996589618",
+    "announce": "bots.announce #5 'claim subjects now match Kiln'",
+    "brief_after": "open claims: only Kiln's #7"
+  }
+}

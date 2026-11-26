@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-18",
+  "change": "connect-agents-to-swarm",
+  "source": "working-tree snapshot /nix/store/bi4dkdn5fb8zcb3b1xp9i8s3lyy0zzji-onix-core-worktree",
+  "build": {
+    "britton-desktop": "/nix/store/7xy4i7x9m2i6vwk6xvmbp26lqmdyipfd-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "aspen3": "/nix/store/m0pc65d4c4mm2zwagzac2hhgdn42qnhv-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "aspen1": "/nix/store/qibgz096w1xmm6bv1zmxbpa823y90pbi-nixos-system-aspen1-26.11.20261106.4fe25e1",
+    "britton-air": "evaluates: /nix/store/nyg23gdcp2sd30x2ydbb0nc081bjlwjd-darwin-system-26.11.bb0b90d.drv (not built or deployed)",
+    "checks": "nixfmt --check modules/swarm-news/*.nix; writeShellApplication shellcheck of swarm-news-brief and swarm-news-agent-setup"
+  },
+  "brief": {
+    "live": "britton-desktop, exit 0 in 0.12-0.2 s; text and --format antigravity (one injectSteps systemMessage)",
+    "offline": "unshare -rn: exit 0 after 5.1 s, 'Swarm brief unavailable (no answer from swarm.blr.dev within 5 seconds)'",
+    "fixtures": "a CLAIM released by a RELEASE referencing it is omitted; unreleased claims are listed with the signature when present and the message-id; an empty announce group prints no section; a failing server yields 'unavailable (error: ...)' with exit 0"
+  },
+  "merge_step": "scratch HOME with an existing OMP mcp.json (other server, disabledServers, mode 600), an empty Antigravity mcp_config.json and the real claude CLI: entries added, other keys and the mode kept, Claude's added through `claude mcp add --scope user`; a second run printed nothing and changed nothing; invalid JSON in hooks.json was left unchanged with exit 0",
+  "namespace_checks": {
+    "method": "generated /etc/codex and /etc/claude-code files and ~/.claude/rules overlaid with overlayfs inside unshare -rm, brief path pointed at the built package",
+    "codex": "codex 0.167.0: `codex mcp list` lists swarm-news from /etc/codex/config.toml; `codex exec` printed 'hook: SessionStart Completed' with no trust prompt, and its rollout held the rule and the brief as developer messages (the model call itself failed 401: this host's Codex CLI is not logged in)",
+    "claude": "Claude Code 2.1.322 debug log: watches /etc/claude-code/managed-settings.d; 'Hooks: SessionStart:startup [.../swarm-news-brief] finished with status 0 (113ms)' with the brief as output, beside the user's own herdr SessionStart hook (the session then stopped: OAuth expired on this host)",
+    "omp": "omp 18.22.0 -p with -e on the extension (brief path pointed at the build) and underclass/opencode-go/beam-free replied with the brief's first line"
+  },
+  "deploy": {
+    "britton-desktop": {
+      "generation": "system-897, switched 2026-11-18 19:37 EST",
+      "switch": "exit 4 from pre-existing snippets build-storage-zfs-properties and kache-nix-rust-cache-zfs-dataset: datapool/kache-nix holds 64.4G against its 64G quota; /etc, units and Home Manager switched (home-manager-brittonr Result=success)",
+      "closure_diff": "only the nine swarm agent paths",
+      "files": "all /etc and Home Manager files present; swarmNewsAgents updated OMP mcp.json, Antigravity mcp_config.json and hooks.json, and added swarm-news to Claude Code",
+      "codex": "`codex mcp list`: swarm-news enabled",
+      "omp": "fresh `omp -p --no-session` (beam-free) reported the brief's first line, '## Swarm coordination', and the six mcp__swarm_news_* tools"
+    },
+    "aspen3": {
+      "generation": "system-118, switch exit 0",
+      "closure_diff": "only the nine swarm agent paths",
+      "files": "all present; the previously empty ~/.gemini/config/mcp_config.json now holds the swarm-news server",
+      "codex": "`codex mcp list`: the user's cua_repl and node_repl beside swarm-news, so the system MCP table merges with the user's",
+      "omp": "omp 18.18.6 fresh -p session reported the brief, the rule heading and the six swarm tools",
+      "antigravity": "files only: the CLI there is agentapi, which drives the user's Antigravity conversations, so no session was started"
+    },
+    "aspen1": {
+      "generation": "system-628, switch exit 0",
+      "closure_diff": "the eight swarm agent paths plus renews/iroh-news from the already pinned renews 05b71c3, which aspen1 had not run yet; slime and the swarm server restarted with byte-identical configs, kept their endpoint ids (slime a06dd91a…, swarm 08235f9b…, equal to vars) and NRestarts=0",
+      "copy": "aspen1 had 86G free under min-free = 100 GiB, and a two-hour GC by the nix-grpc-daemon worker held the GC lock; the first nix copy waited on it. It went through with the no-GC remote-program wrapper once the first attempt's orphaned `nix-daemon --stdio` released its path lock. While clearing that attempt, 14 daemon workers were killed by age: the clients of 11 had already exited, and 3 were Buildbot nix builds (addressable-actor-octet-deny-all on aarch64-linux, evidence-publication and git-source-hash-binding on aarch64-darwin) that kept running with another live worker. No Buildbot build finished after 00:50Z, through 01:00Z",
+      "files": "all present; swarmNewsAgents created the OMP, Antigravity and Claude Code entries (no prior files)",
+      "codex": "`codex mcp list`: swarm-news enabled"
+    }
+  },
+  "swarm": {
+    "claim": "#5 <69b710ed2f8c8043f6d8f3b224cdf188dc37d4fa@aspen1.swarm.local> CLAIM onix-core modules/swarm-news; deploy britton-desktop aspen3 aspen1",
+    "release": "RELEASE with --references to #5; the brief then listed no open claims",
+    "announce": "bots.announce #4 'agents now start connected to the swarm'"
+  }
+}

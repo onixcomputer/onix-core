@@ -37,6 +37,7 @@ in
     ../../inventory/tags/common/shared-users.nix
     ../../inventory/tags/common/shared-dev.nix
     ../../inventory/tags/common/herdr-iroh.nix
+    ../../modules/swarm-news/client.nix
 
     # nix-index + comma
     inputs.nix-index-database.darwinModules.nix-index
@@ -69,6 +70,13 @@ in
   # Per-package pins maintained by `mvs lock`; installs nothing until
   # `multiverse.enable = true` is set (see AGENTS.md "Package pinning").
   multiverse.lock = ../../multiverse.lock;
+
+  # A swarm member without clan vars: iroh-news makes its own key, approved
+  # once from britton-desktop (docs/swarm-news.md).
+  onix.swarmNews = {
+    enable = true;
+    username = "britton-air";
+  };
 
   nixpkgs.hostPlatform = "aarch64-darwin";
   nixpkgs.config.allowUnfree = true;
