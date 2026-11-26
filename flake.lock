@@ -14963,7 +14963,7 @@
         "tigerstyle": "tigerstyle_2",
         "treefmt-nix": "treefmt-nix_11",
         "tt-kmd": "tt-kmd",
-        "underclass": "underclass",
+        "underclass": "underclass_2",
         "upmpdcli": "upmpdcli",
         "wl-walls": "wl-walls",
         "wrappers": "wrappers_2",
@@ -21229,32 +21229,6 @@
         "type": "github"
       }
     },
-    "underclass": {
-      "inputs": {
-        "devenv": [
-          "devenv"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "systems": [
-          "systems"
-        ]
-      },
-      "locked": {
-        "lastModified": 1794703049,
-        "narHash": "sha256-ixlVX9j+ZfBN2oo1qz02gBPsu2ALNCgAykso+i5WlU4=",
-        "owner": "brittonr",
-        "repo": "underclass",
-        "rev": "ba72139a1bb3b2a79e25ddd4458b6b1e506ebb26",
-        "type": "github"
-      },
-      "original": {
-        "owner": "brittonr",
-        "repo": "underclass",
-        "type": "github"
-      }
-    },
     "unikraft": {
       "flake": false,
       "locked": {
@@ -25101,6 +25075,32 @@
       "original": {
         "owner": "onixresearch",
         "repo": "octet",
+        "type": "github"
+      }
+    },
+    "underclass_2": {
+      "inputs": {
+        "devenv": [
+          "devenv"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "systems": [
+          "systems"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794882815,
+        "narHash": "sha256-c22S9ZbXOqngMpzqHfRgAzlymunCUT5kipbZL4rVlao=",
+        "owner": "brittonr",
+        "repo": "underclass",
+        "rev": "af8ca95df1a43ebf87ac61c674cf75fa863de697",
+        "type": "github"
+      },
+      "original": {
+        "owner": "brittonr",
+        "repo": "underclass",
         "type": "github"
       }
     }

@@ -22,6 +22,8 @@ The `omp-agents` Clan instance installs OMP on `britton-desktop` and `aspen3`. E
 
 **Rationale:** OMP's Codex transport appends `/codex/responses`, which Underclass does not expose. Generic Responses reaches `/v1/responses` and supplies the session's `prompt_cache_key`, but normally sends an output-token cap rejected by Codex. The actual OMP 18.2.4 bundle no longer contains the older GPT-5.4 family; requiring every seeded ID would prevent the entire extension from loading. The native smoke verified five advertised models, authenticated SSE requests, stable cache keys, `store:false`, omitted output caps and the real empty-pool error.
 
+The fixed catalog intersection above is the original implementation. It is superseded by authenticated native discovery in [`update-aspen3-omp-model-catalogs`](../update-aspen3-omp-model-catalogs/design.md), which retains Codex IDs absent from OMP's current bundle and follows additions to the serving pool's catalog.
+
 ### Decision: Aspen3 shares the desktop pool
 
 **Choice:** Aspen3 sets `ompUnderclassRemoteHost = "britton-desktop"` instead of `ompUnderclass`. It runs no Underclass service and generates no Underclass vars. A Home Manager `underclass-ssh-tunnel` user service forwards Aspen3's `127.0.0.1:8080` to the desktop listener, and the provider reads the desktop's proxy key over SSH at request time. An assertion rejects enabling both modes on one machine.
@@ -51,8 +53,8 @@ The Underclass module changes and the desktop's encrypted vars are now in the ma
 4. Start a new session with `omp --model underclass/gpt-6-astra`. Do not use `--provider underclass` on a cold extension-provider launch; OMP resolves the combined selector after loading extensions.
 5. Run `utop` on the service machine to inspect its pool. Existing default models and research extensions remain unchanged. Native OMP cache retention must not be disabled if session affinity is desired.
 
-The current provider exposes GPT-5.5, GPT-5.6 Luna/Sol/Terra and GPT-6 Astra. Copilot-only models with other wire formats are not advertised by this Responses integration. Model visibility is not evidence of an enrolled or quota-ready account. OMP applies its normal retries to an empty-pool 503; no direct-provider fallback is installed.
+The provider discovers every `underclass-codex` entry from the authenticated `/v1/models` catalog using OMP's native model cache. Run `omp models refresh underclass` after an operator changes the pool catalog; new sessions otherwise reuse cached discovery until its normal refresh. Claude and Copilot entries are not advertised by this Codex Responses integration. Model visibility is not evidence of an enrolled or quota-ready account. OMP applies its normal retries to an empty-pool 503; no direct-provider fallback is installed. Native OMP catalog/context policies can refine the server's advertised token limits.
 
 Restart `underclass.service` after rotating its environment-file credentials. Restart OMP to discard its cached command-resolved client key.
 
-Observed build and runtime results are recorded in `verification.json`. Live GPT-5.5 generation on britton-desktop succeeded after three separate OAuth enrollments. Aspen3 has no pool of its own; its inference through the desktop pool stays unverified until the desktop proxy key is installed again.
+Original build and runtime results are recorded in `verification.json`. Live GPT-5.5 generation on britton-desktop succeeded after three separate OAuth enrollments. Aspen3 has no pool of its own. On 2026-10-23, its updated OMP 18.12.6 and managed provider artifact successfully generated a GPT-6.1 Sol response through the desktop pool; all 11 Codex models were visible. Package activation, the 28-entry native Anthropic picker, its observed account rate limit, and scoped-deployment boundaries are recorded in [`update-aspen3-omp-model-catalogs`](../update-aspen3-omp-model-catalogs/design.md).

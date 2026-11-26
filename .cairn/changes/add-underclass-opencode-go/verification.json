@@ -1,0 +1,340 @@
+{
+  "change": "add-underclass-opencode-go",
+  "status": "britton-desktop-generation-877-deployed-aspen3-provider-linked",
+  "observed_at": "2026-10-29",
+  "source": {
+    "upstream": "https://github.com/ghuntley/underclass",
+    "locked_revision": "c58a9728430f6f21937f99b6f27de2978743104a",
+    "running_revision_before": "39f5766ccaed61f0748df46b57e5b05bb97e408f",
+    "upstream_main": "d7a0ccf2fb0ee082ce18b561555a6174188c12fb",
+    "patch_commit": "e4270351ea00e8804f26b4a28f41fc6a02913235",
+    "patch": "pkgs/underclass/opencode-go-backend.patch",
+    "patch_sha256": "c0835cfbc67fb455da4d0ef8a0a41b4af1c121b7cd734e342b5f4a3b4720e2fc",
+    "patch_stat": "18 files changed, 1734 insertions(+), 107 deletions(-)",
+    "applies_to_upstream_main": "3-way apply leaves conflicts in src/ui.html and src/ui.rs"
+  },
+  "gateway_contract": {
+    "base": "https://opencode.ai/inference/go",
+    "keys": {
+      "sk_legacy": "GET /v1/usage -> 401 api_key_expired",
+      "oc_sk_91087a317372": "rolling 0% ok, weekly 94% ok, monthly 100% rate-limited until 2026-11-15T00:09:27Z",
+      "oc_sk_2f3cf1d3bd56": "rolling 0% ok, weekly 100% rate-limited until 2026-11-02T00:00:00Z, monthly 100% rate-limited"
+    },
+    "models": "GET /v1/models: 28 ids with object/created/owned_by only",
+    "paid_model_spent_weekly": "429 {\"type\":\"error\",\"error\":{\"type\":\"GoUsageLimitError\"},\"metadata\":{\"limitName\":\"weekly\"}} with Retry-After: 286163",
+    "paid_model_spent_monthly_extra_usage": "402 {\"error\":{\"type\":\"server_error\",\"message\":\"Upstream request failed: Insufficient account funds\"}}",
+    "missing_session": "400 MissingSessionID without x-opencode-session",
+    "free_model": "beam-free 200 on both workspaces, usage.opencode.billing_source=go, cost 0; chat stream ends with a usage chunk; /openai/v1/responses streams response.completed",
+    "training_model": "iceman-contributor-free 400 until the workspace allows paid endpoints that train on request data",
+    "paths": "/openai/v1/... and /v1/... answer identically; /v1/usage works under both /inference/go and /zen/go",
+    "prompt_cache_key_in_chat_body": "accepted"
+  },
+  "upstream_suite": {
+    "toolchain": "nixpkgs 5adc5083 cargo/rustc 1.99.0",
+    "baseline_c58a9728": "all suites pass",
+    "patched": {
+      "lib_unit": "144 passed",
+      "e2e": "13 passed",
+      "properties": "27 passed",
+      "correlation": "1 passed",
+      "bin_unit": "1 passed"
+    },
+    "regression_proof": "with the pre-fix pool.rs, test_model_cooldown_scopes_one_model fails ('a sticky session never lands on an account cooling for its model') and e2e_opencode_go_spent_allowance_cools_only_the_refused_model fails with 429 instead of 200; both pass with the fix",
+    "formatting_and_contracts": "cargo fmt --check clean; cc-check format exit 0 on the final tree; the only clippy warning near changed code, pool.rs collapsible-if, is also reported at c58a9728"
+  },
+  "builds": {
+    "underclass": "/nix/store/vj7da0839kzmz0p6qr0p7kyk3msmvp7i-underclass-0.1.0",
+    "britton_desktop_provider": "/nix/store/clbv0vkldvavvnxpd0q8d7ha4i756jhy-omp-underclass-provider",
+    "aspen3_provider": "/nix/store/rz75gc7kc2wlk47gghxhbc8w401dq1vb-omp-underclass-provider",
+    "provider_rebuild": "both providers were rebuilt and relinked after nix fmt rewrapped underclass.ts (whitespace only; the first builds were jqyqpqgz… and gxwmjx0a…); index.ts in each matches the repository byte for byte",
+    "host_evaluation": "services.underclass.enable: britton-desktop true (package vj7da083…), aspen3 false, aspen2 false",
+    "britton_desktop_unit_vs_running": "ExecStart path plus nixpkgs-derived environment (NIX_SSL_CERT_FILE removed, systemd store path in PATH)",
+    "britton_desktop_toplevel": "not buildable from the working tree: it moves to nixpkgs 58deea6 and fails in tt-metal-fetch-queue-diagnostics-0.78.0 (tt_metal/sources.cmake.rej)",
+    "remote_builder_note": "local builds used --builders '' because the grpc build-farm hook fails with 'File name too long' on its lock file"
+  },
+  "isolated_smoke": {
+    "instance": "patched binary, temporary data and config directories, loopback port, temporary proxy key and admin token; removed afterwards",
+    "enrollment": {
+      "expired_key": "502 'OpenCode Go did not accept the key: OpenCode Go answered HTTP 401: This API key has expired...'; no account created",
+      "missing_key": "400 'an OpenCode Go account needs an api_key'",
+      "valid_keys": "two authorized flows, default labels opencode-go oc_sk_<public id>, observations with all three windows, catalog refreshed to 28 live models",
+      "key_echoed_in_any_response": false
+    },
+    "inference": {
+      "chat_keyless_beam_free": "200 'KEYLESS_FREE_OK' (derived x-opencode-session)",
+      "chat_sticky_beam_free": "200 'STICKY_FREE_OK'",
+      "chat_stream": "200 'STREAM_OK' with usage chunk and [DONE]",
+      "responses_stream": "200 'RESPONSES_OK', response.completed",
+      "paid_sticky": "429 then 402 upstream, failover across both accounts, client 429 quota_exhausted with Retry-After 1800",
+      "paid_keyless_after": "immediate 429 quota_exhausted, no upstream attempt",
+      "free_after_refusals": "200 'STILL_FREE_OK'; both accounts still healthy"
+    },
+    "first_build_defects_found_and_fixed": [
+      "a sticky session bound to the refused account retried the refusal (client got the upstream 429)",
+      "keyless requests got 400 MissingSessionID"
+    ],
+    "monitor": "patched utop shows '5h 100% · 7d 0% · mo 0%' and '5h 100% · 7d 6% · mo 0%' left; the generation's utop shows 'DISCONNECTED · invalid monitor response'",
+    "logs": "no OpenCode Go key, proxy key or admin token in the server log"
+  },
+  "omp_isolated": {
+    "provider": "repository underclass.ts with a temporary provider.json pointing at the isolated instance",
+    "discovery": {
+      "18.3.0": "37 underclass models: 28 opencode-go, 9 Codex",
+      "18.12.5": "37 underclass models: 28 opencode-go, 9 Codex",
+      "18.12.6": "37 underclass models: 28 opencode-go, 9 Codex"
+    },
+    "inference_beam_free": "marker returned on 18.3.0, 18.12.5 and 18.12.6; every request carried OMP's session id as prompt_cache_key",
+    "routes": "opencode-go/gpt-6-luna used /v1/responses; opencode-go/kimi-k3 and beam-free used /v1/chat/completions",
+    "paid_models": "OMP surfaced '429 all subscriptions for this model are out of quota; retry when the pool resets retry-after-ms=1800000' in about a second",
+    "import_compatibility": "getBundledModels from @oh-my-pi/pi-ai loads on 18.3.0, 18.12.5 and 18.12.6; @oh-my-pi/pi-catalog/models fails to load on 18.3.0"
+  },
+  "downgrade_check": {
+    "binary": "/nix/store/m3bn2vfj9w7y7q17xpcax6x3hc5arjyv-underclass-0.1.0 (running generation, 39f5766)",
+    "setup": "temporary pool with one opencode-go account stored exactly as enroll stores it, using a fake key; Codex upstreams pointed at a capture server",
+    "observed": "account read as codex, no rotation attempt, zero upstream requests captured, a Codex request marked it auth_error and answered 503"
+  },
+  "britton_desktop_activation": {
+    "preflight": "monitor socket: 0 in flight, 0 attempts in the last minute; three Codex accounts cooling; catalog claude 14, codex 11, copilot 2; mesh gateway 11 Codex models",
+    "drop_in": "/run/systemd/system/underclass.service.d/50-opencode-go.conf (ExecStart only)",
+    "restarted_at": "2026-10-29T13:25:58-04:00",
+    "underclass_exe": "/nix/store/vj7da0839kzmz0p6qr0p7kyk3msmvp7i-underclass-0.1.0/bin/underclass",
+    "mesh_gateway": "restarted through PartOf at 13:26:00; still 11 Codex models",
+    "after_restart": "UI 200, unauthenticated /v1/models 401; catalog claude 14, codex 11, copilot 2, opencode-go 28; gpt-6-luna and gpt-5.6-luna stay owned by underclass-codex; Codex accounts unchanged",
+    "gc_roots": [
+      "~brittonr/.local/state/underclass-opencode-go/package",
+      "~brittonr/.local/state/underclass-opencode-go/omp-extension",
+      "~brittonr/.local/state/underclass-opencode-go/aspen3-omp-extension"
+    ],
+    "enrolled": [
+      "opencode-go oc_sk_91087a317372",
+      "opencode-go oc_sk_2f3cf1d3bd56"
+    ],
+    "not_enrolled": "the legacy sk- key, which the gateway reports as expired",
+    "live_inference": {
+      "pool_beam_free": "200 'DESKTOP_POOL_GO_OK', billing_source go",
+      "pool_paid_kimi_k3": "429 quota_exhausted, Retry-After 1800, after 429 and 402 upstream",
+      "codex_gpt_5_5": "429 quota_exhausted: every Codex account was already cooling; no Codex reset spent (auto_codex_resets=false)"
+    },
+    "omp_extension_link": {
+      "previous": "/nix/store/l8nlkvffz1cf88d7dyfjfksfv1kkvx1n-omp-underclass-provider (static Codex list importing @oh-my-pi/pi-ai)",
+      "current": "~/.local/state/underclass-opencode-go/omp-extension -> /nix/store/clbv0vkldvavvnxpd0q8d7ha4i756jhy-omp-underclass-provider"
+    },
+    "omp_18_3_0": "omp models refresh underclass then omp models underclass: 39 models, 28 opencode-go and 11 Codex; underclass/opencode-go/beam-free answered 'OMP_DESKTOP_GO_OK' through the pool with OMP's session id as cache key, and 'OMP_DESKTOP_GO_RECHECK_OK' with the rebuilt provider"
+  },
+  "aspen3": {
+    "omp": "18.12.6",
+    "previous_extension": "/nix/store/nddjyllnikd609ijhkh4jlfspp94aqli-omp-underclass-provider",
+    "current_extension": "/nix/store/rz75gc7kc2wlk47gghxhbc8w401dq1vb-omp-underclass-provider",
+    "gc_root": "/nix/var/nix/gcroots/add-underclass-opencode-go",
+    "copy_note": "each nix copy triggered aspen3's auto-GC (min-free); the GC removed the superseded gxwmjx0a… provider once the root had moved to rz75gc7k…",
+    "tunnel_catalog": "claude 14, codex 11, copilot 2, opencode-go 28 through 127.0.0.1:8080",
+    "discovery": "omp models underclass: 39 models, 28 opencode-go; omp models refresh underclass exited 0 after 146 s, and omp models refresh anthropic took 142 s on the same host",
+    "inference_beam_free": "'OMP_ASPEN3_GO_OK' through the SSH tunnel, and 'OMP_ASPEN3_GO_RECHECK_OK' with the rebuilt provider"
+  },
+  "mesh": {
+    "gateway_source": {
+      "repository": "onixpkgs main, pushed as a fast-forward to origin (GitHub, 0d58932..4b7c429) and rad (Radicle: canonical refs/heads/main updated, 'No seeds found'); the local branch underclass-mesh-opencode-go and its worktree were removed after the push",
+      "commit": "4b7c4295f9f7672ce96d2e326cfd2b87f4a65d2e",
+      "parent": "0d58932c059cbbb2cbdb82ffd1cce9c3f00d5c1a, the onixpkgs revision onix-core's flake.lock pinned before the update",
+      "stat": "pkgs/underclass-mesh-gateway/{default.nix,gateway.py,test_gateway.py}: 3 files changed, 339 insertions(+), 26 deletions(-)"
+    },
+    "lock_update": "nix flake update onixpkgs changed only the onixpkgs node (0d58932 -> 4b7c429); britton-desktop then evaluates its gateway unit to the rooted, running /nix/store/mxh7lfrb3nbwknf6i77bn3nk34hcxg6a-unit-underclass-mesh-gateway.service with ExecStart in wfmgvhgwmm382q7842c63ajp9c4zwaw3, and aspen2 and aspen3 evaluate without the gateway",
+    "mesh_contract": "Mesh-LLM 0.72.2 relay_translated_responses_stream (crates/mesh-llm-host-runtime/src/network/openai/transport.rs:1392) appends raw endpoint body bytes to a buffer and splits it at blank lines without decoding Transfer-Encoding: chunked; only data: lines of each frame are parsed",
+    "tests": {
+      "gateway": "24 passed (pytest), ruff check and ruff format --check clean; the package build's check phase ran the same 24",
+      "onixpkgs_checks": "at 4b7c429 in onixpkgs, nix build .#underclass-mesh-gateway (its own lock: /nix/store/rjwyci5iw7l30h5xsvp2p6ngm5hqcjv0-underclass-mesh-gateway-0.1.0) and .#checks.x86_64-linux.formatting both build",
+      "new": [
+        "test_models_list_codex_and_opencode_go_entries",
+        "test_opencode_go_chat_keeps_its_own_fields",
+        "test_opencode_go_stream_is_relayed_unchanged",
+        "test_opencode_go_stream_keeps_each_event_in_one_chunk",
+        "test_opencode_go_session_header_is_the_affinity_key",
+        "test_opencode_go_refusal_keeps_its_retry_after"
+      ],
+      "regression_proof": "test_opencode_go_stream_keeps_each_event_in_one_chunk fails on the previous byte-for-byte relay (assert all(payload.endswith(b'\\n\\n') ...)) and passes with the per-event relay"
+    },
+    "builds": {
+      "command": "nix build .#nixosConfigurations.britton-desktop.config.systemd.units.\"underclass-mesh-gateway.service\".unit --override-input onixpkgs git+file:///home/brittonr/git/OnixResearch/onixpkgs?rev=4b7c4295…",
+      "gateway": "/nix/store/wfmgvhgwmm382q7842c63ajp9c4zwaw3-underclass-mesh-gateway-0.1.0",
+      "unit": "/nix/store/mxh7lfrb3nbwknf6i77bn3nk34hcxg6a-unit-underclass-mesh-gateway.service",
+      "unit_vs_generation": "ExecStart gateway path plus nixpkgs-derived environment (NIX_SSL_CERT_FILE removed, systemd store path in PATH); listen, upstream and key-file arguments unchanged",
+      "first_build": "/nix/store/335hjcg6rrbdys9xdj7cbzxwc1fcmb7k-underclass-mesh-gateway-0.1.0 relayed bytes as they arrived and is superseded"
+    },
+    "activation": {
+      "drop_in": "/run/systemd/system/underclass-mesh-gateway.service.d/50-opencode-go.conf (ExecStart only)",
+      "active_since": "2026-10-29T14:14:15-04:00",
+      "running": "MainPID command line names wfmgvhgwmm382q7842c63ajp9c4zwaw3",
+      "gc_roots": [
+        "~brittonr/.local/state/underclass-opencode-go/mesh-gateway",
+        "~brittonr/.local/state/underclass-opencode-go/mesh-gateway-unit"
+      ],
+      "gateway_catalog": "underclass-codex 11, underclass-opencode-go 28; Copilot and Claude entries not advertised",
+      "mesh_catalog": "britton-desktop 127.0.0.1:9337 listed the 28 opencode-go/ models next to the 11 Codex ids within about 5 s of the first build's restart, and again 16 s after the rebuilt gateway's restart"
+    },
+    "before_fix": "with the first build, chat, streaming chat, tool calls and non-streaming Responses through the desktop mesh API answered, but a streaming /v1/responses request ended in IncompleteRead (788 bytes read) and the gateway logged 'client disconnected'",
+    "britton_desktop_mesh_api": {
+      "chat": "200 'DESKTOP_MESH_CHAT_OK' (opencode-go/beam-free)",
+      "chat_stream": "200 'DESKTOP_MESH_STREAM_OK', [DONE] seen",
+      "tool_call": "200 get_weather {\"city\": \"Paris\"}",
+      "tool_result": "200 'The weather in Paris is sunny, 21°C.'",
+      "responses": "200 'DESKTOP_MESH_RESPONSES_OK'",
+      "responses_stream": "200 'DESKTOP_MESH_RESPONSES_STREAM_OK', response.completed seen",
+      "paid_glm_5_3_flash": "429 quota_exhausted, Retry-After 1800",
+      "served_by": "gateway journal 14:14:54-14:14:59: six opencode-go/beam-free requests relayed (two streamed) and opencode-go/glm-5.3-flash refused with 429"
+    },
+    "aspen3_mesh_api": {
+      "catalog": "28 opencode-go/ models at aspen3's 127.0.0.1:9337",
+      "chat": "'ASPEN3_MESH_CHAT_OK'",
+      "chat_stream": "'ASPEN3_MESH_STREAM_OK', [DONE] seen",
+      "tool_call": "get_weather {\"city\": \"Paris\"}, finish_reason tool_calls",
+      "responses": "'ASPEN3_MESH_RESPONSES_OK'",
+      "responses_stream": "'ASPEN3_MESH_RESPONSES_STREAM_OK', response.completed seen, curl exit 0",
+      "paid_kimi_k3": "HTTP/1.1 429, Retry-After 1420",
+      "served_by": "desktop gateway journal 14:15:35-14:15:39: five opencode-go/beam-free requests relayed (two streamed) and opencode-go/kimi-k3 refused with 429"
+    },
+    "codex_path": "gpt-5.5 through the mesh and directly through the gateway: 429 quota_exhausted, Retry-After 485182, because every Codex account was cooling",
+    "logs": "journalctl for underclass-mesh-gateway.service (43 lines) and underclass.service (439 lines) since 13:25 contains none of the three OpenCode Go keys or the proxy key; gateway lines carry model, stream flag, outcome and duration only"
+  },
+  "deployment": {
+    "operator_choice": "deploy the whole britton-desktop working tree, including its uncommitted nixpkgs 58deea6 update and other pending work; leave the failing Home Manager activation alone",
+    "lineage_check": "the running generation 875 (2026-10-23, Clan-deployed, no configurationRevision) was built from an uncommitted working tree: HEAD 18864766 evaluated to a different toplevel, and its derivation closure lacked seven patch sources the running closure had (calibre, pyopenjtalk, elfio, two llama, rwkv-shape and umd-include-order patches)",
+    "build_repairs": {
+      "tt_metal_fetch_queue_diagnostics": "pkgs/tt-metal-fetch-queue-diagnostics.patch rebased onto tt-metal 0.78.0 (sources.cmake gained allocation_context.hpp, the fetch-queue wait call gained context_id); added and removed lines identical to the previous patch; the rebased variant built",
+      "tt_umd_0_9_12": "pkgs/tenstorrent-compat/umd-simulation-include-order.patch puts nanobind before fmt in the new py_api_simulation.cpp (glibc 2.44 and Python 3.14 pyconfig.h disagree on _POSIX_C_SOURCE under -Werror); applied to the standalone tt-umd only, since TT-Metal's vendored UMD has no simulation bindings. GoogleTest 1.18 deprecates gmock Invoke(), which UMD's tests use under -Werror, so tt-umd builds with -Wno-error=deprecated-declarations. tt-umd built with its check phase",
+      "pyopenjtalk_plus": "dropped inventory/tags/common/pyopenjtalk-plus-type-error-test.patch: nixpkgs 58deea6's fix-cython-3.3.0.patch relaxes the same assertion and the local patch no longer applied",
+      "rwkv7_runtime": "dropped pkgs/tenstorrent-compat/rwkv-metal-077.patch: the locked RWKV source already constructs tt::tt_metal::TensorSpec, and rwkv-shape-diagnostics.patch applies alone"
+    },
+    "vars": "clan vars check britton-desktop: all vars present and valid",
+    "toplevel": "/nix/store/lrpjjbfakrm9qf85pa9y57gdqax523ky-nixos-system-britton-desktop-26.11.20261028.58deea6",
+    "previous": "/nix/store/30fmvq4jmiaksrnv7rj5lhbxi62r17w9-nixos-system-britton-desktop-26.11.20261020.5adc508 (generation 875)",
+    "unit_preview": "underclass ExecStart vj7da0839kzm... and gateway ExecStart wfmgvhgwmm38..., both equal to the runtime drop-ins; the Home Manager generation links the same omp-underclass-provider (clbv0vkldvav...) as the manual link",
+    "dry_activate": "stop 74, start 68, restart 11 (including nix-daemon, sshd, tailscaled, systemd-networkd), reload 5 units; greetd and the user sessions are not stopped",
+    "activation": "nix-env -p /nix/var/nix/profiles/system --set (system-876-link), then switch-to-configuration switch under systemd-run --wait; exit 4; /run/current-system is the new toplevel",
+    "exit_4_units": {
+      "preexisting": "llamacpp-server-supra-router, celld, celld-site and rustfs were failing before the switch (journal failure lines from 12:00 to 16:16); rustfs has been starting since 2026-10-23",
+      "kache_rustfs_storage_provision": "fails because rustfs is down",
+      "collie_serve": "tailscaled rejects the module's serve config ('want to serve \"tcp\", but port 443 is already serving \"https\"'): the live config serves the proxy and wiki on 443, while the unchanged module config forwards 443 over TCP and serves HTTPS on 8443",
+      "home_manager": "checkLinkTargets: ~/.config/systemd/user/meshtop.service would be clobbered; the only step before it, backupCargoConfigBeforeTakeover, found the Home Manager link and changed nothing",
+      "qwen38_p150x2": "203/EXEC: /usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf execs ~/.local/state/qwen38-p150x2/current, which pointed at the garbage-collected wlsl6pnxllv9...-qwen38-0.1.0; repointed under its deploy.lock to the admitted aj5wfbg0slnd...-qwen38-0.1.0, after which the service loaded, warmed up, went active at 16:30:11 and answered 'QWEN_DEPLOYED_OK'"
+    },
+    "retired_overlays": [
+      "/run/systemd/system/underclass.service.d/50-opencode-go.conf",
+      "/run/systemd/system/underclass-mesh-gateway.service.d/50-opencode-go.conf",
+      "GC roots package, mesh-gateway, mesh-gateway-unit, aspen3-omp-extension and desktop-toplevel under ~/.local/state/underclass-opencode-go"
+    ],
+    "managed_state": "underclass and underclass-mesh-gateway load from /etc/systemd/system with no drop-ins and run vj7da0839kzm... and wfmgvhgwmm38...; the OMP provider link stays manual through ~/.local/state/underclass-opencode-go/omp-extension while Home Manager fails",
+    "post_deploy": {
+      "pool": "catalog claude 14, codex 11, copilot 2, opencode-go 28; both OpenCode Go accounts healthy, the three Codex accounts cooling as before; opencode-go/beam-free answered 'DEPLOYED_POOL_GO_OK'",
+      "gateway": "advertises underclass-codex 11 and underclass-opencode-go 28",
+      "mesh_desktop": "28 opencode-go models; chat 'DEPLOYED_MESH_CHAT_OK', streamed chat 'DEPLOYED_MESH_STREAM_OK', streamed Responses 'DEPLOYED_MESH_RESPONSES_STREAM_OK' with response.completed",
+      "mesh_aspen3": "28 opencode-go models; chat 'ASPEN3_DEPLOYED_CHAT_OK', tool call get_weather {\"city\": \"Paris\"}, streamed Responses 'ASPEN3_DEPLOYED_RESPONSES_OK'",
+      "omp": "the user profile's OMP 18.3.0 and the system's OMP 18.13.1 each list 28 underclass/opencode-go models and answered through the pool"
+    }
+  },
+  "omp_visibility": {
+    "method": "fresh `omp --mode rpc --no-session` per build: negotiate_protocol 2, then get_available_models (the picker list after enabledModels; protocol 1 refused it with 'RPC response exceeded the transport limit'), reassembling the base64 rpc_chunk frames",
+    "britton_desktop": {
+      "omp_18_3_0": "761 available, underclass 39, underclass opencode-go 28",
+      "omp_18_13_1": "741 available, underclass 39, underclass opencode-go 28"
+    },
+    "aspen3_before_deploy": {
+      "omp_18_12_6": "316 available, underclass 39, underclass opencode-go 28",
+      "omp_18_12_5": "316 available, underclass 39, underclass opencode-go 28"
+    },
+    "aspen3_after_deploy": {
+      "omp_18_12_6": "316 available, underclass 39, underclass opencode-go 28",
+      "omp_18_13_1": "309 available, underclass 39, underclass opencode-go 28"
+    },
+    "enabled_models": "both machines' config.yml enable underclass/**",
+    "discovery_cache": "OMP caches extension discovery for 24 h in models.db (cacheTtlMs) with a 15 s fetch timeout and falls back to the cached snapshot when a fetch fails"
+  },
+  "omp_sessions": {
+    "cause": "OMP 18.3.0 and 18.12.6 have no extension reload ('/reload' only forces MCP tools), so a session keeps the provider it loaded; the pre-update providers list 10 static Codex ids and no OpenCode Go model",
+    "cutoffs": "britton-desktop provider link written 2026-10-29T13:26:51-04:00; aspen3 link written 13:51:03",
+    "stale_at_survey": "britton-desktop: all 9 herdr OMP agents, this conversation's pane wF:p1 included; aspen3: 4 of 5 (onixos, noble, rwkv-clm, herdr-gpui-android), neural-stream having started at 16:08",
+    "restart_procedure": "SIGTERM the pane's OMP (its postmortem handler runs cleanup and exits 143), press Enter at the fresh fish prompt to reap atuin's zombie hook child, then `herdr agent start omp --kind omp --pane <pane> -- --resume=<session file>`",
+    "validation": "throwaway herdr tab on britton-desktop: an OMP session on underclass/opencode-go/beam-free answered 'RESTART_TEST_ONE'; the watcher stopped it and resumed the same session file as a new process, which answered 'RESTART_TEST_TWO' with the first exchange still in the file. The first attempt failed with agent_pane_busy until the zombie was reaped, which the watcher now does; tab and session were removed afterwards",
+    "watchers": "transient user units omp-provider-restart.service on britton-desktop (panes wC:pD wD:p1 wE:p1 wG:p2 wH:p1 wT:p1 wX:p1 w13:p1) and aspen3 (wH:p1 wK:p1 wP:p1 wT:p1), RuntimeMaxSec 7 d; each restarts a pane once herdr reports it idle and unfocused, skips panes whose OMP started after the cutoff, and leaves blocked panes alone; the first desktop run dropped wH:p1 on one empty herdr lookup, so both were restarted with a ten-minute miss tolerance",
+    "at_record_time": "every target was still working or blocked, so no user session had been restarted yet"
+  },
+  "codex_account": {
+    "method": "POST /admin/api/flows {\"backend\":\"codex\"} and approval at https://auth.openai.com/codex/device on cproof-brittonr; the first code failed until device-code sign-in was enabled for the account",
+    "account": "britton@cproof.ai, plan pro, ChatGPT account 0bf66a31 (distinct from the three existing accounts), healthy",
+    "models": "GET https://chatgpt.com/backend-api/codex/models returns the same lineup for all four accounts: gpt-6.1-sol, gpt-6-astra, gpt-6.1-terra, gpt-6-sol, gpt-reserve, gpt-6-luna, gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna, codex-auto-review (openai3 also gpt-6-chat-thinking)",
+    "probe_mistakes": "gpt-5.5 answered 400 model_not_found for this account, as it would for any; a string input answered 400 'Input must be a list'",
+    "pool": "streamed Responses on gpt-6.1-sol routed to britton@cproof.ai: 200, 'CPROOF_CODEX_OK', 26 input and 10 output tokens",
+    "omp": "underclass/gpt-6.1-sol answered 'OMP_CPROOF_CODEX_OK' through the desktop provider",
+    "mesh": "gpt-6.1-sol chat completion on the desktop mesh API answered 'MESH_CPROOF_CODEX_OK'",
+    "catalog_note": "Underclass's static Codex catalog still lists gpt-5.3-codex-spark, gpt-5.4, gpt-5.4-mini and gpt-5.5 and lacks gpt-6.1-terra, gpt-reserve and codex-auto-review"
+  },
+  "aspen3_deployment": {
+    "toplevel": "/nix/store/gclcnvkhl27bmxwvd6sjz8lb9yi03a7g-nixos-system-aspen3-26.11.20261028.58deea6, built on britton-desktop from the working tree",
+    "previous": "/nix/store/xvmv1858g0b7dfgirhwj3g2gnrgkh7cd-nixos-system-aspen3-26.11.20261020.5adc508 (generation 101)",
+    "vars": "clan vars check aspen3: all vars present and valid",
+    "provider": "the evaluated aspen3 provider is rz75gc7kc2wlk47gghxhbc8w401dq1vb, the one already linked by hand",
+    "copy": "36.4 GiB NAR missing on aspen3 (62 GB free, min-free 100 GiB). The first nix copy stalled in the receiving daemon's auto-GC until the 3600 s tool limit, with 85 paths (3.1 GiB) left; the 4736 arrived paths were rooted at once, and a temporary remote-program wrapper exporting NIX_CONFIG='min-free = 0' copied the rest in 104 s",
+    "dry_activate": "stop 69, start 64, restart 9 (home-manager-brittonr, nix-daemon, sshd, tailscaled among them), reload 5; greetd and user@1555 not stopped",
+    "activation": "nix-env --set (system-102-link; it waited for its own auto-GC), then switch-to-configuration switch under systemd-run: exit 4. Wi-Fi dropped the LAN path for about 10 s while the tailnet path came back",
+    "exit_4_units": "rustfs cannot set up its mount namespace because /mnt/usb4-nvme is an ext4 mount in shutdown state whose /dev/sda is gone (EIO read errors since at least 2026-10-28T01:33), so celld, celld-site, celld-site-storage-provision and kache-rustfs fail; radicle-node and tailscale-host-sync failed while tailscaled restarted and succeeded when rerun",
+    "managed_state": "home-manager-brittonr finished; ~/.omp/agent/extensions/underclass points into home-manager-files at rz75gc7k, and the temporary gcroots underclass-opencode-go-aspen3-deploy and add-underclass-opencode-go were removed",
+    "post_deploy": "underclass-ssh-tunnel restarted at 18:40:57 and serves claude 14, codex 11, copilot 2 and opencode-go 28 through 127.0.0.1:8080; aspen3's mesh lists 28 opencode-go models; OMP pickers as in omp_visibility.aspen3_after_deploy"
+  },
+  "limits": [
+    "Paid Go inference failed at the 2026-10-29 deployment because both allowances were spent. The 2026-10-31 repair record below contains successful paid requests.",
+    "britton-desktop's OMP provider link is manual while its Home Manager fails on a foreign meshtop unit link.",
+    "Four active native Go sessions now use Underclass. The 2026-10-31 repair preserves their conversation identities and paused loops.",
+    "The patched build includes the upstream free-plan gate and Claude expired-token commits between 39f5766 and c58a9728.",
+    "Mesh inference was verified from britton-desktop and aspen3 only; aspen1 and aspen2 have been offline on the tailnet since 2026-10-29T01:01Z."
+  ],
+  "fork_move": {
+    "fork": "https://github.com/brittonr/underclass",
+    "fork_main": "773c236d2c12df427a84be7570b900f9353985a7",
+    "rebased_onto": "d7a0ccf2fb0ee082ce18b561555a6174188c12fb (upstream main, ADR 0026 manual token refresh)",
+    "conflicts": "AGENTS.md ADR index, src/ui.html account buttons, src/ui.rs adjacent handlers; all additive",
+    "semantic_fix": "tokens::refreshes_with_issuer is an exhaustive match that is false for opencode-go, so POST /admin/api/accounts/{id}/refresh answers 409 not_refreshable instead of returning a revoked key to rotation",
+    "regression_proof": "e2e_failed_manual_refresh_leaves_account_state_alone fails on upstream's rule (left 200, right 409) and passes with the fix; test_manual_refresh_only_recovers_auth_errors draws from BackendId::all()",
+    "upstream_suite": "cargo test --locked with nixpkgs rustc 1.99.0: 144 unit, 1 main, 1 correlation, 14 e2e and 28 property tests pass; cargo fmt --check clean",
+    "onix_core_main": "9914d811 Build Underclass from the brittonr fork (flake.nix url and the flake.lock underclass node only)",
+    "main_nixpkgs_build": "github:brittonr/underclass/773c236#underclass with nixpkgs 5adc508 built /nix/store/0am56skgf8fcf18sbvyjkds8hrnlw9bs-underclass-0.1.0",
+    "working_tree": "underclass input moved to the fork; pkgs/underclass removed; modules/llm-agents/underclass.nix and flake-outputs/tools.nix equal HEAD; r[impl onix.underclass.opencode_go.backend] moved to the flake input",
+    "lineage_check": "before the move the working tree evaluated to the running /nix/store/lrpjjbfakrm9qf85pa9y57gdqax523ky-nixos-system-britton-desktop-26.11.20261028.58deea6 (generation 876)",
+    "toplevel": "/nix/store/m355i6ldzxxzbivw1cqf18dnl6ry9r16-nixos-system-britton-desktop-26.11.20261028.58deea6",
+    "closure_diff": "underclass: 39.7 KiB; PATHS 5624 -> 5624 (+17, -17)",
+    "dry_activate": "stop and start polkit and underclass, reload dbus-broker",
+    "activation": "nix-env --set (system-877-link), then switch-to-configuration switch under systemd-run: exit 4. Failed units celld-site, collie-serve, home-manager-brittonr, kache-rustfs-storage-provision and llamacpp-server-supra-router, all failing at generation 876. Activation snippets build-storage-zfs-properties and kache-nix-rust-cache-zfs-dataset failed on datapool/kache-nix space and quota",
+    "post_deploy": "underclass ExecStart /nix/store/xwbwqh8pb0318vmz7b84zpq1z9dchdqd-underclass-0.1.0/bin/underclass, no panics; accounts codex 4, opencode-go 2, claude 2; refresh of an opencode-go account answers 409 not_refreshable and leaves it healthy; the mesh gateway restarted with it and lists 39 models, 28 opencode-go",
+    "aspen3": "its closure holds underclass-ssh-tunnel and omp-underclass-provider but no Underclass package, so it was not redeployed"
+  },
+  "client_route_repair_2026_10_31": {
+    "cause": "Native Go clients used expired credentials. The Underclass pool used a valid Go key.",
+    "pool_repair": "A restart cleared stale model cooldowns. No requests were active.",
+    "model": "underclass/opencode-go/deepseek-v4.1-flash",
+    "aspen3": {
+      "omp": "18.12.6",
+      "panes": ["wH:p1", "wX:p1", "wZ:p1"],
+      "conversation_ids": [
+        "01a188e9-1a9b-778b-9602-c8d0e2d1e793",
+        "01a0a81c-73c1-7000-b25e-030a788882c5",
+        "01a18fea-45f8-753c-8833-8104a4bba534"
+      ],
+      "paid_smoke": "OK",
+      "enabled_pattern_removed": "opencode-go/*"
+    },
+    "britton_desktop": {
+      "omp": "18.3.0",
+      "panes": ["wD:p1"],
+      "conversation_ids": ["01a18fde-b4e5-7215-8261-84f73965d840"],
+      "paid_smoke": "OK",
+      "enabled_pattern_removed": "opencode-go/**"
+    },
+    "disabled_provider": "opencode-go",
+    "current_picker": "Native Go models are absent. Underclass DeepSeek remains available on both hosts.",
+    "verification": "Live footers and session records show Underclass Go. Separate paid requests returned OK with each active client version.",
+    "correct_command": "/switch underclass/opencode-go/deepseek-v4.1-flash",
+    "command_error": "One /model command with arguments became a failed user turn in Aspen pane wH:p1.",
+    "sessions_restarted": false,
+    "paused_loops_preserved": true,
+    "api_keys_copied": false,
+    "old_banner": "Old errors remain until the next user message."
+  }
+}

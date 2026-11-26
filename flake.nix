@@ -255,6 +255,8 @@
         systems.follows = "systems";
       };
     };
+    # brittonr/underclass `main` is upstream `main` plus the OpenCode Go backend (ADR 0027).
+    # r[impl onix.underclass.opencode_go.backend]
     underclass = {
       url = "github:brittonr/underclass";
       inputs = {

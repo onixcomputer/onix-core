@@ -1141,8 +1141,11 @@ in
         # Google's CLI (agy) and desktop app (antigravity) stay on aspen3.
         # r[impl onix.llm_agents.antigravity.scope]
         # r[impl onix.llm_agents.antigravity.source]
+        # The Grok CLI (`grok`) is the TUI agent Herdr detects and resumes,
+        # alongside the Electron Grok Bot desktop app.
         machines.aspen3.settings.packages = [
           "grok-bot",
+          "grok",
           "antigravity-cli",
           "antigravity-hub",
         ],
