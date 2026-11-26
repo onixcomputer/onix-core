@@ -15,6 +15,13 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
+    bootvine = {
+      url = "git+https://codeberg.org/wvhulle/bootvine?rev=a7e33b453a82ecfe9e98d060008b3b20b6924f62";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.rust-overlay.follows = "rust-overlay";
+    };
+
+
     # Shared Onix package overlay. Package definitions live there, not in pkgs/.
     onixpkgs = {
       url = "git+ssh://git@github.com/OnixResearch/onixpkgs.git";
