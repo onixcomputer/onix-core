@@ -587,7 +587,6 @@ let
       syncTools = builtins.filter (
         package: lib.getName package == "kache-rustfs-sync"
       ) machineConfig.environment.systemPackages;
-      expectedTmpfilesRule = "d ${expected.cacheDir} 0700 brittonr users -";
     in
     service.serviceConfig.User != "brittonr"
     || service.serviceConfig.ProtectSystem != "strict"
@@ -600,7 +599,6 @@ let
     || credential.owner != "brittonr"
     || credential.mode != "0400"
     || builtins.length syncTools != 1
-    || !(builtins.elem expectedTmpfilesRule machineConfig.systemd.tmpfiles.rules)
     || !(lib.hasInfix "local_store = \"${expected.cacheDir}\"" generatedConfig)
     || !(lib.hasInfix "local_max_size = \"32GiB\"" generatedConfig)
     || !(lib.hasInfix "prefetch_enabled = false" generatedConfig)

@@ -13,7 +13,6 @@
 
     # systemd-in-initrd for faster boot and better error handling.
     initrd = {
-      systemd.enable = true;
       availableKernelModules = [
         "virtio_pci"
         "virtio_blk"

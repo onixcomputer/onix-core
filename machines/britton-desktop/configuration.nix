@@ -24,6 +24,7 @@ let
     "hfp_ag"
   ];
   ldacQualityMode = "hq";
+  withModuleCertificates = import ../../lib/with-module-certificates.nix { inherit pkgs; };
 
   # r[impl onix.radicle_replica.personal_persistence]
   # r[impl onix.radicle_replica.personal_listener]
@@ -413,7 +414,7 @@ in
       }
     ];
     # DisplayLink support for Wayland (evdi module)
-    extraModulePackages = [ config.boot.kernelPackages.evdi ];
+    extraModulePackages = [ (withModuleCertificates config.boot.kernelPackages.evdi) ];
     kernelModules = [ "evdi" ];
     loader = {
       timeout = 1;
@@ -762,7 +763,7 @@ in
               --alias Supra-Router-51M \
               --ctx-size ${toString supraContextSize} \
               --gpu-layers ${toString supraGpuLayerCount} \
-              --no-mmap \
+              --load-mode none \
               --metrics \
               --threads ${toString supraWorkerThreads} \
               --threads-batch ${toString supraWorkerThreads} \

@@ -4,8 +4,7 @@
 # and enables SSH on port 2222 in the initrd. Authorized keys are
 # inherited from the machine's root user config.
 #
-# Requires boot.initrd.systemd.enable (set by srvos) and network
-# in the initrd (enabled here).
+# Enables networking for the systemd initrd.
 #
 # Adapted from clan-infra's modules/initrd-networking.nix.
 {
@@ -29,8 +28,6 @@
   boot = {
     initrd = {
       systemd = {
-        enable = true;
-
         # The initrd includes systemd unit files for resolved and networkd
         # but not their binaries (we use NetworkManager, not networkd).
         # Without suppression they log "Service has no ExecStart" at every
