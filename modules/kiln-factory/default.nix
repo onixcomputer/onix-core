@@ -31,6 +31,8 @@ let
   ownerHome = config.users.users.${ownerUser}.home;
 
   hostName = "${fleet.coordinator}.bison-tailor.ts.net";
+  publicDomain = "kiln.blr.dev";
+  dnsZone = "blr.dev";
   tailnetIpv4 = fleet.coordinatorAddress;
   tailnetIpv6 = "fd7a:115c:a1e0::c401:2b0c";
   loopback = "127.0.0.1";
@@ -39,6 +41,10 @@ let
   explorationPort = 9444;
   proxyAuthPort = 8099;
   explorationUpstreamPort = 18787;
+  traefikUpstreamPort = 19443;
+  cloudflareTokenFile =
+    config.clan.core.vars.generators.tailscale-traefik.files.cloudflare_token.path;
+  dnsManagedComment = "Managed by kiln-factory-dns on ${fleet.coordinator} (onix-core modules/kiln-factory)";
 
   configDir = "${ownerHome}/.config/kiln/web-service";
   credentialsDir = "${configDir}/credentials";
@@ -180,12 +186,76 @@ let
             default $http_origin;
             "https://${hostName}:${toString consolePort}" "https://localhost:${toString consolePort}";
         }
+        map $http_origin $kiln_public_origin_allowed {
+            default 0;
+            "" 1;
+            "https://${publicDomain}" 1;
+        }
+        map $http_origin $kiln_public_upstream_origin {
+            default $http_origin;
+            "https://${publicDomain}" "https://localhost:${toString consolePort}";
+        }
         map $remote_addr $kiln_peer_socket {
             default "$remote_addr:$remote_port";
             ~: "[$remote_addr]:$remote_port";
         }
+        map $proxy_protocol_addr $kiln_pp_peer_socket {
+            default "$proxy_protocol_addr:$proxy_protocol_port";
+            ~: "[$proxy_protocol_addr]:$proxy_protocol_port";
+        }
 
         include ${explorationTailnetConf};
+
+        server {
+            listen ${loopback}:${toString traefikUpstreamPort} proxy_protocol;
+            server_name ${publicDomain};
+            set_real_ip_from ${loopback};
+            real_ip_header proxy_protocol;
+            allow 100.64.0.0/10;
+            allow fd7a:115c:a1e0::/48;
+            deny all;
+            if ($http_host != "${publicDomain}") { return 403; }
+            if ($kiln_public_origin_allowed = 0) { return 403; }
+
+            location = /_kiln_verify_pp {
+                internal;
+                proxy_pass http://${loopback}:${toString proxyAuthPort}/verify;
+                proxy_pass_request_body off;
+                proxy_set_header Content-Length "";
+                proxy_set_header Host "kiln-proxy-auth";
+                proxy_set_header Authorization "";
+                proxy_set_header Origin "";
+                proxy_set_header X-Kiln-Principal "";
+                proxy_set_header X-Kiln-Peer $kiln_pp_peer_socket;
+                include "${proxyRuntimeDir}/authorization.conf";
+            }
+
+            location / {
+                auth_request /_kiln_verify_pp;
+                auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
+                proxy_set_header Authorization "";
+                proxy_set_header X-Kiln-Principal $kiln_principal;
+                proxy_set_header X-Kiln-Peer "";
+                proxy_pass https://${loopback}:${toString consolePort};
+                proxy_http_version 1.1;
+                proxy_set_header Host "localhost:${toString consolePort}";
+                proxy_set_header Origin $kiln_public_upstream_origin;
+                proxy_set_header Connection "";
+                include "${proxyRuntimeDir}/authorization.conf";
+                proxy_ssl_server_name on;
+                proxy_ssl_name localhost;
+                proxy_ssl_trusted_certificate "${credentialsDir}/ca.pem";
+                proxy_ssl_verify on;
+                proxy_ssl_protocols TLSv1.3;
+                proxy_buffering off;
+                proxy_request_buffering off;
+                proxy_next_upstream off;
+                proxy_redirect off;
+                proxy_connect_timeout ${proxyConnectTimeout};
+                proxy_read_timeout ${proxyIoTimeout};
+                proxy_send_timeout ${proxyIoTimeout};
+            }
+        }
 
         server {
             listen ${tailnetIpv4}:${toString consolePort} ssl;
@@ -239,6 +309,66 @@ let
     }
   '';
 
+  publishDns = pkgs.writeShellApplication {
+    name = "kiln-factory-dns";
+    runtimeInputs = [
+      pkgs.curl
+      pkgs.jq
+    ];
+    text = ''
+      set -euo pipefail
+      token="$(cat "$CREDENTIALS_DIRECTORY/cloudflare_token")"
+      cf() {
+        local method="$1" path="$2" body="''${3:-}"
+        local args=(
+          --silent --show-error --request "$method"
+          --header "Authorization: Bearer $token"
+          --header "Content-Type: application/json"
+        )
+        if [ -n "$body" ]; then
+          args+=(--data "$body")
+        fi
+        local response
+        response="$(curl "''${args[@]}" "https://api.cloudflare.com/client/v4/$path")"
+        if [ "$(jq -r '.success' <<< "$response")" != "true" ]; then
+          echo "kiln-factory-dns: $method $path failed: $(jq -c '.errors' <<< "$response")" >&2
+          return 1
+        fi
+        printf '%s\n' "$response"
+      }
+
+      zone="$(cf GET "zones?name=${dnsZone}" | jq -r '.result[0].id // empty')"
+      if [ -z "$zone" ]; then
+        echo "kiln-factory-dns: Cloudflare zone ${dnsZone} not found" >&2
+        exit 1
+      fi
+
+      records="$(cf GET "zones/$zone/dns_records?type=A&name=${publicDomain}")"
+      first_id="$(jq -r '.result[0].id // empty' <<< "$records")"
+      first_content="$(jq -r '.result[0].content // empty' <<< "$records")"
+      first_proxied="$(jq -r '.result[0].proxied // false' <<< "$records")"
+      payload="$(jq -nc \
+        --arg name ${lib.escapeShellArg publicDomain} \
+        --arg content ${lib.escapeShellArg tailnetIpv4} \
+        --arg comment ${lib.escapeShellArg dnsManagedComment} \
+        '{type: "A", name: $name, content: $content, ttl: 1, proxied: false, comment: $comment}')"
+
+      if [ -z "$first_id" ]; then
+        cf POST "zones/$zone/dns_records" "$payload" > /dev/null
+        echo "created A ${publicDomain} -> ${tailnetIpv4}"
+      elif [ "$first_content" != ${lib.escapeShellArg tailnetIpv4} ] || [ "$first_proxied" != "false" ]; then
+        cf PUT "zones/$zone/dns_records/$first_id" "$payload" > /dev/null
+        echo "updated A ${publicDomain} -> ${tailnetIpv4}"
+      fi
+
+      while read -r extra; do
+        [ -n "$extra" ] || continue
+        cf DELETE "zones/$zone/dns_records/$extra" > /dev/null
+        echo "deleted duplicate A ${publicDomain} ($extra)"
+      done < <(jq -r '.result[1:][].id' <<< "$records")
+    '';
+  };
+
   kilnCliShim = pkgs.writeShellScriptBin "kiln" ''
     exec ${kilnCli}/bin/kiln "$@"
   '';
@@ -272,9 +402,10 @@ let
       check_http() {
         local label="$1"
         local url="$2"
+        local use_local_ca="''${3:-no}"
         local code
         local tls_args=()
-        if [[ "$url" == https://* ]] && [ -r ${lib.escapeShellArg "${credentialsDir}/ca.pem"} ]; then
+        if [ "$use_local_ca" = "yes" ] && [ -r ${lib.escapeShellArg "${credentialsDir}/ca.pem"} ]; then
           tls_args=(--cacert ${lib.escapeShellArg "${credentialsDir}/ca.pem"})
         fi
         code="$(curl "''${tls_args[@]}" --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time ${toString smokeCurlTimeoutSeconds} "$url")"
@@ -286,8 +417,9 @@ let
       }
 
       check_http "fleet-claims" "${fleet.serverUrl}/v1/claims"
-      check_http "factory-console" "https://${hostName}:${toString consolePort}/"
-      check_http "website-exploration" "https://${hostName}:${toString explorationPort}/examples"
+      check_http "factory-console-domain" "https://${publicDomain}/"
+      check_http "factory-console-ts" "https://${hostName}:${toString consolePort}/" yes
+      check_http "website-exploration" "https://${hostName}:${toString explorationPort}/examples" yes
       echo "ALL KILN FACTORY CHECKS PASSED"
     '';
   };
@@ -301,6 +433,49 @@ in
     kilnCliShim
     smokeCheck
   ];
+
+  services.traefik.dynamicConfigOptions = {
+    tls.options.kiln-http11 = {
+      minVersion = "VersionTLS13";
+      alpnProtocols = [ "http/1.1" ];
+    };
+    tcp = {
+      routers.kiln-factory = {
+        entryPoints = [ "websecure" ];
+        rule = "HostSNI(`${publicDomain}`)";
+        service = "kiln-factory";
+        tls = {
+          certResolver = "letsencrypt";
+          options = "kiln-http11";
+        };
+      };
+      services.kiln-factory.loadBalancer = {
+        proxyProtocol.version = 2;
+        servers = [
+          { address = "${loopback}:${toString traefikUpstreamPort}"; }
+        ];
+      };
+    };
+  };
+
+  systemd.services.kiln-factory-dns = {
+    description = "Publish DNS-only tailnet A record for ${publicDomain}";
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    wantedBy = [ "multi-user.target" ];
+    startAt = "hourly";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = lib.getExe publishDns;
+      LoadCredential = [ "cloudflare_token:${cloudflareTokenFile}" ];
+      Restart = "on-failure";
+      RestartSec = "1min";
+      PrivateTmp = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      NoNewPrivileges = true;
+    };
+  };
 
   systemd.services.kiln-web-service = {
     description = "Kiln Factory OS web console and CI control plane";
