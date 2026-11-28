@@ -488,6 +488,11 @@ in
       "network-online.target"
       "kiln-fleet.service"
     ];
+    unitConfig = {
+      # Skip cleanly when the Clan GitHub PAT secret has not been generated yet
+      # (instead of failing every 5 minutes with status=243/CREDENTIALS).
+      ConditionPathExists = generators.kiln-fleet-github-token.files.token.path;
+    };
     serviceConfig = {
       Type = "oneshot";
       User = fleet.serviceUser;

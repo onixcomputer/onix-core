@@ -322,6 +322,7 @@ in
     ../../modules/swarm-news/site.nix
     ../../modules/kiln-fleet/agent-host.nix
     ../../modules/kiln-fleet/coordinator.nix
+    ../../modules/kiln-factory/default.nix
     inputs.earwig.nixosModules.default
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/drift-rustfs/nixos.nix
