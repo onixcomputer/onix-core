@@ -376,6 +376,9 @@ in
     renderGroup
     "video"
   ];
+  users.users.brittonr.openssh.authorizedKeys.keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICmUkgxD4TMuj6NNzwv3Vns70Zj7EmMWVgTYVp89LPDu herdr-mobile"
+  ];
 
   home-manager.users.brittonr = {
     systemd.user.settings.Manager.DefaultLimitMEMLOCK = toString amdNpuMemlockBytes;
