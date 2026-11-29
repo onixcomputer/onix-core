@@ -8,6 +8,24 @@ namespace. The runner receives immutable source archives through a group-bounded
 spool, has no bot or production Radicle credentials, has no network, uses an
 offline per-runner Nix store, and executes only the accepted bounded command.
 
+Before each fetch, the sync shell waits for the bot control socket, reconciles
+the exact-RID policy, and establishes a native connection to the pinned seed
+NID/address. A running seed service or an existing bot socket alone is not seed
+readiness. The gate requires the native control socket's structured `connected`
+result; Radicle 1.10.3's CLI also exits zero on a disconnected result, so its exit
+status is not sufficient. An absolute seventeen-second deadline bounds the gate,
+with at most eighteen attempts, a five-second cap per attempt and one-second
+delays between failures. Fast refusals do not shorten the readiness window.
+Malformed, unknown and oversized replies fail closed. Exhaustion fails
+before fetch. The existing thirty-second fetch timeout and two-minute systemd
+deadline are unchanged. This is point-in-time readiness, not a guarantee that
+the peer stays available through the fetch or stronger peer authentication.
+
+Run `nix build --builders '' --option build-hook '' --no-link
+.#checks.x86_64-linux.radicle-ci-seed-readiness` to exercise delayed and absent
+seeds and already-connected admission using fresh loopback-only test identities.
+The check neither accesses production identities nor synchronizes a repository.
+
 The vendored `ci-policy-v1.json` is a byte copy of OnixOS policy
 `fixtures/radicle/ci-policy-v2.json` with BLAKE3
 `ab4e2ae72b22c4c2704aca88852e4e5f036c2ca7501d257d11bec8827af2ebb3`; it differs

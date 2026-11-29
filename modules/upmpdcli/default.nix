@@ -22,6 +22,12 @@ in
       2. Streaming content appears in MPD library after browsing via UPnP
       3. Full MPD protocol support (unlike Mopidy's limited implementation)
 
+      MPD authentication:
+      Set mpdPasswordFile to an absolute runtime secret-file path. systemd loads
+      the credential and startup writes a private runtime configuration; password
+      bytes never enter the Nix store. Plaintext mpdPassword is not supported.
+      Keep extraConfig free of secrets.
+
       Tidal Setup:
       1. Enable Tidal in settings
       2. Complete OAuth login via logs or web interface
@@ -122,12 +128,12 @@ in
 
               ms = import ../../lib/mk-settings.nix { inherit lib; };
               localSettings = extendSettings (ms.mkDefaults schema.server);
+              hasMpdPassword = localSettings.mpdPasswordFile != null;
 
               configFile = pkgs.writeText "upmpdcli.conf" ''
                 # MPD connection
                 mpdhost = ${localSettings.mpdHost}
                 mpdport = ${toString localSettings.mpdPort}
-                ${if localSettings.mpdPassword != null then "mpdpassword = ${localSettings.mpdPassword}" else ""}
 
                 # UPnP settings
                 friendlyname = ${localSettings.friendlyName}
@@ -201,6 +207,7 @@ in
                 # Extra configuration
                 ${localSettings.extraConfig}
               '';
+              activeConfigFile = if hasMpdPassword then "/run/upmpdcli/upmpdcli.conf" else configFile;
             in
             {
               # Create upmpdcli user
@@ -225,12 +232,26 @@ in
                 requires = [ "mpd.service" ];
                 wantedBy = [ "multi-user.target" ];
 
+                preStart = lib.optionalString hasMpdPassword ''
+                  set -eu
+                  ${pkgs.coreutils}/bin/install -m 0600 ${configFile} "$RUNTIME_DIRECTORY/upmpdcli.conf"
+                  {
+                    printf '\nmpdpassword = '
+                    ${pkgs.coreutils}/bin/cat "$CREDENTIALS_DIRECTORY/mpd-password"
+                    printf '\n'
+                  } >> "$RUNTIME_DIRECTORY/upmpdcli.conf"
+                '';
+
                 serviceConfig = {
                   Type = "simple";
-                  ExecStart = "${upmpdcli}/bin/upmpdcli -c ${configFile}";
+                  ExecStart = "${upmpdcli}/bin/upmpdcli -c ${activeConfigFile}";
                   Restart = "on-failure";
                   User = "upmpdcli";
                   Group = "audio";
+                  LoadCredential = lib.mkIf hasMpdPassword [ "mpd-password:${localSettings.mpdPasswordFile}" ];
+                  RuntimeDirectory = lib.mkIf hasMpdPassword "upmpdcli";
+                  RuntimeDirectoryMode = lib.mkIf hasMpdPassword "0700";
+                  UMask = lib.mkIf hasMpdPassword "0077";
 
                   # Environment for Python plugins
                   Environment = [
@@ -291,6 +312,19 @@ in
 
               # Ensure MPD is configured and enabled
               assertions = [
+                {
+                  assertion = !(localSettings ? mpdPassword);
+                  message = "upmpdcli: plaintext mpdPassword is unsupported; use mpdPasswordFile.";
+                }
+                {
+                  assertion =
+                    !hasMpdPassword
+                    || (
+                      lib.hasPrefix "/" localSettings.mpdPasswordFile
+                      && !lib.hasPrefix "/nix/store/" localSettings.mpdPasswordFile
+                    );
+                  message = "upmpdcli: mpdPasswordFile must be an absolute runtime path outside the Nix store.";
+                }
                 {
                   assertion = config.services.mpd.enable or false;
                   message = "upmpdcli requires MPD to be enabled. Please enable MPD service.";

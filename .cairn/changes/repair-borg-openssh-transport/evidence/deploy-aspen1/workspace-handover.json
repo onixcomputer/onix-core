@@ -1,0 +1,11 @@
+{
+  "active_build_workspace": "/var/lib/onix-deployment-plans/20261113T232207Z/build",
+  "rejected_unused_workspace": "/var/tmp/onix-borg-plan-20261113T232207Z",
+  "empty_directory_only_cleanup": {
+    "command": "rmdir -- /var/tmp/onix-borg-plan-20261113T232207Z",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  "unrelated_data_deleted": false,
+  "held_ssd_touched": false
+}

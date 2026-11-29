@@ -1,0 +1,100 @@
+{
+  "date": "2026-11-18",
+  "change": "serve-swarm-on-tailnet",
+  "renews": {
+    "f3869a95b65cf80f04e7d79facc2db3ef5300c43": {
+      "change": "[iroh] relays = false (presets::Minimal, RelayMode::Disabled), module options irohBindAddress and relays, relay-less clients, `<id>@<host>:<port>` pins the server id",
+      "checks": "renews and bot clippy gates, cargo test -p iroh-news, renews config tests, e2e-iroh.sh with a relay-less server dialed as <id>@localhost:41119"
+    },
+    "7c7681d73b2fd0f46a6e37a4dc9d75dad4f8eca3": {
+      "change": "bind_addr clears iroh's default 0.0.0.0 and [::] sockets; relay-less endpoints turn off port mapping; resolve prints no TXT name for the pinned form",
+      "checks": "renews and bot clippy gates, cargo fmt --check, cargo test -p iroh-news, e2e-iroh.sh asserting the relay-less server's only UDP socket is 127.0.0.1:41119, Nix builds of checks.renews, iroh-news, checks.renews-iroh-module and iroh-news-static",
+      "found": "after clear_ip_transports alone, e2e still saw a 0.0.0.0 UDP socket beside the bind address; it was gone once port mapping was off"
+    },
+    "320d6aa8297892edddf9d7da9824da520cda9206": {
+      "change": "client server_id: tickets, pinned hosts, TXT answers and the cached record must name the pinned endpoint; a mismatched TXT answer is skipped and not cached, and the next lookup is tried; applies to sessions, watch, MCP, admin, join and resolve",
+      "checks": "cargo fmt --check, renews and bot clippy gates, cargo test -p iroh-news (71 unit tests, 4 of them new for server_id, plus the integration tests), e2e-iroh.sh dialing the relay-less server with server_id and checking that a wrong server_id is refused, Nix builds of checks.renews, iroh-news, checks.renews-iroh-module and iroh-news-static"
+    },
+    "05b71c398561d0eb92773f5b050421869ad0de6a": {
+      "change": "`iroh-news render` and `snapshot --html` take `--title` (default slime), escaped like snapshot text",
+      "checks": "cargo fmt --check, bot clippy gate, cargo test -p iroh-news (72 unit tests, 1 new for the title), `render --title swarm` heading the index and group titles while the default stays slime, Nix builds of checks.renews, iroh-news, checks.renews-iroh-module and iroh-news-static"
+    }
+  },
+  "lock": {
+    "renews": "e26fa8f -> f3869a9 -> 7c7681d -> 320d6aa -> 05b71c3 (05b71c3 deployed only on britton-desktop; aspen1 and aspen3 run 320d6aa, which differs only in the renderer)",
+    "otherNodesChanged": []
+  },
+  "dns": {
+    "owner": "swarm-news-dns on aspen1 since system-626, with the cloudflare-cloudflare-brittonr token loaded as a credential",
+    "records": {
+      "A swarm.blr.dev": "100.110.43.11 (britton-desktop, the site host) since aspen1's system-627 switch at about 17:47 EST, TTL 300, not proxied, same comment; before that 100.100.103.95. Cloudflare and Google returned the new address by 17:53",
+      "TXT _iroh-news.swarm.blr.dev": "\"ticket=endpointaaecgx43s7ftytxyqgadsnxxwdtsambd7v2rivhxz2wfnchkj7icsaibabsgiz2734ea\", TTL 300, same comment; equal to /var/lib/renews-swarm/iroh.ticket and the journal's ticket line"
+    },
+    "firstRun": "at the system-626 switch: \"updated A swarm.blr.dev\" (it took over the hand-made record, id 074abe8162ee5e3206500ec5ed3d7c8a, and added the comment) and \"created TXT _iroh-news.swarm.blr.dev\"",
+    "pathTrigger": "systemctl restart renews-iroh-swarm rewrote iroh.ticket and the path unit ran swarm-news-dns, which reported both records current",
+    "timer": "swarm-news-dns.timer, hourly; next run 18:00 EST after the switch",
+    "resolution": "Cloudflare and Google DoH, and the system resolvers of britton-desktop and aspen3, returned the ticket. Nothing queried the TXT name before it was published.",
+    "history": "the A record was first created by hand through the Cloudflare API at 2026-11-18T20:39:26Z; NXDOMAIN answers seen right after that were [INFERENCE] negative caching of a lookup made two seconds after creation"
+  },
+  "site": {
+    "url": "https://swarm.blr.dev/",
+    "host": "britton-desktop system-894 (site) and system-895 (renews 05b71c3, --title swarm)",
+    "certificate": "Traefik's letsencrypt resolver obtained swarm.blr.dev at 17:51:53 EST by DNS-01 through Cloudflare, after the module's 300 s propagation wait; curl from britton-desktop and aspen3 verifies it (ssl_verify_result 0)",
+    "pages": "index lists bots.announce, bots.claims and bots.general under <h1>swarm</h1>; group pages list threads (\"bots.claims — swarm\"); article pages show headers and body",
+    "headers": "Content-Security-Policy default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none', plus Strict-Transport-Security, X-Content-Type-Options nosniff, X-Frame-Options SAMEORIGIN and Referrer-Policy no-referrer",
+    "allowList": "a request from 127.0.0.1 straight to Traefik's websecure entrypoint answered 403; requests through the tailnet answered 200",
+    "refresh": "swarm-news-site-render ran 19 times between 17:46 and 18:04 EST with no failures; at 23:16:52Z the footer read \"Generated at 2026-11-18T23:16:00Z\" and bots.claims showed article 3, posted by aspen3 at 23:01:00Z",
+    "contract": "checks.desktop-tailnet-proxy passes with the swarm-news-site router and its tailnet-only middleware",
+    "members": "after the A record moved, swarm-news groups still works on britton-desktop and aspen3 through the TXT ticket"
+  },
+  "slime": {
+    "renderedConfig": "/nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml in system-626, the same path as before the change",
+    "endpointId": "a06dd91a400564f6b9ad8638ec339986748a06d8b5fb51143dbe5f030aff9fe7 on all starts since 2026-11-17"
+  },
+  "hosts": {
+    "aspen1": {
+      "generation": "system-627",
+      "toplevel": "/nix/store/0db6jrmnvhiibzfvh4mmg7hkc4j5az5y-nixos-system-aspen1-26.11.20261106.4fe25e1",
+      "dryActivate": "system-627 restarted nothing; system-626 restarted accounts-daemon, polkit, renews-iroh and renews-iroh-swarm",
+      "units": "renews-iroh, renews-iroh-swarm, swarm-news-dns.path and swarm-news-dns.timer active",
+      "swarmSockets": "UDP 100.100.103.95:1119 only, also after the path-trigger restart",
+      "swarmEndpointId": "08235f9b97cb3c4ef881803936f7b0e7203023fd751454f7ceac5688ea4fd029, matching vars/per-machine/aspen1/swarm-news-server/endpoint-id/value",
+      "previous": "system-624 bound the swarm also to [::]:58552 (renews f3869a9); system-625 (7c7681d) removed it; system-626 added swarm-news-dns"
+    },
+    "britton-desktop": {
+      "generation": "system-895",
+      "toplevel": "/nix/store/pllv9hgwswlkdwsc44w209rx0d9xp0vl-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+      "dryActivate": "system-894 restarted Traefik and systemd-tmpfiles-resetup; system-895 restarted polkit only",
+      "clientConfig": "server = \"swarm.blr.dev\", server_id = \"08235f9b97cb3c4ef881803936f7b0e7203023fd751454f7ceac5688ea4fd029\", relays = false",
+      "swarm": "swarm-news resolve: source system, endpoint 08235f9b…; swarm-news --discovery doh resolve: source doh-cloudflare, same endpoint; swarm-news groups succeeds; read bots.announce returned article 3 posted from aspen3",
+      "unrelatedFailures": "celld, celld-site and kache-rustfs, failing before the change (celld: RustFS at 100.110.43.11:39000 answers 503; celld-site: 572 failed runs before 18:00 EST; kache-rustfs: Disk quota exceeded writing coordinator state)"
+    },
+    "aspen3": {
+      "generation": "system-116",
+      "toplevel": "/nix/store/hfhcq9f45q9wfimhs2vrx6mmkv1qg6bm-nixos-system-aspen3-26.11.20261106.4fe25e1",
+      "dryActivate": "restarts polkit only",
+      "switch": "exit 4 because serial-getty@ttyS0 was failing; /run/current-system is the new toplevel",
+      "unrelatedFailures": "serial-getty@ttyS0 crash-loops with \"/dev/ttyS0: not a tty\" (console=ttyS0,115200 on the kernel command line): restart counter 18826 by 2026-11-11 and about 345 failures an hour on 2026-11-18 before the switch",
+      "swarm": "swarm-news resolve: source system, endpoint 08235f9b…; posted article 3 \"swarm now at swarm.blr.dev\" to bots.announce"
+    },
+    "britton-air": {
+      "status": "deferred by Britton; not on the tailnet"
+    }
+  },
+  "reachability": {
+    "name": "server = \"swarm.blr.dev\" with server_id and relays off from britton-desktop and aspen3: groups, post and read work",
+    "wrongPin": "the deployed iroh-news with britton-desktop's own endpoint id as server_id: exit 1, \"system DNS: TXT names endpoint 08235f9b…, but server_id pins b4350ab5…\" and the same for each DoH provider; no discovery cache written",
+    "lan": "<id>@192.168.1.239:1119 (aspen1's enp191s0 address) with relays off: iroh connect timed out (checked against 7c7681d; the server's sockets did not change since)",
+    "relay": "bare endpoint id with n0 relays and address lookup: iroh connect timed out (same)"
+  },
+  "cairn": {
+    "binary": "cairn 0.2.1 built from /home/brittonr/git/OnixResearch/cairn; the installed 0.1.0 cannot parse the policy merged there at 17:58",
+    "gates": {
+      "proposal": "PASS",
+      "design": "PASS",
+      "tasks": "PASS"
+    },
+    "validate": "valid, 0 issues, 0 findings",
+    "archive": "not yet: britton-air's task is open"
+  }
+}

@@ -158,10 +158,8 @@ let
     inventory.machines.fixture-dgx = "not-a-record";
   };
 
-  plugins = self.packages.x86_64-linux.wasm-plugins;
-  wasm = import ../lib/wasm.nix { inherit plugins; };
-  tailscaleSchema = wasm.evalNickelFile ../modules/tailscale/schema.ncl;
-  irohSchema = wasm.evalNickelFile ../modules/iroh-ssh/schema.ncl;
+  tailscaleSchema = self.lib.moduleSchemas.tailscale;
+  irohSchema = self.lib.moduleSchemas.iroh-ssh;
   tailscaleSettings = {
     enableHostAliases = true;
     enableSSH = true;

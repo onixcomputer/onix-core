@@ -1,0 +1,42 @@
+{
+  "refreshed_source": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "flake_reference": "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "evaluated_outputs": {
+    "aspen1": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+    "britton-desktop": "/nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "aspen3": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1"
+  },
+  "preserved_desktop_underclass_output": "/nix/store/5kas2dkyfy99ckc11gq0r7qaq66dx233-underclass-0.1.0",
+  "preserved_underclass_source": "/nix/store/xzsh03w7fhv7b810by7mgy7bl9hah083-source",
+  "native_evaluation_output": "artifact://296",
+  "aspen1_and_aspen3_toplevels_unchanged_from_review": true,
+  "receiver_extra_set_flags": [
+    "--ssh=false"
+  ],
+  "aspen3_extra_set_flags": [],
+  "vars_check": {
+    "job": "bg_3",
+    "all_vars_present_and_valid": true,
+    "checked_machines": [
+      "aspen1",
+      "aspen2",
+      "aspen3",
+      "bonsai",
+      "britton-air",
+      "britton-desktop",
+      "britton-fw",
+      "chv-dev1",
+      "chv-dev2",
+      "chv-dev3",
+      "pine",
+      "spark-6d1b",
+      "spark-a0a0",
+      "spark-e442",
+      "utm-vm"
+    ],
+    "manual_generation_or_repair_performed": false
+  },
+  "deployment_mechanism": "clan m u --flake path:<immutable-source> --build-host localhost --host-key-check strict; target-specific HostKeyAlias query options; inherited NIXOS_NO_CHECK and NIX_SSHOPTS unset.",
+  "timer_handling": "Stop the previously active configured Borg timers during rollout, retaining their enabled declarations. No runtime masks/drop-ins or manual archive commands are installed. Resume configured timers after live health verification; scheduled retention is approved. Never re-enable Aspen3's removed frequent snapshot policy.",
+  "reboot_or_publication_or_key_rotation_or_SSD_access_authorized": false
+}

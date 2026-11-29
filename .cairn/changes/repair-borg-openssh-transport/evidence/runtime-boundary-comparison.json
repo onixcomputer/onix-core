@@ -1,0 +1,61 @@
+{
+  "aspen1": {
+    "current_generation_unchanged": true,
+    "boot_id_unchanged": true,
+    "RunSSH_unchanged": true,
+    "RunSSH": true,
+    "common_unit_property_drifts": {},
+    "compared_units": [
+      "borgbackup-job-aspen1.service",
+      "borgbackup-job-britton-desktop.service",
+      "radicle-node.service",
+      "sshd.service",
+      "tailscaled.service"
+    ]
+  },
+  "britton-desktop": {
+    "current_generation_unchanged": true,
+    "boot_id_unchanged": true,
+    "RunSSH_unchanged": true,
+    "RunSSH": false,
+    "common_unit_property_drifts": {},
+    "compared_units": [
+      "borgbackup-job-aspen1.service",
+      "borgbackup-job-britton-desktop.service",
+      "hermes-gateway-hermes-matrix-gateway.service",
+      "home-manager-brittonr.service",
+      "mesh-llm-mesh-llm-private-inference.service",
+      "qwen38-p150x2.service",
+      "radicle-node.service",
+      "rustfs.service",
+      "sshd.service",
+      "tailscaled.service",
+      "underclass-mesh-gateway.service",
+      "underclass.service"
+    ]
+  },
+  "aspen3": {
+    "current_generation_unchanged": true,
+    "boot_id_unchanged": true,
+    "RunSSH_unchanged": true,
+    "RunSSH": false,
+    "common_unit_property_drifts": {},
+    "compared_units": [
+      "aspen3-usb-nvme-prepare.service",
+      "aspen3-usb-nvme.target",
+      "borgbackup-job-aspen1.service",
+      "borgbackup-job-britton-desktop.service",
+      "celld-site-ingress.service",
+      "celld-site-storage-provision.service",
+      "celld-site.service",
+      "celld.service",
+      "kache-rustfs.service",
+      "radicle-node.service",
+      "rustfs.service",
+      "sshd.service",
+      "tailscaled.service"
+    ],
+    "ssd_mount_table_empty": true,
+    "held_units_inactive": true
+  }
+}

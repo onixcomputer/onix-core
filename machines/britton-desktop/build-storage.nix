@@ -12,6 +12,8 @@ let
   gitWorkspaceQuota = "800G";
   kacheDataset = "datapool/kache-nix";
   kacheQuota = "128G";
+  tmpDataset = "datapool/tmp";
+  tmpQuota = config.disko.devices.zpool.datapool.datasets.tmp.options.quota;
   userHome = "/home/brittonr";
   staleTargetDays = 7;
   staleWorktreeTargetDays = 3;
@@ -155,6 +157,10 @@ in
     fi
     if ${zfs} list -H -o name ${lib.escapeShellArg kacheDataset} >/dev/null 2>&1; then
       ${zfs} set quota=${kacheQuota} ${lib.escapeShellArg kacheDataset}
+    fi
+    # r[impl onix.build_storage.tmp.activation]
+    if ${zfs} list -H -o name ${lib.escapeShellArg tmpDataset} >/dev/null 2>&1; then
+      ${zfs} set quota=${tmpQuota} ${lib.escapeShellArg tmpDataset}
     fi
   '';
 

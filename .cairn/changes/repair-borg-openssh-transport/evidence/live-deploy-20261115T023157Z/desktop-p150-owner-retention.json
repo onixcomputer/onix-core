@@ -1,0 +1,19 @@
+{
+  "scope": "Retain the exact existing owner-selected executable target against automatic Nix GC. Do not change the owner symlink, drop-in, unit, model, GPU admission or runtime process.",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "set -eu\nowner_target=$(readlink -e /home/brittonr/.local/state/qwen38-p150x2/current)\nprintf \"OWNER_TARGET\\n%s\\n\" \"$owner_target\"\ncase \"$owner_target\" in /nix/store/*) env 'NIX_CONFIG=min-free = 0\nmax-free = 0' nix-store --add-root /var/lib/onix-deployment-plans/20261115T023157Z/p150-owner --realise \"$owner_target\" ;; *) printf \"Owner target is not a Nix store package; no root change made.\\n\" ;; esac\nsha256sum /usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf"
+    ],
+    "exit_code": 0,
+    "stdout": "OWNER_TARGET\n/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0\n/var/lib/onix-deployment-plans/20261115T023157Z/p150-owner\n475571f9ca330a0d7b9975ca2947068cec88721ba71554220f30dc8e4a7e9b6f  /usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf\n",
+    "stderr": ""
+  }
+}

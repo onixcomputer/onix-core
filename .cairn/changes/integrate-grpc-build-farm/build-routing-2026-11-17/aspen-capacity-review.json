@@ -1,0 +1,15 @@
+{
+  "block_count": 976625920,
+  "reserved_blocks": 48831296,
+  "free_blocks": 48738384,
+  "block_size": 4096,
+  "unrooted_nix_nar_bytes": 916868160,
+  "current_reserved_gib": 186.276611328125,
+  "proposed_one_percent_reserved_blocks": 9766259,
+  "proposed_one_percent_reserved_gib": 37.25532150268555,
+  "proposed_available_gib": 148.6668586730957,
+  "gc_nar_gib": 0.8539000153541565,
+  "gc_alone_satisfies_farm_100g_floor": false,
+  "runtime_changes_performed": false,
+  "gc_dry_run_note": "Nix reported removing two stale temporary-root metadata files during dry-run; no store objects or profile generations were deleted."
+}

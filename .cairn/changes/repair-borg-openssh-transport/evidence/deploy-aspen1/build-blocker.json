@@ -1,0 +1,24 @@
+{
+  "status": "blocked_storage",
+  "exit_code": 1,
+  "artifact": "artifact://110",
+  "job": "bg_67",
+  "derivation": "/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+  "expected_output": "/nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "candidate_realized": false,
+  "candidate_gc_root": null,
+  "failing_derivation": "/nix/store/nds7j9pql2yqkb4r0lbi18bhayrvpcny-llamacpp-rocm-qwen4exp-10809-npm-deps.drv",
+  "diagnostic": "Error: couldn't insert cache entry for node_modules/@webcontainer/env: No space left on device (os error 28)",
+  "available_shared_pool_bytes": 846200832,
+  "affected_mounts": [
+    "/tmp",
+    "/nix",
+    "/home/brittonr/git"
+  ],
+  "inodes_not_exhausted": true,
+  "relocating_within_same_pool_does_not_add_capacity": true,
+  "root_filesystem_available_bytes": 4266504192,
+  "destructive_cleanup_or_gc_performed": false,
+  "automatic_gc_disabled_during_build": true,
+  "resolution_prerequisite": "Make sufficient build/store capacity available through separately approved storage cleanup/capacity work or an authorized builder with headroom; then resume the same frozen-source build. Do not remove packages from the candidate or build a narrowed transport-only generation."
+}

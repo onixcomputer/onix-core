@@ -1,0 +1,524 @@
+{
+  "spark-e442": {
+    "node_id": "6d656e7461743a31302e34352e302e31000000000000000000000000",
+    "node_ip": "10.45.0.1",
+    "peers": {
+      "6d656e7461743a31302e34352e302e32000000000000000000000000": {
+        "addr_ifaces": {
+          "10.45.0.2": "enp1s0f0np0",
+          "10.46.0.2": "enP2p1s0f1np1"
+        },
+        "addr_macs": {
+          "10.45.0.2": "4c:bb:47:ea:6d:1c",
+          "10.46.0.2": "4c:bb:47:ea:6d:21"
+        },
+        "addr_tags": {},
+        "addrs": [
+          "10.45.0.2",
+          "10.46.0.2"
+        ],
+        "alive": true,
+        "control_port": 6379,
+        "dead_since_ms": null,
+        "groups": {},
+        "http_port": 6380,
+        "last_seen_ms": 1792793325998,
+        "link_ip": "10.45.0.2",
+        "node_ip": "10.45.0.2",
+        "probes": {
+          "10.44.0.1": {
+            "10.45.0.2": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            },
+            "10.46.0.2": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            }
+          },
+          "10.45.0.1": {
+            "10.45.0.2": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793308927,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 2
+            },
+            "10.46.0.2": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            }
+          }
+        },
+        "stale": false
+      },
+      "6d656e7461743a31302e34362e302e31000000000000000000000000": {
+        "addr_ifaces": {
+          "10.44.0.2": "enP2p1s0f1np1",
+          "10.46.0.1": "enp1s0f0np0"
+        },
+        "addr_macs": {
+          "10.44.0.2": "4c:bb:47:e8:a0:a6",
+          "10.46.0.1": "4c:bb:47:e8:a0:a1"
+        },
+        "addr_tags": {},
+        "addrs": [
+          "10.46.0.1",
+          "10.44.0.2"
+        ],
+        "alive": true,
+        "control_port": 6379,
+        "dead_since_ms": null,
+        "groups": {},
+        "http_port": 6380,
+        "last_seen_ms": 1792793325226,
+        "link_ip": "10.44.0.2",
+        "node_ip": "10.46.0.1",
+        "probes": {
+          "10.44.0.1": {
+            "10.44.0.2": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793325936,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 1
+            },
+            "10.46.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793325935,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 2
+            }
+          },
+          "10.45.0.1": {
+            "10.44.0.2": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793325939,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 1
+            },
+            "10.46.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793325938,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 1
+            }
+          }
+        },
+        "stale": false
+      }
+    },
+    "groups": {
+      "agent-spark-6d1b": {
+        "actors": {},
+        "agents": {
+          "agent-spark-6d1b@spark-agent@": {
+            "alive": true,
+            "container": "spark-agent",
+            "degraded": false,
+            "gone_since_ms": null,
+            "gpus_free": [],
+            "machine": {
+              "cpus": 20,
+              "gpus": [],
+              "memory": 0
+            },
+            "meta": {},
+            "node_id": "6d656e7461743a31302e34352e302e32000000000000000000000000",
+            "node_ip": "10.45.0.2",
+            "pid": 1333,
+            "services": {
+              "mcp": {
+                "host": "",
+                "note": "",
+                "path": "/mcp",
+                "port": 8090,
+                "provider": ""
+              }
+            }
+          }
+        },
+        "claims": {},
+        "gpus_total": 0,
+        "gpus_used": 0,
+        "placement_groups": {}
+      },
+      "agent-spark-a0a0": {
+        "actors": {},
+        "agents": {
+          "agent-spark-a0a0@spark-agent@": {
+            "alive": true,
+            "container": "spark-agent",
+            "degraded": false,
+            "gone_since_ms": null,
+            "gpus_free": [],
+            "machine": {
+              "cpus": 20,
+              "gpus": [],
+              "memory": 0
+            },
+            "meta": {},
+            "node_id": "6d656e7461743a31302e34362e302e31000000000000000000000000",
+            "node_ip": "10.46.0.1",
+            "pid": 1361,
+            "services": {
+              "mcp": {
+                "host": "",
+                "note": "",
+                "path": "/mcp",
+                "port": 8090,
+                "provider": ""
+              }
+            }
+          }
+        },
+        "claims": {},
+        "gpus_total": 0,
+        "gpus_used": 0,
+        "placement_groups": {}
+      },
+      "agent-spark-e442": {
+        "actors": {},
+        "agents": {
+          "agent-spark-e442@spark-agent@": {
+            "alive": true,
+            "container": "spark-agent",
+            "degraded": false,
+            "gone_since_ms": null,
+            "gpus_free": [],
+            "machine": {
+              "cpus": 20,
+              "gpus": [],
+              "memory": 0
+            },
+            "meta": {},
+            "node_id": "6d656e7461743a31302e34352e302e31000000000000000000000000",
+            "node_ip": "10.45.0.1",
+            "pid": 1344,
+            "services": {
+              "mcp": {
+                "host": "",
+                "note": "",
+                "path": "/mcp",
+                "port": 8090,
+                "provider": ""
+              }
+            }
+          }
+        },
+        "claims": {},
+        "gpus_total": 0,
+        "gpus_used": 0,
+        "placement_groups": {}
+      }
+    }
+  },
+  "spark-6d1b": {
+    "node_id": "6d656e7461743a31302e34352e302e32000000000000000000000000",
+    "node_ip": "10.45.0.2",
+    "peers": {
+      "6d656e7461743a31302e34352e302e31000000000000000000000000": {
+        "addr_ifaces": {
+          "10.44.0.1": "enp1s0f0np0",
+          "10.45.0.1": "enP2p1s0f1np1"
+        },
+        "addr_macs": {
+          "10.44.0.1": "4c:bb:47:2c:e4:43",
+          "10.45.0.1": "4c:bb:47:2c:e4:48"
+        },
+        "addr_tags": {},
+        "addrs": [
+          "10.44.0.1",
+          "10.45.0.1"
+        ],
+        "alive": true,
+        "control_port": 6379,
+        "dead_since_ms": null,
+        "groups": {
+          "agent-spark-6d1b": {
+            "gpus_total": 0,
+            "gpus_used": 0
+          },
+          "agent-spark-a0a0": {
+            "gpus_total": 0,
+            "gpus_used": 0
+          },
+          "agent-spark-e442": {
+            "gpus_total": 0,
+            "gpus_used": 0
+          }
+        },
+        "http_port": 6380,
+        "last_seen_ms": 1792793325023,
+        "link_ip": "10.45.0.1",
+        "node_ip": "10.45.0.1",
+        "probes": {
+          "10.45.0.2": {
+            "10.44.0.1": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            },
+            "10.45.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793306601,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 2
+            }
+          },
+          "10.46.0.2": {
+            "10.44.0.1": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            },
+            "10.45.0.1": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            }
+          }
+        },
+        "stale": false
+      },
+      "6d656e7461743a31302e34362e302e31000000000000000000000000": {
+        "addr_ifaces": {
+          "10.44.0.2": "enP2p1s0f1np1",
+          "10.46.0.1": "enp1s0f0np0"
+        },
+        "addr_macs": {
+          "10.44.0.2": "4c:bb:47:e8:a0:a6",
+          "10.46.0.1": "4c:bb:47:e8:a0:a1"
+        },
+        "addr_tags": {},
+        "addrs": [
+          "10.46.0.1",
+          "10.44.0.2"
+        ],
+        "alive": true,
+        "control_port": 6379,
+        "dead_since_ms": null,
+        "groups": {},
+        "http_port": 6380,
+        "last_seen_ms": 1792793325228,
+        "link_ip": "10.46.0.1",
+        "node_ip": "10.46.0.1",
+        "probes": {
+          "10.45.0.2": {
+            "10.44.0.2": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            },
+            "10.46.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793325611,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 2
+            }
+          },
+          "10.46.0.2": {
+            "10.44.0.2": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            },
+            "10.46.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793306603,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 2
+            }
+          }
+        },
+        "stale": false
+      }
+    },
+    "groups": {}
+  },
+  "spark-a0a0": {
+    "node_id": "6d656e7461743a31302e34362e302e31000000000000000000000000",
+    "node_ip": "10.46.0.1",
+    "peers": {
+      "6d656e7461743a31302e34352e302e31000000000000000000000000": {
+        "addr_ifaces": {
+          "10.44.0.1": "enp1s0f0np0",
+          "10.45.0.1": "enP2p1s0f1np1"
+        },
+        "addr_macs": {
+          "10.44.0.1": "4c:bb:47:2c:e4:43",
+          "10.45.0.1": "4c:bb:47:2c:e4:48"
+        },
+        "addr_tags": {},
+        "addrs": [
+          "10.44.0.1",
+          "10.45.0.1"
+        ],
+        "alive": true,
+        "control_port": 6379,
+        "dead_since_ms": null,
+        "groups": {
+          "agent-spark-6d1b": {
+            "gpus_total": 0,
+            "gpus_used": 0
+          },
+          "agent-spark-a0a0": {
+            "gpus_total": 0,
+            "gpus_used": 0
+          },
+          "agent-spark-e442": {
+            "gpus_total": 0,
+            "gpus_used": 0
+          }
+        },
+        "http_port": 6380,
+        "last_seen_ms": 1792793325029,
+        "link_ip": "10.45.0.1",
+        "node_ip": "10.45.0.1",
+        "probes": {
+          "10.44.0.2": {
+            "10.44.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793324558,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 1
+            },
+            "10.45.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793324559,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 1
+            }
+          },
+          "10.46.0.1": {
+            "10.44.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793324554,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 2
+            },
+            "10.45.0.1": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793324556,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 2
+            }
+          }
+        },
+        "stale": false
+      },
+      "6d656e7461743a31302e34352e302e32000000000000000000000000": {
+        "addr_ifaces": {
+          "10.45.0.2": "enp1s0f0np0",
+          "10.46.0.2": "enP2p1s0f1np1"
+        },
+        "addr_macs": {
+          "10.45.0.2": "4c:bb:47:ea:6d:1c",
+          "10.46.0.2": "4c:bb:47:ea:6d:21"
+        },
+        "addr_tags": {},
+        "addrs": [
+          "10.45.0.2",
+          "10.46.0.2"
+        ],
+        "alive": true,
+        "control_port": 6379,
+        "dead_since_ms": null,
+        "groups": {},
+        "http_port": 6380,
+        "last_seen_ms": 1792793326007,
+        "link_ip": "10.45.0.2",
+        "node_ip": "10.45.0.2",
+        "probes": {
+          "10.44.0.2": {
+            "10.45.0.2": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            },
+            "10.46.0.2": {
+              "direct": null,
+              "error": "connect timed out after 2000 ms",
+              "last_ok_ms": null,
+              "neighbour_mac": null,
+              "ok": false,
+              "rtt_ms": 0
+            }
+          },
+          "10.46.0.1": {
+            "10.45.0.2": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793324553,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 1
+            },
+            "10.46.0.2": {
+              "direct": null,
+              "error": "",
+              "last_ok_ms": 1792793324554,
+              "neighbour_mac": null,
+              "ok": true,
+              "rtt_ms": 1
+            }
+          }
+        },
+        "stale": false
+      }
+    },
+    "groups": {}
+  }
+}

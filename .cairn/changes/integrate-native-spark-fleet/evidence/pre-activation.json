@@ -1,0 +1,1276 @@
+[
+  {
+    "host": "spark-e442",
+    "recorded_at_utc": "2026-10-23T22:05:15.067042+00:00",
+    "boot_id": "601e2751-ea77-4834-8541-f9842821b82b",
+    "system": "/nix/store/7f4yafgw7avpd44b19z4sxc5n4qzp9z9-nixos-system-spark-e442-26.11.20261022.dirty",
+    "kernel_path": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13/Image",
+    "driver_path": "/nix/store/byvzf5rrl0hbqb3f4h7kcbjzap23mdmx-graphics-drivers",
+    "units": {
+      "mentatd": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "60352",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd ; argv[]=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "spark-console": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1385",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash ; argv[]=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash /nix/store/xsgfrjdic85jq9pj9jrv5y6igiaihbr3-spark-console ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "docker": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1343",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd ; argv[]=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd --config-file=/nix/store/9xnx4apldiz5arc3sjf9l9f4zhny08rs-daemon.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "nvidia-persistenced": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1259",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced ; argv[]=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced --verbose ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "gpu-clock-cap": {
+        "ActiveState": "active",
+        "SubState": "exited",
+        "MainPID": "0",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[Fri 2026-10-23 21:23:14 UTC] ; stop_time=[Fri 2026-10-23 21:23:14 UTC] ; pid=153546 ; code=exited ; status=0 }"
+      }
+    },
+    "model": {
+      "Id": "1349611a0db5849489437ce7aa1affe75133f6ca8b3a6bac95acba070ae26e9a",
+      "Image": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+      "state": {
+        "Running": true,
+        "Pid": 61692,
+        "StartedAt": "2026-10-23T19:20:36.128150797Z",
+        "Restarting": false
+      },
+      "restart_count": 0,
+      "processes": "PID                 COMMAND\n61692               vllm\n62270               python3\n62271               VLLM::EngineCor\n62608               VLLM::Worker_TP",
+      "mounts": [
+        {
+          "source": "/var/tmp/dsv41-vllm-cache",
+          "destination": "/cache"
+        },
+        {
+          "source": "/var/tmp/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b",
+          "destination": "/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b"
+        },
+        {
+          "source": "/var/tmp/dsv41-triton",
+          "destination": "/root/.triton"
+        },
+        {
+          "source": "/var/tmp/dsv41-flashinfer",
+          "destination": "/root/.cache/flashinfer"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/exl3_config.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/cuda_exl3/config.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/exl3_moe.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/cuda_exl3/moe.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/sparse_attn_indexer.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/sparse_attn_indexer.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/vocab_parallel_embedding.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/vocab_parallel_embedding.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/weight_utils.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/model_loader/weight_utils.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/attention.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/attention.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/virtual_heads.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/virtual_heads.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/dsv4_nvidia_model.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4/nvidia/model.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/engram.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/common/engram.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/flashinfer_sparse.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/flashinfer_sparse.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/model_state.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/model_state.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/vl_model.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/vl_model.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/sparse_swa.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/v1/attention/backends/mla/sparse_swa.py"
+        }
+      ]
+    },
+    "gpu": "NVIDIA GB10, 580.173.02, 2177, 0",
+    "network": [
+      {
+        "ifindex": 1,
+        "ifname": "lo",
+        "flags": [
+          "LOOPBACK",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 65536,
+        "qdisc": "noqueue",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "loopback",
+        "address": "00:00:00:00:00:00",
+        "broadcast": "00:00:00:00:00:00",
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "127.0.0.1",
+            "prefixlen": 8,
+            "scope": "host",
+            "label": "lo",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "::1",
+            "prefixlen": 128,
+            "scope": "host",
+            "noprefixroute": true,
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 3,
+        "ifname": "enp1s0f0np0",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 9000,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:2c:e4:43",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb472ce443"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "10.44.0.1",
+            "prefixlen": 30,
+            "broadcast": "10.44.0.3",
+            "scope": "global",
+            "label": "enp1s0f0np0",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 4,
+        "ifname": "wlP9s9",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "f8:3d:c6:b7:2f:f4",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "wlP9p1s0",
+          "wlxf83dc6b72ff4"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 5,
+        "ifname": "enp1s0f1np1",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:2c:e4:44",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb472ce444"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 6,
+        "ifname": "enP2p1s0f0np0",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:2c:e4:47",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb472ce447"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 7,
+        "ifname": "enP2p1s0f1np1",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 9000,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:2c:e4:48",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb472ce448"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "10.45.0.1",
+            "prefixlen": 30,
+            "broadcast": "10.45.0.3",
+            "scope": "global",
+            "label": "enP2p1s0f1np1",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 8,
+        "ifname": "tailscale0",
+        "flags": [
+          "POINTOPOINT",
+          "MULTICAST",
+          "NOARP",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 1280,
+        "qdisc": "fq_codel",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 500,
+        "link_type": "none",
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "100.91.82.77",
+            "prefixlen": 32,
+            "scope": "global",
+            "label": "tailscale0",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "fd7a:115c:a1e0::d939:524e",
+            "prefixlen": 128,
+            "scope": "global",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "fe80::4105:88f:bed9:cd9e",
+            "prefixlen": 64,
+            "scope": "link",
+            "stable-privacy": true,
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 9,
+        "ifname": "docker0",
+        "flags": [
+          "NO-CARRIER",
+          "BROADCAST",
+          "MULTICAST",
+          "UP"
+        ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 0,
+        "link_type": "ether",
+        "address": "ee:3c:e5:a0:96:fa",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "172.17.0.1",
+            "prefixlen": 16,
+            "broadcast": "172.17.255.255",
+            "scope": "global",
+            "label": "docker0",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "fe80::ec3c:e5ff:fea0:96fa",
+            "prefixlen": 64,
+            "scope": "link",
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 12,
+        "ifname": "enP7s7",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 1500,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:2c:e4:42",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enP7p1s0",
+          "enx4cbb472ce442"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "192.168.1.244",
+            "prefixlen": 24,
+            "broadcast": "192.168.1.255",
+            "scope": "global",
+            "label": "enP7s7",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "fda4:416a:7dcb:4113:4ebb:47ff:fe2c:e442",
+            "prefixlen": 64,
+            "scope": "global",
+            "dynamic": true,
+            "mngtmpaddr": true,
+            "noprefixroute": true,
+            "valid_life_time": 1768,
+            "preferred_life_time": 1768
+          },
+          {
+            "family": "inet6",
+            "local": "fe80::4ebb:47ff:fe2c:e442",
+            "prefixlen": 64,
+            "scope": "link",
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      }
+    ],
+    "failed_units": "",
+    "grub_defaults": [
+      "next_entry="
+    ],
+    "confirmed": true,
+    "trial_timer_active": false
+  },
+  {
+    "host": "spark-6d1b",
+    "recorded_at_utc": "2026-10-23T22:05:15.493455+00:00",
+    "boot_id": "c11876f4-d3c7-4e4d-a6c5-5438103f1973",
+    "system": "/nix/store/l150f45ivp890s7m5fksra56szn8csd0-nixos-system-spark-6d1b-26.11.20261022.dirty",
+    "kernel_path": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13/Image",
+    "driver_path": "/nix/store/byvzf5rrl0hbqb3f4h7kcbjzap23mdmx-graphics-drivers",
+    "units": {
+      "mentatd": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "23540",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd ; argv[]=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "spark-console": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1347",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash ; argv[]=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash /nix/store/xsgfrjdic85jq9pj9jrv5y6igiaihbr3-spark-console ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "docker": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1327",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd ; argv[]=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd --config-file=/nix/store/9xnx4apldiz5arc3sjf9l9f4zhny08rs-daemon.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "nvidia-persistenced": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1248",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced ; argv[]=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced --verbose ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "gpu-clock-cap": {
+        "ActiveState": "active",
+        "SubState": "exited",
+        "MainPID": "0",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[Fri 2026-10-23 21:23:29 UTC] ; stop_time=[Fri 2026-10-23 21:23:29 UTC] ; pid=98070 ; code=exited ; status=0 }"
+      }
+    },
+    "model": {
+      "Id": "16c2c11bb528eeff788bd1cf943e1462a8de13054b1994b982f182776335f95f",
+      "Image": "sha256:008d95698b6828c49f9111e0e5ca7bb789a267e0dea0f2aff818855ee54375c3",
+      "state": {
+        "Running": true,
+        "Pid": 24800,
+        "StartedAt": "2026-10-23T19:20:35.969820818Z",
+        "Restarting": false
+      },
+      "restart_count": 0,
+      "processes": "PID                 COMMAND\n24800               vllm\n25231               python3\n25232               VLLM::Worker_TP",
+      "mounts": [
+        {
+          "source": "/var/tmp/dsv41-vllm-cache",
+          "destination": "/cache"
+        },
+        {
+          "source": "/var/tmp/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b",
+          "destination": "/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b"
+        },
+        {
+          "source": "/var/tmp/dsv41-triton",
+          "destination": "/root/.triton"
+        },
+        {
+          "source": "/var/tmp/dsv41-flashinfer",
+          "destination": "/root/.cache/flashinfer"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/exl3_config.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/cuda_exl3/config.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/exl3_moe.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/cuda_exl3/moe.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/sparse_attn_indexer.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/sparse_attn_indexer.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/vocab_parallel_embedding.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/vocab_parallel_embedding.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/weight_utils.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/model_loader/weight_utils.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/attention.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/attention.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/virtual_heads.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/virtual_heads.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/dsv4_nvidia_model.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4/nvidia/model.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/engram.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/common/engram.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/flashinfer_sparse.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/flashinfer_sparse.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/model_state.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/model_state.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/vl_model.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/vl_model.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/sparse_swa.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/v1/attention/backends/mla/sparse_swa.py"
+        }
+      ]
+    },
+    "gpu": "NVIDIA GB10, 580.173.02, 2190, 0",
+    "network": [
+      {
+        "ifindex": 1,
+        "ifname": "lo",
+        "flags": [
+          "LOOPBACK",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 65536,
+        "qdisc": "noqueue",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "loopback",
+        "address": "00:00:00:00:00:00",
+        "broadcast": "00:00:00:00:00:00",
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "127.0.0.1",
+            "prefixlen": 8,
+            "scope": "host",
+            "label": "lo",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "::1",
+            "prefixlen": 128,
+            "scope": "host",
+            "noprefixroute": true,
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 2,
+        "ifname": "enP7s7",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 1500,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:ea:6d:1b",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enP7p1s0",
+          "enx4cbb47ea6d1b"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "192.168.1.233",
+            "prefixlen": 24,
+            "broadcast": "192.168.1.255",
+            "scope": "global",
+            "label": "enP7s7",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "fda4:416a:7dcb:4113:4ebb:47ff:feea:6d1b",
+            "prefixlen": 64,
+            "scope": "global",
+            "dynamic": true,
+            "mngtmpaddr": true,
+            "noprefixroute": true,
+            "valid_life_time": 1768,
+            "preferred_life_time": 1768
+          },
+          {
+            "family": "inet6",
+            "local": "fe80::4ebb:47ff:feea:6d1b",
+            "prefixlen": 64,
+            "scope": "link",
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 3,
+        "ifname": "enp1s0f0np0",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 9000,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:ea:6d:1c",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47ea6d1c"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "10.45.0.2",
+            "prefixlen": 30,
+            "broadcast": "10.45.0.3",
+            "scope": "global",
+            "label": "enp1s0f0np0",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 4,
+        "ifname": "wlP9s9",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "f0:68:e3:b3:78:d8",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "wlP9p1s0",
+          "wlxf068e3b378d8"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 5,
+        "ifname": "enp1s0f1np1",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:ea:6d:1d",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47ea6d1d"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 6,
+        "ifname": "enP2p1s0f0np0",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:ea:6d:20",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47ea6d20"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 7,
+        "ifname": "enP2p1s0f1np1",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 9000,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:ea:6d:21",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47ea6d21"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "10.46.0.2",
+            "prefixlen": 30,
+            "broadcast": "10.46.0.3",
+            "scope": "global",
+            "label": "enP2p1s0f1np1",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 8,
+        "ifname": "tailscale0",
+        "flags": [
+          "POINTOPOINT",
+          "MULTICAST",
+          "NOARP",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 1280,
+        "qdisc": "fq_codel",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 500,
+        "link_type": "none",
+        "addr_info": [
+          {
+            "family": "inet6",
+            "local": "fe80::259d:905c:d345:70b8",
+            "prefixlen": 64,
+            "scope": "link",
+            "stable-privacy": true,
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 9,
+        "ifname": "docker0",
+        "flags": [
+          "NO-CARRIER",
+          "BROADCAST",
+          "MULTICAST",
+          "UP"
+        ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 0,
+        "link_type": "ether",
+        "address": "02:2e:4e:4e:79:da",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "172.17.0.1",
+            "prefixlen": 16,
+            "broadcast": "172.17.255.255",
+            "scope": "global",
+            "label": "docker0",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "fe80::2e:4eff:fe4e:79da",
+            "prefixlen": 64,
+            "scope": "link",
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      }
+    ],
+    "failed_units": "",
+    "grub_defaults": [
+      "next_entry="
+    ],
+    "confirmed": true,
+    "trial_timer_active": false
+  },
+  {
+    "host": "spark-a0a0",
+    "recorded_at_utc": "2026-10-23T22:05:15.969879+00:00",
+    "boot_id": "00d467f3-8834-477e-8b6a-73cb0b6a3abd",
+    "system": "/nix/store/x7wqk40xmfgdlnywq5fa0v1ram2l8j1d-nixos-system-spark-a0a0-26.11.20261022.dirty",
+    "kernel_path": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13/Image",
+    "driver_path": "/nix/store/byvzf5rrl0hbqb3f4h7kcbjzap23mdmx-graphics-drivers",
+    "units": {
+      "mentatd": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "27948",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd ; argv[]=/nix/store/a18jw5709whxfq4jsza2kz7sfh39ssz1-mentatd-0.21.0/bin/mentatd daemon ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "spark-console": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1374",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash ; argv[]=/nix/store/brnhnyb8lq3sfkdsdq10i5w85b120imz-bash-interactive-5.3p20/bin/bash /nix/store/xsgfrjdic85jq9pj9jrv5y6igiaihbr3-spark-console ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "docker": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1360",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd ; argv[]=/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1/bin/dockerd --config-file=/nix/store/9xnx4apldiz5arc3sjf9l9f4zhny08rs-daemon.json ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "nvidia-persistenced": {
+        "ActiveState": "active",
+        "SubState": "running",
+        "MainPID": "1287",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced ; argv[]=/nix/store/am70wdl0i799nf3iqagzm3sjb98k75hm-nvidia-persistenced-580.173.02/bin/nvidia-persistenced --verbose ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+      },
+      "gpu-clock-cap": {
+        "ActiveState": "active",
+        "SubState": "exited",
+        "MainPID": "0",
+        "Result": "success",
+        "ExecStart": "{ path=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi ; argv[]=/nix/store/sipbihli56p22izmabm1rdnprck69jsl-nvidia-x11-580.173.02-bin/bin/nvidia-smi --lock-gpu-clocks=0,2200 ; ignore_errors=no ; start_time=[Fri 2026-10-23 21:23:41 UTC] ; stop_time=[Fri 2026-10-23 21:23:42 UTC] ; pid=105863 ; code=exited ; status=0 }"
+      }
+    },
+    "model": {
+      "Id": "c969a476184556f8d12f81e54a606fdf675c4d6c644e09069f4a87725624c1f0",
+      "Image": "sha256:de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163",
+      "state": {
+        "Running": true,
+        "Pid": 29230,
+        "StartedAt": "2026-10-23T19:20:35.912667536Z",
+        "Restarting": false
+      },
+      "restart_count": 0,
+      "processes": "PID                 COMMAND\n29230               vllm\n29667               python3\n29668               VLLM::Worker_TP",
+      "mounts": [
+        {
+          "source": "/var/tmp/dsv41-vllm-cache",
+          "destination": "/cache"
+        },
+        {
+          "source": "/var/tmp/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b",
+          "destination": "/models/DeepSeek-V4.1-Flash-1017-EXL3-TP3-b"
+        },
+        {
+          "source": "/var/tmp/dsv41-triton",
+          "destination": "/root/.triton"
+        },
+        {
+          "source": "/var/tmp/dsv41-flashinfer",
+          "destination": "/root/.cache/flashinfer"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/exl3_config.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/cuda_exl3/config.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/exl3_moe.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/cuda_exl3/moe.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/sparse_attn_indexer.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/sparse_attn_indexer.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/vocab_parallel_embedding.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/vocab_parallel_embedding.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/weight_utils.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/model_executor/model_loader/weight_utils.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/attention.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/attention.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/virtual_heads.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/virtual_heads.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/dsv4_nvidia_model.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4/nvidia/model.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/engram.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/common/engram.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/flashinfer_sparse.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/flashinfer_sparse.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/model_state.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/model_state.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/vl_model.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4_1/nvidia/vl_model.py"
+        },
+        {
+          "source": "/home/brittonr/patches/dsv41-exl3-tp3e/sparse_swa.py",
+          "destination": "/usr/local/lib/python3.12/dist-packages/vllm/v1/attention/backends/mla/sparse_swa.py"
+        }
+      ]
+    },
+    "gpu": "NVIDIA GB10, 580.173.02, 2197, 0",
+    "network": [
+      {
+        "ifindex": 1,
+        "ifname": "lo",
+        "flags": [
+          "LOOPBACK",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 65536,
+        "qdisc": "noqueue",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "loopback",
+        "address": "00:00:00:00:00:00",
+        "broadcast": "00:00:00:00:00:00",
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "127.0.0.1",
+            "prefixlen": 8,
+            "scope": "host",
+            "label": "lo",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "::1",
+            "prefixlen": 128,
+            "scope": "host",
+            "noprefixroute": true,
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 2,
+        "ifname": "enP7s7",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 1500,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:e8:a0:a0",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enP7p1s0",
+          "enx4cbb47e8a0a0"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "192.168.1.234",
+            "prefixlen": 24,
+            "broadcast": "192.168.1.255",
+            "scope": "global",
+            "label": "enP7s7",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          },
+          {
+            "family": "inet6",
+            "local": "fda4:416a:7dcb:4113:4ebb:47ff:fee8:a0a0",
+            "prefixlen": 64,
+            "scope": "global",
+            "dynamic": true,
+            "mngtmpaddr": true,
+            "noprefixroute": true,
+            "valid_life_time": 1767,
+            "preferred_life_time": 1767
+          },
+          {
+            "family": "inet6",
+            "local": "fe80::4ebb:47ff:fee8:a0a0",
+            "prefixlen": 64,
+            "scope": "link",
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 3,
+        "ifname": "enp1s0f0np0",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 9000,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:e8:a0:a1",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47e8a0a1"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "10.46.0.1",
+            "prefixlen": 30,
+            "broadcast": "10.46.0.3",
+            "scope": "global",
+            "label": "enp1s0f0np0",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 4,
+        "ifname": "wlP9s9",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "f0:68:e3:b3:19:3c",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "wlP9p1s0",
+          "wlxf068e3b3193c"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 5,
+        "ifname": "enp1s0f1np1",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:e8:a0:a2",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47e8a0a2"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 6,
+        "ifname": "enP2p1s0f0np0",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST"
+        ],
+        "mtu": 1500,
+        "qdisc": "noop",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:e8:a0:a5",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47e8a0a5"
+        ],
+        "addr_info": []
+      },
+      {
+        "ifindex": 7,
+        "ifname": "enP2p1s0f1np1",
+        "flags": [
+          "BROADCAST",
+          "MULTICAST",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 9000,
+        "qdisc": "mq",
+        "operstate": "UP",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "4c:bb:47:e8:a0:a6",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [
+          "enx4cbb47e8a0a6"
+        ],
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "10.44.0.2",
+            "prefixlen": 30,
+            "broadcast": "10.44.0.3",
+            "scope": "global",
+            "label": "enP2p1s0f1np1",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 8,
+        "ifname": "tailscale0",
+        "flags": [
+          "POINTOPOINT",
+          "MULTICAST",
+          "NOARP",
+          "UP",
+          "LOWER_UP"
+        ],
+        "mtu": 1280,
+        "qdisc": "fq_codel",
+        "operstate": "UNKNOWN",
+        "group": "default",
+        "txqlen": 500,
+        "link_type": "none",
+        "addr_info": [
+          {
+            "family": "inet6",
+            "local": "fe80::3ff1:88c9:974c:17ff",
+            "prefixlen": 64,
+            "scope": "link",
+            "stable-privacy": true,
+            "protocol": "kernel_ll",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      },
+      {
+        "ifindex": 9,
+        "ifname": "docker0",
+        "flags": [
+          "NO-CARRIER",
+          "BROADCAST",
+          "MULTICAST",
+          "UP"
+        ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "operstate": "DOWN",
+        "group": "default",
+        "txqlen": 0,
+        "link_type": "ether",
+        "address": "be:1a:fc:77:e1:5f",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "addr_info": [
+          {
+            "family": "inet",
+            "local": "172.17.0.1",
+            "prefixlen": 16,
+            "broadcast": "172.17.255.255",
+            "scope": "global",
+            "label": "docker0",
+            "valid_life_time": 4294967295,
+            "preferred_life_time": 4294967295
+          }
+        ]
+      }
+    ],
+    "failed_units": "",
+    "grub_defaults": [
+      "next_entry="
+    ],
+    "confirmed": true,
+    "trial_timer_active": false
+  }
+]

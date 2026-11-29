@@ -554,8 +554,10 @@ in
             ${../modules/kiln-aspen-radicle-ci/profiles/lattice-handler-profile.ncl} \
             ${../modules/kiln-aspen-radicle-ci/profiles/lattice-workflow.ncl} \
             ${../modules/kiln-aspen-radicle-ci/profiles/radicle-profile.ncl} \
-            ${../modules/kiln-aspen-radicle-ci/profiles/fixtures/negative-handler-revision.ncl} \
-            ${../modules/kiln-aspen-radicle-ci/profiles/fixtures/negative-workflow-relative-provider.ncl}
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-handler-revision.ncl \
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-handler-fractional-connections.ncl \
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-workflow-relative-provider.ncl \
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-workflow-unsafe-repository.ncl
           nickel typecheck ${../modules/kiln-aspen-radicle-ci/profiles/lattice-config.ncl}
           nickel typecheck ${../modules/kiln-aspen-radicle-ci/profiles/lattice-handler-profile.ncl}
           nickel typecheck ${../modules/kiln-aspen-radicle-ci/profiles/lattice-workflow.ncl}
@@ -565,8 +567,10 @@ in
           nickel export --format json ${positiveLatticeConfig} >/dev/null
           nickel export --format json ${positiveWorkflow} >/dev/null
           for fixture in \
-            ${../modules/kiln-aspen-radicle-ci/profiles/fixtures/negative-handler-revision.ncl} \
-            ${../modules/kiln-aspen-radicle-ci/profiles/fixtures/negative-workflow-relative-provider.ncl}; do
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-handler-revision.ncl \
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-handler-fractional-connections.ncl \
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-workflow-relative-provider.ncl \
+            ${../modules/kiln-aspen-radicle-ci/profiles}/fixtures/negative-workflow-unsafe-repository.ncl; do
             if nickel export --format json "$fixture" >/dev/null 2>&1; then
               echo "negative Kiln Aspen production profile passed: $fixture" >&2
               exit 1

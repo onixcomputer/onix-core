@@ -14,10 +14,19 @@ in
         nativeBuildInputs = [
           pkgs.b3sum
           pkgs.coreutils
+          pkgs.nickel
+          pkgs.jq
           pkgs.findutils
         ];
       }
       ''
+        nickel export --format json ${
+          emailTemplateDirectory + "/manifest.ncl"
+        } > "$TMPDIR/nickel-manifest.json"
+        jq -S -c . "$TMPDIR/nickel-manifest.json" > "$TMPDIR/nickel-manifest.normalized"
+        jq -S -c . ${emailTemplateDirectory + "/manifest.json"} > "$TMPDIR/json-manifest.normalized"
+        cmp "$TMPDIR/nickel-manifest.normalized" "$TMPDIR/json-manifest.normalized"
+
         expectedHashes="$TMPDIR/expected-email-template-hashes"
         cat > "$expectedHashes" <<'EOF'
         ${expectedHashes}

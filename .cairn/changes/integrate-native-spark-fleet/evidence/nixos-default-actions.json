@@ -1,0 +1,161 @@
+[
+  {
+    "host": "spark-e442",
+    "exit_code": 0,
+    "stdout": "change: select the non-trial spark-nixos GRUB entry by stable ID\nundo: remove only /etc/default/grub.d/zz-spark-nixos-default.cfg on DGX OS, then regenerate GRUB with the native host hook\n{\"recorded_at_utc\": \"2026-10-25T07:45:19.556400+00:00\", \"success\": true, \"commands\": [{\"argv\": [\"install\", \"--mode=0644\", \"--owner=root\", \"--group=root\", \"--no-target-directory\", \"/tmp/onix-spark-nixos-default-20261025T074420838325Z.cfg\", \"/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"\"}, {\"argv\": [\"unshare\", \"--mount\", \"--propagation\", \"private\", \"/nix/store/klk84rig7kzm48ql3zqba5wjxa9d2wya-spark-nixos-install-boot/bin/spark-nixos-install-boot\", \"--update-grub\", \"/mnt/dgx-os\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"Sourcing file `/etc/default/grub'\\nSourcing file `/etc/default/grub.d/disable-init-on-alloc.cfg'\\nSourcing file `/etc/default/grub.d/grubserial.cfg'\\nSourcing file `/etc/default/grub.d/iommu.cfg'\\nSourcing file `/etc/default/grub.d/kdump-tools.cfg'\\nSourcing file `/etc/default/grub.d/menu.cfg'\\nSourcing file `/etc/default/grub.d/no-grubmenu.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-console-settings.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-earlycon.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-spark-initcall-bl.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-spark-pci.cfg'\\nSourcing file `/etc/default/grub.d/zz-spark-nixos-default.cfg'\\nGenerating grub configuration file ...\\nFound linux image: /boot/vmlinuz-6.17.0-1029-nvidia\\nFound initrd image: /boot/initrd.img-6.17.0-1029-nvidia\\nFound linux image: /boot/vmlinuz-6.11.0-1014-nvidia\\nFound initrd image: /boot/initrd.img-6.11.0-1014-nvidia\\nWarning: os-prober will not be executed to detect other bootable partitions.\\nSystems on them will not be added to the GRUB boot configuration.\\nCheck GRUB_DISABLE_OS_PROBER documentation entry.\\nAdding boot menu entry for UEFI Firmware Settings ...\\ndone\\n\"}, {\"argv\": [\"sync\", \"-f\", \"/mnt/dgx-os\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"\"}], \"dropin\": \"/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg\", \"rebooted\": false, \"efi_or_firmware_write_commands\": false}\n",
+    "stderr": "",
+    "result": {
+      "recorded_at_utc": "2026-10-25T07:45:19.556400+00:00",
+      "success": true,
+      "commands": [
+        {
+          "argv": [
+            "install",
+            "--mode=0644",
+            "--owner=root",
+            "--group=root",
+            "--no-target-directory",
+            "/tmp/onix-spark-nixos-default-20261025T074420838325Z.cfg",
+            "/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "unshare",
+            "--mount",
+            "--propagation",
+            "private",
+            "/nix/store/klk84rig7kzm48ql3zqba5wjxa9d2wya-spark-nixos-install-boot/bin/spark-nixos-install-boot",
+            "--update-grub",
+            "/mnt/dgx-os"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": "Sourcing file `/etc/default/grub'\nSourcing file `/etc/default/grub.d/disable-init-on-alloc.cfg'\nSourcing file `/etc/default/grub.d/grubserial.cfg'\nSourcing file `/etc/default/grub.d/iommu.cfg'\nSourcing file `/etc/default/grub.d/kdump-tools.cfg'\nSourcing file `/etc/default/grub.d/menu.cfg'\nSourcing file `/etc/default/grub.d/no-grubmenu.cfg'\nSourcing file `/etc/default/grub.d/nvidia-console-settings.cfg'\nSourcing file `/etc/default/grub.d/nvidia-earlycon.cfg'\nSourcing file `/etc/default/grub.d/nvidia-spark-initcall-bl.cfg'\nSourcing file `/etc/default/grub.d/nvidia-spark-pci.cfg'\nSourcing file `/etc/default/grub.d/zz-spark-nixos-default.cfg'\nGenerating grub configuration file ...\nFound linux image: /boot/vmlinuz-6.17.0-1029-nvidia\nFound initrd image: /boot/initrd.img-6.17.0-1029-nvidia\nFound linux image: /boot/vmlinuz-6.11.0-1014-nvidia\nFound initrd image: /boot/initrd.img-6.11.0-1014-nvidia\nWarning: os-prober will not be executed to detect other bootable partitions.\nSystems on them will not be added to the GRUB boot configuration.\nCheck GRUB_DISABLE_OS_PROBER documentation entry.\nAdding boot menu entry for UEFI Firmware Settings ...\ndone\n"
+        },
+        {
+          "argv": [
+            "sync",
+            "-f",
+            "/mnt/dgx-os"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "dropin": "/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg",
+      "rebooted": false,
+      "efi_or_firmware_write_commands": false
+    }
+  },
+  {
+    "host": "spark-6d1b",
+    "exit_code": 0,
+    "stdout": "change: select the non-trial spark-nixos GRUB entry by stable ID\nundo: remove only /etc/default/grub.d/zz-spark-nixos-default.cfg on DGX OS, then regenerate GRUB with the native host hook\n{\"recorded_at_utc\": \"2026-10-25T07:45:29.369390+00:00\", \"success\": true, \"commands\": [{\"argv\": [\"install\", \"--mode=0644\", \"--owner=root\", \"--group=root\", \"--no-target-directory\", \"/tmp/onix-spark-nixos-default-20261025T074420838325Z.cfg\", \"/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"\"}, {\"argv\": [\"unshare\", \"--mount\", \"--propagation\", \"private\", \"/nix/store/y1x8jx10bdwq85hb26409g1l1sdnmqx9-spark-nixos-install-boot/bin/spark-nixos-install-boot\", \"--update-grub\", \"/mnt/dgx-os\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"Sourcing file `/etc/default/grub'\\nSourcing file `/etc/default/grub.d/disable-init-on-alloc.cfg'\\nSourcing file `/etc/default/grub.d/grubserial.cfg'\\nSourcing file `/etc/default/grub.d/iommu.cfg'\\nSourcing file `/etc/default/grub.d/kdump-tools.cfg'\\nSourcing file `/etc/default/grub.d/menu.cfg'\\nSourcing file `/etc/default/grub.d/no-grubmenu.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-console-settings.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-earlycon.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-spark-initcall-bl.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-spark-pci.cfg'\\nSourcing file `/etc/default/grub.d/zz-spark-nixos-default.cfg'\\nGenerating grub configuration file ...\\nFound linux image: /boot/vmlinuz-7.0.0-1019-nvidia\\nFound initrd image: /boot/initrd.img-7.0.0-1019-nvidia\\nFound linux image: /boot/vmlinuz-6.17.0-1014-nvidia\\nFound initrd image: /boot/initrd.img-6.17.0-1014-nvidia\\nWarning: os-prober will not be executed to detect other bootable partitions.\\nSystems on them will not be added to the GRUB boot configuration.\\nCheck GRUB_DISABLE_OS_PROBER documentation entry.\\nAdding boot menu entry for UEFI Firmware Settings ...\\ndone\\n\"}, {\"argv\": [\"sync\", \"-f\", \"/mnt/dgx-os\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"\"}], \"dropin\": \"/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg\", \"rebooted\": false, \"efi_or_firmware_write_commands\": false}\n",
+    "stderr": "",
+    "result": {
+      "recorded_at_utc": "2026-10-25T07:45:29.369390+00:00",
+      "success": true,
+      "commands": [
+        {
+          "argv": [
+            "install",
+            "--mode=0644",
+            "--owner=root",
+            "--group=root",
+            "--no-target-directory",
+            "/tmp/onix-spark-nixos-default-20261025T074420838325Z.cfg",
+            "/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "unshare",
+            "--mount",
+            "--propagation",
+            "private",
+            "/nix/store/y1x8jx10bdwq85hb26409g1l1sdnmqx9-spark-nixos-install-boot/bin/spark-nixos-install-boot",
+            "--update-grub",
+            "/mnt/dgx-os"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": "Sourcing file `/etc/default/grub'\nSourcing file `/etc/default/grub.d/disable-init-on-alloc.cfg'\nSourcing file `/etc/default/grub.d/grubserial.cfg'\nSourcing file `/etc/default/grub.d/iommu.cfg'\nSourcing file `/etc/default/grub.d/kdump-tools.cfg'\nSourcing file `/etc/default/grub.d/menu.cfg'\nSourcing file `/etc/default/grub.d/no-grubmenu.cfg'\nSourcing file `/etc/default/grub.d/nvidia-console-settings.cfg'\nSourcing file `/etc/default/grub.d/nvidia-earlycon.cfg'\nSourcing file `/etc/default/grub.d/nvidia-spark-initcall-bl.cfg'\nSourcing file `/etc/default/grub.d/nvidia-spark-pci.cfg'\nSourcing file `/etc/default/grub.d/zz-spark-nixos-default.cfg'\nGenerating grub configuration file ...\nFound linux image: /boot/vmlinuz-7.0.0-1019-nvidia\nFound initrd image: /boot/initrd.img-7.0.0-1019-nvidia\nFound linux image: /boot/vmlinuz-6.17.0-1014-nvidia\nFound initrd image: /boot/initrd.img-6.17.0-1014-nvidia\nWarning: os-prober will not be executed to detect other bootable partitions.\nSystems on them will not be added to the GRUB boot configuration.\nCheck GRUB_DISABLE_OS_PROBER documentation entry.\nAdding boot menu entry for UEFI Firmware Settings ...\ndone\n"
+        },
+        {
+          "argv": [
+            "sync",
+            "-f",
+            "/mnt/dgx-os"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "dropin": "/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg",
+      "rebooted": false,
+      "efi_or_firmware_write_commands": false
+    }
+  },
+  {
+    "host": "spark-a0a0",
+    "exit_code": 0,
+    "stdout": "change: select the non-trial spark-nixos GRUB entry by stable ID\nundo: remove only /etc/default/grub.d/zz-spark-nixos-default.cfg on DGX OS, then regenerate GRUB with the native host hook\n{\"recorded_at_utc\": \"2026-10-25T07:45:29.603533+00:00\", \"success\": true, \"commands\": [{\"argv\": [\"install\", \"--mode=0644\", \"--owner=root\", \"--group=root\", \"--no-target-directory\", \"/tmp/onix-spark-nixos-default-20261025T074420838325Z.cfg\", \"/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"\"}, {\"argv\": [\"unshare\", \"--mount\", \"--propagation\", \"private\", \"/nix/store/xgb579scgnnv8aajh3yvbfjr3xr9ms3g-spark-nixos-install-boot/bin/spark-nixos-install-boot\", \"--update-grub\", \"/mnt/dgx-os\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"Sourcing file `/etc/default/grub'\\nSourcing file `/etc/default/grub.d/disable-init-on-alloc.cfg'\\nSourcing file `/etc/default/grub.d/grubserial.cfg'\\nSourcing file `/etc/default/grub.d/iommu.cfg'\\nSourcing file `/etc/default/grub.d/kdump-tools.cfg'\\nSourcing file `/etc/default/grub.d/menu.cfg'\\nSourcing file `/etc/default/grub.d/no-grubmenu.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-console-settings.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-earlycon.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-spark-initcall-bl.cfg'\\nSourcing file `/etc/default/grub.d/nvidia-spark-pci.cfg'\\nSourcing file `/etc/default/grub.d/zz-spark-nixos-default.cfg'\\nGenerating grub configuration file ...\\nFound linux image: /boot/vmlinuz-6.17.0-1029-nvidia\\nFound initrd image: /boot/initrd.img-6.17.0-1029-nvidia\\nFound linux image: /boot/vmlinuz-6.11.0-1016-nvidia\\nFound initrd image: /boot/initrd.img-6.11.0-1016-nvidia\\nWarning: os-prober will not be executed to detect other bootable partitions.\\nSystems on them will not be added to the GRUB boot configuration.\\nCheck GRUB_DISABLE_OS_PROBER documentation entry.\\nAdding boot menu entry for UEFI Firmware Settings ...\\ndone\\n\"}, {\"argv\": [\"sync\", \"-f\", \"/mnt/dgx-os\"], \"exit_code\": 0, \"stdout\": \"\", \"stderr\": \"\"}], \"dropin\": \"/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg\", \"rebooted\": false, \"efi_or_firmware_write_commands\": false}\n",
+    "stderr": "",
+    "result": {
+      "recorded_at_utc": "2026-10-25T07:45:29.603533+00:00",
+      "success": true,
+      "commands": [
+        {
+          "argv": [
+            "install",
+            "--mode=0644",
+            "--owner=root",
+            "--group=root",
+            "--no-target-directory",
+            "/tmp/onix-spark-nixos-default-20261025T074420838325Z.cfg",
+            "/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "unshare",
+            "--mount",
+            "--propagation",
+            "private",
+            "/nix/store/xgb579scgnnv8aajh3yvbfjr3xr9ms3g-spark-nixos-install-boot/bin/spark-nixos-install-boot",
+            "--update-grub",
+            "/mnt/dgx-os"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": "Sourcing file `/etc/default/grub'\nSourcing file `/etc/default/grub.d/disable-init-on-alloc.cfg'\nSourcing file `/etc/default/grub.d/grubserial.cfg'\nSourcing file `/etc/default/grub.d/iommu.cfg'\nSourcing file `/etc/default/grub.d/kdump-tools.cfg'\nSourcing file `/etc/default/grub.d/menu.cfg'\nSourcing file `/etc/default/grub.d/no-grubmenu.cfg'\nSourcing file `/etc/default/grub.d/nvidia-console-settings.cfg'\nSourcing file `/etc/default/grub.d/nvidia-earlycon.cfg'\nSourcing file `/etc/default/grub.d/nvidia-spark-initcall-bl.cfg'\nSourcing file `/etc/default/grub.d/nvidia-spark-pci.cfg'\nSourcing file `/etc/default/grub.d/zz-spark-nixos-default.cfg'\nGenerating grub configuration file ...\nFound linux image: /boot/vmlinuz-6.17.0-1029-nvidia\nFound initrd image: /boot/initrd.img-6.17.0-1029-nvidia\nFound linux image: /boot/vmlinuz-6.11.0-1016-nvidia\nFound initrd image: /boot/initrd.img-6.11.0-1016-nvidia\nWarning: os-prober will not be executed to detect other bootable partitions.\nSystems on them will not be added to the GRUB boot configuration.\nCheck GRUB_DISABLE_OS_PROBER documentation entry.\nAdding boot menu entry for UEFI Firmware Settings ...\ndone\n"
+        },
+        {
+          "argv": [
+            "sync",
+            "-f",
+            "/mnt/dgx-os"
+          ],
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "dropin": "/mnt/dgx-os/etc/default/grub.d/zz-spark-nixos-default.cfg",
+      "rebooted": false,
+      "efi_or_firmware_write_commands": false
+    }
+  }
+]

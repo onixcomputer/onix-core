@@ -1,0 +1,98 @@
+{
+  "change": "enable-aspen3-npu-and-repair-usb-ssd",
+  "recorded_at_utc": "2026-11-13T15:09:17.277Z",
+  "status": "blocked_waiting_for_recovery_destination",
+  "complete": false,
+  "user_recovery_policy": "backup_first",
+  "user_destination_answer": "Not available yet",
+  "partition_image_bytes": 3991121428480,
+  "hardware_evidence": "ssd-verification.json",
+  "source_state": {
+    "filesystem_uuid": "a47086f0-54df-4a9e-afec-94d06ad7e41b",
+    "unmounted": true,
+    "storage_units_inactive": true,
+    "journal_replayed": false,
+    "metadata_repaired": false,
+    "services_restored": false,
+    "image_created": false,
+    "image_verified": false
+  },
+  "lifecycle_invocation_prefix": [
+    "/run/current-system/sw/bin/nix",
+    "run",
+    "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+    "--"
+  ],
+  "lifecycle_scope_args": [
+    "--root",
+    "/home/brittonr/git/onix-core",
+    "--policy",
+    "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+  ],
+  "lifecycle_checks": [
+    {
+      "name": "hardware-design",
+      "args": [
+        "gate",
+        "design",
+        "enable-aspen3-npu-and-repair-usb-ssd"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "input_hash": "c3a00e945fe17dec5e001fd7e3d6209ed80204013d413e62ce3016a18f83ac25",
+      "receipt_hash": "47257815781e9b8958363fb771188fdc15608178d67e42996bc5fcd7007521fb"
+    },
+    {
+      "name": "hardware-tasks",
+      "args": [
+        "gate",
+        "tasks",
+        "enable-aspen3-npu-and-repair-usb-ssd"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "input_hash": "27afde7f1070960499e0a0144c2eab4fef5e5b27a509ac25a3b31861882249e6",
+      "receipt_hash": "15a201c19cde6b4173944a55335ff01973dbdc851b938815bb171b3f7b6bc6fb"
+    },
+    {
+      "name": "matrix-design",
+      "args": [
+        "gate",
+        "design",
+        "optimize-aspen3-hardware"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "input_hash": "1cfe48b6e5eee2b1e623844f4670227b81aefa6d8d69c4b63e87c28e95aa0d9b",
+      "receipt_hash": "85fb9a571e887bb5acf4a18ba6da31036cf2d3d97784036a0378349999910eea"
+    },
+    {
+      "name": "native-validation",
+      "args": [
+        "validate"
+      ],
+      "exit_code": 0,
+      "valid": true,
+      "verdict": null,
+      "issues": [],
+      "input_hash": null,
+      "receipt_hash": "bb3cf4f9d6cd340bcf6d39e02cc26cc97e86b3e16a53dda37ff34a825fd91ace"
+    }
+  ],
+  "remaining_prerequisites": [
+    "Provide a sufficiently large owned image destination with space for the full partition plus headroom, or identify a backup that actually covers this SSD.",
+    "Confirm the exact source, destination and copy scope, then create and verify the pre-recovery image.",
+    "Obtain fresh approval for metadata-writing recovery; no journal replay or repair is currently authorized."
+  ],
+  "non_claims": [
+    "Cairn structural validation is not filesystem-integrity or transport-reliability certification.",
+    "The read-only check skipped journal recovery and does not establish post-replay damage.",
+    "Storage units are stopped at runtime, not persistently masked; reboot or manual activation can bring the mount back."
+  ]
+}

@@ -34,19 +34,18 @@ in
             ms = import ../../lib/mk-settings.nix { inherit lib; };
             cfg = extendSettings (ms.mkDefaults schema.default);
             agentPkgs = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
-            # llm-agents pins hermes-agent's prompt_toolkit and Markdown exactly;
-            # nixpkgs carries newer patch releases that fail its runtime check.
-            agentPackage =
-              name:
-              if name == "hermes-agent" then
-                agentPkgs.hermes-agent.overridePythonAttrs (old: {
-                  pythonRelaxDeps = old.pythonRelaxDeps ++ [
-                    "prompt_toolkit"
-                    "markdown"
-                  ];
-                })
-              else
-                agentPkgs.${name};
+            # llm-agents 4c0e549 ships hermes-agent 0.22.2, which pins
+            # prompt-toolkit==3.0.52 and markdown==3.10.2 while nixpkgs has
+            # 3.0.53 and 3.10.3. Upstream main relaxes both; drop this once
+            # the llm-agents input moves past 0.22.2.
+            agentPkgs' = agentPkgs // {
+              hermes-agent = agentPkgs.hermes-agent.overridePythonAttrs (old: {
+                pythonRelaxDeps = (old.pythonRelaxDeps or [ ]) ++ [
+                  "prompt_toolkit"
+                  "markdown"
+                ];
+              });
+            };
             researchEndpoints = pkgs.writeText "omp-research-endpoints.json" (
               builtins.toJSON {
                 mesh = cfg.ompResearchUrl;
@@ -82,7 +81,7 @@ in
             # OMP 18.2 requires Bun >=1.4; keep upstream's compiler/runtime pairing.
             # r[impl onix.llm_agents.bun_compiler]
             environment.systemPackages =
-              map agentPackage cfg.packages
+              map (name: agentPkgs'.${name}) cfg.packages
               ++ lib.optional (builtins.elem "antigravity-cli" cfg.packages) (
                 pkgs.writeShellScriptBin "agy-second" ''
                   # Second Antigravity CLI profile: its own config directory and

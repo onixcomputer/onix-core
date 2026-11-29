@@ -1,6 +1,8 @@
 [tool.pytest.ini_options]
-# Prevent pytest from descending into NixOS build output symlinks (result-*)
-norecursedirs = ["result*", ".direnv", "vars", "sops", "machines"]
+# Runtime-specific module tests run through their dedicated flake checks.
+testpaths = ["tests"]
+# Keep generated environments, worktrees, outputs, and secrets out of recursion.
+norecursedirs = [".*", "result*", "vars", "sops", "machines"]
 
 [tool.mypy]
 python_version = "3.13"

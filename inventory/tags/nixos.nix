@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   inputs,
@@ -79,6 +80,15 @@
     # Hung services get SIGKILL after 5s instead of blocking reboot for
     # a minute and a half.
     settings.Manager.DefaultTimeoutStopSec = "5s";
+
+    # Stopgap for the eMudhra intermediate compromise (CVE-2026-111943).
+    # nixpkgs' certifi copies the unpatched pkgs.cacert bundle, so Python
+    # services that verify through requests/httpx ignore the NixOS distrust
+    # list. Point certifi at the system bundle until nixpkgs ships cacert
+    # 3.131.1, which drops the roots itself; delete this block after that.
+    globalEnvironment = lib.mkIf (lib.versionOlder pkgs.cacert.version "3.131.1") {
+      NIX_SSL_CERT_FILE = config.security.pki.caBundle;
+    };
 
     services = {
       # Redirect Nix builds to /var/tmp (not RAM) to avoid OOM on large builds

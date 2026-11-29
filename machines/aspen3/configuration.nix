@@ -3,12 +3,16 @@
   inputs,
   lib,
   pkgs,
+  utils,
   ...
 }:
 let
   zfsHostId = "81f6943b";
   niriPackage = inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri;
   amdNpuKernelModule = "amdxdna";
+  amdNpuUser = "brittonr";
+  amdNpuMemlockBytes = 256 * 1024 * 1024;
+  irCameraDevice = "/dev/v4l/by-path/pci-0000:c4:00.4-usb-0:1:1.2-video-index0";
   touchScreenI2cDevice = "i2c-ELAN9008:00";
   hardwareAccessMode = "0666";
   renderGroup = "render";
@@ -19,6 +23,7 @@ let
   usb4PciePrefetchWindow = "1G";
   bluetoothAudioCodecs = [
     "ldac"
+    "lc3"
     "aac"
     "sbc_xq"
     "sbc"
@@ -35,19 +40,8 @@ let
   ];
   ldacQualityMode = "hq";
   touchpadTapToClick = false;
-  usb4NvmeFileSystemUuid = "a47086f0-54df-4a9e-afec-94d06ad7e41b";
-  usb4NvmeMountPoint = "/mnt/usb4-nvme";
-  usb4NvmeDeviceTimeout = "5s";
   usb4PciRescanDelaySeconds = 2;
   pciRescanPath = "/sys/bus/pci/rescan";
-  amdVulkanIcd = "/run/opengl-driver/share/vulkan/icd.d/amd_icd64.json";
-  radeonVulkanIcd = "/run/opengl-driver/share/vulkan/icd.d/radeon_icd.x86_64.json";
-  nvidiaVulkanIcd = "/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.x86_64.json";
-  hybridVulkanIcdFiles = lib.concatStringsSep ":" [
-    amdVulkanIcd
-    radeonVulkanIcd
-    nvidiaVulkanIcd
-  ];
   leviathanBuilderHost = "leviathan.cymric-daggertooth.ts.net";
   leviathanBuilderHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMeSXZNbJuMapeK3JL7B/NfIo1ER8omtbPqTGMK1KNIj";
   leviathanBuilderMaxJobs = 16;
@@ -101,15 +95,32 @@ in
     ../../inventory/tags/common/herdr-iroh.nix
     ../../modules/kiln-fleet/agent-host.nix
     ./disko.nix
+    ./optional-usb-nvme.nix
     ./storage.nix
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/meshtop
-    inputs.nixos-hardware.nixosModules.asus-flow-gv302x-amdgpu
+    inputs.earwig.nixosModules.default
+    # GZ302EAC is Strix Halo; do not inherit GV302X sleep/PCIe quirks.
+    inputs.nixos-hardware.nixosModules.common-cpu-amd-pstate
+    inputs.nixos-hardware.nixosModules.common-gpu-amd
+    inputs.nixos-hardware.nixosModules.common-pc-laptop
+    inputs.nixos-hardware.nixosModules.common-pc-ssd
   ];
 
   networking = {
     hostName = "aspen3";
     hostId = zfsHostId;
+
+    # Retain the existing MediaTek roaming policy without unrelated model quirks.
+    wireless.iwd.settings =
+      lib.mkIf (config.networking.wireless.iwd.enable && config.networking.wireless.scanOnLowSignal)
+        {
+          General = {
+            RoamThreshold = -75;
+            RoamThreshold5G = -80;
+            RoamRetryInterval = 20;
+          };
+        };
   };
 
   # Leviathan executes ARM64 cross-compilation derivations on its x86_64 build platform.
@@ -141,9 +152,22 @@ in
     supportedFilesystems = [ "zfs" ];
     # Reserve enough prefetchable MMIO for the AS02MC04 FPGA's 512 MiB BAR
     # when it appears through the USB4 hot-plug bridge after boot.
-    kernelParams = [ "pci=realloc=on,hpmmioprefsize=${usb4PciePrefetchWindow}" ];
+    kernelParams = [
+      "pci=realloc=on,hpmmioprefsize=${usb4PciePrefetchWindow}"
+      "mem_sleep_default=s2idle"
+    ];
     # Expose the Strix Halo Ryzen AI/XDNA NPU as /dev/accel/accel*.
-    kernelModules = [ amdNpuKernelModule ];
+    kernelModules = [
+      amdNpuKernelModule
+      "kvm-amd"
+    ];
+  };
+
+  hardware.sensor.iio.enable = true;
+  # The existing BAP roles require BlueZ experimental APIs and ISO sockets.
+  hardware.bluetooth.settings.General = {
+    Experimental = true;
+    KernelExperimental = "6fbaf188-05e0-496a-9885-d6ddfdb4e03e";
   };
 
   # Keep the integrated Radeon GPU as the display owner. The NVIDIA open
@@ -157,16 +181,6 @@ in
     package = config.boot.kernelPackages.nvidiaPackages.vulkan_beta;
   };
 
-  fileSystems.${usb4NvmeMountPoint} = {
-    device = "/dev/disk/by-uuid/${usb4NvmeFileSystemUuid}";
-    fsType = "ext4";
-    options = [
-      "nofail"
-      "x-systemd.automount"
-      "x-systemd.device-timeout=${usb4NvmeDeviceTimeout}"
-    ];
-  };
-
   services = {
     # r[impl onix.backup.no_local_snapshots]
     # Clan's core module enables ZFS auto-snapshots on every machine. Keep no
@@ -175,6 +189,31 @@ in
     # Restic archives on Drive.
     zfs.autoSnapshot.enable = lib.mkForce false;
 
+    asusd.enable = true;
+
+    # r[impl onix.aspen3.earwig.session]
+    # r[impl onix.aspen3.earwig.super_alt]
+    earwig = {
+      enable = true;
+      # Add no udev rule: brittonr's input group already lets earwig read the
+      # keyboards, and without uinput it can never sit in the input path.
+      keyboardAccess = false;
+      settings.hotkey = {
+        # Super+Alt, no other key: hold to talk; a quick tap records until the
+        # next press. A third key while they are down (a Mod+Alt binding)
+        # discards the recording at once.
+        key = "Super+Alt";
+        mode = "hold-or-toggle";
+        # Watch only: apps and niri still see both keys; no keyboard grab.
+        block = false;
+        portal = false;
+      };
+    };
+
+    # Hardware keys need the package's screen/keyboard brightness udev permissions.
+    udev.packages = [ pkgs.brightnessctl ];
+    fwupd.enable = true;
+
     meshtop = {
       enable = true;
       viewerId = "e4595bca7f97787646d6da8b3eab21f02e88d56759b9ac73d3a2f05c3932af51";
@@ -182,8 +221,8 @@ in
 
     xserver.videoDrivers = lib.mkAfter [ "nvidia" ];
 
-    # The ASUS Flow module enables GPU switching by default for GV302X. This
-    # GZ302EAC target has the integrated Radeon 8060S, so no mux daemon is needed.
+    # The GZ302EAC owns its display through the integrated Radeon 8060S;
+    # a hot-plug NVIDIA eGPU does not require an internal GPU mux daemon.
     supergfxd.enable = false;
 
     # Enable Thunderbolt/USB4 authorization for user-security domains.
@@ -193,15 +232,15 @@ in
     libinput.touchpad.tapping = lib.mkForce touchpadTapToClick;
 
     # Windows Hello-style face authentication using the built-in IR camera.
-    # Keep password fallback available; the IR stream is /dev/video2 on GZ302EAC.
+    # Preserve password fallback and select the IR capture interface by identity.
     howdy = {
       enable = true;
       control = "sufficient";
-      settings.video.device_path = "/dev/video2";
+      settings.video.device_path = irCameraDevice;
     };
     linux-enable-ir-emitter = {
       enable = true;
-      device = "video2";
+      device = lib.removePrefix "dev-" (utils.escapeSystemdPath irCameraDevice);
     };
 
     # Bridge the tablet accelerometer through iio-sensor-proxy into Niri.
@@ -243,6 +282,12 @@ in
     };
   };
 
+  # Preserve the ASUS mic-mute key mapping previously supplied by the GV302X module.
+  services.udev.extraHwdb = ''
+    evdev:name:*:dmi:bvn*:bvr*:bd*:svnASUS*:pn*:*
+    KEYBOARD_KEY_ff31007c=f20
+  '';
+
   # udev rules for ROCm/vLLM and XDNA NPU access, matching the Strix Halo builder hosts.
   services.udev.extraRules = ''
     SUBSYSTEM=="kfd", GROUP="${renderGroup}", MODE="${hardwareAccessMode}"
@@ -253,6 +298,13 @@ in
     # FTDI USB serial adapters (idVendor 0403) for non-root access.
     SUBSYSTEM=="usb", ATTRS{idVendor}=="0403", MODE="0664", GROUP="dialout"
 
+    # Publish the stable IR capture alias as a systemd device for emitter ordering.
+    SUBSYSTEM=="video4linux", ENV{ID_PATH}=="pci-0000:c4:00.4-usb-0:1:1.2", ATTR{index}=="0", TAG+="systemd"
+
+    # The detachable cover is internal despite its USB connection; libinput
+    # otherwise disables disable-while-typing and integrated-touchpad handling.
+    ACTION=="add|change", SUBSYSTEM=="input", ENV{ID_INPUT_TOUCHPAD}=="1", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1a30", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="internal"
+
     # Keep the internal ELAN9008 touchscreen armed as a suspend wake source so
     # firmware-level tap-to-wake works when supported.
     ACTION=="add|change", SUBSYSTEM=="i2c", KERNEL=="${touchScreenI2cDevice}", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
@@ -262,8 +314,25 @@ in
     ACTION=="add|change", SUBSYSTEM=="thunderbolt", ATTR{authorized}=="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="usb4-pci-rescan.service"
   '';
 
+  # XDNA maps a locked heap; PAM's memlock unit is KiB.
+  security.pam.loginLimits = [
+    {
+      domain = amdNpuUser;
+      type = "-";
+      item = "memlock";
+      value = toString (amdNpuMemlockBytes / 1024);
+    }
+  ];
+
   systemd = {
     services = {
+      # Preserve the user session while installing its higher hard limit.
+      "user@${toString config.users.users.${amdNpuUser}.uid}" = {
+        overrideStrategy = "asDropin";
+        restartIfChanged = false;
+        serviceConfig.LimitMEMLOCK = toString amdNpuMemlockBytes;
+      };
+
       usb4-pci-rescan = {
         description = "Rescan PCIe after USB4 authorization";
         after = [ "bolt.service" ];
@@ -290,11 +359,16 @@ in
     slices.${radicleDesktopUserSliceName}.sliceConfig.SocketBindDeny = radicleManagedNodeBindRule;
   };
 
-  # The AMD tag restricts Vulkan discovery to Radeon. Add the external
-  # NVIDIA ICD without changing the default display GPU.
+  # Let native loaders discover installed 64/32-bit AMD and optional NVIDIA drivers.
+  # Null removes inherited global overrides; validation remains opt-in per program.
   environment.variables = {
-    VK_ICD_FILENAMES = lib.mkForce hybridVulkanIcdFiles;
-    VK_DRIVER_FILES = lib.mkForce hybridVulkanIcdFiles;
+    VK_ICD_FILENAMES = lib.mkForce null;
+    VK_DRIVER_FILES = lib.mkForce null;
+    VK_INSTANCE_LAYERS = lib.mkForce null;
+    VK_LAYER_PATH = lib.mkForce null;
+    AMD_VULKAN_ICD = lib.mkForce null;
+    OCL_ICD_VENDORS = lib.mkForce null;
+    HSA_OVERRIDE_GFX_VERSION = lib.mkForce null;
   };
 
   users.groups.${c0sdGroup}.members = [ "brittonr" ];
@@ -302,8 +376,13 @@ in
     renderGroup
     "video"
   ];
+  users.users.brittonr.openssh.authorizedKeys.keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICmUkgxD4TMuj6NNzwv3Vns70Zj7EmMWVgTYVp89LPDu herdr-mobile"
+  ];
 
   home-manager.users.brittonr = {
+    systemd.user.settings.Manager.DefaultLimitMEMLOCK = toString amdNpuMemlockBytes;
+
     # r[onix.aspen3.power.idle]
     # aspen3 doubles as a local LLM host; keep the session from auto-suspending
     # while still allowing screen dimming and DPMS power-off.
@@ -315,6 +394,8 @@ in
     home.packages = with pkgs; [
       # r[impl onix.agentaps.install]
       agentaps
+      # r[impl onix.aspen3.npu.runtime]
+      amd-xdna-runtime
       easyeffects
       evtest
       helvum
@@ -374,9 +455,11 @@ in
   environment.systemPackages = with pkgs; [
     alsa-utils
     branchfs
+    lm_sensors
     nvme-cli
     pciutils
     opentofu
+    smartmontools
     # Keep the wrapped Herdr base on the accepted llm-agents provider so the
     # interactive terminal gets the same plugin set as britton-desktop.
     # r[impl onix.aspen3.herdr.wrapper.install]

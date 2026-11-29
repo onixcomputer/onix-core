@@ -1,0 +1,33 @@
+{
+  "argv": [
+    "env",
+    "-u",
+    "NIXOS_NO_CHECK",
+    "-u",
+    "NIX_SSHOPTS",
+    "NIX_CONFIG=min-free = 0\nmax-free = 0",
+    "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+    "m",
+    "u",
+    "britton-desktop",
+    "--flake",
+    "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+    "--build-host",
+    "localhost",
+    "--host-key-check",
+    "strict",
+    "--target-host",
+    "root@localhost?ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+    "--option",
+    "allow-import-from-derivation",
+    "true"
+  ],
+  "source": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "expected_output": "/nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "prior_generation": "/nix/store/wlzifqqddskh73p75bw0i7k73wzbwqy2-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "prior_generation_root": "/var/lib/onix-deployment-plans/20261115T023157Z/rollback",
+  "required_underclass_package": "/nix/store/5kas2dkyfy99ckc11gq0r7qaq66dx233-underclass-0.1.0",
+  "native_checks_enabled": true,
+  "P150_owner_preserved": true,
+  "no_reboot_or_manual_archive_command": true
+}

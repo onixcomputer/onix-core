@@ -8,7 +8,7 @@ Run `nix develop --accept-flake-config --no-pure-eval` to open the default deven
 
 If you use direnv, run `direnv allow` once. The `.envrc` file opens the same shell automatically.
 
-Read [`docs/dgx-machines.md`](docs/dgx-machines.md) for the device-free DGX machine lifecycle.
+Read [`docs/dgx-machines.md`](docs/dgx-machines.md) for native Spark management and the separate device-free DGX machine lifecycle.
 
 Read [`docs/nemotron-spark.md`](docs/nemotron-spark.md) for the pinned public Nemotron 3.5 Spark runtime, isolated Trellis proof workflow, and temporary DeepSeek cutover/restoration.
 
@@ -21,6 +21,133 @@ Read [`docs/meshtop.md`](docs/meshtop.md) for the Aspen3, Bonsai, britton-deskto
 Read [`docs/swarm-news.md`](docs/swarm-news.md) for the private swarm newsgroup server on aspen1 that coordinates the coding agents: members, deployment order, and approving machines without clan vars.
 
 Read [`docs/onixos-aspen2-pilot.md`](docs/onixos-aspen2-pilot.md) for aspen2's OnixOS build beside Clan: the typed Nickel services, secrets, parity check, cutover and rollback.
+
+Read [`docs/swarm-news.md`](docs/swarm-news.md) for the private swarm newsgroup server on aspen1 that coordinates the coding agents: members, deployment order, and approving machines without clan vars.
+
+### Nickel configuration
+
+Nickel owns validated inventory/configuration data and pure generators; Nix owns
+packages, runtime paths, and NixOS/Home Manager option precedence. Module schemas
+are registered in `modules/schemas.ncl`, checked with native dictionary/descriptor
+contracts, and exported once through WASM as `self.lib.moduleSchemas`. The Nix
+module loader, service module names, and settings validators share that registry.
+Add a module's schema there and its service definition in `modules/default.nix`;
+do not add separate schema/name lists in the inventory validators.
+
+Use `nickel export --format json <file.ncl>` to force exported contracts, not just
+`nickel typecheck`: custom predicates and dependent constraints run at evaluation.
+Contracts on projected input must be attached to the consumed value; an unused
+lazy `let` binding does not enforce a subcontract. Grouped MIME authoring data is
+`not_exported`; only its checked flat record crosses into Home Manager. Theme
+wallpaper URLs/hashes likewise stay in Nickel, with fetching performed in Nix.
+
+A negative fixture should override only the field under test in a valid fixture
+and must fail at that field's contract. Two `force` definitions of one field
+conflict rather than override, and a bare `{ host_uid, … }` field declares a
+field without a value; either way the fixture fails before reaching its contract.
+
+The focused schema check also compares native and WASM exports:
+
+```sh
+nix build --builders "" --no-link .#checks.x86_64-linux.nickel-schema-contracts
+```
+
+Do not duplicate flake locking with Nickel packages, replace module merge
+priorities with data-level overrides, or pass opaque derivations into data
+contracts. Small reusable helpers can benefit from static types; dynamic input
+still needs runtime contracts. Keep independent runtime/content-integrity checks.
+
+### Local checks
+
+From the development shell, run the maintained root Python suite without traversing
+generated environments, build outputs, or agent worktrees:
+
+```sh
+python3 -m pytest -q
+```
+
+This runs `tests/`, including the Tailscale/OpenSSH behavior checks. Runtime-specific
+module tests, including SearXNG's patched-runtime tests, remain in their dedicated
+[`checks.<system>` derivations](flake-outputs/checks.nix); root pytest does not replace
+those checks or NixOS VM tests. `validate` runs formatting and pre-commit hooks and
+can modify source files; it is not a non-mutating full-repository test command.
+
+The opt-in [Kiln implementation runbook](modules/kiln-implementer/README.md)
+documents the strict actual-cohort scripted VM check, its required native fixture
+helper and immutable source inputs, protected runtime bindings, and explicit
+local-scripted versus live-worker/retained-guest qualification boundary.
+
+See the [Cairn quickstart](docs/cairn-quickstart.md) for native lifecycle validation.
+
+The MPD credential boundary has an isolated production-startup regression check:
+
+```sh
+nix build --builders "" --no-link .#checks.x86_64-linux.upmpdcli-mpd-credentials
+```
+
+This keeps the check local and does not start MPD or upmpdcli.
+
+## Backups
+
+Machines with the `backup` tag send general Borg backups to Aspen1 daily at
+01:00, retaining 7 daily and 4 weekly archives plus archives from the last day.
+`modules/borgbackup-extras/default.nix` excludes home-level `.cargo-target` and
+`.cargo-target-*` output and honors standard `CACHEDIR.TAG` markers with
+`--exclude-caches`. Untagged directories named `target` remain eligible; source
+trees are not excluded by name.
+
+Borg receivers (`aspen1` and `britton-desktop`) must use OpenSSH on the existing
+port 22, not Tailscale SSH. Borg's relative `:.` URL relies on each public key's
+forced repository-changing command and `--restrict-to-repository`; Tailscale SSH
+bypasses those OpenSSH restrictions. The shared
+`modules/borgbackup-extras/transport.nix` policy explicitly sets `--ssh=false`
+even for already-authenticated receivers and rejects contradictory startup
+flags. Other peers' SSH policy and all repository paths/keys remain unchanged.
+General clients use the canonical `aspen1.local` endpoint and authenticate its
+existing `aspen1.clan` host certificate through the already-trusted Clan CA.
+Host checking remains strict; no host key is replaced to accommodate an alias.
+
+Aspen3's configured local ZFS policy applies only to its opted-in home dataset:
+
+| Interval | Snapshots retained |
+| --- | ---: |
+| 15-minute | Disabled |
+| Hourly | 8 |
+| Daily | 7 |
+| Weekly | 4 |
+| Monthly | 1 |
+
+These are local rollback points, not independent backups. This repository-only
+change has not been deployed or pruned existing snapshots. After deployment,
+hourly retention converges on subsequent runs; disabling the frequent timer
+leaves existing frequent snapshots intact. Other hosts' snapshot policies, the
+dedicated Radicle backup and RustFS's 14-day object history are unchanged.
+
+The recorded live inspection confirmed Aspen1's `RunSSH=true` and intact forced
+Borg keys. Certificate-verified LAN OpenSSH read the encrypted manifests: the
+desktop's latest archive was a March 21 `.failed` archive and Aspen3 had none;
+the dedicated Radicle repository had a November 8 archive. Candidate builds do
+not refresh those observations or establish a recent successful general backup.
+
+The repository transport repair and isolated encrypted round-trip/isolation
+proof are complete. The [frozen-source deployment review](.cairn/changes/repair-borg-openssh-transport/evidence/deployment-plan.md)
+now records all three full replacement generations, built and GC-rooted from
+one immutable source. The narrowly repaired package passed all 52 inherited
+selected checks without disabling checks or changing runtime sources/GPU flags.
+Aspen1's broad kernel/networking/storage/inference/scheduler changes, desktop
+attachments and Bootvine/initrd/secret addition, and Aspen3's Home Manager and
+snapshot-retention changes still require explicit rollout approval. The isolated
+package repair was not published or canonically adopted by this work.
+
+Native dry activation was not run: the pinned SOPS installer writes transient
+secret material even in dry mode. Read-only unit/closure comparisons are not an
+authoritative ordered restart list. Aspen1's certified/encrypted host identity
+matches the deployed identity; only raw public metadata is stale. No activation,
+vars upload, preference/trust change, manual service-control command, production
+backup start, pruning, archive repair, host-key rotation or SSD recovery occurred.
+Aspen3's SSD remains unmounted with its held units inactive. Niks3 became active
+during the build window; its requester is unestablished, so the review explicitly
+does not attest that every runtime service remained unchanged.
 
 ## Herdr
 

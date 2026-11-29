@@ -1,0 +1,109 @@
+{
+  "host": "aspen2",
+  "managementTarget": "root@100.82.25.30",
+  "sshOptions": ["BatchMode=yes", "StrictHostKeyChecking=yes"],
+  "deployment": "activated",
+  "provenance": {
+    "kind": "full NixOS generation: published deployed baseline plus requested shared relay module",
+    "baselineSource": "github:onixcomputer/onix-core/1cc80590a5021c9e3ec686d1d9fff4ab20154c75",
+    "baselineConfigurationRevision": "1cc80590a5021c9e3ec686d1d9fff4ab20154c75",
+    "compositeNotUnmodifiedBaseline": true,
+    "relayInputRevision": "e7a28690648a48061ad5994b6eca572b3dd0db04",
+    "capturedRequestedSource": "/nix/store/j7bwndpckfffd2gl9vx3mgbw31pbxzgf-source",
+    "capturedRequestedSourceRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen2-requested-source",
+    "sharedModule": "inventory/tags/common/herdr-iroh.nix",
+    "sharedModuleSha256": "c791a14ca75c94148be2d4971f8ca032774ccb932d5703f6a8ff7c81f9d82771",
+    "baselinePins": {
+      "nixpkgs": "5adc50831c259f87faeb09ddf930d43597197473",
+      "clan-core": "86d72f39b3765b5261cb576c8aa2ec20e77d7599",
+      "onixpkgs": "0d58932c059cbbb2cbdb82ffd1cce9c3f00d5c1a"
+    },
+    "buildExpressionAsRun": "let baseline = builtins.getFlake \"github:onixcomputer/onix-core/1cc80590a5021c9e3ec686d1d9fff4ab20154c75\"; requested = builtins.getFlake \"/home/brittonr/git/onix-core\"; in (baseline.nixosConfigurations.aspen2.extendModules { modules = [ ({ config, ... }: import (requested.outPath + \"/inventory/tags/common/herdr-iroh.nix\") { inherit config; inputs = requested.inputs; }) ]; }).config.system.build.toplevel",
+    "immutableReplayExpression": "let baseline = builtins.getFlake \"github:onixcomputer/onix-core/1cc80590a5021c9e3ec686d1d9fff4ab20154c75\"; requested = builtins.getFlake \"path:/nix/store/j7bwndpckfffd2gl9vx3mgbw31pbxzgf-source\"; in (baseline.nixosConfigurations.aspen2.extendModules { modules = [ ({ config, ... }: import (requested.outPath + \"/inventory/tags/common/herdr-iroh.nix\") { inherit config; inputs = requested.inputs; }) ]; }).config.system.build.toplevel",
+    "buildCommand": "env NIX_CONFIG='builders =\nmin-free = 0\nmax-free = 0' nix build --impure --expr '<buildExpressionAsRun>' --option builders '' --option min-free 0 --option max-free 0 --option eval-cache false --out-link /tmp/onix-herdr-iroh-aspen2 --print-out-paths --log-format raw",
+    "immutableReplayExpressionExecuted": true,
+    "immutableReplayExitCode": 0,
+    "immutableReplayOutput": "/nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508"
+  },
+  "systems": {
+    "before": "/nix/store/ahgh4346bc6rm46j4p0aqryhnqnb450d-nixos-system-aspen2-26.11.20261020.5adc508",
+    "after": "/nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508",
+    "profileBefore": "system-15-link",
+    "profileAfter": "system-16-link",
+    "profileTargetMatchesCurrentSystem": true,
+    "generationCreated": "2026-11-04 23:13:45 EST",
+    "kernelBefore": "/nix/store/sby4x25d1wl7nn915c62jps8nr65sncj-linux-7.3/bzImage",
+    "kernelAfter": "/nix/store/sby4x25d1wl7nn915c62jps8nr65sncj-linux-7.3/bzImage",
+    "rebooted": false
+  },
+  "safePreview": {
+    "command": "/nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508/bin/switch-to-configuration dry-activate",
+    "exitCode": 0,
+    "closureDiff": ["herdr-iroh: absent -> 0.1.0, +27.1 MiB", "herdr-iroh-server.toml: added", "unit-herdr-iroh.service: added"],
+    "closurePaths": "3235 -> 3238 (+19, -16)",
+    "wouldStopAndStart": ["accounts-daemon.service", "polkit.service"],
+    "wouldReload": ["dbus-broker.service"],
+    "networkOrSshRestart": false,
+    "secretMigration": false,
+    "firewallChange": false
+  },
+  "activation": {
+    "command": "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes root@100.82.25.30 'nix-env --profile /nix/var/nix/profiles/system --set /nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508 && /nix/store/3lg3y1ch1dx9n6vxvyyg4ifnaxj8lqkw-nixos-system-aspen2-26.11.20261020.5adc508/bin/switch-to-configuration switch'",
+    "exitCode": 0,
+    "grubMenuUpdated": true,
+    "grubScriptCheckExitCode": 0,
+    "newUnitsReported": ["herdr-iroh.service", "mandb.service", "NetworkManager-dispatcher.service"],
+    "targetGcRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen2-conservative"
+  },
+  "relay": {
+    "activeState": "active",
+    "subState": "running",
+    "unitFileState": "enabled",
+    "user": "brittonr",
+    "mainPid": 2760271,
+    "activeEnterTimestamp": "2026-11-04 23:13:46 EST",
+    "package": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0",
+    "execStart": "/nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh serve --config /nix/store/yhafqa7fjacczgsklizryjzvllp7mfab-herdr-iroh-server.toml --state-dir /var/lib/herdr-iroh",
+    "endpointId": "931d336d54af7b5758ead77a40e340506e709e8c9f41f902cbfe2270e78d4ccb",
+    "idCommand": "runuser -u brittonr -- /nix/store/xgaihyh4wxvcwq3layrnj9w0ivmdz307-herdr-iroh-0.1.0/bin/herdr-iroh id --state-dir /var/lib/herdr-iroh",
+    "idReadOnlyAfterServiceCreatedKey": true,
+    "readyJournal": [
+      "2026-11-05T04:13:48.967641Z INFO iroh relay connected",
+      "2026-11-05T04:13:48.967712Z INFO herdr-iroh listener ready endpoint_id=931d336d54af7b5758ead77a40e340506e709e8c9f41f902cbfe2270e78d4ccb"
+    ],
+    "allowedPeer": {
+      "name": "britton-grok",
+      "endpointId": "8f9a3e1c7b464c60cce5bccf653b043ff444c2fa524828a2f7a66d0495153311",
+      "methods": "full"
+    },
+    "configSha256": "694f69ac6a889acf09c58b83dfe5b03247024afd9ed62c25c469295233f9aa87",
+    "statePermissions": {"path": "/var/lib/herdr-iroh", "mode": "0700", "owner": "brittonr:brittonr"},
+    "keyPermissions": {"path": "/var/lib/herdr-iroh/secret_key", "mode": "0600", "owner": "brittonr:brittonr"},
+    "ticketPermissions": {"path": "/var/lib/herdr-iroh/endpoint.ticket", "mode": "0600", "owner": "brittonr:brittonr"},
+    "secretBytesReadCopiedOrRotated": false
+  },
+  "preservation": {
+    "herdrBefore": {"version": "0.9.3", "defaultSession": "stopped", "server": "not running", "processPids": [], "processStartTimes": []},
+    "herdrAfter": {"version": "0.9.3", "defaultSession": "stopped", "server": "not running", "processPids": [], "processStartTimes": []},
+    "herdrSocket": "/home/brittonr/.config/herdr/herdr.sock",
+    "herdrStartStopRestartPerformed": false,
+    "agentsOrClientCredentialsAltered": false,
+    "firewallChecksumCommand": "nft -s list ruleset | sha256sum",
+    "firewallBeforeSha256": "8bc082aacecebd4ddd1ea77a1abe9a00ea1bc319ab5b22ca209abf183a140e58",
+    "firewallAfterSha256": "8bc082aacecebd4ddd1ea77a1abe9a00ea1bc319ab5b22ca209abf183a140e58",
+    "unrelatedFailedUnitsBefore": ["borgbackup-job-aspen1.service", "docker-prune.service"],
+    "failedUnitsAfterNormalActivation": [],
+    "unrelatedRepairsPerformed": false
+  },
+  "priorAttempts": {
+    "initialPerHostBuild": "timed out after 3600s; evaluation cache busy warning; no remote mutation",
+    "sharedBuildBlocker": "Aspen2 daemon4149074 waited on bootstrap lock /nix/store/0dv57z0lvzh4y0ypz9v3fq3a2h5sci1i-unpack-bootstrap-tools.sh.lock, inode4385975, held by orphan root nix-daemon2789559 (client2789162 absent). Parent handled orphan; no daemon restart or lock unlink performed by this worker.",
+    "currentWorkingTreeArtifact": "/nix/store/92bzfsrgq98a7gfxv0gg0y3by2zic9h0-nixos-system-aspen2-26.11.20261020.5adc508",
+    "currentWorkingTreeArtifactActivated": false,
+    "rejectedPreviewReason": "Unrelated full secret-path migration to vars/per-machine and vars/shared, missing new password-file warning, hardening/profile removal, broad network/SSH/tailscale/firewall/unit churn. Reported to parent before switching; parent authorized exact deployed published baseline plus relay instead.",
+    "rejectedArtifactTargetRoot": "/nix/var/nix/gcroots/onix-herdr-iroh-aspen2"
+  },
+  "authorizedBotPing": "user-owned post-handoff; not performed",
+  "repoTestsLintFormatters": "not run",
+  "otherHostsTouchedByThisWorker": false
+}

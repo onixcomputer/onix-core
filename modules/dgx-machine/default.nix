@@ -1,3 +1,4 @@
+{ moduleSchemas }:
 {
   config,
   inputs,
@@ -7,6 +8,12 @@
 }:
 let
   cfg = config.onix.dgxMachine;
+  # Direct renderers consume data, not mkDefault module-priority wrappers.
+  schemaDefaults =
+    roleSchema:
+    lib.mapAttrs (_: descriptor: descriptor.default) (
+      lib.filterAttrs (_: descriptor: descriptor ? default) roleSchema
+    );
   requiredSystem = "aarch64-linux";
   actualSystem = pkgs.stdenv.hostPlatform.system;
   brittonUserName = "brittonr";
@@ -24,11 +31,9 @@ let
   minimumLlamaCppVersion = "10133";
   loopbackHost = "127.0.0.1";
   llamaApiPort = 13305;
-  disabledNumericOption = 0;
-  defaultMetaliumInspectorPort = 50051;
 
   localModel = cfg.services.localModel;
-  localLlamaSettings = {
+  localLlamaSettings = schemaDefaults moduleSchemas.llamacpp-server.server // {
     host = loopbackHost;
     port = llamaApiPort;
     backend = "cuda";
@@ -36,33 +41,21 @@ let
     modelFile = localModel.file;
     modelRevision = localModel.revision;
     modelSha256 = localModel.sha256;
-    extraModelFiles = [ ];
-    draftModelSource = "download";
-    draftModelRepo = "";
-    draftModelFile = "";
-    draftModelRevision = "main";
     modelAlias = localModel.alias;
     inherit (localModel) gpuLayers;
-    metaliumDeviceId = disabledNumericOption;
-    metaliumInspectorPort = defaultMetaliumInspectorPort;
-    metaliumTrace = false;
     inherit (localModel) contextSize;
-    generationThreads = disabledNumericOption;
-    batchThreads = disabledNumericOption;
-    batchSize = disabledNumericOption;
-    ubatchSize = disabledNumericOption;
-    parallelSlots = disabledNumericOption;
-    cacheTypeK = null;
-    cacheTypeV = null;
     inherit (localModel) flashAttention;
-    gpuPerformanceLock = false;
     inherit (localModel) noMmap;
     inherit (localModel) enableMetrics;
-    autoStart = true;
     inherit (localModel) extraArgs;
   };
   localLlamaConfig = import ../llamacpp-server/mk-nixos-config.nix {
-    inherit inputs lib pkgs;
+    inherit
+      config
+      inputs
+      lib
+      pkgs
+      ;
     instanceName = localBackendInstanceName;
     settings = localLlamaSettings;
   };
@@ -76,14 +69,16 @@ let
   runtimeSecretFilePrefix = "/var/lib/onix-dgx-secrets/";
 
   secretPath = name: cfg.runtimeSecretFiles.${name};
-  tailscaleSettings = {
+  tailscaleSettings = schemaDefaults moduleSchemas.tailscale.peer // {
     enableHostAliases = true;
     enableSSH = true;
     exitNode = false;
     extraUpFlags = [ ];
   };
-  irohSettings.sshPort = defaultSshPort;
-  meshSettings = {
+  irohSettings = schemaDefaults moduleSchemas.iroh-ssh.peer // {
+    sshPort = defaultSshPort;
+  };
+  meshSettings = schemaDefaults moduleSchemas.mesh-llm.default // {
     mode = "joiner";
     endpointUrl = "http://${loopbackHost}:${toString llamaApiPort}/v1";
     proxyActivationModel = cfg.services.meshActivationModel;

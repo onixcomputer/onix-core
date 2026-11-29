@@ -1,6 +1,6 @@
 let Positive =
   std.contract.from_predicate (fun value =>
-    std.is_number value && value > 0
+    std.is_number value && std.number.is_integer value && value > 0
   )
 in
 let NonEmpty =

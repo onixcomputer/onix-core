@@ -1,0 +1,4 @@
+{
+  "meaning": "Registered NAR metadata differs across stores for these identical paths; not proof of corruption. No bytes were verified, copied, repaired or normalized.",
+  "entries": []
+}

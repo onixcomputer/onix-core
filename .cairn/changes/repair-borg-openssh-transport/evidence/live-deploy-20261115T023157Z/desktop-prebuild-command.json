@@ -1,0 +1,6 @@
+{
+  "command": "env -u NIXOS_NO_CHECK 'NIX_CONFIG=min-free = 0\nmax-free = 0' nix build --option allow-import-from-derivation true --option builders '' --out-link /home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/desktop-generation 'path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source#nixosConfigurations.britton-desktop.config.system.build.toplevel'",
+  "expected_output": "/nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "preserved_underclass": "/nix/store/5kas2dkyfy99ckc11gq0r7qaq66dx233-underclass-0.1.0",
+  "scope": "Realize/root the small source-refreshed generation before activation; unchanged inherited package checks are not disabled or rerun."
+}

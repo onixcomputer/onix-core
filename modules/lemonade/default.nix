@@ -100,7 +100,7 @@ in
                 ]
               );
               rpcWorkerArgs = [
-                "${llamacppPkg}/bin/llama-rpc-server"
+                "${llamacppPkg}/bin/ggml-rpc-server"
                 "-H"
                 safeClusterRpcBindAddress
                 "-p"

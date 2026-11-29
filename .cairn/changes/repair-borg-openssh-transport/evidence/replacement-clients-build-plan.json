@@ -1,0 +1,22 @@
+{
+  "source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' nix build --out-link /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-clients '/nix/store/xwfvrjvn6wm57xscdyphqh5c9n9zsh11-nixos-system-britton-desktop-26.11.20261106.4fe25e1.drv^out' '/nix/store/1w9ghpz2cyv3inkmvymzrn6gsisxnd3x-nixos-system-aspen3-26.11.20261106.4fe25e1.drv^out' --builders '' --max-jobs 1 --cores 2 --option substituters 'https://cache.nixos.org https://nix-community.cachix.org https://devenv.cachix.org' --option extra-substituters '' --option fallback true --print-build-logs",
+  "dry_run_exit_code": 0,
+  "dry_run_stderr": "these 33 derivations will be built:\n  /nix/store/cm7r9ak4139awdry001m972cgmcgs9b6-tailscale-ssh-sync.drv\n  /nix/store/2lv96jlkcyjpw7kwi655mhsb8sh3j7fn-man-paths.drv\n  /nix/store/1i37v2d7fszrx8gisi7ys80r15l94sc2-man-cache.drv\n  /nix/store/ls0j5l6w2wrzwbyz01lkh3hqz7zpqhcg-home-manager-path.drv\n  /nix/store/a22nfdr92333r87j2mjdqrsjzjxaq86b-user-environment.drv\n  /nix/store/fi1pk0pk1ylkf32p1vi0syzf69b7a8zl-tailscale-ssh-sync-fish-completions.drv\n  /nix/store/m9dbjiwkac84rp5wr8pk7pdm7ij55brh-man-paths.drv\n  /nix/store/xwfiin2x8lbigqb0vk97240nw65g45ky-man-cache.drv\n  /nix/store/mig70ik8d6jllwch7mrw9bm7fa8qrz0l-hm_.manpath.drv\n  /nix/store/nm6n12c9flmbrh3yiag4abg7sx59rc1l-tailscale-ssh-sync.service.drv\n  /nix/store/s8i03svqacv4bmjdnyi3mf4cyq2psjfx-hm_hmfontconfigfonts.xml.drv\n  /nix/store/whj17cf0azyml2d3wrwlg83xv4fsj4n6-brittonr-fish-completions.drv\n  /nix/store/ipbcxa0j01i978zpyr5lp98vyc4jbwl8-home-manager-files.drv\n  /nix/store/xnzvppy0d36yzk9i4kwnf28bb6sh37il-hm-putter.json.drv\n  /nix/store/glnnyk4yy650fyrgksw5929wjyyqj1na-home-manager-generation.drv\n  /nix/store/h21lqx65y13s44fwhcikcdp9xk5dw38q-unit-home-manager-brittonr.service.drv\n  /nix/store/v6xl725n8snp05l58hm6xpgbmjxhnvxa-system-units.drv\n  /nix/store/5rjs83grp5ydzdrl6n5dha4klgq2hg10-etc.drv\n  /nix/store/v2fnxjwnpdnsnjsk0x2hff65a2zliap9-activate.drv\n  /nix/store/1w9ghpz2cyv3inkmvymzrn6gsisxnd3x-nixos-system-aspen3-26.11.20261106.4fe25e1.drv\n  /nix/store/20mms1y5p184laldv8zpfmg5d2dh1jb0-brittonr-fish-completions.drv\n  /nix/store/rnkv8wh52fvf0vjqizxykp9qgcimpf37-hm_.manpath.drv\n  /nix/store/i2vdwjipayygg0fgz9rxhhrk6yrrh0m8-home-manager-path.drv\n  /nix/store/sxv54aapxh64zjvr2jwwajmddwb4br5b-hm_hmfontconfigfonts.xml.drv\n  /nix/store/anhfiavh7m6hasl5zvx183hybnyl0ynd-home-manager-files.drv\n  /nix/store/9sa6infwa7a1pf7bnx4q5ksfsjn604x6-hm-putter.json.drv\n  /nix/store/8xixb7pclcjvyixb0dlaygz6saw658ch-home-manager-generation.drv\n  /nix/store/g8nfary5q8f7id8nimx137mrav64mw81-unit-home-manager-brittonr.service.drv\n  /nix/store/3pwri5bznqb801hfxym8f07p1wd5lbik-system-units.drv\n  /nix/store/5pidn78mj1mrz587xfawyc4rrfv027pz-user-environment.drv\n  /nix/store/m0czzb0f9qjv2zss15ry7r7x9jf9wdxk-etc.drv\n  /nix/store/m7600smxa31j1frsc2dc3hdqa3vzfvz4-activate.drv\n  /nix/store/xwfvrjvn6wm57xscdyphqh5c9n9zsh11-nixos-system-britton-desktop-26.11.20261106.4fe25e1.drv\n",
+  "capacity": "Filesystem         1B-blocks          Used   Available Use% Mounted on\ndatapool/nix    323007152128  312717082624 10290069504  97% /nix/store\ndatapool/git    813932740608  803642671104 10290069504  99% /home/brittonr/git\n/dev/nvme1n1p3 1958333984768 1847297814528 11482689536 100% /\n",
+  "hosts": {
+    "britton-desktop": {
+      "derivation": "/nix/store/xwfvrjvn6wm57xscdyphqh5c9n9zsh11-nixos-system-britton-desktop-26.11.20261106.4fe25e1.drv",
+      "derivation_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-cohort-derivation-2",
+      "output": "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1"
+    },
+    "aspen3": {
+      "derivation": "/nix/store/1w9ghpz2cyv3inkmvymzrn6gsisxnd3x-nixos-system-aspen3-26.11.20261106.4fe25e1.drv",
+      "derivation_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-cohort-derivation-3",
+      "output": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1"
+    }
+  },
+  "one_job_two_cores": true,
+  "automatic_gc_disabled": true,
+  "activation_authorized": false
+}

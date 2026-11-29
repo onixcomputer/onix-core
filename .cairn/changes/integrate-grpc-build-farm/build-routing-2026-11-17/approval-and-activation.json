@@ -1,0 +1,22 @@
+{
+  "schema": "onix.nix-build-routing.user-approval.v1",
+  "capacity": "keep existing 5% reserved-block policy; capacity recovery deferred",
+  "recover_cache": "Approved only after sufficient capacity exists: reset failed state and start postgresql.service, niks3.socket, niks3.service on Aspen1; no queues, migrations, deletion or credentials changes",
+  "activate_workstation": "Approved scoped britton-desktop routing activation, preserving old route and credentials; no full NixOS switch or unrelated services",
+  "scope_preserved": {
+    "filesystem_reserve_changed": false,
+    "garbage_collection_performed": false,
+    "database_or_cache_objects_deleted": false,
+    "service_recovery_attempted": false,
+    "full_system_switch": false
+  },
+  "activation": {
+    "performed": true,
+    "state_directory": "/var/lib/onix-nix-routing/2026-11-17",
+    "machines": "/etc/nix/machines",
+    "persistent_alias_rules": "/etc/tmpfiles.d/10-nix-farm-routing-repair.conf",
+    "daemon_restart": false,
+    "backup": "machines.before and machines.previous-link",
+    "handover": "Selected files, not a complete NixOS generation. Reconcile these selected files when the maintained source is adopted by a later approved system activation."
+  }
+}

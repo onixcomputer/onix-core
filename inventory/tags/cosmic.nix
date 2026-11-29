@@ -19,7 +19,6 @@
       theme = lib.mkDefault "bgrt";
     };
     consoleLogLevel = lib.mkDefault 0;
-    initrd.verbose = lib.mkDefault false;
     kernelParams = lib.mkDefault [
       "quiet"
       "splash"

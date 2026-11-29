@@ -113,6 +113,31 @@ in
           });
         })
       ];
+
+      # With strictDeps, speechd cannot discover Python from buildInputs and
+      # silently omits the bindings Calibre needs. Keep speech and its tests.
+      calibre =
+        (prev.calibre.override {
+          speechd-minimal = prev.speechd-minimal.overrideAttrs (old: {
+            nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ prev.python314Packages.python ];
+            configureFlags = (old.configureFlags or [ ]) ++ [ "--enable-python" ];
+          });
+        }).overrideAttrs
+          (old: {
+            patches = (old.patches or [ ]) ++ [ ./calibre-atomic-test-fixtures.patch ];
+            # The build's Python setup hook sees speechd, but the installed
+            # interpreter environment does not. Preserve that dependency at run time.
+            preFixup =
+              let
+                speechBindings = builtins.filter (
+                  input: (input.pname or "") == "speech-dispatcher"
+                ) old.buildInputs;
+              in
+              prev.lib.optionalString (speechBindings != [ ]) ''
+                qtWrapperArgs+=(--prefix PYTHONPATH : ${prev.lib.makeSearchPath prev.python314Packages.python.sitePackages speechBindings})
+              ''
+              + (old.preFixup or "");
+          });
     })
     (_final: prev: {
       # onixpkgs wraps this base binary as `herdr` and patches it with a static
@@ -126,13 +151,31 @@ in
             zig = prev.zig_0_16;
           };
 
-      # onixpkgs pins llama.cpp b9859 but inherits nixpkgs' llama-cpp recipe:
-      # its patches target nixpkgs' newer source, and its new test run includes
-      # test-download-model, which needs network access in the sandbox.
+      # The b9859 model fixtures pull test-download-model back into CTest despite
+      # nixpkgs' disabledTests. Keep checks off until those fixtures work offline.
       llamacpp-rocm-rpc = prev.llamacpp-rocm-rpc.overrideAttrs {
-        patches = [ ];
         doCheck = false;
       };
+      # Build 10809 has the same fixtures: test-download-model needs the network
+      # and test-generate-models a GPU backend, neither of which the sandbox has.
+      llamacpp-rocm-qwen4exp = prev.llamacpp-rocm-qwen4exp.overrideAttrs {
+        doCheck = false;
+      };
+
+      # nixpkgs' opencode 2.2.5 records a node_modules fixed-output hash no
+      # builder reproduces: rev 6dadaf4375be (the nixpkgs-penpot pin) says
+      # sha256-xfOVcw1+..., but bun 1.4.4 and the multiverse-locked 1.3.13 both
+      # produce sha256-prx9dX7kUvs/E3zopkaPk5LXh3xJAy5sZeum/W8L7cA= on
+      # britton-desktop and aspen3. The prx9d content is the reproducible one
+      # (nix-community.cachix.org serves it), so repin the fixed-output
+      # derivation instead of downgrading opencode.
+      # r[impl onix.opencode.node_modules.hash]
+      opencode = prev.opencode.overrideAttrs (_: {
+        node_modules = prev.opencode.node_modules.overrideAttrs (_: {
+          outputHash = "sha256-prx9dX7kUvs/E3zopkaPk5LXh3xJAy5sZeum/W8L7cA=";
+          outputHashMode = "recursive";
+        });
+      });
     })
   ];
 

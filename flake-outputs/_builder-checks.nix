@@ -19,6 +19,12 @@ let
   invalidBuilderTargetEvaluation = builtins.tryEval (
     builtins.deepSeq (wasm.evalNickelFile ../inventory/tags/fixtures/invalid-builder-target-empty-ssh-host.ncl) true
   );
+  fractionalMaxJobsEvaluation = builtins.tryEval (
+    builtins.deepSeq (wasm.evalNickelFile ../inventory/tags/fixtures/invalid-builder-target-fractional-max-jobs.ncl) true
+  );
+  fractionalSpeedFactor =
+    (wasm.evalNickelFile ../inventory/tags/fixtures/valid-builder-target-fractional-speed-factor.ncl)
+    .targets;
   farmWorkers = [
     "aspen1"
     "aspen2"
@@ -80,6 +86,27 @@ let
             queueGuard = cfg.systemd.services.niks3-auto-upload.unitConfig.ConditionPathExists;
           };
         }
+        // lib.optionalAttrs (lib.elem name farmClients) {
+          client = {
+            tmpfiles = lib.filterAttrs (
+              ruleName: _: lib.hasPrefix "10-nix-farm-" ruleName
+            ) cfg.systemd.tmpfiles.settings;
+            daemonRequires = cfg.systemd.services.nix-daemon.requires;
+            daemonAfter = cfg.systemd.services.nix-daemon.after;
+            validation = cfg.clan.core.vars.generators.nix-build-farm-client.validation;
+            credentials = lib.mapAttrs (_: file: {
+              inherit (file)
+                path
+                owner
+                group
+                mode
+                secret
+                deploy
+                restartUnits
+                ;
+            }) cfg.clan.core.vars.generators.nix-build-farm-client.files;
+          };
+        }
       ) builderMachines
     )
   );
@@ -94,9 +121,33 @@ in
           echo "the empty builder SSH host fixture passed its Nickel contract" >&2
           exit 1
         ''}
+        ${lib.optionalString fractionalMaxJobsEvaluation.success ''
+          echo "the fractional builder maxJobs fixture passed its Nickel contract" >&2
+          exit 1
+        ''}
+        ${lib.optionalString
+          (
+            fractionalSpeedFactor != [
+              {
+                name = "aspen1";
+                speedFactor = 1.5;
+                systems = [ "x86_64-linux" ];
+                sshUser = "root";
+                sshHost = "aspen1";
+                maxJobs = 2;
+                supportedFeatures = [ "big-parallel" ];
+              }
+            ]
+          )
+          ''
+            echo "the valid fractional builder speedFactor fixture changed unexpectedly" >&2
+            exit 1
+          ''
+        }
+
 
         ${pkgs.python3}/bin/python3 << 'PYEOF'
-    import json, sys
+    import json, os, re, sys, tempfile
     from urllib.parse import parse_qs, urlsplit
 
     with open("${builderListsJSON}") as f:
@@ -110,6 +161,10 @@ in
     farm_workers = set(json.loads('${builtins.toJSON farmWorkers}'))
     farm_clients = set(json.loads('${builtins.toJSON farmClients}'))
 
+    # Linux Nix 2.36 openSlotLock uses escapeUri(renderedUri) + '-' + slot.
+    # Reserve all 20 uint64 digits, not just today's maxJobs; exercise actual
+    # filename creation as well as the bound without reading any credentials.
+    lock_directory = tempfile.TemporaryDirectory()
     errors = []
     for name, info in machines.items():
         hostname = info["hostname"]
@@ -167,18 +222,71 @@ in
             if len(grpc_builders) != 1:
                 errors.append(f"{name}: expected one admitted Linux farm route")
             for builder in grpc_builders:
+                client = info["client"]
                 uri = urlsplit(builder["hostName"])
-                query = parse_qs(uri.query)
+                query = parse_qs(uri.query, keep_blank_values=True, strict_parsing=True)
                 if uri.hostname != "aspen1.local" or uri.port != 50051:
                     errors.append(f"{name}: farm route bypasses admitted ingress")
                 if builder["protocol"] is not None or builder["systems"] != ["x86_64-linux"]:
                     errors.append(f"{name}: farm route advertises an unadmitted transport or system")
-                if query.get("system") != ["x86_64-linux"] or "insecure" in query:
-                    errors.append(f"{name}: farm route omits its system or bypasses TLS")
-                for key in ("ca-cert", "client-cert", "client-key"):
-                    values = query.get(key, [])
-                    if len(values) != 1 or not values[0].startswith("/"):
-                        errors.append(f"{name}: farm route lacks runtime {key}")
+                if query.get("system") != ["x86_64-linux"] or set(query) != {
+                    "system", "ca-cert", "client-cert", "client-key"
+                }:
+                    errors.append(f"{name}: farm route changes its system or explicit TLS parameters")
+                lock_name = builder["hostName"].replace("/", "_") + "-18446744073709551615"
+                if len(lock_name.encode()) > 255:
+                    errors.append(f"{name}: farm current-load lock exceeds Linux NAME_MAX")
+                else:
+                    with open(os.path.join(lock_directory.name, lock_name), "w"):
+                        pass
+                groups = client["tmpfiles"]
+                if set(groups) != {"10-nix-farm-nix-build-farm"}:
+                    errors.append(f"{name}: expected one isolated farm credential alias group")
+                rules = groups.get("10-nix-farm-nix-build-farm", {})
+                credential_directory = None
+                for parameter, leaf, source in (
+                    ("ca-cert", "ca", "ca-cert"),
+                    ("client-cert", "cert", "cert"),
+                    ("client-key", "key", "key"),
+                ):
+                    values = query.get(parameter, [])
+                    if len(values) != 1 or not re.fullmatch(r"/run/nix-farm/[0-9a-f]{16}/" + leaf, values[0]):
+                        errors.append(f"{name}: farm route lacks a bounded runtime {parameter} alias")
+                        continue
+                    directory = os.path.dirname(values[0])
+                    if credential_directory is not None and credential_directory != directory:
+                        errors.append(f"{name}: TLS aliases do not share their private farm directory")
+                    credential_directory = directory
+                    credential = client["credentials"][source]
+                    expected_source = f"/run/secrets/vars/per-machine/{name}/nix-build-farm-client/{source}"
+                    if credential["path"] != expected_source:
+                        errors.append(f"{name}: {parameter} no longer uses the admitted Clan credential")
+                    if any(credential[key] != value for key, value in {
+                        "owner": "root", "group": "root", "mode": "0400", "secret": True,
+                        "deploy": True, "restartUnits": ["nix-daemon.service"],
+                    }.items()):
+                        errors.append(f"{name}: {parameter} credential security or rotation changed")
+                    alias = rules.get(values[0], {})
+                    if set(alias) != {"L+"} or any(alias.get("L+", {}).get(key) != value for key, value in {
+                        "user": "root", "group": "root", "argument": expected_source,
+                    }.items()):
+                        errors.append(f"{name}: {parameter} alias is not a root-owned link to its exact credential")
+                if credential_directory is not None:
+                    if set(rules) != {"/run/nix-farm", credential_directory} | {
+                        f"{credential_directory}/{leaf}" for leaf in ("ca", "cert", "key")
+                    }:
+                        errors.append(f"{name}: unexpected farm credential runtime paths")
+                    for directory in ("/run/nix-farm", credential_directory):
+                        rule = rules.get(directory, {})
+                        if set(rule) != {"d"} or any(rule.get("d", {}).get(key) != value for key, value in {
+                            "mode": "0700", "user": "root", "group": "root",
+                        }.items()):
+                            errors.append(f"{name}: farm credential directory is not root-only")
+                validation = client["validation"]
+                if validation.get("commonName") != f"ci-{name}" or validation.get("usage") != "clientAuth":
+                    errors.append(f"{name}: farm certificate changes its admitted client identity or purpose")
+                if any("systemd-tmpfiles-setup.service" not in client[key] for key in ("daemonRequires", "daemonAfter")):
+                    errors.append(f"{name}: nix-daemon can start before TLS aliases exist")
                 if any(
                     host in hosts
                     for host in ("10.10.10.1", "100.100.103.95")

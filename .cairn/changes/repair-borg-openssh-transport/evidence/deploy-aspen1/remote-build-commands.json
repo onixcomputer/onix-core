@@ -1,0 +1,14 @@
+{
+  "copy_derivation_graph": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' 'NIX_SSHOPTS=-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes' nix copy --derivation --to 'ssh-ng://root@aspen1.local?remote-program=env%20%27NIX_CONFIG%3Dmin-free%20%3D%200%27%20%2Frun%2Fcurrent-system%2Fsw%2Fbin%2Fnix-daemon' /nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+  "build": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'set -euo pipefail\nexport NIX_CONFIG='\"'\"'min-free = 0\nmax-free = 0'\"'\"'\nnix build --out-link /var/lib/onix-deployment-plans/20261113T232207Z/aspen1 '\"'\"'/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv^out'\"'\"' --builders '\"'\"''\"'\"' --max-jobs 1 --cores 2 --option build-dir /var/lib/onix-deployment-plans/20261113T232207Z/build --option min-free 0 --option max-free 0 --option substituters '\"'\"'http://100.100.103.95:5000 https://cache.nixos.org https://nix-community.cachix.org'\"'\"' --option extra-substituters '\"'\"''\"'\"' --option fallback true --print-build-logs\nreadlink -e /var/lib/onix-deployment-plans/20261113T232207Z/aspen1\nnix path-info --json --closure-size /nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1\n'",
+  "derivation": "/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+  "expected_output": "/nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "remote_derivation_root": "/var/lib/onix-deployment-plans/20261113T232207Z/aspen1-derivation",
+  "remote_candidate_root": "/var/lib/onix-deployment-plans/20261113T232207Z/aspen1",
+  "automatic_gc_disabled_per_invocation": true,
+  "persistent_config_changed": false,
+  "activation_command_present": false,
+  "host_build_workspace": "/var/lib/onix-deployment-plans/20261113T232207Z/build",
+  "retained_fixed_input": "/nix/store/h8nwhr887hw9b0gsv91bc916zfi325if-data",
+  "retained_fixed_input_root": "/var/lib/onix-deployment-plans/20261113T232207Z/noogle-data"
+}

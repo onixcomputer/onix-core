@@ -323,16 +323,27 @@ in
               ];
               restartUnits = [ "nix-daemon.service" ];
             };
+            # Nix 2.36 names current-load locks after the entire rendered URI.
+            # Keep explicit, per-farm TLS paths (not ambient credential lookup),
+            # but alias the long Clan paths without copying any secret material.
+            # Symlinks follow Clan's atomic secret rotation on the next connection.
+            credentialDirectory = "/run/nix-farm/${builtins.substring 0 16 (builtins.hashString "sha256" instanceName)}";
+            credentialTargets = {
+              ca = pki.tls.caFile;
+              cert = pki.tls.certFile;
+              key = pki.tls.keyFile;
+            };
             query =
               system:
               lib.concatStringsSep "&" (
                 lib.mapAttrsToList (name: value: "${name}=${lib.escapeURL (toString value)}") {
                   inherit system;
-                  ca-cert = pki.tls.caFile;
-                  client-cert = pki.tls.certFile;
-                  client-key = pki.tls.keyFile;
+                  ca-cert = "${credentialDirectory}/ca";
+                  client-cert = "${credentialDirectory}/cert";
+                  client-key = "${credentialDirectory}/key";
                 }
               );
+            builderUri = system: "grpc://${endpoint settings.hostName settings.port}?${query system}";
           in
           {
             imports = [ "${inputs.nix-grpc-store}/nixos/client.nix" ];
@@ -345,12 +356,42 @@ in
                   && builtins.match "[A-Za-z0-9][A-Za-z0-9.-]*" settings.hostName != null;
                 message = "nix-build-farm: client requires systems, positive maxJobs, a valid port, and a DNS endpoint";
               }
+              {
+                # openSlotLock replaces '/' with '_' without shortening the URI,
+                # then appends '-' and a uint64 slot number (at most 20 digits).
+                assertion = lib.all (system: builtins.stringLength (builderUri system) + 21 <= 255) settings.systems;
+                message = "nix-build-farm: rendered client builder URI plus slot suffix must fit Linux NAME_MAX (255 bytes); shorten the endpoint or system name";
+              }
             ];
             clan.core.vars.generators = pki.generators;
             programs.nix-grpc-store = {
               enable = true;
               package = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.nix-grpc-store;
               daemonEgressPorts = [ settings.port ];
+            };
+            systemd = {
+              tmpfiles.settings."10-nix-farm-${instanceName}" = {
+                "/run/nix-farm".d = {
+                  mode = "0700";
+                  user = "root";
+                  group = "root";
+                };
+                ${credentialDirectory}.d = {
+                  mode = "0700";
+                  user = "root";
+                  group = "root";
+                };
+              } // lib.mapAttrs' (name: target: lib.nameValuePair "${credentialDirectory}/${name}" {
+                "L+" = {
+                  user = "root";
+                  group = "root";
+                  argument = target;
+                };
+              }) credentialTargets;
+              services.nix-daemon = {
+                requires = [ "systemd-tmpfiles-setup.service" ];
+                after = [ "systemd-tmpfiles-setup.service" ];
+              };
             };
             # mDNS is link-local; remote Tailnet clients must resolve the same
             # certificate name without depending on the ingress host's LAN.
@@ -362,7 +403,7 @@ in
               # Merge with independent external builders; inventory routing
               # removes the old SSH entries for the workers this replaces.
               buildMachines = map (system: {
-                hostName = "grpc://${endpoint settings.hostName settings.port}?${query system}";
+                hostName = builderUri system;
                 protocol = null;
                 systems = [ system ];
                 inherit (settings) maxJobs supportedFeatures;

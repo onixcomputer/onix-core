@@ -1,0 +1,130 @@
+{
+  "status": "serial_deployment_and_read_only_transport_verified_with_explicit_pre_existing_faults",
+  "source": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "deployment_mechanism": "Native clan m u, serially aspen1 then britton-desktop then aspen3; switch-inhibitor checks enabled.",
+  "admitted_and_observed_running_generations": {
+    "aspen1": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+    "britton-desktop": "/nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "aspen3": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1"
+  },
+  "generation_evidence": {
+    "aspen1": "aspen1-after-clan.log",
+    "britton-desktop": "desktop-post-switch.log",
+    "aspen3": "aspen3-completed-switch-runtime.log"
+  },
+  "native_command_evidence": {
+    "aspen1": [
+      "aspen1-clan-command.json",
+      "aspen1-clan-update.log",
+      "aspen1-deployment-result.json"
+    ],
+    "britton-desktop": [
+      "desktop-clan-command.json",
+      "desktop-deployment-result.json"
+    ],
+    "aspen3": [
+      "aspen3-clan-command.json",
+      "aspen3-clan-update.log"
+    ]
+  },
+  "receiver_transport": {
+    "aspen1": {
+      "RunSSH": false,
+      "effective_borg_policy": "aspen1-effective-borg-sshd-policy.json",
+      "per_key_forced_policy": "aspen1-live-forced-key-file.json"
+    },
+    "britton-desktop": {
+      "RunSSH": false,
+      "effective_borg_policy": "desktop-effective-borg-sshd-policy.json",
+      "per_key_forced_policy": "desktop-handover-api-and-forced-policy.log"
+    }
+  },
+  "encrypted_repository_observations": {
+    "britton-desktop": {
+      "host": "britton-desktop",
+      "operation": "list --json only; no create, prune, compact, initialize, restore or key change",
+      "exit_code": 0,
+      "repository_id": "6546941133bcc0cc057d8152fe860f5a2c1be2a95fd2886acdf884a6f8547c1f",
+      "encryption_mode": "repokey",
+      "archive_count": 7,
+      "completed_job_archive_count": 0,
+      "latest_archive_time": "2026-03-21T01:00:05.000000",
+      "latest_completed_job_archive_time": null,
+      "repository_identity_matches_predeployment": true
+    },
+    "radicle": {
+      "host": "aspen1",
+      "operation": "list --json only; no create, prune, compact, initialize, restore or key change",
+      "exit_code": 0,
+      "repository_id": "8d87c9acca56a9dfac56f152c98bd5dec748260ca5d7ba4bfe9fba95c1916921",
+      "encryption_mode": "repokey",
+      "archive_count": 12,
+      "completed_job_archive_count": 11,
+      "latest_archive_time": "2026-11-08T03:16:30.000000",
+      "latest_completed_job_archive_time": "2026-11-08T03:16:30.000000",
+      "repository_identity_matches_predeployment": true
+    },
+    "aspen3": {
+      "host": "aspen3",
+      "operation": "list --json only; no create, prune, compact, initialize, restore or key change",
+      "exit_code": 0,
+      "repository_id": "0198e2e8389ce4e816304c155aa646d7b8d5aaa03d4ad5aa1e1fe3c785672aaf",
+      "encryption_mode": "repokey",
+      "archive_count": 0,
+      "completed_job_archive_count": 0,
+      "latest_archive_time": null,
+      "latest_completed_job_archive_time": null,
+      "repository_identity_matches_predeployment": true
+    }
+  },
+  "backup_proof_limit": "These are read-only encrypted manifest/list and unchanged repository-identity proofs. No fresh production backup, production restore, archive create/prune/compact/init, or key rotation was performed or certified.",
+  "scheduled_borg_timers_resumed": "approved-borg-timers-resumed.json",
+  "aspen3": {
+    "held_ssd_unmounted": true,
+    "all_nine_hold_units_inactive": true,
+    "unchanged_boot_id": "6c2b8bec-2e9f-4107-8638-d3f6b6a816b8",
+    "hold_evidence": "aspen3-completed-switch-runtime.log",
+    "frequent_snapshot_timer": "masked and inactive",
+    "hourly_daily_weekly_monthly_timers": "enabled and active",
+    "snapshot_evidence": "aspen3-deployed-snapshot-timers.log",
+    "eight_cross_store_paths": "Each passed verification against that store own registered hash. Independently built bytes are not certified identical.",
+    "integrity_evidence": "aspen3-common-path-content-verification.json"
+  },
+  "desktop_preservation": {
+    "running_underclass_package": "/nix/store/5kas2dkyfy99ckc11gq0r7qaq66dx233-underclass-0.1.0",
+    "qwen_invocation_unchanged": "96f142c889d94b748af279d916c4f380",
+    "qwen_pid": 3515,
+    "P150_owner_package": "/nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0",
+    "P150_dropin_sha256": "475571f9ca330a0d7b9975ca2947068cec88721ba71554220f30dc8e4a7e9b6f",
+    "home_manager": "success; former temporary attachment absent and identical backup retained",
+    "home_manager_attachment_backup": "/var/lib/onix-deployment-plans/20261115T023157Z/attachments/50-tailscale-ssh-sync.conf",
+    "temporary_root_client_configuration_restored": true
+  },
+  "critical_health_evidence": [
+    "aspen1-after-clan.log",
+    "desktop-post-switch.log",
+    "desktop-handover-api-and-forced-policy.log",
+    "aspen3-completed-switch-runtime.log"
+  ],
+  "remaining_faults": [
+    {
+      "scope": "aspen1 storage/Celld",
+      "observed": "Pre-existing RustFS ErasureReadQuorum/S3 503 and Celld crash-loop; no SSD recovery or storage repair attempted.",
+      "evidence": "aspen1-storage-dependency-diagnosis.log"
+    },
+    {
+      "scope": "desktop cache",
+      "observed": "Kache ZFS dataset is over its 64-GiB quota; its crash-loop predates this switch, and native activation quota snippets still fail. No cache data deleted.",
+      "evidence": "desktop-cache-fault-and-preserved-owner.log"
+    },
+    {
+      "scope": "desktop Celld",
+      "observed": "The existing celld service was already failing to bind 100.110.43.11:39200 before this switch; Native Clan also reported celld-site failed. No unrelated listener/process was stopped.",
+      "evidence": "desktop-handover-api-and-forced-policy.log"
+    }
+  ],
+  "reboot_performed": false,
+  "publication_performed": false,
+  "held_device_or_ssd_data_access_performed": false,
+  "root_client_gc_restoration_evidence": "desktop-root-client-gc-restoration.json"
+}

@@ -34,3 +34,20 @@ All five deployment closures are built: Aspen1, Aspen2, Aspen3, Bonsai, and brit
 - [x] [parallel] Migrate RWKV tensor construction to the pinned SDK without changing tensor semantics. r[onix.build_farm.verification]
 - [x] [parallel] Migrate llama.cpp Metalium headers and APIs while preserving Blackhole support. r[onix.build_farm.verification]
 - [ ] [serial] Verify repaired packages and desktop closure, then complete the staged rollout and live acceptance checks. r[onix.build_farm.verification]
+
+## Phase 5: Workstation build routing repair, 2026-11-17
+
+- [x] [serial] Separate the default build-hook failure from package compilation using a real local-only minecraft-rs game build and launcher help/dry-run. r[onix.build_farm.verification]
+- [x] [serial] Bound generated authenticated builder URIs without weakening private-CA or per-client identity enforcement; the focused six-machine check passes. r[onix.build_farm.authentication]
+- [x] [serial] Verify generated client routing and runtime credential boundaries, then exercise the actual build hook after explicitly approved scoped workstation activation. r[onix.build_farm.verification]
+- [x] [serial] Review Aspen1 capacity recovery and obtain explicit approval before runtime changes; retain blocked live acceptance when capacity restoration is deferred. r[onix.build_farm.verification]
+
+The original default game build failed before compilation because the gRPC URL exceeds Nix's lock-filename limit. The same unmodified game package built with command-local local-builder/public-substituter overrides; its installed launcher help and dry-run exited zero. Receipts are retained under `build-routing-2026-11-17/`. Read-only runtime inspection also found that Aspen1 is online but PostgreSQL cannot create its configuration symlink (`ENOSPC`); niks3 socket activation is consequently failed. No cleanup or service change is authorized by this evidence alone.
+
+At the initial checkpoint, the user kept the 5% ext4 reserve and deferred capacity restoration, while approving service recovery only after sufficient space existed and approving selected workstation routing activation. The reviewed routing and root-only aliases were activated on britton-desktop, with originals retained under `/var/lib/onix-nix-routing/2026-11-17`; no daemon restart or full system switch occurred. A fresh remote-only derivation passed lock creation and reached the configured authenticated gRPC service, but its Niks3 pending-closure request was refused by the then-unavailable cache. That original failed comparison is retained unchanged in `build-routing-2026-11-17/final-review.json`.
+
+- [x] [serial] Obtain explicit approval for the three named Borg repositories, remove only their existing histories and repository metadata, and preserve their empty directories, ownership, permissions and backup policy. r[onix.build_farm.verification]
+- [x] [serial] Verify reclaimed capacity before recovering only the previously approved PostgreSQL/niks3 units; keep the ext4 reserve and maintenance upload admission unchanged. r[onix.build_farm.publication]
+- [x] [serial] Rerun the original failed derivation with local builds, substitution and fallback disabled, observe actual Aspen1 execution and returned output, and verify its exact bytes. r[onix.build_farm.verification]
+
+The subsequent user-approved backup removal reduced `/var/lib/borg` from approximately 1,007 GiB to 28 KiB and restored approximately 1,007 GiB of available capacity. PostgreSQL, niks3.service and niks3.socket are active again; both maintenance-upload units remain inactive. The same failed remote-only derivation then built on Aspen1 and returned its output in 7.22 seconds. Receipts are `build-routing-2026-11-17/approved-backup-removal.json` and `build-routing-2026-11-17/post-capacity-recovery.json`. Backup timers/configuration remain enabled; empty repositories may need client-side initialization. Full fleet rollout and failover remain outside this scoped repair.

@@ -1,0 +1,64 @@
+[
+  {
+    "artifact": "local-prerequisites.log",
+    "argv": [
+      "bash",
+      "-c",
+      "id; command -v nix; df -h /nix/store /home/brittonr/.local/state; nix config show min-free; nix config show max-free; nix config show trusted-users"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 2.13
+  },
+  {
+    "artifact": "target-metadata-before.log",
+    "argv": [
+      "ssh",
+      "-o",
+      "HostKeyAlias=aspen1.clan",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@192.168.1.239",
+      "printf \"SSH CONFIG PATHS\\n\"; sshd -T | sort; printf \"UNITS\\n\"; systemctl list-units --all --no-pager --plain --type=service --type=timer; printf \"RELEVANT METADATA\\n\"; systemctl show \"radicle*\" \"borg*\" \"rustfs*\" \"niks3*\" \"harmonia*\" \"llama*\" \"vllm*\" \"inference*\" \"sshd*\" \"tailscale*\" -p Id -p ActiveState -p SubState -p FragmentPath -p DropInPaths -p ExecMainStartTimestamp -p ActiveEnterTimestamp -p Result -p User -p Group; printf \"NIX GC\\n\"; nix config show min-free; nix config show max-free; printf \"BOOT ID\\n\"; cat /proc/sys/kernel/random/boot_id"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.29
+  },
+  {
+    "artifact": "identity-and-backup-metadata.log",
+    "argv": [
+      "ssh",
+      "-o",
+      "HostKeyAlias=aspen1.clan",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@192.168.1.239",
+      "printf \"PUBLIC LIVE CERT\\n\"; ssh-keygen -Lf /nix/store/mxkqi7inraiibcvk07zipdv8xcw4wvbb-per-machine-aspen1-openssh-cert_ssh.id_ed25519-cert.pub; printf \"LIVE SECRET METADATA ONLY\\n\"; stat -Lc \"%n %U:%G %a %s bytes\" /run/secrets/vars/per-machine/aspen1/openssh/ssh.id_ed25519; printf \"PUBLIC FILES\\n\"; find /etc/ssh /run/secrets/vars/per-machine/aspen1/openssh -maxdepth 2 -type f -name \"*.pub\" -print; printf \"BACKUP METADATA\\n\"; systemctl show borgbackup-job-britton-desktop.service borgbackup-job-britton-desktop.timer -p Id -p Result -p ActiveState -p SubState -p ExecMainStatus -p ExecMainStartTimestamp -p ExecMainExitTimestamp -p LastTriggerUSec -p NextElapseUSecRealtime -p User -p Group; printf \"BACKUP UNIT\\n\"; systemctl cat borgbackup-job-britton-desktop.service borgbackup-job-britton-desktop.timer; printf \"BORG OWNERSHIP\\n\"; stat -Lc \"%n %U:%G %a\" /var/lib/borgbackup /var/lib/borgbackup/* /var/lib/borg* 2>/dev/null; printf \"OVERRIDE MASK\\n\"; systemctl show llamacpp-server-qwen38-flash-next-aspen1.service -p LoadState -p FragmentPath -p UnitFileState; printf \"LIVE FAILED\\n\"; systemctl --failed --no-pager"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.28
+  },
+  {
+    "artifact": "source-public-identity.log",
+    "argv": [
+      "bash",
+      "-c",
+      "ssh-keygen -lf /nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source/vars/per-machine/aspen1/openssh/ssh.id_ed25519.pub/value; ssh-keygen -Lf /nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source/vars/per-machine/aspen1/openssh-cert/ssh.id_ed25519-cert.pub/value; stat -c \"%n %s bytes %y\" /nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source/vars/per-machine/aspen1/openssh/ssh.id_ed25519/secret"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.03
+  },
+  {
+    "artifact": "baseline-services-and-ownership.log",
+    "argv": [
+      "ssh",
+      "-o",
+      "HostKeyAlias=aspen1.clan",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@192.168.1.239",
+      "printf \"CLOSURE\\n\"; nix path-info --closure-size /run/current-system; printf \"PROFILE PACKAGES\\n\"; nix-env -q --out-path --profile /run/current-system/sw; printf \"OWNERSHIP\\n\"; stat -Lc \"%n %U:%G %a\" /var/lib/borg /var/lib/borg/* /var/lib/radicle /var/lib/radicle/keys /var/lib/radicle-ci /var/lib/rustfs /var/lib/rustfs* /var/lib/niks3 /var/lib/harmonia 2>/dev/null; printf \"RELEVANT LOADED UNIT CONTENT\\n\"; systemctl cat radicle-node.service radicle-httpd.service radicle-ci-node.service borgbackup-job-britton-desktop.timer rustfs.service rustfs-niks3-cache.service niks3.service niks3.socket harmonia.service kache-rustfs.service tailscaled-autoconnect.service sshd.service; printf \"INFERENCE METADATA\\n\"; systemctl show \"laya*\" \"mesh-llm*\" \"docker-diffusion*\" \"llamacpp*\" -p Id -p ActiveState -p SubState -p FragmentPath -p DropInPaths -p ExecMainStartTimestamp; printf \"BORG MOUNTS\\n\"; findmnt --target /var/lib/borg -o TARGET,SOURCE,FSTYPE,OPTIONS"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.42
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "original": "/etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf",
+  "backup": "/var/lib/onix-deployment-plans/20261115T023157Z/attachments/50-tailscale-ssh-sync.conf",
+  "action": "Move only the reviewed temporary Home Manager host-sync attachment aside for managed service/timer adoption. Retain rollback source roots and P150 owner drop-in.",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "set -eu\ntest \"$(readlink -e /run/current-system)\" = /nix/store/wlzifqqddskh73p75bw0i7k73wzbwqy2-nixos-system-britton-desktop-26.11.20261106.4fe25e1\ntest \"$(sha256sum /etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf | cut -d' ' -f1)\" = f7f8105ecc042971d647d0c12abc17da68577a07615bc78f6ebc04a8ff8bab6e\ninstall -d -m 700 /var/lib/onix-deployment-plans/20261115T023157Z/attachments\nmv --no-clobber /etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf /var/lib/onix-deployment-plans/20261115T023157Z/attachments/50-tailscale-ssh-sync.conf\ntest ! -e /etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf\nsha256sum /var/lib/onix-deployment-plans/20261115T023157Z/attachments/50-tailscale-ssh-sync.conf /usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf"
+    ],
+    "exit_code": 0,
+    "stdout": "f7f8105ecc042971d647d0c12abc17da68577a07615bc78f6ebc04a8ff8bab6e  /var/lib/onix-deployment-plans/20261115T023157Z/attachments/50-tailscale-ssh-sync.conf\n475571f9ca330a0d7b9975ca2947068cec88721ba71554220f30dc8e4a7e9b6f  /usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf\n",
+    "stderr": ""
+  }
+}

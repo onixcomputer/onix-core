@@ -12,12 +12,17 @@ Kiln orchestrates Britton's coding agents across his machines (OnixResearch/kiln
 | Agents | Every swarm member: the `kiln-fleet` command with `KILN_FLEET_SERVER` set, and the `kiln` MCP server registered with OMP, Claude Code, Codex and Antigravity beside `swarm-news`. |
 | Swarm | Kiln posts claims to `bots.claims` and questions to `bots.general` as its own swarm account `kiln` (`kiln on britton-desktop <kiln@swarm.local>`). |
 
-The code is `modules/kiln-fleet/`:
+The code is `modules/kiln-fleet/` and `modules/kiln-factory/`:
 
-- `coordinator.nix` (britton-desktop): the service, its account, sudo rule, vars, generated configuration and the `kiln-fleet-admit` command;
-- `agent-host.nix` (britton-desktop, aspen3): the herdr session, Kiln's restricted fetch key, and the worktree root;
-- `client.nix` (members): the command and the MCP registration;
-- `lib.nix`: hosts, agent kinds, slots and enrolled repositories.
+- `modules/kiln-fleet/coordinator.nix` (britton-desktop): the fleet service, its account, sudo rule, vars, generated configuration, Cairn/GitHub intake timers, and the `kiln-fleet-admit` command;
+- `modules/kiln-fleet/agent-host.nix` (britton-desktop, aspen3): the herdr session, Kiln's restricted fetch key, and the worktree root;
+- `modules/kiln-fleet/client.nix` (members): the `kiln-fleet` command and MCP registration;
+- `modules/kiln-fleet/lib.nix`: hosts, agent kinds, slots and enrolled repositories;
+- `modules/kiln-factory/default.nix` (britton-desktop): the unified Factory OS web stack (`kiln-web-service` via one declarative `kiln.factory-workspace.v1` JSON manifest, `kiln-web-proxy-auth`, `kiln-website-exploration`, and the origin-checked nginx `kiln-tailnet-proxy` on `:9443`/`:9444`) plus the `kiln` CLI shim and `kiln-factory-smoke` verification command, all pinned atomically to `inputs.kiln-fleet`.
+
+### Unified Factory cutover on britton-desktop
+
+Before the first NixOS switch that enables `modules/kiln-factory/default.nix`, stop and disable the legacy hand-rolled user units (`kiln-web-service`, `kiln-web-proxy-auth`, `kiln-tailnet-proxy`, `kiln-website-exploration` under `~/.config/systemd/user/`) so they do not contend for `:9443`, `:9444`, `:8099`, or `:18787`, and remove any temporary `/run/systemd/system/kiln-fleet.service.d/override.conf` drop-in. After switching, run `kiln-factory-smoke` to verify all five system units, `kiln doctor`, and live HTTPS/HTTP 200 endpoints.
 
 The flake input `kiln-fleet` pins Kiln `7210e049`, the fleet code on Kiln main (main `8f3cc39f` adds only its archived Cairn record). It is separate from the `kiln` input that kiln-web-service, the canary and the implementation guests use.
 

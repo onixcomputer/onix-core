@@ -1,0 +1,24 @@
+{
+  "source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "package_source": "/nix/store/w8izrrjgk8q9178lq1hnmijqfp9aph1j-source",
+  "build_job": "bg_84",
+  "build_log_artifact": "artifact://264",
+  "derivation": "/nix/store/6i2ci8vh9xr6k0s16qgakv0nasimmmbc-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+  "expected_and_realized_output": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "remote_output_root": "/var/lib/onix-deployment-plans/20261113T232207Z/replacement-aspen1",
+  "root_target_verified": true,
+  "registered_gc_roots": [
+    "/var/lib/onix-deployment-plans/20261113T232207Z/replacement-aspen1 -> /nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1"
+  ],
+  "closure_path_count": 3638,
+  "closure_registered_nar_bytes": 40594859016,
+  "realized_toplevel_directly_references_reviewed_manifests": {
+    "/nix/store/0705ywwm51qnj013w9y0b61v6ksiqip7-manifest.json": true,
+    "/nix/store/rpi96kp1ydpb28hxhqfllfa8c9dn1g96-manifest-for-users.json": true
+  },
+  "activation_performed": false,
+  "native_dry_activation_run": false,
+  "production_backups_or_pruning_started": false,
+  "operational_review": "complete with explicit observed Niks3 runtime exception; no activation or live backup repair",
+  "operational_review_receipt": "replacement-review.json"
+}

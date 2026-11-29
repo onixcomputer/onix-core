@@ -159,9 +159,7 @@ let
     && !(builtins.elem consolePort node.config.networking.firewall.allowedTCPPorts);
   udpIsOpen = node: builtins.elem meshPort node.config.networking.firewall.allowedUDPPorts;
 
-  plugins = self.packages.x86_64-linux.wasm-plugins;
-  wasm = import ../lib/wasm.nix { inherit plugins; };
-  meshSchema = wasm.evalNickelFile ../modules/mesh-llm/schema.ncl;
+  meshSchema = self.lib.moduleSchemas.mesh-llm;
   dgxSparkBindInterface = "tailscale0";
   dgxFixtureInstanceName = "dgx-fixture";
   dgxFixtureServiceName = "mesh-llm-${dgxFixtureInstanceName}";

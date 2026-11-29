@@ -1,0 +1,395 @@
+--- a/ggml/src/ggml-metalium/ggml-metalium.cpp
++++ b/ggml/src/ggml-metalium/ggml-metalium.cpp
+@@ -33,12 +33,14 @@
+ #include <string.h>
+ #include <sys/types.h>
+ #include <algorithm>
++#include <atomic>
+ #include <array>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <filesystem>
+ #include <functional>
+ #include <iostream>
+ #include <limits>
+@@ -105,7 +107,12 @@
+     std::string name;
+     std::string description;
+     std::unique_ptr<MetaliumGraphCompiler> op_support;
++    std::optional<ttnn::MeshShape> mesh_shape;
++    std::once_flag init_once;
++    std::atomic<bool> initialized{false};
+ };
++
++static void ggml_backend_metalium_ensure_device(ggml_backend_metalium_device_context * ctx);
+ 
+ struct ggml_backend_metalium_reg_context {
+     std::vector<ggml_backend_dev_t> devices;
+@@ -2720,7 +2727,7 @@
+ }
+ 
+ struct ggml_backend_metalium_buffer_type_context {
+-    std::shared_ptr<ttnn::MeshDevice> device = nullptr;
++    ggml_backend_metalium_device_context * device_context = nullptr;
+     std::string name;
+ };
+ 
+@@ -2740,7 +2747,9 @@
+ //       and GGML tensors does not specify the data type during tensor creation.
+ static size_t ggml_backend_metalium_buffer_type_get_max_size(ggml_backend_buffer_type_t buft) {
+     ggml_backend_metalium_buffer_type_context * ctx = (ggml_backend_metalium_buffer_type_context *)buft->context;
+-    return ctx->device->num_dram_channels() * (size_t)ctx->device->dram_size_per_channel();
++    ggml_backend_metalium_ensure_device(ctx->device_context);
++    const auto & device = ctx->device_context->device;
++    return device->num_dram_channels() * (size_t)device->dram_size_per_channel();
+ }
+ 
+ static size_t ggml_backend_metalium_buffer_type_get_alloc_size(ggml_backend_buffer_type_t buft, const ggml_tensor * tensor) {
+@@ -3155,6 +3164,7 @@
+ ggml_backend_metalium_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft,
+                                            size_t size) {
+     ggml_backend_metalium_buffer_type_context * buft_ctx = (ggml_backend_metalium_buffer_type_context *)buft->context;
++    ggml_backend_metalium_ensure_device(buft_ctx->device_context);
+ 
+     // FIXME: GGML unit tests fails if I don't add some additional memory to the buffer beyond the requested size
+     size_t alloc_size = size + 4096 * 1024;
+@@ -3162,7 +3172,7 @@
+     ggml_backend_metalium_buffer_context* ctx = new ggml_backend_metalium_buffer_context {
+         .ggml_buffer_size_bytes = size,
+         .name = buft_ctx->name,
+-        .device = buft_ctx->device,
++        .device = buft_ctx->device_context->device,
+         .base_offset = g_metalium_base_offset,
+ 
+         .metadata_to_free = {}
+@@ -3199,7 +3209,7 @@
+ 
+     auto bufctx = std::make_unique<ggml_backend_metalium_buffer_type_context>(
+         ggml_backend_metalium_buffer_type_context{
+-            .device = dev_ctx->device,
++            .device_context = dev_ctx,
+             .name = "Metalium " + std::to_string(device_id),
+         });
+     auto* bufctx_ptr = bufctx.get();
+@@ -4457,6 +4467,7 @@
+     const struct ggml_tensor * src0 = op->src[0];
+     const struct ggml_tensor * src1 = op->src[1];
+     ggml_backend_metalium_device_context * ctx = (ggml_backend_metalium_device_context *)device->context;
++    ggml_backend_metalium_ensure_device(ctx);
+ 
+     // Keep nodes with a special lowering on the device instead of the CPU.
+     if (ctx->op_support != nullptr && ctx->op_support->hasLowering(op)) {
+@@ -4600,7 +4611,7 @@
+     }
+     ggml_backend_metalium_buffer_type_context * buft_ctx = (ggml_backend_metalium_buffer_type_context *)buft->context;
+     ggml_backend_metalium_device_context * ctx = (ggml_backend_metalium_device_context *)dev->context;
+-    return buft_ctx->device == ctx->device;
++    return buft_ctx->device_context == ctx;
+ }
+ 
+ static void ggml_backend_metalium_synchronize(ggml_backend_t backend)
+@@ -4634,6 +4645,7 @@
+ }
+ 
+ static ggml_backend_t ggml_backend_metalium_init(ggml_backend_metalium_device_context* dev_ctx) {
++    ggml_backend_metalium_ensure_device(dev_ctx);
+     int device_id = dev_ctx->device_id;
+     ttnn::IDevice* device = dev_ctx->device.get();
+     GGML_ASSERT(device_id >= 0 && (size_t)device_id < tt::tt_metal::GetNumAvailableDevices());
+@@ -4651,7 +4663,7 @@
+     ggml_backend_t backend = new ggml_backend {
+         /* .guid      = */ ggml_backend_metalium_guid(),
+         /* .interface = */ metalium_backend_i,
+-        /* .device    = */ ggml_backend_reg_dev_get(ggml_backend_metalium_reg(), device_id),
++        /* .device    = */ ggml_backend_reg_dev_get(ggml_backend_metalium_reg(), 0),
+         /* .context   = */ ctx
+     };
+     return backend;
+@@ -4672,9 +4684,9 @@
+ }
+ 
+ static ggml_backend_dev_t ggml_backend_metalium_reg_get_device(ggml_backend_reg_t reg, size_t index) {
+-    GGML_UNUSED(index);
+     ggml_backend_metalium_reg_context * ctx = (ggml_backend_metalium_reg_context *)reg->context;
+-    return ctx->devices[0];
++    GGML_ASSERT(index < ctx->devices.size());
++    return ctx->devices[index];
+ }
+ 
+ static const ggml_backend_reg_i ggml_backend_metalium_reg_interface = {
+@@ -4691,12 +4703,19 @@
+ 
+ static const char * ggml_backend_metalium_device_get_description(ggml_backend_dev_t dev) {
+     ggml_backend_metalium_device_context * ctx = (ggml_backend_metalium_device_context *)dev->context;
+-    return ctx->description.c_str();
++    return ctx->initialized.load(std::memory_order_acquire)
++        ? ctx->description.c_str() : "Tenstorrent Metalium (not initialized)";
+ }
+ 
+ static void ggml_backend_metalium_get_memory(ggml_backend_dev_t dev, size_t * free, size_t * total) {
+-    GGML_UNUSED(dev);
+     ggml_backend_metalium_device_context * ctx = (ggml_backend_metalium_device_context *)dev->context;
++    // Enumeration must not open a mesh just to report memory. GGML supports
++    // 0/0 for unreported memory; actual device use publishes precise values.
++    if (!ctx->initialized.load(std::memory_order_acquire)) {
++        *free = 0;
++        *total = 0;
++        return;
++    }
+     size_t num_dram_channels = ctx->device->num_dram_channels();
+     size_t num_devices = ctx->device->num_devices();
+     auto stats = ctx->device->allocator()->get_statistics(tt::tt_metal::BufferType::DRAM);
+@@ -4725,7 +4744,7 @@
+     ggml_backend_metalium_get_memory(dev, &free, &total);
+     *props = ggml_backend_dev_props {
+         .name = ctx->name.c_str(),
+-        .description = ctx->description.c_str(),
++        .description = ggml_backend_metalium_device_get_description(dev),
+         .memory_free = free,
+         .memory_total = total,
+         .type = ggml_backend_metalium_get_type(dev),
+@@ -4780,102 +4799,41 @@
+     g_metalium_open_devices.clear();
+ }
+ 
+-GGML_BACKEND_API ggml_backend_reg_t ggml_backend_metalium_reg()
+-{
+-    static ggml_backend_reg reg;
+-    static std::once_flag once;
+-    std::call_once(once, [&]() {
+-        // TTNN's tilize/untilize ops read the (trivial) tile spec out of ROW_MAJOR input tensors,
+-        // which spams a "extract tile information out of a ROW MAJOR layout" deprecation warning
+-        // (tt-metal #18536) on every tensor upload. The warning is internal to TTNN and harmless
+-        // for us, so quiet the LogMetal channel down to errors only.
+-        tt::LoggerRegistry::instance().get(tt::LogMetal)->set_level(spdlog::level::err);
+-        metalium_register_all_kernel();
+-        // TODO: TTNN though not have peoper system packaging yet. Does support working in installed for (via Python packages rn)
+-        // Remove this limitation
++static void ggml_backend_metalium_ensure_device(ggml_backend_metalium_device_context * dev_ctx) {
++    std::call_once(dev_ctx->init_once, [dev_ctx]() {
++        // Runtime configuration and hardware ownership are needed only when
++        // this backend is selected, not while GGML enumerates its backends.
+         if(getenv("TT_METAL_RUNTIME_ROOT") == NULL) {
+             fmt::println(stderr, "The TT_METAL_RUNTIME_ROOT environment variables must be set to use the Metalium backend");
+             abort();
+         }
+-        // Persistent kernel caching is now always-on in the TTNN SDK; the explicit
+-        // EnablePersistentKernelCache() toggle was removed. Honor the debug flag by
+-        // clearing the in-memory cache so kernels are recompiled instead.
++        tt::LoggerRegistry::instance().get(tt::LogMetal)->set_level(spdlog::level::err);
++        metalium_register_all_kernel();
+         if(g_debug_flags.disable_program_cache) {
+             fmt::println("Disabling persistent kernel cache. Things will be slower");
+             tt::tt_metal::experimental::ClearKernelCache();
+         }
+-        // TODO: Support multiple devices (TT supports mesh configuration so it's going to be tricky)
+-        // but for now we just work on 1 device at a time
+-        static std::unique_ptr<ggml_backend_metalium_reg_context> ctx = std::make_unique<ggml_backend_metalium_reg_context>();
+-        const size_t num_devices = 1;
+-        int device_id = 0;
+-
+-        const char* device_id_env = getenv("GGML_METALIUM_DEVICE_ID"); // example GGML_METALIUM_DEVICE_ID=0 - use device 0
+-        const char* mesh_env = getenv("GGML_METALIUM_MESH_SHAPE"); // example GGML_METALIUM_MESH_SHAPE=2,4 use mesh of shape 2,4
+-        ttnn::MeshShape mesh_shape;
+-        if(device_id_env != NULL && mesh_env != NULL) {
+-            GGML_ABORT("Both GGML_METALIUM_DEVICE_ID and GGML_METALIUM_MESH_SHAPE are set. Only one can be used at the same time");
+-        }
+-        if(device_id_env != NULL) {
+-            try {
+-                device_id = std::stoi(device_id_env);
+-            }
+-            catch(const std::invalid_argument& e) {
+-                GGML_ABORT("Invalid device ID in GGML_METALIUM_DEVICE_ID");
+-            }
+-        }
+-        if(mesh_env != NULL) {
+-            std::string_view mesh_view(mesh_env);
+-            size_t n = mesh_view.find('x');
+-            if(n == std::string_view::npos) {
+-                GGML_ABORT("Invalid mesh shape in GGML_METALIUM_MESH_SHAPE. Expected format WxH. ex: 2x4");
+-            }
+-            int y = 0;
+-            int x = 0;
+-            try {
+-                y = std::stoi(std::string(mesh_view.substr(0, n)));
+-                x = std::stoi(std::string(mesh_view.substr(n + 1)));
+-            }
+-            catch(const std::invalid_argument& e) {
+-                GGML_ABORT("Invalid mesh shape in GGML_METALIUM_MESH_SHAPE");
+-            }
+-
+-            GGML_ASSERT(x > 0 && y > 0 && "Invalid mesh shape in GGML_METALIUM_MESH_SHAPE");
+-            mesh_shape = ttnn::MeshShape(x, y);
+-        }
+-
+-        ctx->devices.reserve(num_devices);
+-        ggml_backend_metalium_device_context * dev_ctx = new ggml_backend_metalium_device_context;
++
++        const int device_id = dev_ctx->device_id;
+         std::shared_ptr<ttnn::MeshDevice> device;
+-        // Trace region size. 0 = tt-metal DYNAMIC ALLOCATION MODE: during capture it tracks DRAM
+-        // alloc/free high-water-marks so per-op alloc/free/reuse work normally and the trace buffer
+-        // is sized to the reuse-optimized peak after capture. A NONZERO value reserves a fixed
+-        // region up front (static mode) where capture-time buffers cannot be freed -- a graph that
+-        // allocates per-op (like ours) accumulates and OOMs. So when tracing is on, use 0; else keep
+-        // tt-metal's default. Read the runtime flag (a test may have flipped it on before open).
++        // Preserve dynamic trace sizing and WORKER dispatch from the SDK port.
+         const size_t trace_region_size = g_metalium_trace_enabled ? 0 : DEFAULT_TRACE_REGION_SIZE;
+-        if(mesh_env == NULL) {
++        if(!dev_ctx->mesh_shape.has_value()) {
+             device = ttnn::open_mesh_device(device_id, DEFAULT_L1_SMALL_SIZE, trace_region_size);
+         }
+         else {
+-            device = ttnn::distributed::open_mesh_device(mesh_shape, DEFAULT_L1_SMALL_SIZE, trace_region_size, 2, tt::tt_metal::DispatchCoreType::WORKER);
++            device = ttnn::distributed::open_mesh_device(*dev_ctx->mesh_shape, DEFAULT_L1_SMALL_SIZE, trace_region_size, 2, tt::tt_metal::DispatchCoreType::WORKER);
+         }
+         g_metalium_open_devices.push_back(device);
+-        std::atexit(ggml_metalium_close_all_devices); // track and kill on eexit
++        std::atexit(ggml_metalium_close_all_devices);
+         if(!g_debug_flags.disable_program_cache) {
+             ttnn::enable_program_cache(*device);
+         }
+-        // Limit device support to the ones I own (GS is removed as TTNN dropped support)
+         GGML_ASSERT(device->arch() == tt::ARCH::WORMHOLE_B0 || device->arch() == tt::ARCH::BLACKHOLE);
+         dev_ctx->device = device;
+-        dev_ctx->device_id = device_id;
+-        dev_ctx->name = "METALIUM" + std::to_string(device_id);
+         if(!g_debug_flags.disable_graph_compiler) {
+             dev_ctx->op_support = std::make_unique<MetaliumGraphCompiler>();
+         }
+-        // WHY???
+-        // chip_id_t MeshDevice::build_id() const { return reference_device()->id(); }
+-        // Reference device should be the same... Dafaq?
+         tt::ChipId id = device->get_devices().size() == 1 ? device->get_devices()[0]->id() : device->id();
+         GGML_ASSERT(id == device_id && "WTF? Metalium ID should match with asked device ID");
+         std::string arch_str = tt::arch_to_str(device->arch());
+@@ -4894,23 +4852,89 @@
+             devshape_str.pop_back();
+             dev_ctx->description = fmt::format("Tenstorrent {} {} mesh [id: {}]", arch_str, devshape_str, id);
+         }
+-
+-        ggml_backend_dev_t dev = new ggml_backend_device {
++        dev_ctx->initialized.store(true, std::memory_order_release);
++    });
++}
++
++GGML_BACKEND_API ggml_backend_reg_t ggml_backend_metalium_reg()
++{
++    static ggml_backend_metalium_reg_context ctx;
++    static ggml_backend_reg reg = {
++        /* .api_version = */ GGML_BACKEND_API_VERSION,
++        /* .interface   = */ ggml_backend_metalium_reg_interface,
++        /* .context     = */ &ctx
++    };
++    static std::once_flag once;
++    std::call_once(once, [&]() {
++        // UMD's public enumerate_devices() opens PCI nodes for ioctls. Match
++        // its numeric driver-node discovery without opening cards or a mesh.
++        const char * visible_devices = getenv("TT_VISIBLE_DEVICES");
++        if (visible_devices != nullptr && visible_devices[0] == '\0') {
++            return;
++        }
++        bool has_device = false;
++        const std::filesystem::path driver_path("/dev/tenstorrent");
++        if (std::filesystem::exists(driver_path)) {
++            for (const auto & entry : std::filesystem::directory_iterator(driver_path)) {
++                const auto & node_path = entry.path().native();
++                const std::string_view name = std::string_view(node_path).substr(node_path.find_last_of('/') + 1);
++                if (!name.empty() && std::all_of(name.begin(), name.end(), [](char c) { return c >= '0' && c <= '9'; })) {
++                    has_device = true;
++                    break;
++                }
++            }
++        }
++        if (!has_device) {
++            return;
++        }
++
++        int device_id = 0;
++        const char* device_id_env = getenv("GGML_METALIUM_DEVICE_ID");
++        const char* mesh_env = getenv("GGML_METALIUM_MESH_SHAPE");
++        std::optional<ttnn::MeshShape> mesh_shape;
++        if(device_id_env != NULL && mesh_env != NULL) {
++            GGML_ABORT("Both GGML_METALIUM_DEVICE_ID and GGML_METALIUM_MESH_SHAPE are set. Only one can be used at the same time");
++        }
++        if(device_id_env != NULL) {
++            try {
++                device_id = std::stoi(device_id_env);
++            }
++            catch(const std::invalid_argument& e) {
++                GGML_ABORT("Invalid device ID in GGML_METALIUM_DEVICE_ID");
++            }
++        }
++        if(mesh_env != NULL) {
++            std::string_view mesh_view(mesh_env);
++            size_t n = mesh_view.find('x');
++            if(n == std::string_view::npos) {
++                GGML_ABORT("Invalid mesh shape in GGML_METALIUM_MESH_SHAPE. Expected format WxH. ex: 2x4");
++            }
++            int y = 0;
++            int x = 0;
++            try {
++                y = std::stoi(std::string(mesh_view.substr(0, n)));
++                x = std::stoi(std::string(mesh_view.substr(n + 1)));
++            }
++            catch(const std::invalid_argument& e) {
++                GGML_ABORT("Invalid mesh shape in GGML_METALIUM_MESH_SHAPE");
++            }
++
++            GGML_ASSERT(x > 0 && y > 0 && "Invalid mesh shape in GGML_METALIUM_MESH_SHAPE");
++            mesh_shape = ttnn::MeshShape(x, y);
++        }
++
++        // One logical GGML device represents the selected card or mesh, as
++        // before. Its buffer type and properties are metadata-only until use.
++        auto * dev_ctx = new ggml_backend_metalium_device_context;
++        dev_ctx->device_id = device_id;
++        dev_ctx->name = "METALIUM" + std::to_string(device_id);
++        dev_ctx->mesh_shape = std::move(mesh_shape);
++        auto * dev = new ggml_backend_device {
+             .iface = ggml_backend_metalium_device_interface,
+             .reg = &reg,
+             .context = dev_ctx
+         };
+-        ctx->devices.push_back(dev);
+-        // GGML does not have free for backend_reg and devices. Will force free on exit (thanks to RAII) but Metalium
+-        // already de-init at that point
+-        // g_backend_device_context_holder.push_back(std::unique_ptr<ggml_backend_metalium_device_context>(dev_ctx));
+-        // g_backend_device_holder.push_back(std::unique_ptr<ggml_backend_device>(dev));
+-
+-        reg = ggml_backend_reg {
+-            /* .api_version = */ GGML_BACKEND_API_VERSION,
+-            /* .interface   = */ ggml_backend_metalium_reg_interface,
+-            /* .context     = */ ctx.get()
+-        };
++        ctx.devices.push_back(dev);
+     });
+     return &reg;
+ }
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -302,6 +302,7 @@
+ 
+ if (GGML_METALIUM)
+     llama_build_and_test(test-metalium.cpp)
++    set_tests_properties(test-metalium PROPERTIES SKIP_RETURN_CODE 77)
+ endif()
+ llama_build_and_test(test-alloc.cpp)
+ target_include_directories(test-alloc PRIVATE ${PROJECT_SOURCE_DIR}/ggml/src)
+--- a/tests/test-metalium.cpp
++++ b/tests/test-metalium.cpp
+@@ -1017,8 +1017,9 @@
+         return 1;
+     }
+     if(ggml_backend_reg_dev_count(reg) == 0) {
+-        fprintf(stderr, "No devices found for Metalium backend. Is the kernel driver working?\n");
+-        return 1;
++        fprintf(stderr, "Skipping Metalium hardware tests: no visible devices.\n");
++        ggml_backend_free(cpu);
++        return 77;
+     }
+     ggml_backend_t metalium = ggml_backend_dev_init(ggml_backend_reg_dev_get(reg, 0), NULL);
+ 

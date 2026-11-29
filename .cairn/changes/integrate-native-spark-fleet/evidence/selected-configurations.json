@@ -1,0 +1,191 @@
+{
+  "spark-6d1b": {
+    "docker": "/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1",
+    "driver": "/nix/store/s3qzapsmhnh6yl94xx3yp0dsy7fainfp-nvidia-x11-580.173.02",
+    "gpuClockCap": 2200,
+    "hostName": "spark-6d1b",
+    "kernel": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13",
+    "kernelParams": [
+      "console=tty0",
+      "console=ttyS0,921600",
+      "earlycon=uart,mmio32,0x16A00000",
+      "module_blacklist=algif_aead,esp4,esp6,rxrpc",
+      "pci=pcie_bus_safe",
+      "initcall_blacklist=tegra234_cbb_init",
+      "kho=off",
+      "init_on_alloc=0",
+      "iommu.passthrough=0",
+      "sbsa_gwdt.action=1",
+      "panic=10",
+      "boot.panic_on_fail",
+      "loglevel=4",
+      "lsm=landlock,yama,bpf"
+    ],
+    "operatorGid": 1000,
+    "operatorUid": 1000,
+    "permitRootLogin": "no",
+    "preserveUnits": {
+      "docker": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": false
+      },
+      "gpu-clock-cap": {
+        "reloadIfChanged": true,
+        "restartIfChanged": true,
+        "stopIfChanged": true
+      },
+      "mentatd": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "nvidia-persistenced": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "spark-console": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "systemd-networkd": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": false
+      }
+    },
+    "requiredExplicitUpdate": true,
+    "root": "/dev/disk/by-uuid/9f3cd4b6-f34e-435e-9fcf-ed7861f7cf99",
+    "system": "aarch64-linux",
+    "toplevel": "/nix/store/0qpg2jyvz4ff858343chwm333zxb6bhm-nixos-system-spark-6d1b-26.11.20261020.5adc508",
+    "userPasswordFile": null
+  },
+  "spark-a0a0": {
+    "docker": "/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1",
+    "driver": "/nix/store/s3qzapsmhnh6yl94xx3yp0dsy7fainfp-nvidia-x11-580.173.02",
+    "gpuClockCap": 2200,
+    "hostName": "spark-a0a0",
+    "kernel": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13",
+    "kernelParams": [
+      "console=tty0",
+      "console=ttyS0,921600",
+      "earlycon=uart,mmio32,0x16A00000",
+      "module_blacklist=algif_aead,esp4,esp6,rxrpc",
+      "pci=pcie_bus_safe",
+      "initcall_blacklist=tegra234_cbb_init",
+      "kho=off",
+      "init_on_alloc=0",
+      "iommu.passthrough=0",
+      "sbsa_gwdt.action=1",
+      "panic=10",
+      "boot.panic_on_fail",
+      "loglevel=4",
+      "lsm=landlock,yama,bpf"
+    ],
+    "operatorGid": 1000,
+    "operatorUid": 1000,
+    "permitRootLogin": "no",
+    "preserveUnits": {
+      "docker": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": false
+      },
+      "gpu-clock-cap": {
+        "reloadIfChanged": true,
+        "restartIfChanged": true,
+        "stopIfChanged": true
+      },
+      "mentatd": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "nvidia-persistenced": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "spark-console": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "systemd-networkd": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": false
+      }
+    },
+    "requiredExplicitUpdate": true,
+    "root": "/dev/disk/by-uuid/02a57489-a431-46d3-ab1c-3fb3dd966782",
+    "system": "aarch64-linux",
+    "toplevel": "/nix/store/736971vfk3hk4asmmyzw10b6h3v40p2y-nixos-system-spark-a0a0-26.11.20261020.5adc508",
+    "userPasswordFile": null
+  },
+  "spark-e442": {
+    "docker": "/nix/store/6a0nizhw39h23l5022imw3g6flds4lwb-docker-29.9.1",
+    "driver": "/nix/store/s3qzapsmhnh6yl94xx3yp0dsy7fainfp-nvidia-x11-580.173.02",
+    "gpuClockCap": 2200,
+    "hostName": "spark-e442",
+    "kernel": "/nix/store/s63ps5yb502rwkgmp184gn68lgijpxw8-linux-canonical-nvidia-6.17.13",
+    "kernelParams": [
+      "console=tty0",
+      "console=ttyS0,921600",
+      "earlycon=uart,mmio32,0x16A00000",
+      "module_blacklist=algif_aead,esp4,esp6,rxrpc",
+      "pci=pcie_bus_safe",
+      "initcall_blacklist=tegra234_cbb_init",
+      "kho=off",
+      "init_on_alloc=0",
+      "iommu.passthrough=0",
+      "sbsa_gwdt.action=1",
+      "panic=10",
+      "boot.panic_on_fail",
+      "loglevel=4",
+      "lsm=landlock,yama,bpf"
+    ],
+    "operatorGid": 1000,
+    "operatorUid": 1000,
+    "permitRootLogin": "no",
+    "preserveUnits": {
+      "docker": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": false
+      },
+      "gpu-clock-cap": {
+        "reloadIfChanged": true,
+        "restartIfChanged": true,
+        "stopIfChanged": true
+      },
+      "mentatd": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "nvidia-persistenced": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "spark-console": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true
+      },
+      "systemd-networkd": {
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": false
+      }
+    },
+    "requiredExplicitUpdate": true,
+    "root": "/dev/disk/by-uuid/d27bfd26-ff30-400e-9eca-9cdf73de9406",
+    "system": "aarch64-linux",
+    "toplevel": "/nix/store/ap70337z35r3ghjbb7b1ph9xvf800njl-nixos-system-spark-e442-26.11.20261020.5adc508",
+    "userPasswordFile": null
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "package_derivation": "/nix/store/cmzayvdnhzxq5rd3gbwwzvkb0lal25pj-llamacpp-rocm-qwen4exp-10809.drv",
+  "expected_output": "/nix/store/fphc9k3gmxxipvsv2r224fsc65fl7hq9-llamacpp-rocm-qwen4exp-10809",
+  "local_derivation_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-package-derivation",
+  "graph_copy_command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' 'NIX_SSHOPTS=-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes' nix copy --derivation --to 'ssh-ng://root@aspen1.local?remote-program=env%20%27NIX_CONFIG%3Dmin-free%20%3D%200%27%20%2Frun%2Fcurrent-system%2Fsw%2Fbin%2Fnix-daemon' /nix/store/cmzayvdnhzxq5rd3gbwwzvkb0lal25pj-llamacpp-rocm-qwen4exp-10809.drv",
+  "graph_copy_exit_code": 0,
+  "inventory_dependency": {
+    "new": {
+      "drv": "/nix/store/y4xr2db16pdm9dafapn8d4w27fzj8jcz-nix-wasm-plugins-preinitialized.drv",
+      "out": "/nix/store/vk6hsndjgbnyv95g8jxgjsmhbs8rvjn4-nix-wasm-plugins-preinitialized"
+    },
+    "old": {
+      "drv": "/nix/store/y4xr2db16pdm9dafapn8d4w27fzj8jcz-nix-wasm-plugins-preinitialized.drv",
+      "out": "/nix/store/vk6hsndjgbnyv95g8jxgjsmhbs8rvjn4-nix-wasm-plugins-preinitialized"
+    }
+  },
+  "no_concurrent_package_build_started": true,
+  "full_consumer_evaluation_and_build_pending": true
+}

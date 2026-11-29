@@ -8,14 +8,14 @@ Defines the admitted serialized Qwen3.8-27B service on `britton-desktop`.
 
 ### Requirement: Qwen3.8-27B owns the P150x2 mesh
 
-r[onix.tenstorrent.p150x2_qwen.deployment] The `britton-desktop` deployment MUST define the pinned Qwen3.8-27B package as `qwen38-p150x2.service`, MUST use physical devices 0 and 1 as one `1x2` mesh, and MUST serve only on loopback port 8000. While the operator keeps the P150 devices paused, the unit MUST be masked, so that neither boot, a deployment, nor another unit's `Wants=` starts it.
+r[onix.tenstorrent.p150x2_qwen.deployment] The `britton-desktop` deployment MUST define the pinned Qwen3.8-27B package as `qwen38-p150x2.service`, MUST use physical devices 0 and 1 as one `1x2` mesh, and MUST serve only on loopback port 8000. The generated configuration MUST enable the unit at boot; activating a generation remains the deliberate, separate `nixos-rebuild switch` action.
 
-#### Scenario: The paused service stays down
+#### Scenario: A rebuild activates the owner
 
-- GIVEN the unit is masked on `britton-desktop`
-- WHEN the host boots, a deployment activates, or a unit that wants it starts
-- THEN `qwen38-p150x2.service` MUST NOT start
-- AND no process MUST hold either P150 device for it
+- GIVEN the generated `britton-desktop` configuration enables `qwen38-p150x2.service`
+- WHEN an operator activates that generation
+- THEN the unit starts at boot and owns both P150 devices
+- AND no other unit MUST hold either device for it
 
 #### Scenario: A required model or device path is absent
 
@@ -26,18 +26,18 @@ r[onix.tenstorrent.p150x2_qwen.deployment] The `britton-desktop` deployment MUST
 
 ### Requirement: Qwen serving remains bounded and serialized
 
-r[onix.tenstorrent.p150x2_qwen.contract] The service MUST use greedy non-streaming generation, MUST serialize requests, MUST limit prompt plus generation to 2048 tokens, and MUST limit one generation to 64 tokens.
+r[onix.tenstorrent.p150x2_qwen.contract] The service MUST serialize requests, MUST limit prompt plus generation to 131072 tokens, MUST limit one generation to 8192 tokens, and MUST serve the reviewed route: grouped and traced prefill, sampled fusion, the eight-slot continuous-slot scheduler, and the hybrid prefix cache.
 
 #### Scenario: A valid bounded request completes
 
 - GIVEN the service is healthy
-- WHEN one valid request asks for no more than 64 generated tokens within the 2048-token sequence limit
+- WHEN one valid request asks for no more than 8192 generated tokens within the 131072-token sequence limit
 - THEN the service returns one OpenAI-compatible response
 - AND no second accelerator request runs concurrently
 
 #### Scenario: An unsupported request is rejected
 
-- GIVEN a request asks for streaming, sampling, multiple choices, excessive generation, or an excessive sequence
+- GIVEN a request asks for streaming, multiple choices, excessive generation, or an excessive sequence
 - WHEN the service validates the request
 - THEN it returns the documented client error
 - AND it does not execute the rejected request on either device

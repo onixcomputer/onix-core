@@ -1,0 +1,22 @@
+{
+  "scope": "Byte-identical restoration of the pre-existing root-client configuration after the native desktop switch; original inode retained by hard-link backup. No daemon policy or unrelated process changed.",
+  "original_sha256": "71cf10c24d0f8aea1ad90af7e27849e8ee9ed37e7899d8a778c5a9c7dc250ad2",
+  "temporary_sha256": "910d11b60522e999119c9f2bf896bdb007149f1780fe5abf7157700c659299cc",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "set -eu\ncurrent=$(sha256sum /root/.config/nix/nix.conf)\nbefore=$(sha256sum /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before)\ntest \"${current%% *}\" = 910d11b60522e999119c9f2bf896bdb007149f1780fe5abf7157700c659299cc\ntest \"${before%% *}\" = 71cf10c24d0f8aea1ad90af7e27849e8ee9ed37e7899d8a778c5a9c7dc250ad2\nmv -T -- /root/.config/nix/nix.conf.onix-deploy-20261115T023157Z.before /root/.config/nix/nix.conf\nsha256sum /root/.config/nix/nix.conf\nstat '--printf=%F %a %U\\n' /root/.config/nix/nix.conf\nprintf \"MIN_FREE\\n\"; nix config show min-free\nprintf \"MAX_FREE\\n\"; nix config show max-free"
+    ],
+    "exit_code": 0,
+    "stdout": "71cf10c24d0f8aea1ad90af7e27849e8ee9ed37e7899d8a778c5a9c7dc250ad2  /root/.config/nix/nix.conf\nregular file 644 root\nMIN_FREE\n107374182400\nMAX_FREE\n137438953472\n",
+    "stderr": ""
+  },
+  "restored": true
+}

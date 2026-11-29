@@ -1,0 +1,34 @@
+[
+  {
+    "host": "britton-desktop",
+    "command": "NIX_CONFIG='min-free = 0\nmax-free = 0' nix build 'path:/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source#nixosConfigurations.britton-desktop.config.system.build.toplevel' --out-link /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/britton-desktop --builders '' --max-jobs 1 --cores 1 --option substituters 'http://100.100.103.95:5000 https://cache.nixos.org https://nix-community.cachix.org' --option extra-substituters '' --option fallback true --print-build-logs",
+    "dispatch": {
+      "text": "Backgrounded as job bg_64 (killed once it has run 1800s in total; `timeout: 0` disables the deadline); its output is injected into the conversation as a follow-up the moment it finishes. Do NOT poll for it (no `sleep`, `ps`, `pgrep`, `top`, `pidwait`, log tailing): every poll is a wasted turn. Do other work, or end your reply and wait to be woken.",
+      "details": {
+        "async": {
+          "state": "running",
+          "jobId": "bg_64",
+          "type": "bash"
+        },
+        "timeoutSeconds": 1800,
+        "cwd": "/home/brittonr/git/onix-core"
+      }
+    }
+  },
+  {
+    "host": "aspen3",
+    "command": "NIX_CONFIG='min-free = 0\nmax-free = 0' nix build 'path:/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source#nixosConfigurations.aspen3.config.system.build.toplevel' --out-link /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen3 --builders '' --max-jobs 1 --cores 1 --option substituters 'http://100.100.103.95:5000 https://cache.nixos.org https://nix-community.cachix.org' --option extra-substituters '' --option fallback true --print-build-logs",
+    "dispatch": {
+      "text": "Backgrounded as job bg_65 (killed once it has run 1800s in total; `timeout: 0` disables the deadline); its output is injected into the conversation as a follow-up the moment it finishes. Do NOT poll for it (no `sleep`, `ps`, `pgrep`, `top`, `pidwait`, log tailing): every poll is a wasted turn. Do other work, or end your reply and wait to be woken.",
+      "details": {
+        "async": {
+          "state": "running",
+          "jobId": "bg_65",
+          "type": "bash"
+        },
+        "timeoutSeconds": 1800,
+        "cwd": "/home/brittonr/git/onix-core"
+      }
+    }
+  }
+]

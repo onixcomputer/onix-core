@@ -1,0 +1,26 @@
+{
+  "date": "2026-11-18",
+  "change": "bind-earwig-super-alt-aspen3",
+  "aspen3": {
+    "generation": "system-117",
+    "toplevel": "/nix/store/wp5h59gycx9ihaw6jncm0kl4r67bpw7r-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "config": "/etc/xdg/earwig/config.toml: [hotkey] block = false, key = \"Super+Alt\", mode = \"hold-or-toggle\", portal = false",
+    "dryActivate": "restarts polkit only",
+    "switch": "exit 0; it also restarted the earwig user unit (restart trigger on the config file)",
+    "status": "earwig status after the restart: state idle, model ready on vulkan, insert methods input-method and paste, hotkey source keyboard, key Super+Alt, keyboard watching, blocking false (\"swallowing it is off\")",
+    "journal": "hotkey: reading the Logitech, kanata, Asus WMI and AT keyboards; \"watching the keyboard; other apps see the shortcut too: swallowing it is off\"",
+    "niri": "the shared keymap has no Mod+Alt bindings; Super+Ctrl+Space and Super+Ctrl+Escape are unchanged",
+    "renews": "this switch also moved aspen3's swarm-news client to renews 05b71c3, which differs from 320d6aa only in the site renderer"
+  },
+  "upstream": "earwig's matcher reports a chord when another key goes down while the hotkey is held, and the session answers a chord with Discard (crates/earwig-core/src/session.rs test at line 315)",
+  "notExercised": "live dictation needs Britton at aspen3",
+  "cairn": {
+    "binary": "cairn 0.2.1 built from /home/brittonr/git/OnixResearch/cairn",
+    "gates": {
+      "proposal": "PASS",
+      "design": "PASS",
+      "tasks": "PASS"
+    },
+    "validate": "valid, 0 issues, 0 findings, before merging and archiving"
+  }
+}

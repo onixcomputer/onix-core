@@ -1,0 +1,23 @@
+[
+  {
+    "host": "spark-e442",
+    "host_key_fingerprint": "256 SHA256:/igZAqsQHqfVpJ49VMkpdmIBa/qdTbk/9hoNggBf/N8 root@localhost (ED25519)",
+    "existing_ed25519_key_adopted": true,
+    "private_key_transport": "authenticated SSH directly to Clan encrypted-variable stdin",
+    "committed": false
+  },
+  {
+    "host": "spark-6d1b",
+    "host_key_fingerprint": "256 SHA256:zlasS3wU7JT/lzjdbs+fbRtaGOVzU64DupNRdjOLtpk root@spark-6d1b (ED25519)",
+    "existing_ed25519_key_adopted": true,
+    "private_key_transport": "authenticated SSH directly to Clan encrypted-variable stdin",
+    "committed": false
+  },
+  {
+    "host": "spark-a0a0",
+    "host_key_fingerprint": "256 SHA256:YT7DxbMuiqEtnnYJ05MFaGwvjfTml3ffhsiOfVM+9RY root@localhost (ED25519)",
+    "existing_ed25519_key_adopted": true,
+    "private_key_transport": "authenticated SSH directly to Clan encrypted-variable stdin",
+    "committed": false
+  }
+]

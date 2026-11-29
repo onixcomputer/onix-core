@@ -16,7 +16,7 @@ in
       description = "Check the private Kagi session without logging credentials";
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
-      environment.SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+      environment.SSL_CERT_FILE = config.security.pki.caBundle;
       serviceConfig = {
         Type = "oneshot";
         DynamicUser = true;

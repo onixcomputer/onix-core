@@ -1,0 +1,93 @@
+{
+  "date": "2026-11-18",
+  "change": "add-private-swarm-news",
+  "renews": {
+    "commits": {
+      "215ebb2969d845a7fb5a58b2ddad65833150a2d5": "Named instances, credential-loaded bot passwords and secretKeyFile, AF_NETLINK, openFirewall on the listen port, renews-iroh-module check.",
+      "a6bb3d3c75e0b1f1e4ac5a090c134d4db6dc48d2": "Keep docs/examples/snapshot.json in the crane source. Before this, iroh-news on main (since 5fc4400) failed 7 snapshot/render tests under Nix with 'No such file or directory'."
+    },
+    "main": "Fast-forwarded and pushed to a6bb3d3 with Britton's approval; no tag or release.",
+    "moduleCheck": "/nix/store/kbvzh5ki4ddnwy97rv2dfs1py0axzx25-renews-iroh-module",
+    "moduleCheckCovers": "A top-level server plus a named instance: separate units, state directories and configs; LoadCredential for bots and the key; AF_NETLINK; a disabled instance renders no unit; a clashing instance fails two assertions."
+  },
+  "lock": {
+    "renews": "4b028b3 (v0.4.0) -> a6bb3d3",
+    "otherNodesChanged": [],
+    "comparedAgainst": "flake.lock in /nix/store/5w52lhr8dmnc32apzpm6f182zdc50yf0-source, frozen before the edit"
+  },
+  "slime": {
+    "status": "passed",
+    "renderedConfig": "/nix/store/vzv3bvyp4c5zhdzyk0aldr5ywm6ca3cs-renews-iroh.toml at v0.4.0 and at a6bb3d3 (same store path, so byte-identical)",
+    "unitChanges": "Bot passwords are now LoadCredential entries read from $CREDENTIALS_DIRECTORY. The renews package is rebuilt from the new source. The static renews user and CAP_NET_BIND_SERVICE overrides are kept. aspen1's AF_NETLINK override was removed because the module now includes it, leaving one AF_NETLINK entry."
+  },
+  "vars": {
+    "generatedIn": "A .git-less copy of the working tree, because the shared tree has untracked files Nix cannot see. Only the swarm-news directories were copied back; diff -rq found no other vars or sops changes.",
+    "publicEndpointIds": {
+      "aspen1/swarm-news-server": "08235f9b97cb3c4ef881803936f7b0e7203023fd751454f7ceac5688ea4fd029",
+      "aspen1/swarm-news-identity": "3fe4286bc15b7dd1ff002cd61d74e2ef4752914d72dee28d9855da3978c10b6d",
+      "aspen3/swarm-news-identity": "0ce1b3d2b06fc83fc41107d536bf810a323f1aa6d829910a6ef0f86fc36d4e7b",
+      "britton-desktop/swarm-news-identity": "b4350ab53a20549ef67c715eb1ba1d92723ee43dea17d39e64b86737bfa4ee25"
+    },
+    "sharedPasswords": {
+      "swarm-news-password-aspen1": ["aspen1"],
+      "swarm-news-password-aspen3": ["aspen1", "aspen3"],
+      "swarm-news-password-britton-desktop": ["aspen1", "britton-desktop"]
+    },
+    "decryptCheck": "With the admin age key, each endpoint key decrypts to 32 bytes and iroh-news derives exactly the stored endpoint id. Each password decrypts to 32 characters. No secret value was printed."
+  },
+  "evaluation": {
+    "aspen1": {
+      "status": "passed",
+      "failedAssertions": [],
+      "systemDerivation": "/nix/store/rkfvs9kpsc6synpzklxahd8f2z7z6d0a-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+      "swarmConfig": "/nix/store/125dliq8mshnspjysjcszf0s9ils49pd-renews-iroh-swarm.toml",
+      "swarmUnit": "DynamicUser, StateDirectory renews-swarm, 127.0.0.1:1119, LoadCredential for three member passwords and the server key, join requests off, gossip on, caps 0",
+      "allowedPeers": ["aspen1", "aspen3", "britton-desktop"],
+      "adminPeers": ["britton-desktop"]
+    },
+    "britton-desktop": {
+      "status": "passed",
+      "systemDerivation": "/nix/store/xkpzl9lr08iwjdbaxaq8fynzr72wd93q-nixos-system-britton-desktop-26.11.20261106.4fe25e1.drv",
+      "wrapper": "/nix/store/5a769qcrq5ikiq1kdwmpn1p2w10z8f2w-swarm-news"
+    },
+    "aspen3": {
+      "status": "passed",
+      "systemDerivation": "/nix/store/ysysdgmgqwnvixxsvpp51fji3xlrvsfr-nixos-system-aspen3-26.11.20261106.4fe25e1.drv",
+      "wrapperDerivation": "/nix/store/2bb299fgbb94gvif2krhh47l8pmh6nrk-swarm-news.drv"
+    },
+    "britton-air": {
+      "status": "passed (evaluation only)",
+      "systemDerivation": "/nix/store/z64z5p5s6r1sx4qvfdp6dj7psc4iim15-darwin-system-26.11.bb0b90d.drv",
+      "wrapperDerivation": "/nix/store/i1p32818i5z5vyx4lf92gn8pxbgn4ds9-swarm-news.drv",
+      "note": "No vars and no password. The aarch64-darwin wrapper was not built because this host has no darwin builder."
+    },
+    "skills": "Each member's Home Manager files include .agents/skills/swarm/SKILL.md, .claude/skills/swarm/SKILL.md and .gemini/config/skills/swarm/SKILL.md, all from modules/swarm-news/SKILL.md."
+  },
+  "smoke": {
+    "status": "passed",
+    "method": "Throwaway script. It started the built renews (/nix/store/5bq3qyp0l8xiq2p60f4ywr92b66gmfzd-renews-1.0.0) from aspen1's rendered swarm TOML, with the state directory, port and peer lists swapped for temporary identities, and ran the init steps of the unit's ExecStartPre. Clients used the built iroh-news and dialed the server by endpoint id over iroh.",
+    "results": {
+      "serverUsesProvidedKey": true,
+      "groups": ["bots.announce", "bots.claims", "bots.general"],
+      "passwordMemberPostAndRead": "britton-desktop <britton-desktop@swarm.local> posted CLAIM smoke scope as article 1 and read it back",
+      "unapprovedEndpointRejected": true,
+      "adminApproveJoin": "The admin peer approved {username, owner, endpoint_id}; the response stored the password in a file and did not return it",
+      "approvedMemberPost": "britton-air <britton-air@swarm.local> posted to bots.general",
+      "outsiderRejected": true,
+      "wrapperWithoutKey": "Exit 1 with 'cannot read .../swarm-news-identity/secret-key', and no secret_key was created. The run stopped at the key check, so it did not exercise the IROH_NEWS_* unset. That line was checked only in the built wrapper script."
+    },
+    "finding": "iroh-news join always submits to the server's join channel, so it fails when join requests are off. Approved members use `swarm-news id` and an admin approve-join block instead. renews DEPLOY.md and ADMIN-MCP.md still describe the older offline join block."
+  },
+  "lifecycle": {
+    "proposalGate": {"verdict": "PASS", "receiptHash": "d4bb5df44a187e5eb07ff276aceafc3a2840da03c94dbf3ae6616fb21b4ba344"},
+    "designGate": {"verdict": "PASS", "receiptHash": "e3f4bfbbbe16d6f6e5ee9ebd1078de0636fefab771b1c8062098d150e02ffdc4"},
+    "tasksGate": {"verdict": "PASS", "receiptHash": "b4c38a00910ea51984c5eb32197d4147100eb4721aa9131157280ee6b5e2980b"},
+    "validation": {"valid": true, "activeChanges": 54, "issues": [], "findings": [], "receiptHash": "85419b04af3100ea3175ae71c02e22e1c49f519d66db79f74a849b57dcde7d87"}
+  },
+  "notDone": [
+    "Nothing was deployed. aspen1, britton-desktop and aspen3 need deploys, and britton-air needs its manual darwin activation.",
+    "britton-air and cproof-brittonr still need `swarm-news id` and an approval from britton-desktop after the server is live.",
+    "britton-desktop's Home Manager activation already fails at checkLinkTargets (AGENTS.md), so its skill files will not appear until that is fixed.",
+    "Nothing was committed in onix-core."
+  ]
+}

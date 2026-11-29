@@ -36,6 +36,9 @@ let
   wasmChecks = (import ./_wasm-checks.nix) innerArgs;
   tagChecks = (import ./_tag-checks.nix) innerArgs;
   moduleChecks = (import ./_module-checks.nix) innerArgs;
+  nickelChecks = (import ./_nickel-checks.nix) innerArgs;
+  nickelHomeChecks = (import ./_nickel-home-checks.nix) innerArgs;
+  nickelInventoryChecks = (import ./_nickel-inventory-checks.nix) innerArgs;
   builderChecks = (import ./_builder-checks.nix) innerArgs;
   colorChecks = (import ./_color-checks.nix) { inherit self pkgs; };
   grafanaChecks = (import ./_grafana-checks.nix) innerArgs;
@@ -46,6 +49,7 @@ let
   meshLlmChecks = (import ./_mesh-llm-checks.nix) innerArgs;
   dgxSparkPowerChecks = (import ./_dgx-spark-power-checks.nix) innerArgs;
   dgxDevenvChecks = (import ./_dgx-devenv-checks.nix) innerArgs;
+  sparkNativeChecks = (import ./_spark-native-checks.nix) innerArgs;
   personalRadicleNodeChecks = (import ./_personal-radicle-node-checks.nix) innerArgs;
   radicleCiRunnerChecks = (import ./_radicle-ci-runner-checks.nix) innerArgs;
   radicleCanonicalArtifactAdmissionChecks = (import ./_radicle-canonical-artifact-admission-checks.nix) innerArgs;
@@ -78,6 +82,9 @@ in
     // (wasmChecks.checks or { })
     // (tagChecks.checks or { })
     // (moduleChecks.checks or { })
+    // nickelChecks.checks
+    // nickelHomeChecks.checks
+    // nickelInventoryChecks.checks
     // builderChecks
     // colorChecks.checks
     // (grafanaChecks.checks or { })
@@ -89,6 +96,7 @@ in
     // (meshLlmChecks.checks or { })
     // (dgxSparkPowerChecks.checks or { })
     // (dgxDevenvChecks.checks or { })
+    // sparkNativeChecks.checks
     // (personalRadicleNodeChecks.checks or { })
     // (radicleCiRunnerChecks.checks or { })
     // (radicleCanonicalArtifactAdmissionChecks.checks or { })

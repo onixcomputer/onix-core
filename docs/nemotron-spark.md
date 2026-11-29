@@ -4,7 +4,7 @@
 
 This runs NVIDIA's public **Nemotron 3.5 Super VL 120B/A12B NVFP4**, language-only, as one independent replica per ARM64 GB10 Spark. Workstation OpenCode clients use authenticated SSH tunnels. The single-proof demonstration below repairs a real Trellis Verus proof; the three-worker layout separates current-corpus repair, primitive discovery, and proof composition. It is not Reasonable's unreleased fine-tune, training pipeline, anti-cheating harness, or a reproduction of its benchmark score.
 
-The current three-Spark DeepSeek V4.1 deployment owns the GPUs. Nemotron cannot coexist with its approximately 95 GiB per-rank allocation. Use an explicitly scheduled temporary cutover, then restore the original containers. These are stock Ubuntu hosts, not entries to add to the empty onix-core DGX machine inventory. No Clan/devenv deployment, reboot, GPU-clock change, gateway rewrite, or model-service replacement is needed.
+The current three-Spark DeepSeek V4.1 deployment owns the GPUs. Nemotron cannot coexist with its approximately 95 GiB per-rank allocation. Use an explicitly scheduled temporary cutover, then restore the original containers. These hosts now run native NixOS and use [ordinary Clan management](dgx-machines.md#native-spark-hosts), separate from the empty Devenv installation inventory. This temporary serving workflow does not authorize a Clan/devenv deployment, reboot, GPU-clock change, gateway rewrite, or persistent model-service replacement.
 
 | Role | SSH target | Existing container |
 | --- | --- | --- |

@@ -7,6 +7,8 @@
   inputs,
   config,
   pkgs,
+  brightnessTarget ? "current",
+  earwigPackage ? null,
 }:
 let
   plugins = inputs.self.packages.x86_64-linux.wasm-plugins;
@@ -20,6 +22,10 @@ let
     "@sysmon@" = config.apps.sysmon.command;
     "@xcwd@" = "${pkgs.xcwd}/bin/xcwd";
     "@noctalia-shell@" = "noctalia";
+    "@brightness-target@" = brightnessTarget;
+  }
+  // pkgs.lib.optionalAttrs (earwigPackage != null) {
+    "@earwig@" = pkgs.lib.getExe earwigPackage;
   };
 
   resolve =
@@ -79,7 +85,8 @@ let
   ];
 
   allActions = builtins.concatLists actionGroups;
-  allSpawns = builtins.concatLists spawnGroups;
+  allSpawns =
+    builtins.concatLists spawnGroups ++ pkgs.lib.optionals (earwigPackage != null) data.dictation;
   allRaws = builtins.concatLists rawGroups;
 
   indent = "      ";

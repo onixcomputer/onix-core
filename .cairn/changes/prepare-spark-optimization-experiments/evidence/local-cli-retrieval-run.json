@@ -1,0 +1,434 @@
+{
+  "schema_version": 1,
+  "plan": {
+    "schema_version": 1,
+    "run_id": "cae1a2ea27d142a68debe84302ddd538",
+    "status": "prepared_not_activated",
+    "profile": {
+      "profile_id": "baseline",
+      "axis": "baseline",
+      "baseline": {
+        "cudagraph_mode": "FULL_AND_PIECEWISE",
+        "draft_sample_method": "probabilistic",
+        "enable_adaptive_verification": false,
+        "gpu_clock_mhz": 2200,
+        "gpu_memory_utilization": 0.78,
+        "max_model_len": 1048576,
+        "max_num_batched_tokens": 4096,
+        "max_num_seqs": 32,
+        "num_speculative_tokens": 3,
+        "rejection_sample_method": "block",
+        "speculative_method": "dspark",
+        "tensor_parallel_size": 3
+      },
+      "candidate": {
+        "cudagraph_mode": "FULL_AND_PIECEWISE",
+        "draft_sample_method": "probabilistic",
+        "enable_adaptive_verification": false,
+        "gpu_clock_mhz": 2200,
+        "gpu_memory_utilization": 0.78,
+        "max_model_len": 1048576,
+        "max_num_batched_tokens": 4096,
+        "max_num_seqs": 32,
+        "num_speculative_tokens": 3,
+        "rejection_sample_method": "block",
+        "speculative_method": "dspark",
+        "tensor_parallel_size": 3,
+        "cudagraph_capture_sizes": [
+          3,
+          4,
+          6,
+          8,
+          9,
+          12,
+          15,
+          16,
+          18,
+          20,
+          21,
+          24,
+          27,
+          28,
+          30,
+          32,
+          33,
+          36,
+          39,
+          40,
+          42,
+          44,
+          45,
+          48,
+          51,
+          52,
+          54,
+          56,
+          57,
+          60,
+          63,
+          64,
+          66,
+          68,
+          69,
+          72,
+          75,
+          76,
+          78,
+          80,
+          81,
+          84,
+          87,
+          88,
+          90,
+          92,
+          93,
+          96,
+          100,
+          104,
+          108,
+          112,
+          116,
+          120,
+          124,
+          128
+        ]
+      },
+      "changes": {},
+      "vllm_arg_overrides": {},
+      "requires_group_restart": false,
+      "requires_clock_change": false,
+      "status": "prepared_not_activated",
+      "capability_reducing_opt_in": false,
+      "context_tradeoff": null,
+      "sequence_tradeoff": null,
+      "runtime_validation": {
+        "checkpoint_block_size": 5,
+        "graph_support": "Installed v1/worker/gpu/spec_decode/dspark/speculator.py:46-55 drafts K query positions (sample_from_anchor defaults true); target v1/cudagraph_dispatcher.py:37 verifies K+1. Capture sorted union K*n and (K+1)*n for n=1..max_num_seqs, matching live arguments on all three ranks.",
+        "image_note": "Head and a0a0 image de1580fb368afce748227ddd77b3625cf9d628ff384bcc386ea76f20297c2163; 6d1b image 008d95698b6828c49f9111e0e5ca7bb789a267e0dea0f2aff818855ee54375c3. Inspected effective source and model-config hashes agree across ranks; entire images are not asserted identical.",
+        "kind": "pinned_source_inspection",
+        "limits": "Static source/config-file inspection only. CPU config-instantiation probe is staged separately; no GPU launch, CUDA graph capture, candidate activation, correctness or speedup verified. Clock baseline is requested cap, not instantaneous frequency.",
+        "model_config_blake3": "a2ea39d91e00e8f001bd99e47b4d942ebf80be926ae80540fbbdbc8d470067b1",
+        "preserved": "TP3; GMU .78; probabilistic draft/block rejection; adaptive=false; deepseek_v41 tool/reasoning parsers; auto-tool-choice; native RDMA per-rank environment; model/quantization, kernels and drivers unchanged.",
+        "receipt": "runtime-baseline.json",
+        "source_support": "Installed config/speculative.py:381 positive K; 1392-1418 DeepSeek draft n_predict=dspark_block_size; 1451-1466 divisibility applies only above n_predict. K1/K2/K3 are below trained block5. Qwen3-Omni fixed-block equality does not apply to DeepSeek.",
+        "speculative_source_blake3": "d7e9f9c7cdb073abf382f0cd559b67533b73f10a2b25991edc9c9b23ae0814df",
+        "supported_draft_tokens": [
+          1,
+          2,
+          3
+        ],
+        "version": "0.28.1rc1.dev388+g8a728663c"
+      }
+    },
+    "configuration_binding": "unverified_operator_label",
+    "cases": [
+      {
+        "id": "retrieval-2k-c2-warm",
+        "workload": {
+          "id": "retrieval-2k",
+          "kind": "retrieval",
+          "max_tokens": 128,
+          "target_prompt_tokens": 2048,
+          "filler_repetitions": 69
+        },
+        "concurrency": 2,
+        "cache_case": "warm",
+        "repetitions": 2,
+        "tokenizer": {
+          "status": "available",
+          "identity": "4f5ec55f2b9f734edea007680f9d41db",
+          "target_prompt_tokens": 2048,
+          "prompt_tokens": 2080,
+          "tolerance_fraction": 0.05,
+          "observations": [
+            {
+              "prompt_tokens": 2718,
+              "prompt_bytes": 8152
+            },
+            {
+              "prompt_tokens": 2080,
+              "prompt_bytes": 6238
+            }
+          ],
+          "scope": "calibrated preflight template; each final usage revalidated"
+        }
+      }
+    ],
+    "admission": {
+      "measured_requests": 4,
+      "warmup_requests": 1,
+      "max_output_tokens": 640,
+      "prompt_bytes": 31190,
+      "total_inference_requests": 5,
+      "caps": {
+        "requests": 384,
+        "output_tokens": 65536,
+        "input_bytes": 67108864
+      },
+      "prompt_bytes_stage": "calibrated"
+    },
+    "prompt_size_note": "nominal targets use a byte heuristic, not measured tokens; actual counts from usage/tokenizer",
+    "cache_note": "cold unique early prefix, never cache flush; warm excluded warm-up and identical measured prefix, hit attribution unobserved"
+  },
+  "started_at_utc": "2026-10-27T19:17:40.432369+00:00",
+  "cases": [
+    {
+      "case": {
+        "id": "retrieval-2k-c2-warm",
+        "workload": {
+          "id": "retrieval-2k",
+          "kind": "retrieval",
+          "max_tokens": 128,
+          "target_prompt_tokens": 2048,
+          "filler_repetitions": 69
+        },
+        "concurrency": 2,
+        "cache_case": "warm",
+        "repetitions": 2,
+        "tokenizer": {
+          "status": "available",
+          "identity": "4f5ec55f2b9f734edea007680f9d41db",
+          "target_prompt_tokens": 2048,
+          "prompt_tokens": 2080,
+          "tolerance_fraction": 0.05,
+          "observations": [
+            {
+              "prompt_tokens": 2718,
+              "prompt_bytes": 8152
+            },
+            {
+              "prompt_tokens": 2080,
+              "prompt_bytes": 6238
+            }
+          ],
+          "scope": "calibrated preflight template; each final usage revalidated"
+        }
+      },
+      "warmup": {
+        "identity": "4f5ec55f2b9f734edea007680f9d41db",
+        "prompt_blake3": "d13bdc88949daa8bc50ad19d4e55fbb3f2be8af3e6cc61e206aabe3141b7d9db",
+        "text": "Q7X-4421",
+        "reasoning": "local caf\u00e9",
+        "tool_calls": [],
+        "usage": {
+          "prompt_tokens": 2080,
+          "completion_tokens": 7
+        },
+        "stream_done": true,
+        "stream_chunk_gaps_seconds": [
+          3.0055991373956203e-05,
+          3.791198832914233e-05
+        ],
+        "first_output_chunk_seconds": 0.0009956799913197756,
+        "token_count_derived_tpot_seconds": 1.132799661718309e-05,
+        "success": true,
+        "correct": true,
+        "error": null,
+        "started_at_utc": "2026-10-27T19:17:40.436555+00:00",
+        "last_output_chunk_seconds": 0.0010636479710228741,
+        "finish_reason": "stop",
+        "output_chunks": 3,
+        "target_prompt_tokens": 2048,
+        "prompt_size_within_tolerance": true,
+        "elapsed_seconds": 0.0011567019973881543,
+        "finished_at_utc": "2026-10-27T19:17:40.437734+00:00"
+      },
+      "requests": [
+        {
+          "identity": "4f5ec55f2b9f734edea007680f9d41db",
+          "prompt_blake3": "d13bdc88949daa8bc50ad19d4e55fbb3f2be8af3e6cc61e206aabe3141b7d9db",
+          "text": "Q7X-4421",
+          "reasoning": "local caf\u00e9",
+          "tool_calls": [],
+          "usage": {
+            "prompt_tokens": 2080,
+            "completion_tokens": 7
+          },
+          "stream_done": true,
+          "stream_chunk_gaps_seconds": [
+            3.695895429700613e-05,
+            0.0005094470106996596
+          ],
+          "first_output_chunk_seconds": 0.001165880006738007,
+          "token_count_derived_tpot_seconds": 9.106766083277762e-05,
+          "success": true,
+          "correct": true,
+          "error": null,
+          "started_at_utc": "2026-10-27T19:17:40.438782+00:00",
+          "last_output_chunk_seconds": 0.0017122859717346728,
+          "finish_reason": "stop",
+          "output_chunks": 3,
+          "target_prompt_tokens": 2048,
+          "prompt_size_within_tolerance": true,
+          "elapsed_seconds": 0.0018299469957128167,
+          "finished_at_utc": "2026-10-27T19:17:40.440621+00:00"
+        },
+        {
+          "identity": "4f5ec55f2b9f734edea007680f9d41db",
+          "prompt_blake3": "d13bdc88949daa8bc50ad19d4e55fbb3f2be8af3e6cc61e206aabe3141b7d9db",
+          "text": "Q7X-4421",
+          "reasoning": "local caf\u00e9",
+          "tool_calls": [],
+          "usage": {
+            "prompt_tokens": 2080,
+            "completion_tokens": 7
+          },
+          "stream_done": true,
+          "stream_chunk_gaps_seconds": [
+            1.7783022485673428e-05,
+            2.0878971554338932e-05
+          ],
+          "first_output_chunk_seconds": 0.001352810999378562,
+          "token_count_derived_tpot_seconds": 6.443665673335393e-06,
+          "success": true,
+          "correct": true,
+          "error": null,
+          "started_at_utc": "2026-10-27T19:17:40.438989+00:00",
+          "last_output_chunk_seconds": 0.0013914729934185743,
+          "finish_reason": "stop",
+          "output_chunks": 3,
+          "target_prompt_tokens": 2048,
+          "prompt_size_within_tolerance": true,
+          "elapsed_seconds": 0.0014612340019084513,
+          "finished_at_utc": "2026-10-27T19:17:40.440458+00:00"
+        },
+        {
+          "identity": "4f5ec55f2b9f734edea007680f9d41db",
+          "prompt_blake3": "d13bdc88949daa8bc50ad19d4e55fbb3f2be8af3e6cc61e206aabe3141b7d9db",
+          "text": "Q7X-4421",
+          "reasoning": "local caf\u00e9",
+          "tool_calls": [],
+          "usage": {
+            "prompt_tokens": 2080,
+            "completion_tokens": 7
+          },
+          "stream_done": true,
+          "stream_chunk_gaps_seconds": [
+            0.0002465230063535273,
+            0.00010540802031755447
+          ],
+          "first_output_chunk_seconds": 0.0010403139749541879,
+          "token_count_derived_tpot_seconds": 5.865517111184696e-05,
+          "success": true,
+          "correct": true,
+          "error": null,
+          "started_at_utc": "2026-10-27T19:17:40.440674+00:00",
+          "last_output_chunk_seconds": 0.0013922450016252697,
+          "finish_reason": "stop",
+          "output_chunks": 3,
+          "target_prompt_tokens": 2048,
+          "prompt_size_within_tolerance": true,
+          "elapsed_seconds": 0.001585376972798258,
+          "finished_at_utc": "2026-10-27T19:17:40.442263+00:00"
+        },
+        {
+          "identity": "4f5ec55f2b9f734edea007680f9d41db",
+          "prompt_blake3": "d13bdc88949daa8bc50ad19d4e55fbb3f2be8af3e6cc61e206aabe3141b7d9db",
+          "text": "Q7X-4421",
+          "reasoning": "local caf\u00e9",
+          "tool_calls": [],
+          "usage": {
+            "prompt_tokens": 2080,
+            "completion_tokens": 7
+          },
+          "stream_done": true,
+          "stream_chunk_gaps_seconds": [
+            3.703997936099768e-05,
+            9.293400216847658e-05
+          ],
+          "first_output_chunk_seconds": 0.0012420529965311289,
+          "token_count_derived_tpot_seconds": 2.1662330254912376e-05,
+          "success": true,
+          "correct": true,
+          "error": null,
+          "started_at_utc": "2026-10-27T19:17:40.440747+00:00",
+          "last_output_chunk_seconds": 0.0013720269780606031,
+          "finish_reason": "stop",
+          "output_chunks": 3,
+          "target_prompt_tokens": 2048,
+          "prompt_size_within_tolerance": true,
+          "elapsed_seconds": 0.001580999989528209,
+          "finished_at_utc": "2026-10-27T19:17:40.442340+00:00"
+        }
+      ],
+      "tokenizer": {
+        "status": "available",
+        "identity": "4f5ec55f2b9f734edea007680f9d41db",
+        "target_prompt_tokens": 2048,
+        "prompt_tokens": 2080,
+        "tolerance_fraction": 0.05,
+        "observations": [
+          {
+            "prompt_tokens": 2718,
+            "prompt_bytes": 8152
+          },
+          {
+            "prompt_tokens": 2080,
+            "prompt_bytes": 6238
+          }
+        ],
+        "scope": "calibrated preflight template; each final usage revalidated"
+      },
+      "cache_hit_attribution": "intended_not_observed",
+      "started_at_utc": "2026-10-27T19:17:40.437744+00:00",
+      "measurement_seconds": 0.004719523014500737,
+      "finished_at_utc": "2026-10-27T19:17:40.442468+00:00",
+      "status": "measured",
+      "summary": {
+        "requests": 4,
+        "successes": 4,
+        "correct": 4,
+        "all_measurements_complete": true,
+        "measurement_seconds": 0.004719523014500737,
+        "measured_prompt_tokens": 8320,
+        "measured_output_tokens": 28,
+        "counts_note": "counts cover only completed, usage-bearing requests; incomplete requests preserved separately",
+        "aggregate_output_tokens_per_second": 5932.802936646348,
+        "client_first_output_chunk_seconds": {
+          "p50": 0.001203966501634568,
+          "p95": 0.001336197298951447,
+          "samples": 4
+        },
+        "stream_chunk_gaps_seconds": {
+          "p50": 6.498699076473713e-05,
+          "p95": 0.0004174236091785132,
+          "samples": 8
+        },
+        "token_count_derived_tpot_seconds": {
+          "p50": 4.0158750683379665e-05,
+          "p95": 8.620578737463802e-05,
+          "samples": 4
+        },
+        "timing_note": "client first output chunk, not true first token; chunk gaps are not per-token gaps; TPOT uses final token counts"
+      }
+    }
+  ],
+  "endpoint": "http://127.0.0.1:36105",
+  "model": "local-protocol-smoke",
+  "configuration_binding": "unverified_operator_label",
+  "before": {
+    "engine_metrics": {
+      "status": "available",
+      "timestamp_utc": "2026-10-27T19:17:40.433033+00:00",
+      "raw": "vllm:prefix_cache_hits_total 0\nvllm:prefix_cache_queries_total 0\n",
+      "attribution": "engine-wide counters; other traffic may contribute"
+    },
+    "resources": {
+      "status": "unavailable",
+      "error": "no explicit observation agents supplied"
+    }
+  },
+  "after": {
+    "engine_metrics": {
+      "status": "available",
+      "timestamp_utc": "2026-10-27T19:17:40.443021+00:00",
+      "raw": "vllm:prefix_cache_hits_total 0\nvllm:prefix_cache_queries_total 0\n",
+      "attribution": "engine-wide counters; other traffic may contribute"
+    },
+    "resources": {
+      "status": "unavailable",
+      "error": "no explicit observation agents supplied"
+    }
+  },
+  "finished_at_utc": "2026-10-27T19:17:40.443028+00:00"
+}

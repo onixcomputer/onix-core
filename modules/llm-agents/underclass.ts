@@ -1,5 +1,5 @@
-// Import the bundled catalog from pi-ai: older fleet OMP releases do not
-// export @oh-my-pi/pi-catalog/models.
+// `@oh-my-pi/pi-ai` exports the bundled catalog in every OMP the fleet runs (18.3.0, 18.12.5 and
+// 18.12.6); `@oh-my-pi/pi-catalog/models` is missing from 18.3.0.
 import { getBundledModels } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import provider from "./provider.json";
@@ -15,6 +15,23 @@ interface CatalogModel {
 /** Underclass catalogs OpenCode Go models under this namespace (its ADR 0027). */
 const OPENCODE_GO_NAMESPACE = "opencode-go/";
 const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+// These Codex models launched after OMP 18.22's bundled catalog. Keep their IDs intact;
+// unlike unknown models, both support images and require a nonzero reasoning effort.
+const GPT62_THINKING = {
+  mode: "effort" as const,
+  efforts: [
+    "low" as const,
+    "medium" as const,
+    "high" as const,
+    "xhigh" as const,
+    "max" as const,
+  ],
+};
+const GPT62_COSTS: Partial<Record<string, typeof NO_COST>> = {
+  "gpt-6.2-astra": { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+  "gpt-6.2-sol": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+};
 
 // r[impl onix.underclass.omp]
 export default function underclass(pi: ExtensionAPI) {
@@ -39,14 +56,18 @@ export default function underclass(pi: ExtensionAPI) {
 
   const codexModel = (model: CatalogModel) => {
     const source = codexMetadata.get(model.id);
-    const input: ("text" | "image")[] = source?.input ?? ["text"];
+    const gpt62Cost = Object.hasOwn(GPT62_COSTS, model.id)
+      ? GPT62_COSTS[model.id]
+      : undefined;
+    const input: ("text" | "image")[] =
+      source?.input ?? (gpt62Cost ? ["text", "image"] : ["text"]);
     return {
       id: model.id,
       name: `${model.name} (Underclass)`,
-      reasoning: source?.reasoning ?? false,
-      thinking: source?.thinking,
+      reasoning: source?.reasoning ?? (gpt62Cost !== undefined),
+      thinking: source?.thinking ?? (gpt62Cost ? GPT62_THINKING : undefined),
       input,
-      cost: source?.cost ?? NO_COST,
+      cost: source?.cost ?? gpt62Cost ?? NO_COST,
       contextWindow: model.context_window,
       maxTokens: model.max_output_tokens,
       // Codex rejects the generic Responses output-token cap.
@@ -54,11 +75,18 @@ export default function underclass(pi: ExtensionAPI) {
       compat: {
         supportsDeveloperRole: false,
         supportsReasoningSummary:
-          source?.compat.supportsReasoningSummary ?? false,
+          source?.compat.supportsReasoningSummary ?? (gpt62Cost !== undefined),
+        ...(gpt62Cost
+          ? {
+              supportsSamplingParams: false,
+              reasoningDisableMode: "lowest-effort" as const,
+            }
+          : {}),
       },
     };
   };
 
+  // r[impl onix.underclass.opencode_go.omp]
   const goModel = (model: CatalogModel) => {
     const source = goMetadata.get(model.id.slice(OPENCODE_GO_NAMESPACE.length));
     // Underclass serves only the OpenAI surface. The gateway translates models whose own API
@@ -121,6 +149,7 @@ export default function underclass(pi: ExtensionAPI) {
     // OMP's native transport supplies the conversation prompt_cache_key. OpenCode Go models
     // name their own API.
     api: "openai-responses",
+    // r[impl onix.underclass.catalog]
     // r[impl onix.underclass.claude_omp]
     fetchDynamicModels: async (apiKey) => {
       if (!apiKey)
@@ -152,11 +181,26 @@ export default function underclass(pi: ExtensionAPI) {
   // Underclass's Claude backend admits only the official Claude Code client: it
   // requires the identity block in the request's system prompt (and the Claude
   // Code headers above). Prepend the identity to Anthropic-surface requests.
+  // GPT-6.2 Responses requests also opt general-schema tools out of strict mode.
   // r[impl onix.underclass.claude_omp]
   pi.on("before_provider_request", (event, ctx) => {
     const model = ctx.model;
-    if (model.provider !== "underclass" || model.api !== "anthropic-messages") return;
+    if (model.provider !== "underclass") return;
     const payload = event.payload as Record<string, unknown>;
+    if (model.api === "openai-responses" && Object.hasOwn(GPT62_COSTS, model.id)) {
+      // Responses can normalize an omitted strict flag as strict. OMP omits it when a
+      // tool needs general JSON Schema (e.g. uniqueItems), so explicitly opt those tools
+      // out rather than making Codex compile an unsupported strict schema. Preserve
+      // tools that already have an explicit strict choice.
+      if (Array.isArray(payload.tools)) {
+        for (const tool of payload.tools) {
+          if (tool.type === "function" && tool.strict === undefined) tool.strict = false;
+        }
+      }
+      return payload;
+    }
+    if (model.api !== "anthropic-messages") return;
+    // Claude Code requires the identity block as well as the headers above.
     const identity = {
       type: "text",
       text: "You are Claude Code, Anthropic's official CLI for Claude.",

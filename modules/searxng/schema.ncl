@@ -13,6 +13,7 @@ let kagi_timeout_seconds : Number = 10 in
     kagiDefault = { type = "bool", default | Bool = false, description = "Enable Kagi for ordinary general searches in authorized browsers" },
     kagiHealthCheck = { type = "bool", default | Bool = false, description = "Run a daily Kagi session canary and expose failures through systemd monitoring" },
     kagiTimeoutSeconds = { type = "number", default | Number = kagi_timeout_seconds, description = "Maximum duration of a Kagi engine request in seconds" },
+    kagiTailscaleLogins = { type = "array_string", default = [], description = "Tailscale logins that may use Kagi without an engine token when the request arrives through the local Tailscale Serve proxy" },
     limiter = { type = "bool", default | Bool = true, description = "Enable rate limits and a local Redis service" },
     openFirewall = { type = "bool", default | Bool = false, description = "Open the HTTP port on the selected firewall interface" },
     firewallInterface = { type = "string", default | String = "tailscale0", description = "Firewall interface used when openFirewall is true" },

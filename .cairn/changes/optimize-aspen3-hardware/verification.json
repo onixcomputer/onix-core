@@ -1,0 +1,17 @@
+{
+  "checks": {
+    "asusSensorsAndKvm": true,
+    "brightnessRules": true,
+    "cameraIdentity": true,
+    "firmwareManagement": true,
+    "leAudioPrerequisites": true,
+    "nativeDriverDiscovery": true,
+    "npuDriverRetained": true,
+    "optionalNvidiaRetained": true,
+    "quotaSizedGc": true,
+    "remoteLidPolicyRetained": true,
+    "storageIdentityRetained": true,
+    "supportedSleep": true
+  },
+  "scope": "full Aspen3 NixOS configuration from the repository flake"
+}

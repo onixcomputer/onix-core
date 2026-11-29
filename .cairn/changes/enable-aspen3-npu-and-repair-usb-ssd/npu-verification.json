@@ -1,0 +1,257 @@
+{
+  "device": {
+    "pci_id": "1022:17f0",
+    "bdf": "0000:c5:00.1",
+    "driver": "amdxdna",
+    "platform": "RyzenAI-npu5",
+    "columns": 8,
+    "kernel": "6.18.60"
+  },
+  "runtime": {
+    "package_version": "2.21.75",
+    "scope": "Initial optional-data diagnostic build; the canonical free SDK is separately recorded under canonical and is integrated in source.",
+    "archive_layout": "share/xrt/amdxdna/bins/xrt_smi_strx.a",
+    "corrected_validation_output": "/nix/store/ivi199dzfmmk7gng2wca46xyn0rzbpdn-amd-xdna-runtime-2.21.75"
+  },
+  "memory_lock": {
+    "prior_soft_bytes": 8388608,
+    "prior_hard_bytes": 8388608,
+    "approved_per_process_bytes": 268435456,
+    "normal_user_query_passed": true,
+    "query_used_command_local_allowance": true,
+    "account_policy_deployed": true,
+    "full_flake_policy_check": {
+      "accountLimits": [
+        {
+          "domain": "brittonr",
+          "item": "memlock",
+          "type": "-",
+          "value": "262144"
+        }
+      ],
+      "cacheAfter": [
+        "rustfs.service",
+        "network-online.target",
+        "tailscaled.service"
+      ],
+      "keepExistingSession": true,
+      "managerHardLimit": "268435456",
+      "user": "1555",
+      "userDefault": "268435456"
+    }
+  },
+  "gemm": {
+    "exit_code": 1,
+    "timed_out": false,
+    "status": "FAILED",
+    "compute_verified": false,
+    "error": "DRM_IOCTL_AMDXDNA_CONFIG_HWCTX IOCTL failed (err=-95): Operation not supported",
+    "normal_uid": 1555,
+    "remote_deadline_seconds": 180,
+    "power_mode_before": "default",
+    "power_mode_after": "default",
+    "power_mode_changed": false,
+    "tool": "xrt-smi validate --run gemm",
+    "missing_operation": "DRM_AMDXDNA_HWCTX_ASSIGN_DBG_BUF",
+    "source": "https://github.com/gregkh/linux/blob/v6.18.60/drivers/accel/amdxdna/aie2_ctx.c#L786-L800"
+  },
+  "limits": [
+    "Managed SDK, persistent account policy, actual fresh SSH and ordinary user-service access are verified without a command-local limit override.",
+    "Real ordinary GEMM completion is proven, but this official recipe has no numerical/golden comparison. The separate debug-buffer benchmark remains unsupported on Linux6.18.60.",
+    "The generation is selected and NPU admission succeeded, but the switch returned4 for storage-backed service failures. A new SSD emergency-state incident is under separate investigation; that switch result is not reported as clean."
+  ],
+  "ordinary_gemm": {
+    "tool": "xrt-runner",
+    "recipe": "recipe_temporal_sharing_ovd.json",
+    "profile": "profile_temporal_sharing_ovd.json",
+    "unmodified_official_assets": true,
+    "normal_uid": 1555,
+    "npu_index": 0,
+    "index_verified_bdf": "0000:c5:00.1",
+    "exit_code": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "completed_invocations": 1500,
+    "compute_completion_verified": true,
+    "numerical_golden_comparison": false,
+    "power_mode_before": "default",
+    "power_mode_after": "default",
+    "report": {
+      "executions": [
+        {
+          "cpu": {
+            "elapsed": 9252728,
+            "throughput": 162
+          },
+          "depth": 15,
+          "iterations": 100,
+          "mode": "throughput",
+          "name": "throughput"
+        }
+      ],
+      "resources": {
+        "buffers": 0,
+        "hwctx_coloumns": 8,
+        "kernels": 1,
+        "runs": 1,
+        "total_buffer_size": 0
+      },
+      "system": {
+        "kernel": 0.075001,
+        "peak_memory_mb": 15.1796875,
+        "real": 9.465889429,
+        "user": 0.060126
+      }
+    }
+  },
+  "publication": {
+    "approved": true,
+    "target": "git@github.com:OnixResearch/onixpkgs.git",
+    "branch": "main",
+    "scope": "one isolated commit; 10 SDK source/documentation/lifecycle files; no other remotes",
+    "status": "published",
+    "revision": "b37e83660daa8e5a9c8ad25e47c9334376164b62"
+  },
+  "canonical": {
+    "runtime": "/nix/store/a6yzm4s1a2nf31q99h1gnqjzliyh5y12-amd-xdna-runtime-2.21.75",
+    "caller": {
+      "cacheAfter": [
+        "rustfs.service",
+        "network-online.target",
+        "tailscaled.service"
+      ],
+      "keepSession": true,
+      "memlock": "268435456",
+      "sdk": "/nix/store/a6yzm4s1a2nf31q99h1gnqjzliyh5y12-amd-xdna-runtime-2.21.75",
+      "uid": 1555,
+      "userDefault": "268435456",
+      "version": "2.21.75"
+    },
+    "arithmetic": {
+      "exit_code": 0,
+      "timed_out": false,
+      "stdout": "",
+      "stderr": "",
+      "iterations": 100,
+      "depth": 15,
+      "completed_invocations": 1500,
+      "report": {
+        "executions": [
+          {
+            "cpu": {
+              "elapsed": 9750891,
+              "throughput": 153
+            },
+            "depth": 15,
+            "iterations": 100,
+            "mode": "throughput",
+            "name": "throughput"
+          }
+        ],
+        "resources": {
+          "buffers": 0,
+          "hwctx_coloumns": 8,
+          "kernels": 1,
+          "runs": 1,
+          "total_buffer_size": 0
+        },
+        "system": {
+          "kernel": 0.050645,
+          "peak_memory_mb": 18.8984375,
+          "real": 9.831785951,
+          "user": 0.071629
+        }
+      },
+      "power_mode_before": "Default",
+      "power_mode_after": "Default",
+      "numerical_golden_comparison": false
+    },
+    "account_policy_deployed": true
+  },
+  "native_lifecycle": [
+    {
+      "stage": "design",
+      "exitCode": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "ab7c2be5bd1d01f36a9f4a4e5bb698aa01f519567f6bbeb6444de3e2474af82f"
+    },
+    {
+      "stage": "tasks",
+      "exitCode": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "41912fca17fb6ee3c3255f547de67c2efabe8f689a6bc5480f8b92dd26f20d95"
+    },
+    {
+      "stage": "validate",
+      "exitCode": 0,
+      "valid": true,
+      "issues": [],
+      "receipt_hash": "6a54d64f53f5b78ca3a39db224f052a4b0cd5e4d181ee5f894cff07b06962624"
+    }
+  ],
+  "activation": {
+    "approved": true,
+    "candidate": "/nix/store/ki4pwjg4y6k69ajpqdpjbzwik5mn2k39-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "current_system": "/nix/store/ki4pwjg4y6k69ajpqdpjbzwik5mn2k39-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "system_profile": "/nix/store/ki4pwjg4y6k69ajpqdpjbzwik5mn2k39-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "exit_code": 4,
+    "reboot_performed": false,
+    "storage_failures": [
+      "celld.service",
+      "celld-site.service",
+      "kache-rustfs.service"
+    ],
+    "normal_fresh_ssh": {
+      "exitCode": 0,
+      "killed": false,
+      "stdout": "uid=1555\nsoft_memlock_kib=262144\nhard_memlock_kib=262144\n/etc/profiles/per-user/brittonr/bin/xrt-smi\n\n------------------------------\n[0000:c5:00.1] : RyzenAI-npu5\n------------------------------\nPlatform\n  Name                   : RyzenAI-npu5 \n  Power Mode             : Default \n  Total Columns          : 8 \n\nEstimated Power          : N/A\n\n",
+      "stderr": ""
+    },
+    "ordinary_user_service_without_override": {
+      "exitCode": 0,
+      "killed": false,
+      "stdout": "uid=1555\nsoft_memlock_kib=262144\nhard_memlock_kib=262144\n\n------------------------------\n[0000:c5:00.1] : RyzenAI-npu5\n------------------------------\nPlatform\n  Name                   : RyzenAI-npu5 \n  Power Mode             : Default \n  Total Columns          : 8 \n\nEstimated Power          : N/A\n\n",
+      "stderr": ""
+    },
+    "manager_allowance": {
+      "uid": 1555,
+      "mode": "manager",
+      "manager_pid": 1945,
+      "manager_limits_bytes": [
+        268435456,
+        268435456
+      ],
+      "counts": {
+        "updated_inherited_default": 1,
+        "preserved_custom_or_higher": 0,
+        "gone": 0,
+        "ownership_changed": 0
+      },
+      "permission_failures": []
+    },
+    "inherited_allowance": {
+      "uid": 1555,
+      "mode": "inherited",
+      "manager_pid": 1945,
+      "manager_limits_bytes": [
+        268435456,
+        268435456
+      ],
+      "counts": {
+        "updated_inherited_default": 281,
+        "preserved_custom_or_higher": 0,
+        "gone": 1,
+        "ownership_changed": 0
+      },
+      "permission_failures": []
+    },
+    "manager_reexec_exit_code": 0,
+    "compositor_after": "ActiveState=active\nMainPID=8591\nExecMainStartTimestampMonotonic=28855853\n",
+    "compositor_pid_preserved": 8591
+  }
+}

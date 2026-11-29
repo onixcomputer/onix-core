@@ -1,0 +1,44 @@
+{
+  "old_candidate_and_new_replacement_main_manifest": "/nix/store/xf16hjij55vc58rryqd31vly74399ac3-manifest.json",
+  "old_candidate_and_new_replacement_users_manifest": "/nix/store/wf9jxdvr4xh7j80c1v8xnnawnpl8ny4f-manifest-for-users.json",
+  "runtime_main_manifest": "/nix/store/0ilqvpypshwva3adssn68bdfimim0dci-manifest.json",
+  "main_unchanged_between_candidates": true,
+  "users_unchanged_between_candidates": true,
+  "main_count_runtime": 38,
+  "main_count_candidates": 39,
+  "existing_main_entries_identical": true,
+  "added_vs_runtime": [
+    {
+      "name": "vars/shared/tailscale-br-tailnet/auth_key",
+      "sopsFile": "/nix/store/n201cry338k6js7c9dl68q2anmk4qq55-shared-tailscale-br-tailnet_auth_key",
+      "sopsFileHash": "c52474339f84453fa5ee1e56705238e96cc0298ab565b5e0bdbf03204926e0dd",
+      "owner": "root",
+      "group": "root",
+      "mode": "0400",
+      "restartUnits": [],
+      "reloadUnits": []
+    }
+  ],
+  "users_secret_count": 1,
+  "boot_candidate_normalized_equal": true,
+  "old_boot_init": "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1/init",
+  "new_boot_init": "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1/init",
+  "old_boot_toplevel": "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "new_boot_toplevel": "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "kernel": "/nix/store/w2yhnn75vqrsy70y2dh77iz1ir0a1b3w-linux-6.18.60/bzImage",
+  "initrd": "/nix/store/qqzl1rna5m3mv2jv5s8hwgbh9q9nyaqh-initrd-linux-6.18.60/initrd",
+  "initrd_secrets": "/nix/store/yi4swqapzwfwqgzh00lz6af8jb1sz7a8-append-initrd-secrets/bin/append-initrd-secrets",
+  "kernel_params": [
+    "threadirqs",
+    "console=ttyS0,115200",
+    "console=tty0",
+    "zswap.enabled=1",
+    "amd_pstate=active",
+    "amd_pstate=active",
+    "nohibernate",
+    "root=fstab",
+    "loglevel=3",
+    "lsm=landlock,yama,apparmor,bpf",
+    "apparmor=1"
+  ]
+}

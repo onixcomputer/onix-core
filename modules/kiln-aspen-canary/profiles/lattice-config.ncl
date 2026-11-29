@@ -8,6 +8,11 @@ let AbsolutePath =
     std.is_string value && std.string.is_match "^/[^\\x00]+$" value
   )
 in
+let PositiveInteger =
+  std.contract.from_predicate (fun value =>
+    std.is_number value && std.number.is_integer value && value > 0
+  )
+in
 let Settings = {
   data_dir | AbsolutePath,
   shell | AbsolutePath,
@@ -15,18 +20,18 @@ let Settings = {
 in
 let Config = {
   data_dir | AbsolutePath,
-  default_timeout_secs | std.contract.from_predicate (fun value => value > 0),
+  default_timeout_secs | PositiveInteger,
   shell | NonEmpty,
-  max_parallelism | std.contract.from_predicate (fun value => value > 0),
+  max_parallelism | PositiveInteger,
   resource_lanes | Dyn,
   process_limits
     | {
-      stdin_max_bytes | std.contract.from_predicate (fun value => value > 0),
-      stdout_max_bytes | std.contract.from_predicate (fun value => value > 0),
-      stderr_max_bytes | std.contract.from_predicate (fun value => value > 0),
-      command_agent_timeout_secs | std.contract.from_predicate (fun value => value > 0),
-      poll_interval_millis | std.contract.from_predicate (fun value => value > 0),
-      teardown_grace_millis | std.contract.from_predicate (fun value => value > 0),
+      stdin_max_bytes | PositiveInteger,
+      stdout_max_bytes | PositiveInteger,
+      stderr_max_bytes | PositiveInteger,
+      command_agent_timeout_secs | PositiveInteger,
+      poll_interval_millis | PositiveInteger,
+      teardown_grace_millis | PositiveInteger,
     },
 }
 in

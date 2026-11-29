@@ -254,6 +254,41 @@ let { Machines, .. } = import "contracts.ncl" in
       deploy.targetHost = "root@britton-desktop.clan",
     },
 
+    # ========== Native GB10 Sparks ==========
+
+    spark-e442 = {
+      name = "spark-e442",
+      system = "aarch64-linux",
+      addresses.lan = "192.168.1.244",
+      tags = ["kindling-spark"],
+      deploy = {
+        targetHost = "brittonr@192.168.1.244",
+        buildHost = "localhost",
+      },
+    },
+
+    spark-6d1b = {
+      name = "spark-6d1b",
+      system = "aarch64-linux",
+      addresses.lan = "192.168.1.233",
+      tags = ["kindling-spark"],
+      deploy = {
+        targetHost = "brittonr@192.168.1.233",
+        buildHost = "localhost",
+      },
+    },
+
+    spark-a0a0 = {
+      name = "spark-a0a0",
+      system = "aarch64-linux",
+      addresses.lan = "192.168.1.234",
+      tags = ["kindling-spark"],
+      deploy = {
+        targetHost = "brittonr@192.168.1.234",
+        buildHost = "localhost",
+      },
+    },
+
     # ========== SBCs ==========
 
     pine = {

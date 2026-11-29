@@ -1,0 +1,19 @@
+{
+  "scope": "After SIGINT, verify identity before any escalation. Only the exact task-owned nix-env can be signalled; daemon GC and unrelated builds remain untouched. The desired profile was already registered and candidate/rollback roots are retained.",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "set -eu\nactual=$(ps -p 2565242 -o args= || true)\nif [ \"$actual\" = 'nix-env -p /nix/var/nix/profiles/system --set /nix/store/ii7p9ws4x7x8p9v0z5bnxyq6pnyz6idw-nixos-system-britton-desktop-26.11.20261106.4fe25e1' ]; then kill -KILL 2565242; printf \"Graceful interrupt did not release GC wait; killed only the verified deployment-owned setter.\\n\"; else printf \"Deployment-owned setter exited after interrupt; no force signal sent.\\n\"; fi"
+    ],
+    "exit_code": 0,
+    "stdout": "Graceful interrupt did not release GC wait; killed only the verified deployment-owned setter.\n",
+    "stderr": ""
+  }
+}

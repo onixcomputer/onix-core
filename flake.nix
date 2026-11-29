@@ -15,6 +15,18 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
+    bootvine = {
+      url = "git+https://codeberg.org/wvhulle/bootvine?rev=a7e33b453a82ecfe9e98d060008b3b20b6924f62";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.rust-overlay.follows = "rust-overlay";
+    };
+
+    earwig = {
+      url = "github:adeci/earwig";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.treefmt-nix.follows = "treefmt-nix";
+    };
+
     # Shared Onix package overlay. Package definitions live there, not in pkgs/.
     onixpkgs = {
       url = "git+ssh://git@github.com/OnixResearch/onixpkgs.git";
@@ -195,6 +207,8 @@
         pre-commit-hooks.follows = "pre-commit-hooks-nix";
       };
     };
+    # Retain the validated package cohort for the already-running native Sparks.
+    spark-nixos.url = "github:OnixResearch/spark-nixos/1abf9f9efa56ba097d3728a2ecb2362d4746675f";
     niri = {
       url = "github:niri-wm/niri";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -241,6 +255,8 @@
         systems.follows = "systems";
       };
     };
+    # brittonr/underclass `main` is upstream `main` plus the OpenCode Go backend (ADR 0027).
+    # r[impl onix.underclass.opencode_go.backend]
     underclass = {
       url = "github:brittonr/underclass";
       inputs = {
@@ -258,6 +274,17 @@
         systems.follows = "systems";
       };
     };
+    # The served Qwen build is fixed by its admission receipts in
+    # tenstorrent.nix: both bind
+    # /nix/store/aj5wfbg0slndcp7szj9h9jggqczli77c-qwen38-0.1.0 and the execution
+    # identity /nix/store/wlbzj42qsynbn2isa5xgf988yrad1nxd-qwen36-execution-identity-0.1.0.
+    # That package was built from tenstorrent.nix with the nixpkgs revision its
+    # own flake.lock pins (8bb9ed7f, python 3.13.13 / nickel 1.16.0 / bash
+    # 5.3p9). Evaluating the same tree against this flake's nixpkgs (5adc508,
+    # python 3.14.8) produces a different derivation and would not be admitted.
+    # Pin that one revision for the served package only; every other host
+    # package keeps following `nixpkgs`.
+    nixpkgs-qwen38-admitted.url = "github:NixOS/nixpkgs/8bb9ed7f1fa4f7a0954eff2e73da41c6d8d39682";
     tt-kmd = {
       url = "github:tenstorrent/tt-kmd/ttkmd-2.10.0";
       inputs = {
@@ -367,7 +394,7 @@
     # Kiln's fleet orchestration (docs/kiln-fleet.md): `kiln-fleet` on the
     # coordinator, the agent hosts and every swarm member.
     kiln-fleet = {
-      url = "git+https://github.com/OnixResearch/kiln.git?rev=5c9cc1820a1abccac5bd608cedc6a4ac9d7970ed";
+      url = "git+https://github.com/OnixResearch/kiln.git?rev=c820076e6c5f77c637b356499869303517af942b";
     };
     musnix = {
       url = "github:musnix/musnix";

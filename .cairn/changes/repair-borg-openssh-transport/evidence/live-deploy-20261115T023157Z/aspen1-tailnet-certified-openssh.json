@@ -1,0 +1,23 @@
+{
+  "purpose": "Require the existing Clan-certified OpenSSH host key on tailnet port 22; reject Tailscale SSH interception without changing host trust.",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen1.clan",
+      "-o",
+      "HostKeyAlgorithms=ssh-ed25519-cert-v01@openssh.com",
+      "root@100.100.103.95",
+      "true"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": ""
+  }
+}

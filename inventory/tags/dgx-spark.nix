@@ -5,11 +5,12 @@
 # (modules/dgx-spark-power). Keeping the power profile here is intentional:
 # it is applied at boot and released on stop, and no other module owns it.
 {
+  inputs,
   ...
 }:
 {
   imports = [
-    ../../modules/dgx-machine
+    inputs.self.nixosModules.dgxMachine
     ../../modules/dgx-spark-power
   ];
 

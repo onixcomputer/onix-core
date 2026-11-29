@@ -1,0 +1,342 @@
+{
+  "filesystem_uuid": "a47086f0-54df-4a9e-afec-94d06ad7e41b",
+  "mount": "/mnt/usb4-nvme",
+  "bridge": {
+    "vendor": "152d",
+    "product": "0583",
+    "revision": "0214",
+    "driver": "uas",
+    "speed_mbps": 10000
+  },
+  "old_usb_path": "pci-0000:c6:00.4-usb-0:1.4.4:1.0-scsi-0:0:0:0",
+  "new_usb_path": "pci-0000:c6:00.3-usb-0:1.4.4:1.0-scsi-0:0:0:0",
+  "pcie_policy": "default",
+  "current_status": "offline_readonly_errors_backup_blocked",
+  "original_verification_scope": "The integrity result, empty new_storage_failures list and successful service restoration describe only the earlier bounded check, before later_incident.",
+  "integrity": {
+    "files": [
+      {
+        "index": 1,
+        "bytes": 16777216,
+        "sha256": "b3a7aa51a8d6055ef51ec9cd2a953785c11e3aac4bfa2c35c11f2310bd205e44",
+        "direct_read_match": true
+      },
+      {
+        "index": 2,
+        "bytes": 16777216,
+        "sha256": "269a3bf173a2c20522caa196b1e8df7a5b18da8a32e06aafec21c9bbafeb9253",
+        "direct_read_match": true
+      },
+      {
+        "index": 3,
+        "bytes": 16777216,
+        "sha256": "5955bc482e09b3377aca4bdf617e4096a3b34ac6f20c6cadad02c88d49702977",
+        "direct_read_match": true
+      },
+      {
+        "index": 4,
+        "bytes": 16777216,
+        "sha256": "d0ac4afed66520aa6523252c00446301bcfcfc9806fa480893f488fa4c7323da",
+        "direct_read_match": true
+      }
+    ],
+    "total_bytes": 67108864,
+    "fsync": true,
+    "direct_read": true,
+    "exit_code": 0,
+    "owned_files_removed": true
+  },
+  "new_storage_failures": [],
+  "service_restore_exit_code": 0,
+  "limits": [
+    "Bounded integrity verification does not certify long-term link reliability or the entire filesystem.",
+    "Port/controller path and PCIe policy changed together; sole root cause is not attributed.",
+    "Kache exceeded its configured5second stop timeout when clients and RustFS were stopped together; restoration used RustFS-before-clients order."
+  ],
+  "later_incident": {
+    "status": "offline_after_recurrent_transport_failure",
+    "kernel_window_utc": {
+      "start": "2026-11-13T00:24:23.271Z",
+      "end": "2026-11-13T00:30:56.092Z"
+    },
+    "usb_path": "pci-0000:c6:00.3-usb-0:1.4.4:1.0-scsi-0:0:0:0",
+    "usb_topology": "6-1.4.4",
+    "observed_pcie_policy_after_incident": "default",
+    "protocol_errno": -71,
+    "usb_reset_attempts": 7,
+    "filesystem_errors_count_before_unmount": 20,
+    "journal_aborted": true,
+    "emergency_read_only": true,
+    "kernel_warned_potential_data_loss": true,
+    "actual_data_loss_determined": false,
+    "sole_failing_component_determined": false,
+    "service_failure_classes": {
+      "rustfs": "ErasureReadQuorum and S3 HTTP 503",
+      "celld": "S3 bucket validation HTTP 503",
+      "celld-site": "S3 bucket validation HTTP 503",
+      "kache-rustfs": "Read-only file system (os error 30)"
+    },
+    "milestones": [
+      {
+        "time": "2026-11-13T00:24:23.271Z",
+        "message": "sd 0:0:0:0: [sda] tag#4 data cmplt err -71 uas-tag 1 inflight: CMD "
+      },
+      {
+        "time": "2026-11-13T00:25:01.461Z",
+        "message": "scsi host0: uas_eh_device_reset_handler start"
+      },
+      {
+        "time": "2026-11-13T00:25:01.526Z",
+        "message": "usb 6-1.4.4: reset SuperSpeed Plus Gen 2x1 USB device number 6 using xhci_hcd"
+      },
+      {
+        "time": "2026-11-13T00:25:07.511Z",
+        "message": "sd 0:0:0:0: [sda] tag#10 data cmplt err -71 uas-tag 2 inflight: CMD "
+      },
+      {
+        "time": "2026-11-13T00:25:52.669Z",
+        "message": "scsi host0: uas_eh_device_reset_handler start"
+      },
+      {
+        "time": "2026-11-13T00:25:52.735Z",
+        "message": "usb 6-1.4.4: reset SuperSpeed Plus Gen 2x1 USB device number 6 using xhci_hcd"
+      },
+      {
+        "time": "2026-11-13T00:25:58.451Z",
+        "message": "sd 0:0:0:0: [sda] tag#19 data cmplt err -71 uas-tag 5 inflight: CMD "
+      },
+      {
+        "time": "2026-11-13T00:26:28.849Z",
+        "message": "scsi host0: uas_eh_device_reset_handler start"
+      },
+      {
+        "time": "2026-11-13T00:26:29.023Z",
+        "message": "usb 6-1.4.4: reset SuperSpeed Plus Gen 2x1 USB device number 6 using xhci_hcd"
+      },
+      {
+        "time": "2026-11-13T00:26:34.833Z",
+        "message": "sd 0:0:0:0: [sda] tag#8 data cmplt err -71 uas-tag 18 inflight: CMD "
+      },
+      {
+        "time": "2026-11-13T00:27:34.962Z",
+        "message": "scsi host0: uas_eh_device_reset_handler start"
+      },
+      {
+        "time": "2026-11-13T00:27:35.135Z",
+        "message": "usb 6-1.4.4: reset SuperSpeed Plus Gen 2x1 USB device number 6 using xhci_hcd"
+      },
+      {
+        "time": "2026-11-13T00:27:40.962Z",
+        "message": "sd 0:0:0:0: [sda] tag#2 data cmplt err -71 uas-tag 3 inflight: CMD "
+      },
+      {
+        "time": "2026-11-13T00:28:39.979Z",
+        "message": "scsi host0: uas_eh_device_reset_handler start"
+      },
+      {
+        "time": "2026-11-13T00:28:40.169Z",
+        "message": "usb 6-1.4.4: reset SuperSpeed Plus Gen 2x1 USB device number 6 using xhci_hcd"
+      },
+      {
+        "time": "2026-11-13T00:28:45.999Z",
+        "message": "sd 0:0:0:0: [sda] tag#9 data cmplt err -71 uas-tag 2 inflight: CMD "
+      },
+      {
+        "time": "2026-11-13T00:29:45.007Z",
+        "message": "scsi host0: uas_eh_device_reset_handler start"
+      },
+      {
+        "time": "2026-11-13T00:29:45.205Z",
+        "message": "usb 6-1.4.4: reset SuperSpeed Plus Gen 2x1 USB device number 6 using xhci_hcd"
+      },
+      {
+        "time": "2026-11-13T00:29:51.058Z",
+        "message": "sd 0:0:0:0: [sda] tag#8 data cmplt err -71 uas-tag 1 inflight: CMD "
+      },
+      {
+        "time": "2026-11-13T00:30:50.034Z",
+        "message": "scsi host0: uas_eh_device_reset_handler start"
+      },
+      {
+        "time": "2026-11-13T00:30:50.232Z",
+        "message": "usb 6-1.4.4: reset SuperSpeed Plus Gen 2x1 USB device number 6 using xhci_hcd"
+      },
+      {
+        "time": "2026-11-13T00:30:54.606Z",
+        "message": "EXT4-fs (sda3): failed to convert unwritten extents to written extents -- potential data loss!  (inode 138165335, error -5)"
+      },
+      {
+        "time": "2026-11-13T00:30:54.607Z",
+        "message": "EXT4-fs (sda3): failed to convert unwritten extents to written extents -- potential data loss!  (inode 138165350, error -5)"
+      },
+      {
+        "time": "2026-11-13T00:30:54.607Z",
+        "message": "EXT4-fs (sda3): failed to convert unwritten extents to written extents -- potential data loss!  (inode 138165343, error -5)"
+      },
+      {
+        "time": "2026-11-13T00:30:54.607Z",
+        "message": "EXT4-fs (sda3): failed to convert unwritten extents to written extents -- potential data loss!  (inode 138165354, error -5)"
+      },
+      {
+        "time": "2026-11-13T00:30:54.607Z",
+        "message": "Aborting journal on device sda3-8."
+      },
+      {
+        "time": "2026-11-13T00:30:56.092Z",
+        "message": "EXT4-fs (sda3): Remounting filesystem read-only"
+      }
+    ],
+    "containment": {
+      "authorization": "offline_only; exact filesystem, six storage services, mount and automount approved",
+      "exit_code": 0,
+      "device": "/dev/sda3",
+      "filesystem_uuid": "a47086f0-54df-4a9e-afec-94d06ad7e41b",
+      "services_inactive": [
+        "celld-site-ingress.service",
+        "celld-site.service",
+        "celld.service",
+        "celld-site-storage-provision.service",
+        "kache-rustfs.service",
+        "rustfs.service"
+      ],
+      "mount_unit_inactive": "mnt-usb4\\x2dnvme.mount",
+      "automount_unit_inactive": "mnt-usb4\\x2dnvme.automount",
+      "filesystem_unmounted": true,
+      "filesystem_check_run": false,
+      "filesystem_repair_run": false,
+      "forced_unmount_run": false,
+      "hardware_reset_run": false,
+      "service_restore_attempted": false
+    },
+    "recovery_prerequisites": [
+      "Establish stable connectivity using a direct host port and known-good cable; the current topology still traverses nested hubs.",
+      "Backup has not been verified; establish a backup/recovery decision before metadata repair.",
+      "Obtain explicit approval before an offline filesystem check or repair; no mounted fsck, force-rw remount, formatting or raw writes.",
+      "After approved recovery, repeat approved bounded integrity I/O and inspect new transport evidence before restoring storage clients."
+    ]
+  },
+  "read_only_assessment": {
+    "authorization": "Explicit readonly_check selection after reconnection; e2fsck -f -n only",
+    "reconnection_confirmed": true,
+    "usb_path_after_reconnection": "pci-0000:c6:00.3-usb-0:1.4.4:1.0-scsi-0:0:0:0",
+    "usb_parent_hubs": [
+      "8087:5787",
+      "0bda:0420"
+    ],
+    "hub_path_bypassed": false,
+    "check": {
+      "exit_code": 4,
+      "timed_out": false,
+      "started_utc": "2026-11-13T14:35:11Z",
+      "finished_utc": "2026-11-13T14:35:43Z",
+      "elapsed_seconds": 32,
+      "passes": [
+        "Pass 1: Checking inodes, blocks, and sizes",
+        "Pass 2: Checking directory structure",
+        "Pass 3: Checking directory connectivity",
+        "Pass 4: Checking reference counts",
+        "Pass 5: Checking group summary information"
+      ],
+      "journal_recovery_skipped": true,
+      "reported_directory_entry_unused_inode_lines": 119,
+      "reported_link_count_mismatches": 21,
+      "reported_unattached_inodes": 4,
+      "block_bitmap_differences": true,
+      "inode_bitmap_differences": true,
+      "read_error_lines": [],
+      "final_summary": [
+        "/dev/sda3: ********** WARNING: Filesystem still has errors **********",
+        "/dev/sda3: 3431274/243605504 files (1.0% non-contiguous), 384927636/974394880 blocks",
+        "readonly_check_exit_code=4"
+      ],
+      "stderr": "e2fsck 1.47.4 (6-Mar-2025)\n"
+    },
+    "new_kernel_storage_messages_during_check": [],
+    "filesystem_remained_unmounted": true,
+    "storage_units_remained_inactive": [
+      "celld-site-ingress.service",
+      "celld-site.service",
+      "celld.service",
+      "celld-site-storage-provision.service",
+      "kache-rustfs.service",
+      "rustfs.service",
+      "mnt-usb4\\x2dnvme.mount",
+      "mnt-usb4\\x2dnvme.automount"
+    ],
+    "journal_replay_run": false,
+    "filesystem_repair_run": false,
+    "service_restore_attempted": false,
+    "interpretation": "The unreplayed journal can account for reported inconsistencies; this check does not establish post-replay corruption or lasting transport reliability."
+  },
+  "backup_assessment": {
+    "user_decision": "backup_first",
+    "verified_existing_ssd_backup": false,
+    "image_created": false,
+    "image_verified": false,
+    "partition_image_bytes": 3991121428480,
+    "destination_headroom_required": true,
+    "configured_borg_job": {
+      "unit": "borgbackup-job-aspen1.service",
+      "active_state": "failed",
+      "result": "exit-code",
+      "exit_status": 2,
+      "source_roots": [
+        "/etc/NetworkManager",
+        "/home",
+        "/var",
+        "/root"
+      ],
+      "extra_root_patterns": [],
+      "ssd_mount_included": false,
+      "backup_job_started_by_this_investigation": false
+    },
+    "reachable_capacity_bytes": {
+      "aspen3": 62261821440,
+      "britton_desktop_zfs": 65436123136,
+      "aspen1": 171502108672
+    },
+    "reachable_destinations_insufficient_for_full_image": true,
+    "unreachable_candidates": [
+      {
+        "name": "aspen2",
+        "direct_exit_code": 255,
+        "direct_error": "ssh: connect to host 100.82.25.30 port 22: Connection timed out",
+        "alternate_exit_code": 255,
+        "alternate_error": "Certificate invalid: name is not a listed principal\r\nConnection timed out during banner exchange\r\nConnection to UNKNOWN port 65535 timed out"
+      },
+      {
+        "name": "spark-e442",
+        "direct_exit_code": 255,
+        "direct_error": "ssh: connect to host 192.168.1.244 port 22: No route to host",
+        "alternate_exit_code": 255,
+        "alternate_error": "channel 0: open failed: connect failed: No route to host\r\nstdio forwarding failed\r\nConnection closed by UNKNOWN port 65535"
+      },
+      {
+        "name": "spark-6d1b",
+        "direct_exit_code": 255,
+        "direct_error": "ssh: connect to host 192.168.1.233 port 22: No route to host",
+        "alternate_exit_code": 255,
+        "alternate_error": "channel 0: open failed: connect failed: No route to host\r\nstdio forwarding failed\r\nConnection closed by UNKNOWN port 65535"
+      },
+      {
+        "name": "spark-a0a0",
+        "direct_exit_code": 255,
+        "direct_error": "ssh: connect to host 192.168.1.234 port 22: No route to host",
+        "alternate_exit_code": 255,
+        "alternate_error": "channel 0: open failed: connect failed: No route to host\r\nstdio forwarding failed\r\nConnection closed by UNKNOWN port 65535"
+      }
+    ],
+    "status": "blocked_pending_adequate_destination_or_verified_existing_ssd_backup",
+    "source_metadata_writes_authorized": false,
+    "remaining_actions": [
+      "Identify an adequately sized owned destination or verify an existing backup that actually covers the SSD.",
+      "Confirm the exact imaging source, destination and scope before copying private filesystem data.",
+      "Verify the recovery image before seeking fresh approval for journal replay or repair."
+    ],
+    "non_claims": [
+      "No full partition image was created or verified.",
+      "No journal replay, filesystem repair, mount, archive initialization or storage service restoration was performed.",
+      "Unavailable hosts were not assumed empty or usable; no host-key policy was weakened."
+    ]
+  }
+}

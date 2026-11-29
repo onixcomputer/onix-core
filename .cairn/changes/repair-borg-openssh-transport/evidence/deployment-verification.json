@@ -1,0 +1,269 @@
+{
+  "change": "repair-borg-openssh-transport",
+  "status": "planning_review_recorded_two_realized_candidates_one_storage_blocker",
+  "all_candidates_built": false,
+  "all_candidates_same_source": true,
+  "frozen_source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "candidate_roots": {
+    "britton-desktop": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/britton-desktop",
+    "aspen3": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen3"
+  },
+  "aspen1_derivation_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen1-derivation",
+  "aspen1_build_blocker": {
+    "status": "blocked_storage",
+    "exit_code": 1,
+    "artifact": "artifact://110",
+    "job": "bg_67",
+    "derivation": "/nix/store/jyl2ld4qh6zfywam19z2qizjylh1rb26-nixos-system-aspen1-26.11.20261106.4fe25e1.drv",
+    "expected_output": "/nix/store/254sy0d7740kdp9grnnj4z08r4vpmmy2-nixos-system-aspen1-26.11.20261106.4fe25e1",
+    "candidate_realized": false,
+    "candidate_gc_root": null,
+    "failing_derivation": "/nix/store/nds7j9pql2yqkb4r0lbi18bhayrvpcny-llamacpp-rocm-qwen4exp-10809-npm-deps.drv",
+    "diagnostic": "Error: couldn't insert cache entry for node_modules/@webcontainer/env: No space left on device (os error 28)",
+    "available_shared_pool_bytes": 846200832,
+    "affected_mounts": [
+      "/tmp",
+      "/nix",
+      "/home/brittonr/git"
+    ],
+    "inodes_not_exhausted": true,
+    "relocating_within_same_pool_does_not_add_capacity": true,
+    "root_filesystem_available_bytes": 4266504192,
+    "destructive_cleanup_or_gc_performed": false,
+    "automatic_gc_disabled_during_build": true,
+    "resolution_prerequisite": "Make sufficient build/store capacity available through separately approved storage cleanup/capacity work or an authorized builder with headroom; then resume the same frozen-source build. Do not remove packages from the candidate or build a narrowed transport-only generation."
+  },
+  "source_bound_policy_evaluation": "evidence/frozen-critical-units.json",
+  "read_only_unit_closure_comparisons": [
+    "evidence/deploy-britton-desktop/unit-tree-diff.log",
+    "evidence/deploy-aspen3/unit-tree-diff.log"
+  ],
+  "home_manager_collision_check": {
+    "exit_code": 0,
+    "candidate_home_files": "/nix/store/47dar3ywba830v220f7jlk043laynq2h-home-manager-files",
+    "meshtop_current_link": "/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/meshtop.service",
+    "cargo_config_current_link": "/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.cargo/config.toml",
+    "full_home_activation_ran": false,
+    "scope": "only generated home-file link collisions, not general activation hooks or service effects"
+  },
+  "runtime_invariants": {
+    "aspen1": {
+      "current_generation_unchanged": true,
+      "boot_id_unchanged": true,
+      "RunSSH_unchanged": true,
+      "RunSSH": true,
+      "common_unit_property_drifts": {},
+      "compared_units": [
+        "borgbackup-job-aspen1.service",
+        "borgbackup-job-britton-desktop.service",
+        "radicle-node.service",
+        "sshd.service",
+        "tailscaled.service"
+      ]
+    },
+    "britton-desktop": {
+      "current_generation_unchanged": true,
+      "boot_id_unchanged": true,
+      "RunSSH_unchanged": true,
+      "RunSSH": false,
+      "common_unit_property_drifts": {},
+      "compared_units": [
+        "borgbackup-job-aspen1.service",
+        "borgbackup-job-britton-desktop.service",
+        "hermes-gateway-hermes-matrix-gateway.service",
+        "home-manager-brittonr.service",
+        "mesh-llm-mesh-llm-private-inference.service",
+        "qwen38-p150x2.service",
+        "radicle-node.service",
+        "rustfs.service",
+        "sshd.service",
+        "tailscaled.service",
+        "underclass-mesh-gateway.service",
+        "underclass.service"
+      ]
+    },
+    "aspen3": {
+      "current_generation_unchanged": true,
+      "boot_id_unchanged": true,
+      "RunSSH_unchanged": true,
+      "RunSSH": false,
+      "common_unit_property_drifts": {},
+      "compared_units": [
+        "aspen3-usb-nvme-prepare.service",
+        "aspen3-usb-nvme.target",
+        "borgbackup-job-aspen1.service",
+        "borgbackup-job-britton-desktop.service",
+        "celld-site-ingress.service",
+        "celld-site-storage-provision.service",
+        "celld-site.service",
+        "celld.service",
+        "kache-rustfs.service",
+        "radicle-node.service",
+        "rustfs.service",
+        "sshd.service",
+        "tailscaled.service"
+      ],
+      "ssd_mount_table_empty": true,
+      "held_units_inactive": true
+    }
+  },
+  "native_dry_activation": {
+    "native_dry_activation_executed": false,
+    "source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+    "reason": "The candidate dry-activate script invokes sops-install-secrets and unguarded install -d /root and /home. The pinned SOPS implementation invokes MountSecretFs and opens/truncates age-keys.txt before its isDry write/symlink branch. This does not satisfy the planning-only no secret/state/mount changes boundary.",
+    "sops_source": "/nix/store/vp1pwpzdch9m1pis1vq5ag31d7gxaa9s-source/pkgs/sops-install-secrets/main.go:1387-1447",
+    "native_switch_source": "/nix/store/22wgynxys0wkin1s3g38y9fghidikm0w-source/pkgs/by-name/sw/switch-to-configuration-ng/src/main.rs:2044-2187",
+    "allowed_alternative": "rsync --dry-run unit-tree link/content differences plus nix path-info closure metadata; no native activation script or service operation",
+    "limitation": "Unit-tree differences identify changed artifacts, not an authoritative ordered native stop/reload/restart/start list. Custom activation and secret-driven restarts are not predicted by the alternative."
+  },
+  "lifecycle": {
+    "validator": {
+      "binary": "installed cairn",
+      "canonical_policy": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "source_nix_run_retried": false
+    },
+    "validate": {
+      "command": "cairn validate --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "exit_code": 0,
+      "artifact": "artifact://143",
+      "issues": [],
+      "change_issues": [],
+      "findings": [],
+      "receipt_hash": "d3e43f3ab1ada64f01cad6d5059bec0db869a599148376118033d8b22da19032"
+    },
+    "design_gate": {
+      "command": "cairn gate design repair-borg-openssh-transport --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "exit_code": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "e32052672787f065a75b0acc64364d52d9e1f92cd4fd791aa3c9cc2ca48165b2"
+    },
+    "tasks_gate": {
+      "command": "cairn gate tasks repair-borg-openssh-transport --root /home/brittonr/git/onix-core --policy /home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+      "exit_code": 0,
+      "result": {
+        "acceptance_ids": [],
+        "change": "repair-borg-openssh-transport",
+        "evidence_summary": {
+          "docs_only": 0,
+          "fixture": 0,
+          "formal": 0,
+          "mode": "advisory",
+          "model": 0,
+          "probe": 0,
+          "property": 0
+        },
+        "input_hash": "9295fbb4f89e7e588d82c6631f83046419624e9236cbd8d879e70549ae6921b9",
+        "issues": [],
+        "layout": "cairn",
+        "non_claims": [
+          "workflow state proves only the selected policy graph and observed structural artifact facts",
+          "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+          "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+          "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts"
+        ],
+        "policy": "cairn-default",
+        "policy_hash": "c8276321e0e82c524e09ad9357fa48a9d38ac8590263ee6f79c51a328dc6037d",
+        "policy_selection": {
+          "blake3": "7a67802377005c18ebded42899e7f564f5d87087b6c14ca70464b35886f340a9",
+          "installation_receipt": false,
+          "locator": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+          "source": "explicit"
+        },
+        "probe_evidence": {
+          "declarations_present": false,
+          "probes": []
+        },
+        "profile_identity_hash": "9ff242f43b43d4ea387161ade0074788674006e5dc40f2cf55bdf3cf1a491a9e",
+        "receipt_hash": "64d1aaafb385bcc469b4b4983bfb342bcc60d740392a8eb2d8047654d8c4c4a0",
+        "review_receipt_hashes": [],
+        "spec_effect": "delta",
+        "stage": "tasks",
+        "substance": [
+          {
+            "checkbox_tasks": 0,
+            "kind": "design",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/repair-borg-openssh-transport/design.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 10,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "proposal",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/repair-borg-openssh-transport/proposal.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 8,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 0,
+            "kind": "delta_spec",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/repair-borg-openssh-transport/specs/backup-policy/spec.md",
+            "requirement_blocks": 2,
+            "scenario_blocks": 5,
+            "substantive_lines": 22,
+            "substantive_requirement_blocks": 2,
+            "substantive_tasks": 0,
+            "task_done": 0,
+            "task_in_progress": 0,
+            "task_todo": 0
+          },
+          {
+            "checkbox_tasks": 10,
+            "kind": "tasks",
+            "malformed_dependency_markers": 0,
+            "path": "/home/brittonr/git/onix-core/.cairn/changes/repair-borg-openssh-transport/tasks.md",
+            "requirement_blocks": 0,
+            "scenario_blocks": 0,
+            "substantive_lines": 10,
+            "substantive_requirement_blocks": 0,
+            "substantive_tasks": 10,
+            "task_done": 8,
+            "task_in_progress": 0,
+            "task_todo": 2
+          }
+        ],
+        "task_ordering": {
+          "active": false,
+          "edges": [],
+          "issues": [],
+          "nodes": [],
+          "order": [],
+          "ready_tasks": [],
+          "valid": true
+        },
+        "valid": true,
+        "verdict": "PASS",
+        "workflow_profile": "spec-driven",
+        "workflow_profile_compatibility_fallback": false,
+        "workflow_profile_source": "change_create",
+        "workflow_profile_version": 1
+      },
+      "stderr": ""
+    }
+  },
+  "retention_preference": "normal 7 daily / 4 weekly plus last day; planning preference only",
+  "production_backup_started": false,
+  "pruning_performed": false,
+  "activation_performed": false,
+  "vars_uploaded": false,
+  "secret_plaintext_exported": false,
+  "ssd_accessed_or_mounted": false,
+  "fresh_general_backup_or_restore_proven": false,
+  "no_build_blocker_waiver": true
+}

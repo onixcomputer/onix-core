@@ -1,0 +1,14 @@
+{
+  "source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+  "source_raw_public_key": "SHA256:+BXnBhYcR/TI1j7r8Lx0bXZoM8Z/othxZLgdde3jXrU",
+  "live_public_key": "SHA256:Jvs65ZIPzBsw6yf5GaUtz8FVLWURkO1tqDZXcBq+TQQ",
+  "source_host_certificate_key": "SHA256:Jvs65ZIPzBsw6yf5GaUtz8FVLWURkO1tqDZXcBq+TQQ",
+  "trusted_ca": "SHA256:78EZn4xJtNc/sFseJo+iaR2Ub7P+gnCDmHj0sIPxf/k",
+  "certificate_principal": "aspen1.clan",
+  "source_and_deployed_encrypted_secret_sha256": "9682b15a2a3c1a8c7e788d1d08c524102504bfbd4bb7cb201a9ef9d665a9c0ad",
+  "deployed_ciphertext_path": "/nix/store/3kf82grfl8yk2vn729s4080w3a0cr7cc-per-machine-aspen1-openssh_ssh.id_ed25519",
+  "source_ciphertext_path": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source/vars/per-machine/aspen1/openssh/ssh.id_ed25519/secret",
+  "private_key_decrypted_or_printed": false,
+  "conclusion": "Raw public metadata is stale; the source host certificate and encrypted host-secret input match the deployed generation/live certificate. No host-key rotation or regeneration is justified. Review any consumers of the stale raw pin; Borg uses the verified certificate principal.",
+  "vars_upload_authorized": false
+}

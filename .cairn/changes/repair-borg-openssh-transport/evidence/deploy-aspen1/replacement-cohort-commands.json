@@ -1,0 +1,16 @@
+{
+  "command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0\neval-cache = false\nbuilders =\nmax-jobs = 0\nfallback = true' nix-instantiate --add-root /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-cohort-derivation --indirect --option allow-import-from-derivation true --option substituters 'https://cache.nixos.org https://nix-community.cachix.org https://devenv.cachix.org' --option extra-substituters '' --option connect-timeout 5 --option download-attempts 1 --expr 'let flake = builtins.getFlake \"/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source\"; in map (name: flake.nixosConfigurations.${name}.config.system.build.toplevel) [ \"aspen1\" \"britton-desktop\" \"aspen3\" ]'",
+  "source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "ordered_hosts": [
+    "aspen1",
+    "britton-desktop",
+    "aspen3"
+  ],
+  "root_prefix": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-cohort-derivation",
+  "local_builds_disabled": true,
+  "automatic_gc_disabled": true,
+  "persistent_config_changed": false,
+  "unavailable_grpc_builder_not_used": true,
+  "stale_harmonia_and_unavailable_private_cache_not_used": true,
+  "prior_unrooted_metadata_evaluation_timeout_seconds": 240
+}

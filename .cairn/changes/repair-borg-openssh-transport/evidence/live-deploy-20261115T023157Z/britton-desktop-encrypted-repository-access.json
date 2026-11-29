@@ -1,0 +1,24 @@
+{
+  "host": "britton-desktop",
+  "operation": "list --json only; no create, prune, compact, initialize, restore or key change",
+  "argv": [
+    "ssh",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "root@localhost",
+    "/run/current-system/sw/bin/borg-job-aspen1 list --json"
+  ],
+  "exit_code": 0,
+  "stderr": "Warning: The repository at location ssh://borg@aspen1.local/./. was previously located at ssh://borg@aspen1/./.\nDo you want to continue? [yN] yes (from BORG_RELOCATED_REPO_ACCESS_IS_OK)\n",
+  "repository_id": "6546941133bcc0cc057d8152fe860f5a2c1be2a95fd2886acdf884a6f8547c1f",
+  "encryption_mode": "repokey",
+  "archive_count": 7,
+  "completed_job_archive_count": 0,
+  "latest_archive_time": "2026-03-21T01:00:05.000000",
+  "latest_completed_job_archive_time": null,
+  "repository_identity_matches_predeployment": true
+}

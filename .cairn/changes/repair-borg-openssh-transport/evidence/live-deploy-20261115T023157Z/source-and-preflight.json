@@ -1,0 +1,60 @@
+{
+  "source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "package_source": "/nix/store/w8izrrjgk8q9178lq1hnmijqfp9aph1j-source",
+  "expected_outputs": {
+    "aspen1": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+    "britton-desktop": "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "aspen3": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1"
+  },
+  "evaluation": "Batch impure evaluation exceeded its deadline and was terminated; no successful re-evaluation is claimed. No activation occurred.",
+  "preflight_commands": {
+    "aspen1": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen1.clan",
+      "root@aspen1.local",
+      "printf \"SYSTEMS\\n\"; readlink -e /run/current-system /run/booted-system; printf \"BOOT_ID\\n\"; cat /proc/sys/kernel/random/boot_id; printf \"KERNEL\\n\"; uname -r; printf \"SSH_PREF\\n\"; tailscale debug prefs | jq '{RunSSH}'; printf \"BACKUP_TIMER\\n\"; systemctl show borgbackup-job-aspen1.service borgbackup-job-aspen1.timer borgbackup-job-britton-desktop.service borgbackup-job-britton-desktop.timer -p Id -p LoadState -p ActiveState -p SubState -p InvocationID -p Result -p UnitFileState -p LastTriggerUSec -p NextElapseUSecRealtime; printf \"FILESYSTEM_CAPACITY\\n\"; df -B1 / /nix /var/lib; printf \"CANDIDATE_ROOT\\n\"; readlink -e /var/lib/onix-deployment-plans/20261113T232207Z/replacement-aspen1; printf \"CRITICAL_UNITS\\n\"; systemctl show postgresql.service postgresqlBackup-niks3.service rustfs.service rustfs-niks3-cache.service niks3.service laya-laya-aspen1.service mesh-llm-mesh-llm-private-inference.service scx.service -p Id -p ActiveState -p SubState -p InvocationID -p Result"
+    ],
+    "britton-desktop": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "root@localhost",
+      "printf \"SYSTEMS\\n\"; readlink -e /run/current-system /run/booted-system; printf \"BOOT_ID\\n\"; cat /proc/sys/kernel/random/boot_id; printf \"KERNEL\\n\"; uname -r; printf \"SSH_PREF\\n\"; tailscale debug prefs | jq '{RunSSH}'; printf \"BACKUP_TIMER\\n\"; systemctl show borgbackup-job-aspen1.service borgbackup-job-aspen1.timer borgbackup-job-britton-desktop.service borgbackup-job-britton-desktop.timer -p Id -p LoadState -p ActiveState -p SubState -p InvocationID -p Result -p UnitFileState -p LastTriggerUSec -p NextElapseUSecRealtime; printf \"FILESYSTEM_CAPACITY\\n\"; df -B1 / /nix /var/lib; printf \"OWNER_UNITS\\n\"; systemctl show qwen38-p150x2.service underclass.service underclass-mesh-gateway.service home-manager-brittonr.service -p Id -p ActiveState -p SubState -p InvocationID -p FragmentPath -p DropInPaths; printf \"ATTACHMENT_HASHES\\n\"; sha256sum /usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf /etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf"
+    ],
+    "aspen3": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen3.clan",
+      "root@100.108.13.4",
+      "printf \"SYSTEMS\\n\"; readlink -e /run/current-system /run/booted-system; printf \"BOOT_ID\\n\"; cat /proc/sys/kernel/random/boot_id; printf \"KERNEL\\n\"; uname -r; printf \"SSH_PREF\\n\"; tailscale debug prefs | jq '{RunSSH}'; printf \"BACKUP_TIMER\\n\"; systemctl show borgbackup-job-aspen1.service borgbackup-job-aspen1.timer borgbackup-job-britton-desktop.service borgbackup-job-britton-desktop.timer -p Id -p LoadState -p ActiveState -p SubState -p InvocationID -p Result -p UnitFileState -p LastTriggerUSec -p NextElapseUSecRealtime; printf \"FILESYSTEM_CAPACITY\\n\"; df -B1 / /nix /var/lib; printf \"MOUNT_TABLE\\n\"; findmnt -rn --mountpoint /mnt/usb4-nvme; printf \"HELD_UNITS\\n\"; systemctl show 'mnt-usb4\\x2dnvme.mount' aspen3-usb-nvme.target aspen3-usb-nvme-prepare.service rustfs.service kache-rustfs.service celld.service celld-site.service celld-site-storage-provision.service celld-site-ingress.service -p Id -p LoadState -p ActiveState -p SubState -p InvocationID"
+    ]
+  },
+  "authorization": "User explicitly requested: use clan m u to deploy these; continue. Deployment authority supersedes planning-only restriction for the three reviewed hosts, without reboot, publication, key rotation or SSD recovery.",
+  "newer_desktop_current_generation": "/nix/store/wlzifqqddskh73p75bw0i7k73wzbwqy2-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+  "newer_desktop_generation_must_not_be_silently_reverted": true
+}

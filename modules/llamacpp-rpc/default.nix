@@ -52,7 +52,7 @@ in
                 serviceConfig = {
                   ExecStart = concatStringsSep " " (
                     [
-                      "${pkg}/bin/llama-rpc-server"
+                      "${pkg}/bin/ggml-rpc-server"
                       "--host"
                       bindAddress
                       "--port"

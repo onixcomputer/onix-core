@@ -1,0 +1,12 @@
+{
+  "command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'env '\"'\"'NIX_CONFIG=min-free = 0\nmax-free = 0'\"'\"' nix build --out-link /var/lib/onix-deployment-plans/20261113T232207Z/replacement-llamacpp '\"'\"'/nix/store/cmzayvdnhzxq5rd3gbwwzvkb0lal25pj-llamacpp-rocm-qwen4exp-10809.drv^out'\"'\"' --builders '\"'\"''\"'\"' --max-jobs 1 --cores 2 --option build-dir /var/lib/onix-deployment-plans/20261113T232207Z/build --option substituters '\"'\"'https://cache.nixos.org https://nix-community.cachix.org https://devenv.cachix.org'\"'\"' --option extra-substituters '\"'\"''\"'\"' --option fallback true --print-build-logs'",
+  "derivation": "/nix/store/cmzayvdnhzxq5rd3gbwwzvkb0lal25pj-llamacpp-rocm-qwen4exp-10809.drv",
+  "expected_output": "/nix/store/fphc9k3gmxxipvsv2r224fsc65fl7hq9-llamacpp-rocm-qwen4exp-10809",
+  "remote_root": "/var/lib/onix-deployment-plans/20261113T232207Z/replacement-llamacpp",
+  "checks_enabled": true,
+  "inherited_disabled_tests_unchanged": true,
+  "concurrent_cohort_job_only_instantiates_locally": true,
+  "remote_build_jobs": 1,
+  "remote_build_cores": 2,
+  "activation_command_present": false
+}

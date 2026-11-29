@@ -1,0 +1,51 @@
+{
+  "date": "2026-11-19",
+  "change": "orchestrate-agents-with-kiln",
+  "kiln": {
+    "main": "8f3cc39f6a06b4ecb6362490b5953ea1680d9cde, pushed to GitHub and Radicle with Britton's approval",
+    "pinned": "7210e049d685b652f2d6748819150c955459d096 from the Radicle seed; narHash sha256-8/zvgWC+2mSQJbmygDdC56tR0euCZ8YYwfYFBH6eqJA=, identical to the local pin britton-desktop was built from",
+    "commits": {
+      "a14ac1c3cc6a7722574c43669e8e1ea6fde37ee4": "Implement Kiln fleet orchestration",
+      "81b1b50a940df7329465d46a7f6518e7aba49213": "Fetch through ssh_target on every host; export exactly 0644/0755 under a 077 umask",
+      "7210e049d685b652f2d6748819150c955459d096": "Renew captured attempts until verification resolves them",
+      "8f3cc39f6a06b4ecb6362490b5953ea1680d9cde": "Archive the Kiln change with its live evidence"
+    },
+    "tests": "613 passed, 0 failed, 0 ignored for onix-kiln-core, kiln-adapter-swarm, kiln-adapter-herdr, kiln-implementer and kiln-fleet with every gated test enabled (umask 022). kiln-fleet's gated materialization test also passes under umask 077; three kiln-implementer gated capture tests fail under umask 077 because their fixtures write files with the process umask. Clippy -D warnings and rustfmt clean; Kiln Cairn validation valid with no issues."
+  },
+  "lock": {
+    "added": "kiln-fleet and its inputs only; octet follows tigerstyle",
+    "otherNodesChanged": [],
+    "note": "renews moved twice in the shared worktree during this change (0b1478173d, then 2c56f361) by another session; britton-desktop was switched with 0b1478173d at that session's request"
+  },
+  "evaluation": {
+    "machines": ["aspen1", "aspen3", "britton-desktop"],
+    "checkConfig": "kiln-fleet check-config accepted /nix/store/9qpapkkswcphdpf8i5w5ddnvqnii87s6-kiln-fleet.json: dispatch true, swarm true, listen 127.0.0.1:8095 and 100.110.43.11:8095",
+    "herdrProbe": "herdr 0.9.3 returned the shapes the adapter decodes for agent list, worktree create and list, agent start, get, read, prompt and send-keys, workspace close, and the agent_not_found error"
+  },
+  "deploy": {
+    "aspen1": "/nix/store/xkhvpssq75spslp8j74b9jb981s0s60n-nixos-system-aspen1-26.11.20261106.4fe25e1; renews-iroh-swarm restarted with the kiln account in its allowlist and bots; switch exit 0",
+    "aspen3": "/nix/store/70il1sw4caqfrsjdbg7xv8zizzqwpxdb-nixos-system-aspen3-26.11.20261106.4fe25e1; herdr-kiln first failed with 'herdr server is already running' because an earlier herdr machine add had started a kiln server, which was stopped before the unit was restarted",
+    "britton-desktop": "/nix/store/sbld4mfxg4rw71b2b2yqwds1xkaqjw1z-nixos-system-britton-desktop-26.11.20261106.4fe25e1; switch exit 4 from the activation snippets build-storage-zfs-properties and kache-nix-rust-cache-zfs-dataset, which are byte-identical to generation 897; kiln-fleet and herdr-kiln active",
+    "clientBuild": "aspen1 and aspen3 run the kiln-fleet client built at 81b1b50a; its client commands and MCP server match 7210e049"
+  },
+  "checks": {
+    "api": "kiln-fleet claims answered on 127.0.0.1:8095, on the tailnet address and from aspen3; kiln-fleet work from aspen3 listed the admitted work",
+    "mcp": "aspen1, aspen3 and britton-desktop register kiln beside swarm-news for OMP (~/.omp/agent/mcp.json) and Claude Code (~/.claude.json); Codex (/etc/codex/config.toml) has kiln on all three, and Antigravity (~/.gemini/config/mcp_config.json) on aspen3 and britton-desktop",
+    "fetchKey": "With Kiln's key, a shell is refused on britton-desktop and aspen3 ('only git-upload-pack is allowed'), git-upload-pack outside the worktree root is refused, a .. path is refused, and a path inside the root reaches git-upload-pack",
+    "overlap": "A claim for brittonr/forecast src from britton-desktop got 409 fleet_claim_conflict naming omp on aspen3, session 01a1eff8, whose brittonr/forecast . claim Kiln had mirrored to bots.claims",
+    "swarmHome": "Kiln's iroh-news children failed with 'HOME is not set' until the swarm config set environment.HOME; afterwards Kiln read foreign claims and posted"
+  },
+  "live": {
+    "work": "3603cd1706764b4ed9c27c2652d57242724d18771379d5f26b0d95108d333c28 (sandbox Cairn change greet-by-name, admitted with kiln-fleet-admit)",
+    "attempt": "bef74ee6e0490bb9e6d6de24ff651aca6ae902b67e81e469a3f8b10e1d9a4d9c, fence 1, placed on aspen3",
+    "agent": "OMP changed greet.sh only, ran sh check.sh and committed dd104e7b96e8c3f34811ba2de2e02f552cdbd2f1 on kiln/impl-3603cd170676-bef74ee6e049, then called kiln_handoff (202)",
+    "capture": "Fetched over ssh into refs/kiln/fleet-handoffs/<attempt>; export modes 755 greet.sh and check.sh, 644 the rest; receipt kiln.herdr.candidate-receipt.v1 produced; changed_paths [greet.sh]; refs/kiln/implementation-candidates/<attempt> 8bde909678bb1939faf73e593045e343b9f7efdc; attempt phase candidate_produced",
+    "swarm": "Kiln posted CLAIM brittonr/kiln-fleet-sandbox greet.sh from its own account",
+    "renewal": "With 7210e049 deployed, the first tick inside renew_before_ms (ts 1795062027880) performed renew for the captured attempt: its lease moved from 1795062618094 to 1795065627414 while it stayed candidate_produced and captured, so it was not expired and dispatched again"
+  },
+  "notDone": [
+    "Kiln verification and publication: verify_argv and publish_argv are unset, so the sandbox attempt waits in candidate_produced",
+    "britton-air",
+    "A dispatch placed on britton-desktop and a second concurrent slot were not exercised live"
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "base_source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "refreshed_source": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "clan_flake_reference": "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "changed_locked_inputs_from_reviewed_source": [
+    "underclass"
+  ],
+  "underclass_source": "/nix/store/xzsh03w7fhv7b810by7mgy7bl9hah083-source",
+  "underclass_nar_hash": "sha256-ixlVX9j+ZfBN2oo1qz02gBPsu2ALNCgAykso+i5WlU4=",
+  "required_desktop_underclass_output": "/nix/store/5kas2dkyfy99ckc11gq0r7qaq66dx233-underclass-0.1.0",
+  "onixpkgs_source_retained": "/nix/store/w8izrrjgk8q9178lq1hnmijqfp9aph1j-source",
+  "source_copy": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/source",
+  "source_construction_filter": "Exclude only root .git metadata; preserve source file content and executable bits. Explicit path: flake URI avoids Git ownership/filtering and does not weaken Git trust.",
+  "freeze_command": {
+    "argv": [
+      "nix",
+      "eval",
+      "--impure",
+      "--raw",
+      "--expr",
+      "builtins.path { path = builtins.toPath \"/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/source\"; name = \"source\"; filter = path: type: toString path != \"/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/source/.git\"; }"
+    ],
+    "exit_code": 0,
+    "stdout": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+    "stderr": ""
+  },
+  "roots": [
+    {
+      "argv": [
+        "nix-store",
+        "--add-root",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/frozen-source",
+        "--realise",
+        "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source"
+      ],
+      "exit_code": 0,
+      "stdout": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/frozen-source\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "nix-store",
+        "--add-root",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/underclass-source",
+        "--realise",
+        "/nix/store/xzsh03w7fhv7b810by7mgy7bl9hah083-source"
+      ],
+      "exit_code": 0,
+      "stdout": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/underclass-source\n",
+      "stderr": ""
+    }
+  ],
+  "user_choice": "preserve_current_underclass",
+  "publication_or_canonical_worktree_cutover_performed": false
+}

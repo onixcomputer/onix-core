@@ -1,0 +1,2 @@
+let rules = import "../udev-rules.ncl" in
+rules & { devices | force = [{ name = "Quoted subsystem", vendor = "2207", subsystem = "usb\"" }] }

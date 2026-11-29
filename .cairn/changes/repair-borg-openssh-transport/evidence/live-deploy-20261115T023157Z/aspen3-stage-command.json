@@ -1,0 +1,71 @@
+{
+  "candidate": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+  "candidate_root_created_before_import": "/nix/var/nix/gcroots/onix-live-20261115T023157Z-aspen3",
+  "prepare": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen3.clan",
+      "root@100.108.13.4",
+      "set -eu\ninstall -d -m 700 /run/onix-clan-deploy-20261115T023157Z\nln -s /nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1 /nix/var/nix/gcroots/onix-live-20261115T023157Z-aspen3"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "public_wrapper_transfer": {
+    "argv": [
+      "scp",
+      "-p",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen3.clan",
+      "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/nix-daemon-no-gc",
+      "root@100.108.13.4:/run/onix-clan-deploy-20261115T023157Z/nix-daemon-no-gc"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "wrapper_mode": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen3.clan",
+      "root@100.108.13.4",
+      "chmod 0700 /run/onix-clan-deploy-20261115T023157Z/nix-daemon-no-gc"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "wrapper_source": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261115T023157Z-activate/nix-daemon-no-gc",
+  "wrapper_target": "/run/onix-clan-deploy-20261115T023157Z/nix-daemon-no-gc",
+  "copy_command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' 'NIX_SSHOPTS=-o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=aspen3.clan -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3' nix copy --to 'ssh-ng://root@100.108.13.4?remote-program=/run/onix-clan-deploy-20261115T023157Z/nix-daemon-no-gc' /nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+  "purpose": "Avoid receiving-daemon auto-GC below the configured free-space threshold, using a scoped RPC process rather than persistent daemon settings. Preserve existing cross-store outputs; no repair, no signature bypass, no SSD access, no activation."
+}

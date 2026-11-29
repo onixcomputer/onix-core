@@ -1,0 +1,30 @@
+{
+  "host": "aspen1",
+  "operation": "list --json only; no create, prune, compact, initialize, restore or key change",
+  "argv": [
+    "ssh",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=3",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "-o",
+    "HostKeyAlias=aspen1.clan",
+    "root@aspen1.local",
+    "env BORG_BASE_DIR=/run/radicle-backup-borg BORG_CACHE_DIR=/run/radicle-backup-borg/cache BORG_CONFIG_DIR=/run/radicle-backup-borg/config BORG_KEYS_DIR=/run/radicle-backup-borg/keys BORG_SECURITY_DIR=/run/radicle-backup-borg/security 'BORG_PASSCOMMAND=cat /run/secrets/vars/per-machine/aspen1/borgbackup/borgbackup.repokey' BORG_RELOCATED_REPO_ACCESS_IS_OK=yes BORG_REPO=borg@100.110.43.11:. 'BORG_RSH=ssh -i /run/secrets/vars/per-machine/aspen1/borgbackup/borgbackup.ssh -o UserKnownHostsFile=/etc/ssh/radicle-backup-known-hosts -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o IdentitiesOnly=yes -o PasswordAuthentication=no -o BatchMode=yes' /nix/store/b4h9v5q9mcv1h40g05razf6dc9mp5csw-borgbackup-1.4.5/bin/borg list --json"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "repository_id": "8d87c9acca56a9dfac56f152c98bd5dec748260ca5d7ba4bfe9fba95c1916921",
+  "encryption_mode": "repokey",
+  "archive_count": 12,
+  "completed_job_archive_count": 11,
+  "latest_archive_time": "2026-11-08T03:16:30.000000",
+  "latest_completed_job_archive_time": "2026-11-08T03:16:30.000000",
+  "repository_identity_matches_predeployment": true
+}

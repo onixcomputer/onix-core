@@ -6,7 +6,7 @@
 }:
 let
   wasm = import ../lib/wasm.nix { plugins = self.packages.x86_64-linux.wasm-plugins; };
-  schema = wasm.evalNickelFile ../modules/searxng/schema.ncl;
+  schema = self.lib.moduleSchemas.searxng;
   service = (import ../modules/searxng { inherit schema; }) { inherit lib; };
   fixtureName = "fixture";
   secretPath = "/run/secrets/searxng-fixture";
@@ -228,6 +228,17 @@ let
       && !kagiGenerator.files.access-token.deploy
       && kagiGenerator.files.env-file.mode == "0400";
     kagiDefaultOff = !(defaults.services.searx.settings ? engines);
+    kagiTailnetLogins =
+      (node { enableKagi = true; kagiTailscaleLogins = [ "britton@example.com" ]; })
+        .systemd.services.uwsgi.environment.KAGI_TAILSCALE_LOGINS == "britton@example.com";
+    kagiTailnetLoginsOff =
+      !(kagi.systemd.services.uwsgi.environment ? KAGI_TAILSCALE_LOGINS);
+    rejectKagiLoginWithoutEngine = lib.any (
+      a: !a.assertion && lib.hasPrefix "Kagi tailnet logins" a.message
+    ) (node { kagiTailscaleLogins = [ "britton@example.com" ]; }).assertions;
+    rejectMalformedKagiLogin = lib.any (
+      a: !a.assertion && lib.hasPrefix "Kagi tailnet logins" a.message
+    ) (node { enableKagi = true; kagiTailscaleLogins = [ "not a login" ]; }).assertions;
     rejectKagiType = rejected { enableKagi = "yes"; };
     rejectKagiTimeout =
       lib.any (a: !a.assertion && lib.hasPrefix "Kagi timeout" a.message)
@@ -389,6 +400,7 @@ in
         ''
           export HOME="$TMPDIR"
           python ${../modules/searxng/test_kagi_session.py} -v
+          python ${../modules/searxng/test_kagi_auto_unlock.py} -v
            node --test ${../modules/searxng/test_kagi_unlock.cjs}
           touch "$out"
         '';

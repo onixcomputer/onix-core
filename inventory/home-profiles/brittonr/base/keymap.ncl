@@ -296,6 +296,8 @@ in
       sysmon | Key,
       reload | Key,
       themeToggle | Key,
+      dictationToggle | Key,
+      dictationCancel | Key,
     }
     = {
       close = "Q",
@@ -313,5 +315,7 @@ in
       sysmon = "S",
       reload = "Shift+R",
       themeToggle = "T",
+      dictationToggle = "Control+Space",
+      dictationCancel = "Control+Escape",
     },
 }

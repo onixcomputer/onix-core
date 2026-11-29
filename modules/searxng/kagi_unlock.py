@@ -4,6 +4,7 @@ The existing SearXNG preferences object reads cookies. Only its token cookie
 is updated here. The normal search engine gate remains authoritative.
 """
 
+import os
 from collections.abc import Mapping
 from http import HTTPStatus
 from secrets import compare_digest, token_urlsafe
@@ -16,6 +17,87 @@ from searx.kagi_session_core import admit_access_token
 ENGINE_NAME = "kagi-private"
 FORM_NONCE_BYTES = 32
 FORM_NONCE_KEY = "kagi_form_nonce"
+# The Tailscale Serve proxy dials SearXNG over loopback and adds the identity
+# header; Tailscale strips any client-supplied copy of it. A request that is
+# not from the local proxy cannot be trusted with that header.
+TAILSCALE_LOGIN_HEADER = "Tailscale-User-Login"
+TAILSCALE_LOGINS_ENV = "KAGI_TAILSCALE_LOGINS"
+TRUSTED_PROXY_ADDRESSES = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
+
+
+def configured_tailscale_logins() -> frozenset[str]:
+    """Logins from ``KAGI_TAILSCALE_LOGINS`` (comma or semicolon separated)."""
+
+    raw = os.environ.get(TAILSCALE_LOGINS_ENV, "")
+    return frozenset(part.strip().lower() for part in raw.replace(";", ",").split(",") if part.strip())
+
+
+def came_through_local_proxy(remote_addr: object, forwarded_for: object) -> bool:
+    """Whether the request reached the loopback listener through Tailscale Serve.
+
+    Serve connects from loopback, so ``remote_addr`` is loopback for a plain
+    proxied request. SearXNG's bot detection rewrites the address from
+    ``X-Forwarded-For`` when the proxy is trusted, so a proxied request can
+    arrive with the client's tailnet address instead; the forwarded header is
+    then the evidence that the local proxy handled it.
+    """
+
+    if str(remote_addr or "").strip() in TRUSTED_PROXY_ADDRESSES:
+        return True
+    return isinstance(forwarded_for, str) and bool(forwarded_for.strip())
+
+
+def trusted_tailscale_login(
+    remote_addr: object,
+    forwarded_for: object,
+    login: object,
+    allowed: frozenset[str],
+) -> bool:
+    """Whether a proxied request carries an allowlisted tailnet identity."""
+
+    if not allowed or not isinstance(login, str):
+        return False
+    if not came_through_local_proxy(remote_addr, forwarded_for):
+        return False
+    return login.strip().lower() in allowed
+
+
+def install_kagi_auto_unlock(allowed: frozenset[str] | None = None) -> None:
+    """Admit the private engine for allowlisted tailnet users without a token.
+
+    The gate stays in place for everyone else: the engine token cookie, the
+    unlock form, and the private-engine configuration are unchanged. This only
+    short-circuits ``Preferences.validate_token`` for the named engine when the
+    request came through the local Tailscale Serve proxy as an allowlisted
+    login, so no secret is stored in a browser and nothing expires.
+
+    The engine is matched by name: ``searx.engines.engines`` is empty when
+    ``webapp`` installs this, and is filled later.
+    """
+
+    allowed = configured_tailscale_logins() if allowed is None else allowed
+    if not allowed:
+        return
+
+    from searx.preferences import Preferences
+
+    current = Preferences.validate_token
+    if getattr(current, "_kagi_auto_unlock", False):
+        return
+
+    def validate_token(self, engine):
+        headers = sxng_request.headers or {}
+        if getattr(engine, "name", None) == ENGINE_NAME and trusted_tailscale_login(
+            getattr(sxng_request, "remote_addr", None),
+            headers.get("X-Forwarded-For"),
+            headers.get(TAILSCALE_LOGIN_HEADER),
+            allowed,
+        ):
+            return True
+        return current(self, engine)
+
+    validate_token._kagi_auto_unlock = True  # type: ignore[attr-defined]
+    Preferences.validate_token = validate_token
 
 
 def install_kagi_unlock(app: Flask, engines: Mapping[str, Any]) -> None:

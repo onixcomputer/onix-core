@@ -163,18 +163,18 @@ let ModelSha256 =
   )
 in
 
-let PositiveNumber =
+let PositiveInteger =
   std.contract.from_validator (match {
-    value if std.is_number value && value > 0 => 'Ok,
-    _ => 'Error { message = "must be a positive number" },
+    value if std.is_number value && std.number.is_integer value && value > 0 => 'Ok,
+    _ => 'Error { message = "must be a positive integer" },
   }
   )
 in
 
-let NonNegativeNumber =
+let NonNegativeInteger =
   std.contract.from_validator (match {
-    value if std.is_number value && value >= 0 => 'Ok,
-    _ => 'Error { message = "must be a non-negative number" },
+    value if std.is_number value && std.number.is_integer value && value >= 0 => 'Ok,
+    _ => 'Error { message = "must be a non-negative integer" },
   }
   )
 in
@@ -185,8 +185,8 @@ let LocalModel = {
   revision | ModelRevision,
   file | ModelFile,
   sha256 | ModelSha256,
-  contextSize | PositiveNumber,
-  gpuLayers | NonNegativeNumber,
+  contextSize | PositiveInteger,
+  gpuLayers | NonNegativeInteger,
   flashAttention | Bool,
   noMmap | Bool,
   enableMetrics | Bool,

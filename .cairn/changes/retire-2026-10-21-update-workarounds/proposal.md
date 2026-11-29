@@ -18,9 +18,9 @@ until a condition holds.
   nixpkgs.
 - **ki-editor without typeshare doctests**: `withoutTypeshareTests` in
   `flake-outputs/tools.nix`. Retire when nixpkgs' typeshare doctests pass.
-- **llamacpp-rocm-rpc without nixpkgs patches and tests**: the override in
-  `shared-nix.nix`. Retire when onixpkgs' llama.cpp pin matches the nixpkgs
-  recipe or carries its own.
+- **llamacpp-rocm-rpc without tests**: the remaining `doCheck = false`
+  override in `shared-nix.nix`. Retire when onixpkgs' llama.cpp pin builds and
+  passes its model-fixture tests with the nixpkgs recipe.
 - **hermes-agent dependency relaxation**: `pythonRelaxDeps` for
   `prompt_toolkit` and `markdown` in `modules/llm-agents` and
   `modules/hermes-gateway`. Retire when hermes-agent's pins accept the
@@ -31,8 +31,8 @@ until a condition holds.
   `pexpect-cli` in `flake-outputs/dev-env.nix`. Retire when clan-core and
   mics-skills pass each `makeWrapperArgs` word separately.
 - **gcadapter module certificate**: `withModuleCertificates` in
-  `inventory/tags/udev-rules.nix`. Retire when `gcadapter-oc-kmod` installs
-  its own `.ko.cer`.
+  `lib/with-module-certificates.nix`, used by `inventory/tags/udev-rules.nix`.
+  Retire its gcadapter application when `gcadapter-oc-kmod` installs its own `.ko.cer`.
 - **cutter and iaito**: removed from `inventory/tags/dev.nix`. Restore when
   nixpkgs builds them with Qt 6.12 (cutter with its Python bindings off).
 - **minio-client**: the exact-version permit in the five RustFS-provisioning

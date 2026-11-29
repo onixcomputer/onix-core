@@ -23,6 +23,12 @@ let { ValidateUserRefs, .. } = import "user-contracts.ncl" in
       module = { name = "users", input = "clan-core" },
       roles.default = {
         tags.nixos = {},
+        # Existing native accounts are owned by the kindling-spark tag.
+        machines = {
+          spark-e442.settings.systemUser = false,
+          spark-6d1b.settings.systemUser = false,
+          spark-a0a0.settings.systemUser = false,
+        },
         settings = {
           user = "brittonr",
           prompt = true,
@@ -92,6 +98,20 @@ let { ValidateUserRefs, .. } = import "user-contracts.ncl" in
         settings = {
           username = "brittonr",
           profiles = ["herdr"],
+        },
+      },
+    },
+
+    # The Darwin laptop joins the same Herdr setup. Its Home Manager state
+    # version is in the Home Manager format, not nix-darwin's system version.
+    hm-britton-air-herdr = {
+      module = { name = "home-manager-profiles", input = "self" },
+      roles.default = {
+        machines.britton-air = {},
+        settings = {
+          username = "brittonr",
+          profiles = ["herdr"],
+          homeStateVersion = "26.05",
         },
       },
     },

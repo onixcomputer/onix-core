@@ -1,0 +1,13 @@
+{
+  "derivation": "/nix/store/y4xr2db16pdm9dafapn8d4w27fzj8jcz-nix-wasm-plugins-preinitialized.drv",
+  "derivation_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-inventory-plugins-derivation",
+  "expected_output": "/nix/store/vk6hsndjgbnyv95g8jxgjsmhbs8rvjn4-nix-wasm-plugins-preinitialized",
+  "graph_copy_command": "env 'NIX_CONFIG=min-free = 0\nmax-free = 0' 'NIX_SSHOPTS=-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes' nix copy --derivation --to 'ssh-ng://root@aspen1.local?remote-program=env%20%27NIX_CONFIG%3Dmin-free%20%3D%200%27%20%2Frun%2Fcurrent-system%2Fsw%2Fbin%2Fnix-daemon' /nix/store/y4xr2db16pdm9dafapn8d4w27fzj8jcz-nix-wasm-plugins-preinitialized.drv",
+  "graph_copy_exit_code": 0,
+  "build_command": "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o HostKeyAlias=aspen1.clan -o StrictHostKeyChecking=yes root@aspen1.local 'env '\"'\"'NIX_CONFIG=min-free = 0\nmax-free = 0'\"'\"' nix build --out-link /var/lib/onix-deployment-plans/20261113T232207Z/replacement-inventory-plugins '\"'\"'/nix/store/y4xr2db16pdm9dafapn8d4w27fzj8jcz-nix-wasm-plugins-preinitialized.drv^out'\"'\"' --builders '\"'\"''\"'\"' --max-jobs 1 --cores 2 --option build-dir /var/lib/onix-deployment-plans/20261113T232207Z/build --option substituters '\"'\"'https://cache.nixos.org https://nix-community.cachix.org https://devenv.cachix.org'\"'\"' --option extra-substituters '\"'\"''\"'\"' --option fallback true --print-build-logs'",
+  "output_root": "/var/lib/onix-deployment-plans/20261113T232207Z/replacement-inventory-plugins",
+  "local_builds_disabled_during_evaluation": true,
+  "existing_grpc_builder_rejected_by_filename_length": true,
+  "persistent_builder_settings_changed": false,
+  "aspen1_self_substitution_disabled": true
+}

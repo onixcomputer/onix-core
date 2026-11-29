@@ -82,10 +82,9 @@ in
             libolmPackageName = "olm-3.2.16";
 
             agentPkgs = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
-            # llm-agents pins hermes-agent's prompt_toolkit and Markdown exactly;
-            # nixpkgs carries newer patch releases that fail its runtime check.
+            # Match the CLI's relaxation for the still-pinned Hermes 0.22.2.
             hermesBasePackage = agentPkgs.hermes-agent.overridePythonAttrs (old: {
-              pythonRelaxDeps = old.pythonRelaxDeps ++ [
+              pythonRelaxDeps = (old.pythonRelaxDeps or [ ]) ++ [
                 "prompt_toolkit"
                 "markdown"
               ];

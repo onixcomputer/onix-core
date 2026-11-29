@@ -1,0 +1,510 @@
+{
+  "aspen1": {
+    "activationDrySnippets": [
+      "setupSecrets",
+      "setupSecretsForUsers",
+      "users"
+    ],
+    "hostname": "aspen1",
+    "kernel": "7.3.1",
+    "services": {
+      "NetworkManager": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/06mq251wf6mqy8q3l5n9ip9vamcyqvz0-unit-NetworkManager.service",
+        "unitTextHash": "27d7ccad554e91b15630f2b714d263f2cf4f79ffa269f29185d94b26cd301d6e",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "borgbackup-job-britton-desktop": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/rk8ylhhq182sfnhck91yz0mcrcx9pkaj-unit-borgbackup-job-britton-desktop.service",
+        "unitTextHash": "3d70572eee8084b31fea2a9724eee38cd4650c4e086cb163fc4cb3beddba1809",
+        "wantedBy": []
+      },
+      "harmonia": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/gmphzb7dg0ivyi6i160fhzzdlnjzic94-unit-harmonia.service",
+        "unitTextHash": "59b5ff44ec4378e11bd1f39c71938760680e0e3c89070bda7cb0a8ab0ce5bbbe",
+        "wantedBy": []
+      },
+      "home-manager-brittonr": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/jpjpydk0dv727zz2jq29zfx8b9ik27bp-unit-home-manager-brittonr.service",
+        "unitTextHash": "356a8bc450f73bc2360325c6dbed566700aacc879057d598d0ace9220cefd9a8",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "laya-laya-aspen1": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/mkphgcbp0cgk9sab7ffxl09hjfacqj30-unit-laya-laya-aspen1.service",
+        "unitTextHash": "433a8a5b55024e4b42bf7ba21a6ae0136573047532819a4b327ba9b3a0d5cdd7",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "mesh-llm-mesh-llm-private-inference": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/fl3753a8bn02b898z3g5pq4px09vkvps-unit-mesh-llm-mesh-llm-private-inference.service",
+        "unitTextHash": "5d1c8ec350c4b7a1cc17a25210f34c2f06cb040e03d3cfc78814b3d62769c2d9",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "niks3": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/pzz5kz3ajjzy1brh0rc3hhyhi8v331cg-unit-niks3.service",
+        "unitTextHash": "d3b189e996f581482cff69cfb8981fb5650f0f6667b132b58bbf6f33c13bccae",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "radicle-httpd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/4zpwzddf2nkciv08s8f2g90zk0wsnlbj-unit-radicle-httpd.service",
+        "unitTextHash": "8d56e3531db49d37d8698207d41e2f371e38143b5e534104313d5c1500e558fa",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "radicle-node": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/51r4kpwjkih6pyr43jwvky0gpa10d3y1-unit-radicle-node.service",
+        "unitTextHash": "74e62e81a60a4cfef8e7cb60e40c35543ced4f93a62dd4a0e9758e3dd10258ad",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "rustfs": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/03xc2qgln5j5al87jn1cmy9pil7ns1lh-unit-rustfs.service",
+        "unitTextHash": "8da2f864ba9dd885ea86f037419f7205be9491cd54476df3cc354705ea221264",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "rustfs-niks3-cache": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/8jdakpnm6a46gg37frznn61caaz8n9d9-unit-rustfs-niks3-cache.service",
+        "unitTextHash": "7d3cb5b506bb4b0e765088f813ba262eaab1620549be83545a3ed6ab8ba2b909",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "sshd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/5h34ng5wzgch9q7a0lgj9673h0czw1fs-unit-sshd.service",
+        "unitTextHash": "00282f27e8e143f2b33e22f1508ade93f784ee523948e0c58af9a6ee197220e1",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "systemd-networkd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/myzc7grkslg5vjffxc0rkai7rfchfzf0-unit-systemd-networkd.service",
+        "unitTextHash": "5f92171e9b9ca896d6b471fd48108646809be2d1d221b839e659c5f24177f3ef",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "tailscaled": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/gbaq9k6214yiws4gkvx5www99n9pwxry-unit-tailscaled.service",
+        "unitTextHash": "c2abf4667ac9ade50f432a68205fc61428e3934d3f67e61dd4ee639dca461c82",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "tailscaled-set": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/wx90py5829mkl03bari52kbp4mj2xn5v-unit-tailscaled-set.service",
+        "unitTextHash": "a4563432af4ac072dad6048e37557de2ba68d277f119e9e6694ea4ea5323b38e",
+        "wantedBy": [
+          "tailscaled.service"
+        ]
+      }
+    },
+    "snapshot": {
+      "daily": 7,
+      "frequent": 4,
+      "hourly": 24,
+      "monthly": 12,
+      "weekly": 4
+    },
+    "sshSetFlags": [
+      "--ssh=false"
+    ],
+    "sshUpFlags": [],
+    "systemVersion": "26.11.20261106.4fe25e1"
+  },
+  "aspen3": {
+    "activationDrySnippets": [
+      "setupSecrets",
+      "setupSecretsForUsers",
+      "users"
+    ],
+    "hostname": "aspen3",
+    "kernel": "6.18.60",
+    "services": {
+      "NetworkManager": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/vzgpk7grgfqjap2h98pdzyr22mxpxg98-unit-NetworkManager.service",
+        "unitTextHash": "c22ab6524eafe70e9f020a16825697d8d5d2bb0780c3f5b240db76a6f8e6485d",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "borgbackup-job-aspen1": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/04r29ab38gshrv3h5i943g6n75pzzyi3-unit-borgbackup-job-aspen1.service",
+        "unitTextHash": "85559d47afad88fe6e9698a687d68ce831b7d7448ea7cdaf5226169f82db460b",
+        "wantedBy": []
+      },
+      "greetd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/p55y7gbr54i754cjkn80sxrfdkqbsc4c-unit-greetd.service",
+        "unitTextHash": "da88fe2d5719969af6899bcd4f384d585bd6995a301d018129b25fd1d010d832",
+        "wantedBy": [
+          "graphical.target"
+        ]
+      },
+      "home-manager-brittonr": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/mh06g1q5pym7jr3myw3cvfv67lhpivq8-unit-home-manager-brittonr.service",
+        "unitTextHash": "93c94f5b618609ba98112c5c8ac7cc1cac616e61a889620dc1ed9a59958e172d",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "laya-laya-aspen3": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/z5ivqf1k1z875cnlb572ivcjzd6qks3y-unit-laya-laya-aspen3.service",
+        "unitTextHash": "f68653b2f72626d0487fa02b48cee531c123e36b684e1c9f78c4eab2539dfcd0",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "mesh-llm-mesh-llm-private-inference": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/jv92ijhmjnvijfwzxssl9br578nz1wml-unit-mesh-llm-mesh-llm-private-inference.service",
+        "unitTextHash": "021755446016576beb978cff0ca2d3621a792b21e3dca67166e3a2e722e9a7e5",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "radicle-node": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/490qynpvjy85ihihqr18xvgz0k620sy6-unit-radicle-node.service",
+        "unitTextHash": "c01d0b00c51d68569916012ab1ae235710ca58883e23c61ed8b725e1d9f22b0a",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "rustfs": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/nis4312p62n9jnpyajnpy65nsywa67iy-unit-rustfs.service",
+        "unitTextHash": "27d2c91bc3cab5e3357c36d94d9917cdfc8451693cd9a0e4b29fc95ecb110192",
+        "wantedBy": []
+      },
+      "sshd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/q7z54s8s23wwp3l6bpwkr3c03m799915-unit-sshd.service",
+        "unitTextHash": "46ac1f965e2faadebcc71c5ffa035ab32d6b7b6b37c7a81bd4b46c20b038576b",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "systemd-networkd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/bw79bkyxwrx9dzg5rcbc9rcy0s7ji7qb-unit-systemd-networkd.service",
+        "unitTextHash": "7bcdaf61a00d4af456d101da53e7c97224595cac88429d0d5347e5f6c5fceaa5",
+        "wantedBy": []
+      },
+      "tailscaled": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/gbaq9k6214yiws4gkvx5www99n9pwxry-unit-tailscaled.service",
+        "unitTextHash": "c2abf4667ac9ade50f432a68205fc61428e3934d3f67e61dd4ee639dca461c82",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      }
+    },
+    "snapshot": {
+      "daily": 7,
+      "frequent": 0,
+      "hourly": 8,
+      "monthly": 1,
+      "weekly": 4
+    },
+    "sshSetFlags": [],
+    "sshUpFlags": [
+      "--ssh"
+    ],
+    "systemVersion": "26.11.20261106.4fe25e1"
+  },
+  "britton-desktop": {
+    "activationDrySnippets": [
+      "setupSecrets",
+      "setupSecretsForUsers",
+      "users"
+    ],
+    "hostname": "britton-desktop",
+    "kernel": "6.18.60",
+    "services": {
+      "NetworkManager": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/06mq251wf6mqy8q3l5n9ip9vamcyqvz0-unit-NetworkManager.service",
+        "unitTextHash": "27d7ccad554e91b15630f2b714d263f2cf4f79ffa269f29185d94b26cd301d6e",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "borgbackup-job-aspen1": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/zyj7hdzdzi8mnrwig1d3489wmwr2i6k7-unit-borgbackup-job-aspen1.service",
+        "unitTextHash": "b4d811e1f7f8732ce9a62f9c0b26296dca0c4b662051e069321f7e3a44a71938",
+        "wantedBy": []
+      },
+      "greetd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": false,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/vy7nvvfwandc28ijv0kp0408nyjbki1z-unit-greetd.service",
+        "unitTextHash": "dedb6ff63313a41e9bd6e0c57cf261f01b547097138a1e382c925a33fb8f9f05",
+        "wantedBy": [
+          "graphical.target"
+        ]
+      },
+      "hermes-gateway-hermes-matrix-gateway": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/2qq1az0nbx6rzxg7zmd7yy672pb6np90-unit-hermes-gateway-hermes-matrix-gateway.service",
+        "unitTextHash": "795465bc28ddb44d651d2f951cab64999ba92feae85974852c51e4f3acb487e0",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "home-manager-brittonr": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/hq36wk1s9pn0sv3vvvmy266g11fxnhwf-unit-home-manager-brittonr.service",
+        "unitTextHash": "eae1910280cfa673069012f91b1063fbde3cf819051870a69fe7cf203474ec13",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "mesh-llm-mesh-llm-private-inference": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/3acrwx4n8d21wb8pss2x814m72nrx41g-unit-mesh-llm-mesh-llm-private-inference.service",
+        "unitTextHash": "805952d795738da4e518225ff81f3ef546e8302359713fdcbd0c23f0c9e34fb1",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "qwen38-p150x2": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/44n9xkd222a1agjlbbyvfdiqa5qy9qlh-unit-qwen38-p150x2.service",
+        "unitTextHash": "7b2777952c7eaada9313fd99655823fe0ea11ce8374016919e4d0c8c72b03e77",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "radicle-node": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/77p64p502kazp63f4wcm0dkfrx2kyg2z-unit-radicle-node.service",
+        "unitTextHash": "725954a0d6484509f672532a6dc3ae56b31ca3657830d6597cfccd3dd7d06c18",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "rustfs": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/0qhkrmf0lhs8chbig9wvgaac1mcb547s-unit-rustfs.service",
+        "unitTextHash": "c6c0fb3afef88acb2c4e0ef5ad2bfdf17ffcd730ea2d7b0fd6b8eb833fe9140a",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "sshd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/p198pmymlpn8xd9c93nfbd8qsx488lza-unit-sshd.service",
+        "unitTextHash": "7970059986f0d1001395b3089db83301054fbd93bdb6477a613c906de20c0419",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "systemd-networkd": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/4wxmnqvrhnms0w2fpcmzqi7phqhsrra2-unit-systemd-networkd.service",
+        "unitTextHash": "2953a4bcbc9e8f2f6d468884af3f8292e362c8613f31792b55ad10f1aa22d641",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "tailscaled": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": false,
+        "unitStorePath": "/nix/store/gbaq9k6214yiws4gkvx5www99n9pwxry-unit-tailscaled.service",
+        "unitTextHash": "c2abf4667ac9ade50f432a68205fc61428e3934d3f67e61dd4ee639dca461c82",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "tailscaled-set": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/wx90py5829mkl03bari52kbp4mj2xn5v-unit-tailscaled-set.service",
+        "unitTextHash": "a4563432af4ac072dad6048e37557de2ba68d277f119e9e6694ea4ea5323b38e",
+        "wantedBy": [
+          "tailscaled.service"
+        ]
+      },
+      "underclass": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/gslq682pqm1y3d25n1apkhgwpwicfjlg-unit-underclass.service",
+        "unitTextHash": "ea6343853a9d8c7c2d580ba6a4cb0fc8a3cdd942961ebe476cf873cce0bc62d7",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      },
+      "underclass-mesh-gateway": {
+        "enable": true,
+        "reloadIfChanged": false,
+        "restartIfChanged": true,
+        "stopIfChanged": true,
+        "unitStorePath": "/nix/store/mxh7lfrb3nbwknf6i77bn3nk34hcxg6a-unit-underclass-mesh-gateway.service",
+        "unitTextHash": "8cf0494b90431046f8d7542faeb01184294ba4261ab3f3dd25cec5256f1be750",
+        "wantedBy": [
+          "multi-user.target"
+        ]
+      }
+    },
+    "snapshot": {
+      "daily": 7,
+      "frequent": 4,
+      "hourly": 24,
+      "monthly": 1,
+      "weekly": 4
+    },
+    "sshSetFlags": [
+      "--ssh=false"
+    ],
+    "sshUpFlags": [],
+    "systemVersion": "26.11.20261106.4fe25e1"
+  }
+}

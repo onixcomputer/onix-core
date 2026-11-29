@@ -1,0 +1,160 @@
+{
+  "recorded_at_utc": "2026-10-27T19:30:10.753264+00:00",
+  "immediate_outcome": "All requested independent optimization candidates and bounded benchmark/resource/wall-energy tooling prepared, not adopted.",
+  "durable_capability": "Repository-owned offline plans, explicitly authorized streaming runs, deterministic correctness checks, resource observations, exact external wall-energy postprocessing and a maintenance/recovery runbook.",
+  "maintenance_owner": "onix-core operators",
+  "source_blake3": {
+    "scripts/spark-optimization/bench.py": "36a9073bcb5e2dfb0103c9e6cf0ecac8b9fe6efd4dbe0cf4daf2fae66d539e69",
+    "scripts/spark-optimization/profiles.py": "e90ce54ac4bdfc378920536605c4c549e7c41e0ad4831bea7edafbce2706c461",
+    "scripts/spark-optimization/profiles.ncl": "970e108c9122eeccf8ddfc08e502e0eec17bb16669614513039c92c2388f285c",
+    "scripts/spark-optimization/workloads.ncl": "5f2713db1c860938bca4932ca9559bd0407511a131ba4c6912db1e49272c96b1",
+    "scripts/spark-optimization/observe.py": "cdb8d92e8bab71ce8f0d97a5f56c24667728662e93cc80075c4833007187178c",
+    "scripts/spark-optimization/probe_runtime.py": "4dc783d2465505d1c1406925cd6302707aa66a182ffcfbbb9d3c94cf22df1cc5",
+    "scripts/spark-optimization/runtime-baseline.json": "16f3f874a7836b1762b79e918f96bd8dcb13a3bc2da7f288235c4ba5beb70b5b",
+    "tests/test_spark_optimization_bench.py": "d2cbd0e12f2c79d53fbb452168ce7756243100234af451d9391a543498779971",
+    "tests/test_spark_optimization_profiles.py": "59d1cfb684da99f48207e989d655ed54a210519ea5bf2c0c9bdfb9ce6cd6b106",
+    "tests/test_spark_optimization_observe.py": "67f85595daac1680ad28f6a9ce9f5dcc6074de4241666095c778ed2c7b9a2073",
+    "docs/dgx-machines.md": "d6acf6c30713a2bc60524902e7b34de121a7c7a76ddba43c5c355eb52c6ffbfa",
+    ".cairn/changes/prepare-spark-optimization-experiments/proposal.md": "40e4d1fa33edddf1128e6b1625bf14f25ae79303474ff45abc65d83486d08391",
+    ".cairn/changes/prepare-spark-optimization-experiments/design.md": "0ea328eed4816bdbb5747051452e789d666fd8badd7850582475c1730a3f6732",
+    ".cairn/changes/prepare-spark-optimization-experiments/tasks.md": "05aa88121d371ca2acf91598e48a49298013851deac69feceef0baa1ba670dd9",
+    ".cairn/changes/prepare-spark-optimization-experiments/metadata.json": "54287960424e604dfef57fca076755879c70a2e41cba4a9e29e4fece504820c3",
+    ".cairn/changes/prepare-spark-optimization-experiments/specs/spark-optimization-preparation/spec.md": "6d03be235ec08eeb907628656b9a4a641c4be594de85b343aed239ce01303846"
+  },
+  "checks": {
+    "root_pytest": {
+      "passed": 123,
+      "failed": 0,
+      "command": "nix shell --inputs-from . nixpkgs#b3sum nixpkgs#python3Packages.pytest -c pytest -q",
+      "observed_runtime": "Python 3.14.8, pytest 9.1.1"
+    },
+    "ruff_check": "passed for four experiment Python sources and three experiment test files",
+    "ruff_format_check": "passed, seven files already formatted",
+    "nickel_typecheck": [
+      "profiles.ncl passed",
+      "workloads.ncl passed"
+    ],
+    "nickel_export": "both files exported as JSON and used by actual CLI plans",
+    "independent_cli_plans": {
+      "count": 10,
+      "profiles": [
+        "baseline",
+        "batch-2048",
+        "batch-8192",
+        "draft-1",
+        "draft-2",
+        "context-128k",
+        "context-256k",
+        "sequences-4",
+        "sequences-8",
+        "clock-2000"
+      ]
+    },
+    "default_offline_plan": {
+      "cases": 36,
+      "admission": {
+        "measured_requests": 252,
+        "warmup_requests": 18,
+        "max_output_tokens": 46080,
+        "prompt_bytes": 29881125,
+        "total_inference_requests": 270,
+        "caps": {
+          "requests": 384,
+          "output_tokens": 65536,
+          "input_bytes": 67108864
+        }
+      }
+    },
+    "local_cli": {
+      "short_correct": 6,
+      "retrieval_correct": 4,
+      "retrieval_calibration_queries": 2,
+      "denied_without_execute_before_network": true,
+      "truncated_finish_rejected": true,
+      "synthetic_wall_valid_and_invalid_paths_exercised": true,
+      "server_closed": true,
+      "scope": "synthetic local protocol proof only"
+    },
+    "real_mcp": {
+      "spark-e442": {
+        "gpu": "partial",
+        "meminfo": "ok",
+        "rdma_counters:*": "ok"
+      },
+      "spark-a0a0": {
+        "gpu": "partial",
+        "meminfo": "ok",
+        "rdma_counters:*": "ok"
+      },
+      "spark-6d1b": {
+        "gpu": "partial",
+        "meminfo": "ok",
+        "rdma_counters:*": "ok"
+      }
+    },
+    "real_cpu_config": {
+      "status": "unavailable on all three ranks",
+      "reason": "Actual Torch imports attempt /tmp writes; guard rejects before that write. Not a config pass or GPU launch check.",
+      "receipt": "cpu-config-probes.json"
+    },
+    "cairn_validate": {
+      "issues": [],
+      "receipt_hash": "55b7139eda8116dcce605c782d5fde8635062dda7bd87a3d1ab4aef0704d345d",
+      "output_artifact": "artifact://627"
+    },
+    "cairn_gates": {
+      "proposal": "PASS",
+      "design": "PASS",
+      "tasks": "PASS"
+    }
+  },
+  "active_boundary": {
+    "active_sources_unchanged": true,
+    "hosts": {
+      "spark-e442": {
+        "boot_id": true,
+        "system": true,
+        "kernel_path": true,
+        "driver_path": true,
+        "protected_units_unchanged": true,
+        "model_identity_state_unchanged": true,
+        "engine_processes_unchanged": true
+      },
+      "spark-a0a0": {
+        "boot_id": true,
+        "system": true,
+        "kernel_path": true,
+        "driver_path": true,
+        "protected_units_unchanged": true,
+        "model_identity_state_unchanged": true,
+        "engine_processes_unchanged": true
+      },
+      "spark-6d1b": {
+        "boot_id": true,
+        "system": true,
+        "kernel_path": true,
+        "driver_path": true,
+        "protected_units_unchanged": true,
+        "model_identity_state_unchanged": true,
+        "engine_processes_unchanged": true
+      }
+    }
+  },
+  "authority_limits": [
+    "No deployment or active configuration imports/edits",
+    "No reboots or protected service/model restarts",
+    "No clock, cache flush, boot, EFI or firmware writes",
+    "No production inference/load requests",
+    "No claimed candidate GPU launch, production correctness, performance gain or energy saving"
+  ],
+  "repeatability": [
+    "docs/dgx-machines.md#isolated-optimization-experiments",
+    "offline-plans.json",
+    "local-cli-smoke.json",
+    "read-only-agent-observations.json",
+    "active-boundary-before.json",
+    "active-boundary-after.json",
+    "cpu-config-probes.json",
+    "cairn-gates.json"
+  ]
+}

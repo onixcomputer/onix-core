@@ -1,0 +1,644 @@
+{
+  "aspen1": {
+    "aspenKnownHost": {
+      "certAuthority": false,
+      "extraHostNames": [],
+      "hostNames": [
+        "aspen1.local",
+        "10.10.10.1",
+        "aspen1"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXPkUA7CPA2YcAVjHAeDGE6zCZ777lfmjxWUl/ZLcie",
+      "publicKeyFile": null
+    },
+    "builderHosts": [],
+    "builders": [],
+    "distributedBuilds": false,
+    "hostname": "aspen1",
+    "isFarmWorker": true,
+    "lan": "10.10.10.1",
+    "leviathanKnownHost": null,
+    "worker": {
+      "accessRules": [
+        {
+          "cn": "ci-bonsai",
+          "role": "trusted"
+        },
+        {
+          "cn": "ci-aspen3",
+          "role": "trusted"
+        },
+        {
+          "cn": "ci-britton-desktop",
+          "role": "trusted"
+        },
+        {
+          "cn": "worker-aspen1",
+          "role": "trusted"
+        },
+        {
+          "cn": "worker-aspen2",
+          "role": "trusted"
+        },
+        {
+          "cn": "lb-aspen1",
+          "role": "trusted"
+        }
+      ],
+      "anonymousRole": null,
+      "cacheUrl": "http://100.100.103.95:39400",
+      "listen": "100.100.103.95:50052",
+      "publicPorts": [
+        22,
+        80,
+        443,
+        3000,
+        3012,
+        3100,
+        5000,
+        8082,
+        8222,
+        9090,
+        9100,
+        9558,
+        13305,
+        50051
+      ],
+      "pushFlags": [
+        "--parallel-pushes",
+        "1",
+        "--max-concurrent-uploads",
+        "1",
+        "--verify-s3-integrity"
+      ],
+      "queueActivation": [],
+      "queueGuard": "/run/niks3-maintenance-window",
+      "signingKeys": [
+        "onix-niks3-1:1Vg2qs7firQQJ/08DpDIXVBY41v6gPbHuwQlqr7EoQU="
+      ],
+      "trustedProxies": [
+        "lb-aspen1"
+      ]
+    }
+  },
+  "aspen2": {
+    "aspenKnownHost": {
+      "certAuthority": false,
+      "extraHostNames": [],
+      "hostNames": [
+        "aspen1.local",
+        "10.10.10.1",
+        "aspen1"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXPkUA7CPA2YcAVjHAeDGE6zCZ777lfmjxWUl/ZLcie",
+      "publicKeyFile": null
+    },
+    "builderHosts": [],
+    "builders": [],
+    "distributedBuilds": false,
+    "hostname": "aspen2",
+    "isFarmWorker": true,
+    "lan": "10.10.10.2",
+    "leviathanKnownHost": null,
+    "worker": {
+      "accessRules": [
+        {
+          "cn": "ci-bonsai",
+          "role": "trusted"
+        },
+        {
+          "cn": "ci-aspen3",
+          "role": "trusted"
+        },
+        {
+          "cn": "ci-britton-desktop",
+          "role": "trusted"
+        },
+        {
+          "cn": "worker-aspen1",
+          "role": "trusted"
+        },
+        {
+          "cn": "worker-aspen2",
+          "role": "trusted"
+        },
+        {
+          "cn": "lb-aspen1",
+          "role": "trusted"
+        }
+      ],
+      "anonymousRole": null,
+      "cacheUrl": "http://100.100.103.95:39400",
+      "listen": "100.82.25.30:50052",
+      "publicPorts": [
+        22,
+        3000,
+        3100,
+        8082,
+        9090,
+        9100,
+        9558
+      ],
+      "pushFlags": [
+        "--parallel-pushes",
+        "1",
+        "--max-concurrent-uploads",
+        "1",
+        "--verify-s3-integrity"
+      ],
+      "queueActivation": [],
+      "queueGuard": "/run/niks3-maintenance-window",
+      "signingKeys": [
+        "onix-niks3-1:1Vg2qs7firQQJ/08DpDIXVBY41v6gPbHuwQlqr7EoQU="
+      ],
+      "trustedProxies": [
+        "lb-aspen1"
+      ]
+    }
+  },
+  "aspen3": {
+    "aspenKnownHost": {
+      "certAuthority": false,
+      "extraHostNames": [],
+      "hostNames": [
+        "aspen1.local",
+        "10.10.10.1",
+        "aspen1"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXPkUA7CPA2YcAVjHAeDGE6zCZ777lfmjxWUl/ZLcie",
+      "publicKeyFile": null
+    },
+    "builderHosts": [
+      "grpc://aspen1.local:50051?ca-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fca&client-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fcert&client-key=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fkey&system=x86_64-linux",
+      "leviathan.cymric-daggertooth.ts.net"
+    ],
+    "builders": [
+      {
+        "hostName": "grpc://aspen1.local:50051?ca-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fca&client-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fcert&client-key=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fkey&system=x86_64-linux",
+        "protocol": null,
+        "sshKey": null,
+        "sshUser": null,
+        "supportedFeatures": [
+          "nixos-test",
+          "big-parallel",
+          "kvm"
+        ],
+        "systems": [
+          "x86_64-linux"
+        ]
+      },
+      {
+        "hostName": "leviathan.cymric-daggertooth.ts.net",
+        "protocol": "ssh-ng",
+        "sshKey": "/run/secrets/vars/per-machine/aspen3/nix-builder-ssh/id_ed25519",
+        "sshUser": "brittonr",
+        "supportedFeatures": [
+          "benchmark",
+          "big-parallel",
+          "kvm",
+          "nixos-test"
+        ],
+        "systems": [
+          "x86_64-linux"
+        ]
+      }
+    ],
+    "client": {
+      "credentials": {
+        "ca-cert": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/ca-cert",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        },
+        "cert": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/cert",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        },
+        "key": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/key",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        }
+      },
+      "daemonAfter": [
+        "systemd-tmpfiles-setup.service"
+      ],
+      "daemonRequires": [
+        "systemd-tmpfiles-setup.service"
+      ],
+      "tmpfiles": {
+        "10-nix-farm-nix-build-farm": {
+          "/run/nix-farm": {
+            "d": {
+              "age": "-",
+              "argument": "",
+              "group": "root",
+              "mode": "0700",
+              "type": "d",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410": {
+            "d": {
+              "age": "-",
+              "argument": "",
+              "group": "root",
+              "mode": "0700",
+              "type": "d",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/ca": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/ca-cert",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/cert": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/cert",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/key": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/aspen3/nix-build-farm-client/key",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          }
+        }
+      },
+      "validation": {
+        "commonName": "ci-aspen3",
+        "days": 365,
+        "keyBits": 3072,
+        "sans": "DNS:aspen3,DNS:aspen3.local",
+        "usage": "clientAuth",
+        "version": 1
+      }
+    },
+    "distributedBuilds": true,
+    "hostname": "aspen3",
+    "isFarmWorker": false,
+    "lan": "192.168.1.229",
+    "leviathanKnownHost": {
+      "certAuthority": false,
+      "extraHostNames": [],
+      "hostNames": [
+        "leviathan.cymric-daggertooth.ts.net"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMeSXZNbJuMapeK3JL7B/NfIo1ER8omtbPqTGMK1KNIj",
+      "publicKeyFile": null
+    }
+  },
+  "bonsai": {
+    "aspenKnownHost": {
+      "certAuthority": false,
+      "extraHostNames": [],
+      "hostNames": [
+        "aspen1.local",
+        "10.10.10.1",
+        "aspen1"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXPkUA7CPA2YcAVjHAeDGE6zCZ777lfmjxWUl/ZLcie",
+      "publicKeyFile": null
+    },
+    "builderHosts": [
+      "grpc://aspen1.local:50051?ca-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fca&client-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fcert&client-key=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fkey&system=x86_64-linux",
+      "britton-desktop"
+    ],
+    "builders": [
+      {
+        "hostName": "grpc://aspen1.local:50051?ca-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fca&client-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fcert&client-key=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fkey&system=x86_64-linux",
+        "protocol": null,
+        "sshKey": null,
+        "sshUser": null,
+        "supportedFeatures": [
+          "nixos-test",
+          "big-parallel",
+          "kvm"
+        ],
+        "systems": [
+          "x86_64-linux"
+        ]
+      },
+      {
+        "hostName": "britton-desktop",
+        "protocol": "ssh-ng",
+        "sshKey": null,
+        "sshUser": "brittonr",
+        "supportedFeatures": [
+          "nixos-test",
+          "big-parallel",
+          "kvm"
+        ],
+        "systems": [
+          "aarch64-linux"
+        ]
+      }
+    ],
+    "client": {
+      "credentials": {
+        "ca-cert": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/bonsai/nix-build-farm-client/ca-cert",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        },
+        "cert": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/bonsai/nix-build-farm-client/cert",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        },
+        "key": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/bonsai/nix-build-farm-client/key",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        }
+      },
+      "daemonAfter": [
+        "systemd-tmpfiles-setup.service"
+      ],
+      "daemonRequires": [
+        "systemd-tmpfiles-setup.service"
+      ],
+      "tmpfiles": {
+        "10-nix-farm-nix-build-farm": {
+          "/run/nix-farm": {
+            "d": {
+              "age": "-",
+              "argument": "",
+              "group": "root",
+              "mode": "0700",
+              "type": "d",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410": {
+            "d": {
+              "age": "-",
+              "argument": "",
+              "group": "root",
+              "mode": "0700",
+              "type": "d",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/ca": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/bonsai/nix-build-farm-client/ca-cert",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/cert": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/bonsai/nix-build-farm-client/cert",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/key": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/bonsai/nix-build-farm-client/key",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          }
+        }
+      },
+      "validation": {
+        "commonName": "ci-bonsai",
+        "days": 365,
+        "keyBits": 3072,
+        "sans": "DNS:bonsai,DNS:bonsai.local",
+        "usage": "clientAuth",
+        "version": 1
+      }
+    },
+    "distributedBuilds": true,
+    "hostname": "bonsai",
+    "isFarmWorker": false,
+    "lan": null,
+    "leviathanKnownHost": null
+  },
+  "britton-desktop": {
+    "aspenKnownHost": {
+      "certAuthority": false,
+      "extraHostNames": [],
+      "hostNames": [
+        "aspen1.local",
+        "10.10.10.1",
+        "aspen1"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXPkUA7CPA2YcAVjHAeDGE6zCZ777lfmjxWUl/ZLcie",
+      "publicKeyFile": null
+    },
+    "builderHosts": [
+      "grpc://aspen1.local:50051?ca-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fca&client-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fcert&client-key=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fkey&system=x86_64-linux"
+    ],
+    "builders": [
+      {
+        "hostName": "grpc://aspen1.local:50051?ca-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fca&client-cert=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fcert&client-key=%2Frun%2Fnix-farm%2F2e1ca4f16fa93410%2Fkey&system=x86_64-linux",
+        "protocol": null,
+        "sshKey": null,
+        "sshUser": null,
+        "supportedFeatures": [
+          "nixos-test",
+          "big-parallel",
+          "kvm"
+        ],
+        "systems": [
+          "x86_64-linux"
+        ]
+      }
+    ],
+    "client": {
+      "credentials": {
+        "ca-cert": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/ca-cert",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        },
+        "cert": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/cert",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        },
+        "key": {
+          "deploy": true,
+          "group": "root",
+          "mode": "0400",
+          "owner": "root",
+          "path": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/key",
+          "restartUnits": [
+            "nix-daemon.service"
+          ],
+          "secret": true
+        }
+      },
+      "daemonAfter": [
+        "systemd-tmpfiles-setup.service"
+      ],
+      "daemonRequires": [
+        "systemd-tmpfiles-setup.service"
+      ],
+      "tmpfiles": {
+        "10-nix-farm-nix-build-farm": {
+          "/run/nix-farm": {
+            "d": {
+              "age": "-",
+              "argument": "",
+              "group": "root",
+              "mode": "0700",
+              "type": "d",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410": {
+            "d": {
+              "age": "-",
+              "argument": "",
+              "group": "root",
+              "mode": "0700",
+              "type": "d",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/ca": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/ca-cert",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/cert": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/cert",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          },
+          "/run/nix-farm/2e1ca4f16fa93410/key": {
+            "L+": {
+              "age": "-",
+              "argument": "/run/secrets/vars/per-machine/britton-desktop/nix-build-farm-client/key",
+              "group": "root",
+              "mode": "-",
+              "type": "L+",
+              "user": "root"
+            }
+          }
+        }
+      },
+      "validation": {
+        "commonName": "ci-britton-desktop",
+        "days": 365,
+        "keyBits": 3072,
+        "sans": "DNS:britton-desktop,DNS:britton-desktop.local",
+        "usage": "clientAuth",
+        "version": 1
+      }
+    },
+    "distributedBuilds": true,
+    "hostname": "britton-desktop",
+    "isFarmWorker": false,
+    "lan": "britton-desktop",
+    "leviathanKnownHost": null
+  },
+  "britton-fw": {
+    "aspenKnownHost": {
+      "certAuthority": false,
+      "extraHostNames": [],
+      "hostNames": [
+        "aspen1.local",
+        "10.10.10.1",
+        "aspen1"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXPkUA7CPA2YcAVjHAeDGE6zCZ777lfmjxWUl/ZLcie",
+      "publicKeyFile": null
+    },
+    "builderHosts": [],
+    "builders": [],
+    "distributedBuilds": true,
+    "hostname": "britton-fw",
+    "isFarmWorker": false,
+    "lan": null,
+    "leviathanKnownHost": null
+  }
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "host": "spark-e442",
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "Check results for machine 'spark-e442': \nAll vars are present and valid.\n"
+  },
+  {
+    "host": "spark-6d1b",
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "Check results for machine 'spark-6d1b': \nAll vars are present and valid.\n"
+  },
+  {
+    "host": "spark-a0a0",
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "Check results for machine 'spark-a0a0': \nAll vars are present and valid.\n"
+  }
+]

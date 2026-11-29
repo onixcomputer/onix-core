@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-18",
+  "change": "isolate-swarm-news-secretspec",
+  "renews": {
+    "branch": "secretspec",
+    "commit": "1017e10c54a6e60eb7421bfdace081e1b17955bd",
+    "pushed": false,
+    "inputPin": "unchanged at a6bb3d3; this change has no runtime effect until the input moves"
+  },
+  "evaluation": {
+    "source": "/nix/store/lx1h12a85bvqsnsgnxvqvj3v4fm0d51b-onix-core-worktree (working tree with untracked files, .git, target and result links excluded)",
+    "renderedClientConfig": {
+      "machine": "britton-desktop",
+      "path": "/nix/store/a4bwaqmq4br7wks2qprgldznzcy7mgz6-swarm-news.toml",
+      "secretspec_project": "swarm-news",
+      "password_file": "/run/secrets/vars/shared/swarm-news-password-britton-desktop/password"
+    },
+    "identityGenerator": {
+      "machine": "britton-desktop",
+      "scriptUnsets": "SECRETSPEC_PROVIDER SECRETSPEC_PROFILE",
+      "validationHash": null,
+      "regeneration": "none: clan regenerates only when validationHash changes"
+    }
+  },
+  "behaviour": {
+    "iroh-news": "target/debug/iroh-news built from renews 1017e10",
+    "generatorWithLeakedProvider": {
+      "before": "exit 1: the key went to the leaked dotenv provider and `cp $state/secret_key` failed",
+      "after": "exit 0: 32-byte secret-key written, provider file not created"
+    },
+    "swarmProject": "status with secretspec_project = \"swarm-news\" and SECRETSPEC_PROVIDER=dotenv reported credentials {mode: auto, project: swarm-news, key: secretspec}",
+    "e2e": "scripts/e2e-iroh.sh passed (e2e ok): SecretSpec-held account password, endpoint key and NNTP password over iroh, project reported in admin results, no SecretSpec warnings in file mode"
+  },
+  "cairn": {
+    "gates": {
+      "proposal": "PASS",
+      "design": "PASS",
+      "tasks": "PASS"
+    },
+    "validate": "valid, 0 issues, 0 findings"
+  },
+  "deployment": "none"
+}

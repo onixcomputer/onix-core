@@ -162,9 +162,11 @@ in
             };
 
             systemd = {
-              tmpfiles.rules = [
-                "d ${settings.cacheDir} ${cacheDirectoryMode} ${settings.serviceUser} users -"
-              ];
+              tmpfiles.settings."10-kache-rustfs".${settings.cacheDir}.d = {
+                mode = cacheDirectoryMode;
+                user = settings.serviceUser;
+                group = "users";
+              };
 
               services = {
                 kache-rustfs-storage-provision = lib.mkIf settings.provisionStorage {

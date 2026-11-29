@@ -1,0 +1,71 @@
+{
+  "change": "narrow-desktop-backup-scope",
+  "recorded_at_utc": "2026-11-22T09:40:00Z",
+  "status": "implemented; applied to the running desktop by a runtime override; full declarative deploy pending",
+  "authorization": {
+    "selection": "Operator chose, after the correction that the .failed archives are complete backups: delete all eight archives, exclude models, experiment trees (CACHEDIR.TAG), toolchains, /var/lib/radicle-backup and /var/lib/qwen38-p150x2 from the desktop backup, stop failing on Borg warnings for all general clients, keep the backup timers enabled.",
+    "backup_deletion_authorized": true,
+    "deploy_authorized": "britton-desktop",
+    "repo_only": false
+  },
+  "observations": {
+    "aspen1_root_full": "2026-11-22: / at 0 bytes free; PostgreSQL failed with 'No space left on device' (02:27 EST), niks3 socket hit its trigger limit, the grpc build farm refused work below --min-free 100G.",
+    "general_repositories_on_aspen1_gib": {"britton-desktop": 680, "aspen3": 272, "total_var_lib_borg": 952},
+    "desktop_archives": "4 archives 2026-11-18..21, each about 21.4M files and 2.2 TiB original, 1.0 TiB compressed; repository unique 679 GiB; per-archive unique 30/0/0/2 GiB.",
+    "aspen3_archives": "4 archives 2026-11-18..21, each about 4.9M files and 676 GiB original; unique 0/0/0/1 GiB.",
+    "failed_suffix_cause": "Each run completed; Borg exited 1 on 'file changed while we backed it up' (Aspen3: /var/lib/prometheus2/data/wal) and the default failOnWarnings stopped the script before rename, prune and compact.",
+    "desktop_archive_largest_paths_gib": {
+      "home/brittonr/git/OnixResearch": 396,
+      "home/brittonr/git/OnixResearch/lattice/target (untagged Cargo target)": 233,
+      "home/brittonr/git/workday-rs": 376,
+      "home/brittonr/git/workday-rs/.pi/logs": 294,
+      "home/brittonr/models": 179,
+      "home/brittonr/mantle-cold-20261105": 129,
+      "var/lib/cloud-hypervisor (sparse)": 120,
+      "home/brittonr/git/datasets": 106,
+      "home/brittonr/mantle-captured-git-20261108": 93,
+      "home/brittonr/onixos-5b0a980c-build-cache-transport": 71,
+      "var/lib/radicle-backup": 49,
+      "home/brittonr/scratch": 40,
+      "var/lib/qwen38-p150x2": 31,
+      "home/brittonr/.rustup": 27,
+      "home/brittonr/.elan": 8
+    },
+    "not_selected": "Agent logs under .pi directories, ~/git/datasets and the sparse VM images remain in the desktop backup."
+  },
+  "operator_actions": {
+    "aspen1_buildbot_build_dirs": "252 idle worker-*/brittonr_*/build directories removed (0 busy processes), +51 GiB.",
+    "aspen1_services": "PostgreSQL and niks3 reset and restarted after space was freed; nix-cache-info answers.",
+    "aspen3_archives_deleted": "4/4 by explicit name after an exact list match; compaction freed about 291.38 GB.",
+    "desktop_archives_deleted": "4/4 by explicit name after an exact list match (1200 s); compaction freed about 729.38 GB (989 s). Aspen1 free space: 0 before any cleanup, 37 GiB before this deletion, 985 GiB after.",
+    "desktop_cache_tags": "CACHEDIR.TAG added to 49 home-level experiment trees and 37 top-most Cargo target directories that held .rustc_info.json but no tag; list in /home/brittonr/wt/convergence-evidence/desktop-backup-tags-20261122.txt.",
+    "build_farm_probe": "After Aspen3's compaction (309 GiB free) a runCommand build on grpc://aspen1.local:50051 succeeded in 10 s.",
+    "desktop_deploy_assessment": "The working tree's britton-desktop toplevel (drv d3dm5wam…) differs from the running system (drv fwm2pljd…) in this change's four derivations (unit, start script, job script, exclude file) and also in pending swarm-news (packages, site-render unit) and kiln-fleet (service, config) changes owned by other work, plus derived system-path, dbus-broker/polkit restart triggers and man/completion paths. A full switch was therefore not run. nix-diff transcript: /home/brittonr/wt/convergence-evidence/desktop-nix-diff.txt.",
+    "desktop_runtime_override": "/run/systemd/system/borgbackup-job-aspen1.service.d/backup-scope.conf resets ExecStart to the evaluated script /nix/store/33w929p517f7xj5g0yaqd0xahc9kq78p-borgbackup-job-aspen1-script (GC root /nix/var/nix/gcroots/borg-backup-scope-20261122). Its diff against the running script is exactly the warning test and the exclude file (+5 paths). systemctl show reports that script as the only ExecStart; the timer stays active (next run 2026-11-23 01:00 EST)."
+  },
+  "checks": {
+    "real_nixos_configuration_eval": {
+      "command": "nix build --impure --expr '<britton-desktop and aspen3 borgbackup.jobs.aspen1 summary plus the desktop unit script>'",
+      "exit": 0,
+      "result": "failOnWarnings false on britton-desktop and aspen3; the desktop job's exclusions are the shared list plus /home/brittonr/models, /home/brittonr/.rustup, /home/brittonr/.elan, /var/lib/radicle-backup, /var/lib/qwen38-p150x2; Aspen3's list has no desktop path.",
+      "script": "/nix/store/33w929p517f7xj5g0yaqd0xahc9kq78p-borgbackup-job-aspen1-script",
+      "exclude_file": "/nix/store/hiw73v25nvcq3s4n9z566xhv37ln092v-excludefile"
+    },
+    "generated_warning_handling": {
+      "method": "borgWrapper extracted from the generated script, run against a stub borg",
+      "results": {"0": "returned 0", "1": "ignoring warning return value 1, returned 0", "2": "returned 2", "100": "ignoring warning return value 100, returned 0"}
+    },
+    "isolated_borg_round_trip": {
+      "method": "borg 1.4.5 create --exclude-from <generated exclude file> --exclude-caches over temporary data, then list and extract",
+      "archived": ["home/brittonr/git/proj/src/main.rs", "home/brittonr/untagged/target/keep.bin", "var/lib/keep/data"],
+      "absent": ["home/brittonr/models", "home/brittonr/.rustup", "home/brittonr/.elan", "tagged experiment tree", "tagged Cargo target", "var/lib/radicle-backup", "var/lib/qwen38-p150x2"],
+      "restored_byte_identical": true,
+      "transcript": "/home/brittonr/wt/convergence-evidence/borg-scope-behavior.txt"
+    }
+  },
+  "non_claims": [
+    "No successful post-change backup run is claimed until one is recorded.",
+    "Ignoring Borg warnings does not prove every file was read; warnings stay in the journal.",
+    "Storage savings on Aspen1 come from the operator's archive deletion, not from this configuration alone."
+  ]
+}

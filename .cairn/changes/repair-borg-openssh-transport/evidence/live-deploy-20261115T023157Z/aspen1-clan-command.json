@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "env",
+    "-u",
+    "NIXOS_NO_CHECK",
+    "-u",
+    "NIX_SSHOPTS",
+    "NIX_CONFIG=min-free = 0\nmax-free = 0",
+    "/nix/store/0pfbi5spwzzsksn5dsazajazsapm7iy0-clan-cli/bin/clan",
+    "m",
+    "u",
+    "aspen1",
+    "--flake",
+    "path:/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+    "--build-host",
+    "localhost",
+    "--host-key-check",
+    "strict",
+    "--target-host",
+    "root@aspen1.local?HostKeyAlias=aspen1.clan&ServerAliveInterval=15&ServerAliveCountMax=3&BatchMode=yes",
+    "--option",
+    "allow-import-from-derivation",
+    "true"
+  ],
+  "source": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "expected_output": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "prior_generation": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+  "prior_generation_root": "/var/lib/onix-deployment-plans/20261115T023157Z/rollback",
+  "native_checks_enabled": true,
+  "no_reboot_or_manual_archive_command": true
+}

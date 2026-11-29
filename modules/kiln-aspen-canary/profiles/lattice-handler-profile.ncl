@@ -1,6 +1,6 @@
 let Positive =
   std.contract.from_predicate (fun value =>
-    std.is_number value && value > 0
+    std.is_number value && std.number.is_integer value && value > 0
   )
 in
 let NonEmpty =
@@ -16,7 +16,7 @@ in
 let maximum_connection_count = 65536 in
 let ConnectionCount =
   std.contract.from_predicate (fun value =>
-    std.is_number value && value > 0 && value <= maximum_connection_count
+    std.is_number value && std.number.is_integer value && value > 0 && value <= maximum_connection_count
   )
 in
 let Blake3Identity =
@@ -33,7 +33,7 @@ in
 let RouteNode = {
   request_node_id | NonEmpty,
   operation_identity | Blake3Identity,
-  workflow_node_id | Number,
+  workflow_node_id | std.number.Integer,
 }
 in
 let Route = {

@@ -16,7 +16,7 @@ r[onix.lemonade.cluster_rpc.package.binaries]
 - GIVEN `pkgs.llamacpp-rocm-rpc` is built
 - WHEN a maintainer inspects the package output
 - THEN `llama-server` is present
-- AND `llama-rpc-server` is present
+- AND `ggml-rpc-server` is present
 
 #### Scenario: Package links libibverbs for RDMA negotiation
 
@@ -98,7 +98,7 @@ r[onix.lemonade.cluster_rpc.worker] The Lemonade module MUST start a managed `le
 r[onix.lemonade.cluster_rpc.worker.bind_selected]
 - GIVEN `clusterRpcWorker` is enabled and cluster-network metadata provides a local address
 - WHEN the worker service is rendered
-- THEN `llama-rpc-server` binds to that local address and `clusterRpcPort`
+- THEN `ggml-rpc-server` binds to that local address and `clusterRpcPort`
 - AND the firewall permits the RPC port
 
 #### Scenario: Worker bind host can be explicit
@@ -106,7 +106,7 @@ r[onix.lemonade.cluster_rpc.worker.bind_selected]
 r[onix.lemonade.cluster_rpc.worker.bind_explicit]
 - GIVEN `clusterRpcWorker` is enabled with `clusterRpcBindHost`
 - WHEN the worker service is rendered
-- THEN `llama-rpc-server` binds to the explicit host and `clusterRpcPort`
+- THEN `ggml-rpc-server` binds to the explicit host and `clusterRpcPort`
 
 #### Scenario: Worker without bind address fails closed
 

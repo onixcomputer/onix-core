@@ -574,6 +574,9 @@ in
       roles.peer = {
         tags."tailnet-brittonr" = {},
         tags."dgx-spark" = {},
+        # Borg requires OpenSSH's repository-restricted authorized-key commands.
+        machines.aspen1.settings.enableSSH = false,
+        machines.britton-desktop.settings.enableSSH = false,
         settings = {
           enableSSH = true,
           exitNode = false,
@@ -596,7 +599,7 @@ in
             },
           },
           additionalSubdomains = ["ci"],
-          tailscaleSSH = true,
+          tailscaleSSH = false,
           tailscaleExitNode = false,
           traefikDashboard = true,
           securityHeaders = true,
@@ -1141,8 +1144,11 @@ in
         # Google's CLI (agy) and desktop app (antigravity) stay on aspen3.
         # r[impl onix.llm_agents.antigravity.scope]
         # r[impl onix.llm_agents.antigravity.source]
+        # The Grok CLI (`grok`) is the TUI agent Herdr detects and resumes,
+        # alongside the Electron Grok Bot desktop app.
         machines.aspen3.settings.packages = [
           "grok-bot",
+          "grok",
           "antigravity-cli",
           "antigravity-hub",
         ],
@@ -1322,6 +1328,7 @@ in
         enableKagi = true,
         kagiDefault = true,
         kagiHealthCheck = true,
+        kagiTailscaleLogins = ["brittonrobitzsch@gmail.com"],
       },
     },
 
@@ -1441,7 +1448,10 @@ in
     borgbackup = {
       module = { name = "borgbackup", input = "clan-core" },
       roles = {
-        server.machines.aspen1.settings.directory = "/var/lib/borg",
+        server.machines.aspen1.settings = {
+          address = "aspen1.local",
+          directory = "/var/lib/borg",
+        },
         client.tags.backup = {},
       },
     },

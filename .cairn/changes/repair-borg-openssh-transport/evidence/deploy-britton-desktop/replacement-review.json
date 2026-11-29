@@ -1,0 +1,452 @@
+{
+  "host": "britton-desktop",
+  "scope": "read-only non-activating replacement review",
+  "sources": {
+    "original_core": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+    "replacement_core": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+    "replacement_onixpkgs": "/nix/store/w8izrrjgk8q9178lq1hnmijqfp9aph1j-source"
+  },
+  "generations": {
+    "runtime": "/nix/store/1fii1p39lswx30js823f06vgizmyg4bn-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "reviewed_candidate": "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "replacement_candidate": "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1"
+  },
+  "local_gc_roots": {
+    "original_source": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/source",
+    "old_candidate": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/britton-desktop",
+    "replacement_source": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-source",
+    "replacement_package_source": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-package-source",
+    "replacement_candidate": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-clients",
+    "readlink_target_verified": true
+  },
+  "commands": [
+    {
+      "argv": [
+        "readlink",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-source",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-package-source",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/britton-desktop",
+        "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-clients"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1/etc/systemd/system/",
+        "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1/etc/systemd/system/"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-unit-tree-diff.log"
+    },
+    {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1/etc/systemd/system/",
+        "/run/current-system/etc/systemd/system/"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-vs-runtime-unit-tree-diff.log"
+    },
+    {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/m6nnbmzxg8pkdd94vrqzwdamay4jwrva-etc/etc/",
+        "/nix/store/w7iw7grniwb6ca6r3xxmpwc0zqw33ikw-etc/etc/"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-etc-tree-diff.log"
+    },
+    {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/cfsprwb5bx2c1gxv63dps5ka8qbbyghr-home-manager-generation/home-files/",
+        "/nix/store/28mxbvgirkv7i5j5lij0lq7vwr001518-home-manager-generation/home-files/"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-home-files-diff.log"
+    },
+    {
+      "argv": [
+        "nix",
+        "path-info",
+        "--json",
+        "-r",
+        "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-old-closure-raw.json"
+    },
+    {
+      "argv": [
+        "nix",
+        "path-info",
+        "--json",
+        "-r",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-new-closure-raw.json"
+    },
+    {
+      "argv": [
+        "nix-store",
+        "-q",
+        "--references",
+        "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "nix-store",
+        "-q",
+        "--references",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "diff",
+        "-u",
+        "/nix/store/r3860yva7izzp2in96vfy0n8bdfqggbp-tailscale-ssh-sync.py",
+        "/nix/store/4hzfn1vv9mv82dkcxrx970pgsnnnvflc-tailscale-ssh-sync.py"
+      ],
+      "exit_code": 0,
+      "meaning": "same Python source bytes"
+    },
+    {
+      "argv": [
+        "diff",
+        "-u",
+        "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1/prepare-root",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1/prepare-root"
+      ],
+      "exit_code": 1,
+      "meaning": "only systemConfig path changed"
+    },
+    {
+      "argv": [
+        "diff",
+        "-u",
+        "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1/activate",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1/activate"
+      ],
+      "exit_code": 1,
+      "meaning": "systemConfig and generated etc path changed"
+    },
+    {
+      "argv": [
+        "diff",
+        "-u",
+        "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1/dry-activate",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1/dry-activate"
+      ],
+      "exit_code": 1,
+      "meaning": "only systemConfig path changed; script not executed"
+    },
+    {
+      "argv": [
+        "sha256sum",
+        "old/new init, prepare-root, activate, dry-activate, kernel-params"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-boot-scripts-hashes.log"
+    },
+    {
+      "argv": [
+        "sha256sum",
+        "old/new immutable SSH sync Python source and executable wrapper"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-ssh-sync-hashes.log"
+    },
+    {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "root@localhost"
+      ],
+      "remote_queries": [
+        "date; readlink -f current/booted/profile; boot ID; uname; tailscale debug prefs JSON RunSSH and WantRunning; systemctl show named service/timer states and invocations; attachment sha256sum/stat/readlink and owner ExecStart",
+        "stat five user home attachment paths; readlink current HM root; systemctl show two site owners"
+      ],
+      "exit_code": 0,
+      "artifacts": [
+        "replacement-runtime-ownership.log",
+        "replacement-home-ownership.log"
+      ],
+      "no_host_key_alias": true
+    },
+    {
+      "argv": [
+        "systemctl",
+        "--user",
+        "show",
+        "tailscale-ssh-sync.service",
+        "tailscale-ssh-sync.timer",
+        "meshtop.service",
+        "-p",
+        "Id",
+        "-p",
+        "LoadState",
+        "-p",
+        "ActiveState",
+        "-p",
+        "SubState",
+        "-p",
+        "InvocationID",
+        "-p",
+        "ExecMainStartTimestampMonotonic",
+        "-p",
+        "FragmentPath",
+        "-p",
+        "DropInPaths",
+        "-p",
+        "UnitFileState",
+        "-p",
+        "NeedDaemonReload"
+      ],
+      "exit_code": 0,
+      "artifact": "replacement-user-units.log"
+    }
+  ],
+  "comparisons": {
+    "units": {
+      "old_to_new_changes": [
+        "home-manager-brittonr.service link: /nix/store/hq36wk1s9pn0sv3vvvmy266g11fxnhwf-unit-home-manager-brittonr.service/home-manager-brittonr.service -> /nix/store/mk6mjflsci7fyjwzlj7xnbzv2hk72kf3-unit-home-manager-brittonr.service/home-manager-brittonr.service"
+      ],
+      "other_unit_or_dropin_changes": [],
+      "new_vs_runtime": "All original Plymouth-to-Bootvine, Borg, tailscaled-set/host-sync, autoconnect, nftables, tmpfiles/sysctl and dbus/polkit generated changes remain; Home Manager target updated",
+      "artifact": "replacement-vs-runtime-unit-tree-diff.log"
+    },
+    "generated_etc": {
+      "changed_links": [
+        "profiles/per-user/brittonr -> /nix/store/3495ink0wyjz2fbsb9h7krqr2lsfg8d9-user-environment",
+        "systemd/system -> /nix/store/ggzdiidvij8rl4vg19l1k7amv1d34wyx-system-units"
+      ],
+      "artifact": "replacement-etc-tree-diff.log"
+    },
+    "closure": {
+      "old_path_count": 5621,
+      "new_path_count": 5621,
+      "old_nar_bytes": 65455908472,
+      "new_nar_bytes": 65455908440,
+      "added_paths": [
+        "/nix/store/0jknyil5i1h116k2mx8qnkxwdbpzp2br-man-cache",
+        "/nix/store/3495ink0wyjz2fbsb9h7krqr2lsfg8d9-user-environment",
+        "/nix/store/4hzfn1vv9mv82dkcxrx970pgsnnnvflc-tailscale-ssh-sync.py",
+        "/nix/store/50lahyf7zzxlcqqm10ds9aasw9n54xdi-home-manager-files",
+        "/nix/store/5pzw6vdp70hv0qzm07vjsygbcxbziwcl-hm-putter.json",
+        "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+        "/nix/store/a3m1wfal7bxjalq6skcm7ad6l5zm2ann-tailscale-ssh-sync.service",
+        "/nix/store/cfsprwb5bx2c1gxv63dps5ka8qbbyghr-home-manager-generation",
+        "/nix/store/d1jifd620mc6ss4ym6hlncd1ffl0lj0s-brittonr-fish-completions",
+        "/nix/store/fzbvf951mq46pysn3kj28n6hd4a58fb7-hm_hmfontconfigfonts.xml",
+        "/nix/store/ggzdiidvij8rl4vg19l1k7amv1d34wyx-system-units",
+        "/nix/store/jwjc5w8qi0ch5bvmcqy10aqkypcs0xnm-home-manager-path",
+        "/nix/store/m6nnbmzxg8pkdd94vrqzwdamay4jwrva-etc",
+        "/nix/store/mk6mjflsci7fyjwzlj7xnbzv2hk72kf3-unit-home-manager-brittonr.service",
+        "/nix/store/wzczq8aplxrsx00bgph5p40b41rw5mpc-hm_.manpath",
+        "/nix/store/yi6vwrd9ahrjrhcc9i8z7s03wxiq42l0-tailscale-ssh-sync",
+        "/nix/store/z26l8vn01s17smd1v8ilprww54wycmbf-tailscale-ssh-sync-fish-completions"
+      ],
+      "removed_paths": [
+        "/nix/store/1i6dynfyby0sw4gf1k0mgkdpdzhq75cl-system-units",
+        "/nix/store/28mxbvgirkv7i5j5lij0lq7vwr001518-home-manager-generation",
+        "/nix/store/47dar3ywba830v220f7jlk043laynq2h-home-manager-files",
+        "/nix/store/9zv5qygjg0mlh4sd1z54zi6g1bxvr10k-tailscale-ssh-sync-fish-completions",
+        "/nix/store/av4wpxv4pxyrxpi0n532vjwnm3242yyb-hm_hmfontconfigfonts.xml",
+        "/nix/store/bb4m8mwkmhyxg9fcawgc2v7k0razniih-tailscale-ssh-sync.service",
+        "/nix/store/d3h0ka362afa5mh4w81q3z9mw4my2m1m-hm-putter.json",
+        "/nix/store/hq36wk1s9pn0sv3vvvmy266g11fxnhwf-unit-home-manager-brittonr.service",
+        "/nix/store/i8bff93bm195j9b617z3wy0kpb0akd5m-user-environment",
+        "/nix/store/k8nky382m11v83azndza285kssa38vww-tailscale-ssh-sync",
+        "/nix/store/l8l95j111q5rbjz7qd63pyycz1w19ilv-home-manager-path",
+        "/nix/store/n9hn69jd730hirn9pc6yqfnz3x7v4a3r-brittonr-fish-completions",
+        "/nix/store/r3860yva7izzp2in96vfy0n8bdfqggbp-tailscale-ssh-sync.py",
+        "/nix/store/w7iw7grniwb6ca6r3xxmpwc0zqw33ikw-etc",
+        "/nix/store/wacj2d3hq2rpg4c8whcbrv1va9b2dc1w-hm_.manpath",
+        "/nix/store/zb4nfghnfqb5d4dpj687lk3qpv3ck8xr-man-cache",
+        "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1"
+      ],
+      "added_nar_bytes": 17212544,
+      "removed_nar_bytes": 17212576,
+      "common_metadata_drift": []
+    },
+    "home_manager": {
+      "old_generation": "/nix/store/28mxbvgirkv7i5j5lij0lq7vwr001518-home-manager-generation",
+      "new_generation": "/nix/store/cfsprwb5bx2c1gxv63dps5ka8qbbyghr-home-manager-generation",
+      "same_hm_setup_env_binary": "/nix/store/swvvjfx46c4wrhf6apihdi3pj6py3lbb-hm-setup-env",
+      "putter": {
+        "old_target_count": 126,
+        "new_target_count": 126,
+        "added_targets": [],
+        "removed_targets": [],
+        "changed_absolute_source_count": 126,
+        "relative_sources_equal": true,
+        "old_home_files": "/nix/store/47dar3ywba830v220f7jlk043laynq2h-home-manager-files",
+        "new_home_files": "/nix/store/50lahyf7zzxlcqqm10ds9aasw9n54xdi-home-manager-files"
+      },
+      "changed_generated_home_links": [
+        ".manpath",
+        ".config/fontconfig/conf.d/10-hm-fonts.conf",
+        ".config/systemd/user/tailscale-ssh-sync.service",
+        ".local/share/fish/home-manager/generated_completions"
+      ],
+      "unchanged_user_timer_content": true,
+      "unchanged_meshtop_and_cargo_config_contents": true,
+      "old_user_execstart": "/nix/store/k8nky382m11v83azndza285kssa38vww-tailscale-ssh-sync/bin/tailscale-ssh-sync --output %h/.ssh/tailscale_hosts",
+      "new_user_execstart": "/nix/store/yi6vwrd9ahrjrhcc9i8z7s03wxiq42l0-tailscale-ssh-sync/bin/tailscale-ssh-sync --output %h/.ssh/tailscale_hosts",
+      "old_immutable_source": "/nix/store/r3860yva7izzp2in96vfy0n8bdfqggbp-tailscale-ssh-sync.py",
+      "new_immutable_source": "/nix/store/4hzfn1vv9mv82dkcxrx970pgsnnnvflc-tailscale-ssh-sync.py",
+      "immutable_source_bytes_sha256_both": "f22138c1dbbefe0ec7f4894ece1ade33f0f0fa515be1143f95273770125883e4",
+      "immutable_source_mode_old": "0555",
+      "immutable_source_mode_new": "0444",
+      "service_wrapper_still_executable_and_invokes_python_explicitly": true,
+      "historical_old_candidate_collision_checker_exit": 0,
+      "replacement_collision_checker_executed": false,
+      "replacement_collision_success_claimed": false,
+      "collision_input_limit": "126 target paths and corresponding relative source paths are unchanged; four generated symlink targets differ; live user links still reference previous installed Home Manager",
+      "artifacts": [
+        "replacement-home-files-diff.log",
+        "replacement-putter-summary.json",
+        "replacement-ssh-sync-hashes.log"
+      ]
+    },
+    "manifest_and_boot": {
+      "old_candidate_and_new_replacement_main_manifest": "/nix/store/xf16hjij55vc58rryqd31vly74399ac3-manifest.json",
+      "old_candidate_and_new_replacement_users_manifest": "/nix/store/wf9jxdvr4xh7j80c1v8xnnawnpl8ny4f-manifest-for-users.json",
+      "runtime_main_manifest": "/nix/store/0ilqvpypshwva3adssn68bdfimim0dci-manifest.json",
+      "main_unchanged_between_candidates": true,
+      "users_unchanged_between_candidates": true,
+      "main_count_runtime": 38,
+      "main_count_candidates": 39,
+      "existing_main_entries_identical": true,
+      "added_vs_runtime": [
+        {
+          "name": "vars/shared/tailscale-br-tailnet/auth_key",
+          "sopsFile": "/nix/store/n201cry338k6js7c9dl68q2anmk4qq55-shared-tailscale-br-tailnet_auth_key",
+          "sopsFileHash": "c52474339f84453fa5ee1e56705238e96cc0298ab565b5e0bdbf03204926e0dd",
+          "owner": "root",
+          "group": "root",
+          "mode": "0400",
+          "restartUnits": [],
+          "reloadUnits": []
+        }
+      ],
+      "users_secret_count": 1,
+      "boot_candidate_normalized_equal": true,
+      "old_boot_init": "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1/init",
+      "new_boot_init": "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1/init",
+      "old_boot_toplevel": "/nix/store/zpbangkd0ka105app440v1fghywvmp6z-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+      "new_boot_toplevel": "/nix/store/9pm3bzsqlwczi53gqrhi46p2pq35zlh2-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+      "kernel": "/nix/store/w2yhnn75vqrsy70y2dh77iz1ir0a1b3w-linux-6.18.60/bzImage",
+      "initrd": "/nix/store/qqzl1rna5m3mv2jv5s8hwgbh9q9nyaqh-initrd-linux-6.18.60/initrd",
+      "initrd_secrets": "/nix/store/yi4swqapzwfwqgzh00lz6af8jb1sz7a8-append-initrd-secrets/bin/append-initrd-secrets",
+      "kernel_params": [
+        "threadirqs",
+        "console=ttyS0,115200",
+        "console=tty0",
+        "zswap.enabled=1",
+        "amd_pstate=active",
+        "amd_pstate=active",
+        "nohibernate",
+        "root=fstab",
+        "loglevel=3",
+        "lsm=landlock,yama,apparmor,bpf",
+        "apparmor=1"
+      ]
+    },
+    "boot_and_activation_artifacts": {
+      "init_sha256_both": "e5adc6e02d211807b31c83e44c9f073e0f12ea758f3a0138663f3ab620b5bcf5",
+      "prepare_root_only_systemConfig_changes": true,
+      "activate_only_systemConfig_and_etc_target_change": true,
+      "dry_activate_only_systemConfig_changes": true,
+      "kernel_params_sha256_both": "9171641d75c87365ae01777be7485115411eb94a9164ed2df553a2057362325d",
+      "artifact": "replacement-boot-scripts-hashes.log"
+    }
+  },
+  "fresh_runtime": {
+    "observed_at": "2026-11-13T23:24:26-05:00",
+    "current_booted_and_profile": "/nix/store/1fii1p39lswx30js823f06vgizmyg4bn-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "boot_id": "4e093c3a-0c64-4c49-b5b0-e43ba8df876d",
+    "kernel": "6.18.60",
+    "prefs": {
+      "RunSSH": false,
+      "WantRunning": true
+    },
+    "original_critical_invocations_still_matching": true,
+    "not_found_generated_units": [
+      "tailscaled-set.service",
+      "tailscale-host-sync.service",
+      "tailscale-host-sync.timer"
+    ],
+    "p150_override": "/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf",
+    "p150_override_sha256": "475571f9ca330a0d7b9975ca2947068cec88721ba71554220f30dc8e4a7e9b6f",
+    "p150_active_executable": "/home/brittonr/.local/state/qwen38-p150x2/current/bin/qwen38-p150x2-serve",
+    "home_manager_attachment": "/etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf",
+    "home_manager_attachment_sha256": "f7f8105ecc042971d647d0c12abc17da68577a07615bc78f6ebc04a8ff8bab6e",
+    "home_manager_attachment_selected_root": "/nix/store/i0w283w83amn7wc1jqz0m73kg9pipmck-tailscale-ssh-selected-britton-desktop/home-manager-post-activation.conf",
+    "home_manager_installed_generation": "/nix/store/br2ziiccsg4399mwm7km9pygicw4napj-home-manager-generation",
+    "installed_user_files": "/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files",
+    "ssh_sync_user_timer": "loaded active/waiting enabled",
+    "ssh_sync_user_service": "loaded inactive/dead linked",
+    "site_units": "cloudflared-tunnel-britton-desktop-site and robitzs-site remain active locally owned /usr/local/lib/systemd/system units",
+    "artifacts": [
+      "replacement-runtime-ownership.log",
+      "replacement-home-ownership.log",
+      "replacement-user-units.log"
+    ]
+  },
+  "integration_findings": {
+    "original_findings_still_valid": [
+      "Wide deployed-to-candidate unit and boot presentation changes (Plymouth to Bootvine), initrd different from running despite matching kernel",
+      "New tailscaled-set and tailscale-host-sync, Borg/autoconnect/nftables/tmpfiles/sysctl and D-Bus/Polkit hints, with no authoritative restart list",
+      "Main secret manifest adds encrypted shared Tailscale auth key relative to installed 38-secret manifest; one users manifest entry unchanged",
+      "Temporary system.control Home Manager post-activation attachment requires explicit handover; preserve P150 profile override/two-P150 owner and locally owned site units"
+    ],
+    "additional_disruption": "Only Home Manager system-unit symlink and linked user SSH-sync executable source changed between reviewed old and replacement; Home Manager activation may adopt four regenerated home-file symlinks. No additional generated networking/boot/kernel/initrd/secret/P150 unit change beyond original candidate.",
+    "approval_boundary": "Approve exact replacement toplevel and Home Manager generation, explicitly handle Home Manager selected-artifact root and post-activation attachment, preserve P150 override, and retain old Bootvine/initrd and encrypted auth-key approvals"
+  },
+  "non_claims": [
+    "No activation, native dry-activate, HM activate/hm-setup-env, new collision checker, build, test, service/timer action, preference change, backup/prune, vars upload/decryption, staging or publication",
+    "No post-switch ordered restart list, post-activation health, backup freshness or restoration claim; observed runtime is time bounded",
+    "The old candidate collision-check success is historical; compared input sets and live attachments do not prove fresh success or hook safety",
+    "NAR sizes are local registered metadata, not download-size promise or byte-integrity proof"
+  ]
+}

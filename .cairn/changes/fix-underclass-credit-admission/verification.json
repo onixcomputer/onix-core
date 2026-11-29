@@ -1,0 +1,87 @@
+{
+  "source": {
+    "repository": "https://github.com/brittonr/underclass",
+    "revision": "af8ca95df1a43ebf87ac61c674cf75fa863de697",
+    "published": true,
+    "files": [
+      "README.md",
+      "docs/adr/0013-automatic-codex-banked-resets.md",
+      "docs/adr/0017-codex-quota-deadline-reconciliation.md",
+      "docs/adr/0020-manual-codex-reset-redemption.md",
+      "src/resets.rs",
+      "src/top.rs"
+    ]
+  },
+  "verification": {
+    "baseline_regression": "credit_balance incorrectly changes Healthy to Cooling",
+    "tests_passed": 223,
+    "unit_tests": 167,
+    "integration_tests": 26,
+    "property_tests": 30,
+    "code_contracts": "pass",
+    "isolated_runtime": {
+      "program": "underclass serve",
+      "http_status": 200,
+      "stream_output": "OK",
+      "account_status": "healthy",
+      "reset_at": 0,
+      "inference": 1,
+      "reset_consumes": 0
+    },
+    "live_runtime": {
+      "http_status": 200,
+      "model": "gpt-6.1-sol",
+      "account": "britton@cproof.ai",
+      "backend": "codex",
+      "stream_completed": true,
+      "output": "OK",
+      "included_allowance_allowed": false,
+      "credit_access": {
+        "has_credits": true,
+        "unlimited": false,
+        "overage_limit_reached": false
+      },
+      "spend_control": {
+        "reached": false
+      },
+      "banked_resets": 1,
+      "account_status": "healthy",
+      "gateway_models_http_status": 200,
+      "request_id": "1363c383-3a9b-41d6-9a66-d1140d32b878"
+    }
+  },
+  "deployment": {
+    "host": "britton-desktop",
+    "started_at_utc": "2026-11-17T02:45:46.024461+00:00",
+    "lock_nodes_changed": [
+      "underclass"
+    ],
+    "unit": "/nix/store/4kzpg58zpgpxiqxiwfh04c871mcn2cj9-unit-underclass.service",
+    "package": "/nix/store/pyq3gfcncghq0y7vhr72lf4a1zhc5rcc-underclass-0.1.0",
+    "unit_fields_changed": [
+      "ExecStart"
+    ],
+    "attachment": "/etc/systemd/system.control/underclass.service",
+    "gc_root": "/nix/var/nix/gcroots/underclass-credit-aware",
+    "system_generation": "/nix/store/cwbfn5chwb0pcd1xsmwvjipdfc7v86l5-nixos-system-britton-desktop-26.11.20261106.4fe25e1",
+    "system_generation_changed": false,
+    "credentials_changed": false,
+    "automatic_resets_enabled": false,
+    "banked_resets_before": 1,
+    "banked_resets_after": 1,
+    "reboot_tested": false
+  },
+  "build": {
+    "route": "local",
+    "builders_override": "",
+    "reason": "The configured gRPC builder lock filename exceeds the filesystem limit."
+  },
+  "lifecycle": {
+    "proposal_gate": "PASS",
+    "design_gate": "PASS",
+    "tasks_gate": "PASS",
+    "tasks_gate_receipt": "0e273054f14af9e8475226f549a08aa63f3f5f6c2fd12bbc06813d68c60bca2d",
+    "repository_validation": "PASS",
+    "repository_validation_receipt": "784de22018816b865d7374ff27aee509bf0554ec6216e43ff5ae8cdbbade70e6"
+  }
+}

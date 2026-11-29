@@ -1,0 +1,22 @@
+{
+  "source": "/nix/store/605f99lqvv3ksjsn0mhcrhv0iqmdywa1-source",
+  "expected_and_running_generation": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "clan_log": "artifact://305",
+  "native_activation_retry": "Clan retried once after exit 4; current generation is exact intended output. No manual retry or no-check bypass.",
+  "OpenSSH_receiver_preference_false": true,
+  "strict_tailnet_certificate_probe_passed": true,
+  "Laya_health_HTTP": 200,
+  "Mesh_plugins_HTTP": 200,
+  "reboot_performed": false,
+  "preexisting_storage_fault": {
+    "celld_still_crash_looping": true,
+    "before_deployment_timestamp_UTC": "2026-11-15T03:14:51",
+    "before_deployment_restart_counter": 9997,
+    "error": "S3 bucket validation returns 503; RustFS ErasureReadQuorum.",
+    "evidence": "aspen1-storage-dependency-diagnosis.log",
+    "new_rollout_regression": false,
+    "storage_repair_or_quorum_change_performed": false,
+    "no_all_services_healthy_claim": true
+  },
+  "scope": "Borg receiver transport repaired and reviewed generation deployed; pre-existing storage availability failure remains outside this rollout. No held SSD access."
+}

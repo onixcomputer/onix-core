@@ -56,6 +56,47 @@ let
     exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${herdrAsAgents} "$@"
   '';
 
+  # Read-only remote host resource pressure probe run as the agents' account
+  # over a static allowlist of declared agent-host SSH targets.
+  pressureProbeCases = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (
+      _: target: ''
+        ${lib.escapeShellArg target}) ;;
+      ''
+    ) fleet.sshTargets
+  );
+  pressureProbeAsAgents = pkgs.writeShellScript "kiln-fleet-pressure-as-${fleet.user}" ''
+    set -euo pipefail
+    target="''${1:-}"
+    case "$target" in
+    ${pressureProbeCases}
+      *)
+        echo "kiln-fleet-pressure: target not allowlisted: $target" >&2
+        exit 64
+        ;;
+    esac
+    export HOME=${agentAccount.home}
+    export XDG_RUNTIME_DIR=${agentRuntimeDir}
+    export SSH_AUTH_SOCK=${agentRuntimeDir}/yubikey-agent/yubikey-agent.sock
+    exec ${lib.getExe pkgs.openssh} \
+      -o BatchMode=yes \
+      -o ConnectTimeout=2 \
+      "$target" \
+      sh -s <<'EOF'
+printf 'CPUS:%s\n' "$(nproc 2>/dev/null || echo 0)"
+printf 'LOADAVG:%s\n' "$(head -n 1 /proc/loadavg 2>/dev/null)"
+printf 'MEMINFO\n'
+grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null || true
+printf 'GPU\n'
+if command -v nvidia-smi >/dev/null 2>&1; then
+  nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | grep -E '^[0-9]+,' || true
+fi
+EOF
+  '';
+  pressureProbeWrapper = pkgs.writeShellScript "kiln-fleet-pressure" ''
+    exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${pressureProbeAsAgents} "$@"
+  '';
+
   # git for capture: fetches agent commits with Kiln's own key.
   kilnGit = pkgs.writeShellScript "kiln-fleet-git" ''
     export GIT_SSH_COMMAND="${lib.getExe pkgs.openssh} -i ${generators.kiln-fleet-ssh.files.id_ed25519.path} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${stateDir}/known_hosts"
@@ -315,6 +356,10 @@ in
           command = "${cairnReadyAsAgents}";
           options = [ "NOPASSWD" ];
         }
+        {
+          command = "${pressureProbeAsAgents}";
+          options = [ "NOPASSWD" ];
+        }
       ];
     }
   ];
@@ -384,6 +429,9 @@ in
       pkgs.coreutils
       pkgs.iproute2
     ];
+    environment = {
+      KILN_FLEET_PRESSURE_HELPER = "${pressureProbeWrapper}";
+    };
     serviceConfig = {
       User = fleet.serviceUser;
       Group = fleet.serviceUser;
@@ -488,6 +536,11 @@ in
       "network-online.target"
       "kiln-fleet.service"
     ];
+    unitConfig = {
+      # Skip cleanly when the Clan GitHub PAT secret has not been generated yet
+      # (instead of failing every 5 minutes with status=243/CREDENTIALS).
+      ConditionPathExists = generators.kiln-fleet-github-token.files.token.path;
+    };
     serviceConfig = {
       Type = "oneshot";
       User = fleet.serviceUser;

@@ -20,4 +20,8 @@ let
     (import ./matrix-synapse.nix)
   ];
 in
-lib.foldr lib.recursiveUpdate nclServices nixStubs
+# Keep shared SSH intent above schema defaults (1000), below machine settings (100).
+lib.recursiveUpdate (lib.foldr lib.recursiveUpdate nclServices nixStubs) {
+  instances.br-tailnet.roles.peer.settings.enableSSH =
+    lib.mkOverride 900 nclServices.instances.br-tailnet.roles.peer.settings.enableSSH;
+}

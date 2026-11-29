@@ -16,6 +16,17 @@
 #   2. Run: ncl export inventory/home-profiles/brittonr/noctalia/librewolf.ncl
 #   3. Commit .ncl
 {
+  session
+    | doc "Persist normal-window sign-ins between browser sessions"
+    | {
+      clearCookiesAndStorageOnShutdown
+        | doc "Delete cookies and site storage on exit; private windows remain ephemeral regardless"
+        | Bool,
+    }
+    = {
+      clearCookiesAndStorageOnShutdown = false,
+    },
+
   fingerprinting
     | doc "Override LibreWolf's Resist Fingerprinting (RFP) with granular FPP"
     | {

@@ -1,0 +1,28 @@
+{
+  "effective_authorized_keys_file": "/etc/ssh/authorized_keys.d/borg",
+  "live_matches_exact_realized_candidate": true,
+  "sha256": "a199366d38f03c704753389a17b5c8930f821f6ba2ed01a06bf65c0e6aff61ec",
+  "result": {
+    "argv": [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ServerAliveInterval=15",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "HostKeyAlias=aspen1.clan",
+      "root@aspen1.local",
+      "sha256sum /etc/ssh/authorized_keys.d/borg /nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1/etc/ssh/authorized_keys.d/borg"
+    ],
+    "exit_code": 0,
+    "stdout": "a199366d38f03c704753389a17b5c8930f821f6ba2ed01a06bf65c0e6aff61ec  /etc/ssh/authorized_keys.d/borg\na199366d38f03c704753389a17b5c8930f821f6ba2ed01a06bf65c0e6aff61ec  /nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1/etc/ssh/authorized_keys.d/borg\n",
+    "stderr": ""
+  },
+  "scope": "Public authorized-key configuration only; no private key bytes, trust changes or archive operations."
+}

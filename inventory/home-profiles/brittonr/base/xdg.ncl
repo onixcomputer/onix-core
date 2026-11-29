@@ -19,11 +19,45 @@ let NonEmpty =
   )
 in
 
-let MimeType =
-  std.contract.from_validator (match {
-    value if std.is_string value && std.string.contains "/" value => 'Ok,
-    _ => 'Error { message = "must be a MIME type (contains /)" },
-  }
+let isMimeType = fun value =>
+  std.is_string value
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$" value
+in
+
+let MimeKeys =
+  std.contract.from_validator (fun group =>
+    std.record.fields group
+    |> std.array.filter (fun key => !isMimeType key)
+    |> match {
+      [] => 'Ok,
+      [key, ..] => 'Error { message = "invalid MIME type key: %{key}" },
+    }
+  )
+in
+
+let UniqueMimeKeys =
+  std.contract.from_validator (fun groups =>
+    let entries =
+      std.record.to_array groups
+      |> std.array.flat_map (fun { value, .. } => std.record.to_array value)
+    in
+    let state =
+      std.array.fold_left
+        (fun state { field, .. } =>
+          if state.duplicate != null then
+            state
+          else if std.record.has_field field state.seen then
+            { seen = state.seen, duplicate = field }
+          else
+            { seen = std.record.insert field true state.seen, duplicate = null }
+        )
+        { seen = {}, duplicate = null }
+        entries
+    in
+    if state.duplicate == null then
+      'Ok
+    else
+      'Error { message = "duplicate MIME type key across groups: %{state.duplicate}" }
   )
 in
 
@@ -33,6 +67,16 @@ let DesktopEntry =
     _ => 'Error { message = "must end with .desktop" },
   }
   )
+in
+let MimeGroup = std.contract.all_of [{ _ : Array DesktopEntry }, MimeKeys] in
+let GroupedMimeApps = std.contract.all_of [{ _ : MimeGroup }, UniqueMimeKeys] in
+
+let flattenMimeApps = fun groups =>
+  std.record.to_array groups
+  |> std.array.flat_map (fun { value, .. } => std.record.to_array value)
+  |> std.array.fold_left
+    (fun flat { field, value } => std.record.insert field value flat)
+    {}
 in
 
 {
@@ -49,8 +93,8 @@ in
   },
 
   # All MIME type → desktop entry mappings in one place.
-  # Grouped by category for readability; flattened by the Nix stub.
-  mimeApps | { _ : { _ : Array DesktopEntry } } = {
+  # Grouped by category for readability; exported flat for Home Manager.
+  mimeApps | not_exported | GroupedMimeApps = {
     directories = {
       "inode/directory" = ["thunar.desktop"],
     },
@@ -89,4 +133,5 @@ in
       "text/x-typst" = ["typstwriter.desktop"],
     },
   },
+  flatMimeApps = flattenMimeApps mimeApps,
 }

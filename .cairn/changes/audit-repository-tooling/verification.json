@@ -1,0 +1,237 @@
+{
+  "date": "2026-10-23",
+  "change": "audit-repository-tooling",
+  "scope": [
+    "root Python discovery",
+    "developer prefetch helper",
+    "upmpdcli MPD credential boundary",
+    "tooling documentation"
+  ],
+  "root_pytest": {
+    "command": "python3 -m pytest -q",
+    "exit": 0,
+    "passed": 31,
+    "before": "Root collection entered .devenv/profile Python tests and aborted with 30 errors and unexpected SystemExit.",
+    "existing_generated_trees_present": [
+      ".devenv/profile",
+      ".pi/worktrees"
+    ]
+  },
+  "http_prefetch": {
+    "before_executable": "/nix/store/ig6x68wsd91yg54vzmvn1m0sflp97213-nix-prefetch-sri/bin/nix-prefetch-sri",
+    "after_executable": "/nix/store/bp0nafbgxsk97pbsw80vg5c6i6ng41gh-nix-prefetch-sri/bin/nix-prefetch-sri",
+    "before": [
+      {
+        "route": "/ok",
+        "exit": 0,
+        "stdout": "sha256-oUjsnLS2nIctfRq8EP06YWWEjIetc9MGc4DGrCLSL/o="
+      },
+      {
+        "route": "/redirect",
+        "exit": 0,
+        "stdout": "sha256-oUjsnLS2nIctfRq8EP06YWWEjIetc9MGc4DGrCLSL/o="
+      },
+      {
+        "route": "/missing",
+        "exit": 0,
+        "stdout": "sha256-NNkKmhK5dXWpIITk3rtUJVKFsBZKz8NgKxWxxnGRPVA="
+      },
+      {
+        "route": "/error",
+        "exit": 0,
+        "stdout": "sha256-PkEAffpX8dzi9FEs80fr6d95vk8Y45qhGKtxIkXXcIY="
+      }
+    ],
+    "after": [
+      {
+        "route": "/ok",
+        "exit": 0,
+        "stdout": "sha256-oUjsnLS2nIctfRq8EP06YWWEjIetc9MGc4DGrCLSL/o="
+      },
+      {
+        "route": "/redirect",
+        "exit": 0,
+        "stdout": "sha256-oUjsnLS2nIctfRq8EP06YWWEjIetc9MGc4DGrCLSL/o="
+      },
+      {
+        "route": "/missing",
+        "exit": 22,
+        "stdout": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+      },
+      {
+        "route": "/error",
+        "exit": 22,
+        "stdout": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+      }
+    ],
+    "transport": "Loopback-only HTTP server, closed after each probe.",
+    "expected_success_hash": "sha256-oUjsnLS2nIctfRq8EP06YWWEjIetc9MGc4DGrCLSL/o=",
+    "failure_contract": "A failed pipeline can print an empty-body hash; its nonzero exit status is authoritative."
+  },
+  "mpd_credentials": {
+    "baseline_synthetic_config": "/nix/store/9sp2v804ir0561gknxcmghphn5sk6bdd-upmpdcli.conf",
+    "baseline_mode": "0444",
+    "baseline_contained_synthetic_password": true,
+    "runtime_smoke": {
+      "runtime_file_mode": "0o600",
+      "runtime_directory_mode": "0o700",
+      "literal_password_preserved": true,
+      "password_not_in_base_store_config": true,
+      "password_not_logged": true,
+      "missing_credential_exit": 1,
+      "default_config_remains_store_backed": true,
+      "live_service_started": false
+    },
+    "unsafe_setting_assertions_observed": [
+      "removed plaintext mpdPassword",
+      "relative mpdPasswordFile",
+      "Nix-store mpdPasswordFile"
+    ],
+    "regression_command": "nix build --builders \"\" --no-link --print-build-logs --option allow-import-from-derivation true .#checks.x86_64-linux.upmpdcli-mpd-credentials",
+    "regression_exit": 0,
+    "regression_observation": "Private runtime MPD configuration and missing-credential rejection passed",
+    "no_current_inventory_password_callers": true
+  },
+  "source_checks": {
+    "deadnix": {
+      "files": [
+        "flake-outputs/dev-env.nix",
+        "flake-outputs/_module-checks.nix",
+        "modules/upmpdcli/default.nix"
+      ],
+      "exit": 0
+    },
+    "statix": {
+      "files": [
+        "flake-outputs/dev-env.nix",
+        "flake-outputs/_module-checks.nix",
+        "modules/upmpdcli/default.nix"
+      ],
+      "exit": 0
+    },
+    "nixfmt_check": {
+      "files": [
+        "flake-outputs/dev-env.nix",
+        "flake-outputs/_module-checks.nix",
+        "modules/upmpdcli/default.nix"
+      ],
+      "exit": 0
+    },
+    "language_server_diagnostics": "No issues reported for edited service and check modules."
+  },
+  "native_lifecycle": {
+    "validate": {
+      "stage": "validate",
+      "exit": 0,
+      "changes": 33,
+      "issues": [],
+      "receipt_hash": "9274487fcc22d220eeede11bb0f5354e292939adfc24e8a48ff5daa332b9a419",
+      "command": [
+        "nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "validate",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ]
+    },
+    "proposal": {
+      "stage": "proposal",
+      "exit": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "0643f397159777566200caad2f765914bd93eb2269e5e3bb7ea7929fd17eb48f",
+      "input_hash": "00c92f36323a9199589c9c1a8b591a7fd46eac34cced1960139e155d206c1ddb",
+      "command": [
+        "nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "gate",
+        "proposal",
+        "audit-repository-tooling",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ]
+    },
+    "design": {
+      "stage": "design",
+      "exit": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "204b72ce190ea1267242bd38827c3b5619eeb3e05163ac7725a83169b706e26f",
+      "input_hash": "55fdf80e4d96cd7b770522dfb348f91784b299ac1c2f208b14ce01cb9db96dda",
+      "command": [
+        "nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "gate",
+        "design",
+        "audit-repository-tooling",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ]
+    },
+    "tasks": {
+      "stage": "tasks",
+      "exit": 0,
+      "valid": true,
+      "verdict": "PASS",
+      "issues": [],
+      "receipt_hash": "687df910f339710bb9cc8ff13e37cd8c930c2f7e4907764d174bea49388958c8",
+      "input_hash": "be20a8fe91b905823dd5450f3aab454bc271a93dd94ea43d7ce89e5f76687b4e",
+      "completed_tasks": 8,
+      "command": [
+        "nix",
+        "run",
+        "path:/home/brittonr/git/OnixResearch/cairn#cairn",
+        "--",
+        "gate",
+        "tasks",
+        "audit-repository-tooling",
+        "--root",
+        "/home/brittonr/git/onix-core",
+        "--policy",
+        "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json"
+      ]
+    }
+  },
+  "cleanup": {
+    "removed": [
+      "tests/test_smoke.py (three file/directory-existence-only assertions)"
+    ],
+    "documentation": [
+      "README.md local-check boundaries and focused credential command",
+      "docs/cairn-quickstart.md native layout and canonical checkout",
+      "upmpdcli service manifest runtime credential instructions"
+    ],
+    "throwaway_probe_file_removed": "/tmp/onix-audit-upmpdcli.nix"
+  },
+  "rejected_hypotheses": [
+    "borgbackup-extras and matrix-synapse-cf exist; direct directory reads disproved missing-module claims.",
+    "Actual dumbpipe listen-tcp --help explicitly supports --ipv4-addr.",
+    "Strict-mode preferences without a failing path are not confirmed defects; recorded DeepSeek scripts were preserved.",
+    "Generic EnvironmentFile and GPU-root hardening suggestions were not promoted to verified vulnerabilities."
+  ],
+  "environment_observations": [
+    "Configured gRPC remote-builder hook failed with File name too long for its lock file; local --builders \"\" builds succeeded.",
+    "The existing stock-Nix helper dependency emitted wasm-builtin and gRPC plugin-version warnings; hash values and exit statuses were verified.",
+    "Focused flake evaluation emitted unmatched optional service-tag warnings; no optional roles were removed."
+  ],
+  "limits": [
+    "No deployment, secret decryption, audio/model service starts, full-fleet builds, or NixOS VM tests.",
+    "No complete upstream dependency vulnerability audit or runtime security certification.",
+    "Pre-existing user changes and historical execution evidence were left untouched.",
+    "The separate make-repository-validation-authoritative proposal remains open; validate still runs formatting/pre-commit."
+  ]
+}

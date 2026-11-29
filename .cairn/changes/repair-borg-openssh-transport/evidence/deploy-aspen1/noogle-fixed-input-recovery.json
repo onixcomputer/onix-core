@@ -1,0 +1,17 @@
+{
+  "failing_resolved_derivation": "/nix/store/b5gzynrmfysfcns9cvps9ldv674gpzvm-data.drv",
+  "live_url": "https://noogle.dev/api/v1/data",
+  "required_sha256": "sha256-GDyE0sVkh44eLWuLXdpucmMtMebQufS9P3I04Qq+cd0=",
+  "changed_upstream_sha256": "sha256-qt5aI53Q7LvHguV8b8+jDqgVbgAs6m38sOZObGxJmwM=",
+  "verified_original_bytes": "/nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13/lib/python3.14/site-packages/searx/data/noogle-catalog.json",
+  "original_package": "/nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13",
+  "recovered_exact_store_output": "/nix/store/h8nwhr887hw9b0gsv91bc916zfi325if-data",
+  "gc_root": "/var/lib/onix-deployment-plans/20261113T232207Z/noogle-data",
+  "store_integrity_check_passed": true,
+  "frozen_hash_changed": false,
+  "source_modified": false,
+  "running_service_modified": false,
+  "hash_command": "nix hash file --type sha256 --sri /nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13/lib/python3.14/site-packages/searx/data/noogle-catalog.json",
+  "import_command": "NIX_CONFIG='min-free = 0\nmax-free = 0' nix store add-file --name data /nix/store/q2s8rwa1ac2xa9lhpqza2ajg9hiiv30c-python3.14-searxng-0-unstable-2026-10-13/lib/python3.14/site-packages/searx/data/noogle-catalog.json",
+  "root_and_verification_output": "/var/lib/onix-deployment-plans/20261113T232207Z/noogle-data\nsha256-GDyE0sVkh44eLWuLXdpucmMtMebQufS9P3I04Qq+cd0=\n"
+}

@@ -261,7 +261,12 @@ let
   };
 in
 {
-  nixpkgs.overlays = [ inputs.tt-kmd.overlays.default ];
+  nixpkgs.overlays = lib.mkAfter [
+    inputs.tt-kmd.overlays.default
+    # The upstream hardware module installs its own overlay and these tools
+    # through host pkgs. Apply the repair afterward, not just in the tag list.
+    (_: _: { inherit (tenstorrentPackages) tt-smi tt-system-tools; })
+  ];
 
   warnings = lib.optional (!config.virtualisation.docker.enable) ''
     The tenstorrent tag prepares TT-Inference-Server docs and workflow tools, but Docker is disabled.

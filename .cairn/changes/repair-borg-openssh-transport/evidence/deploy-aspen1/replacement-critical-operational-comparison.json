@@ -1,0 +1,567 @@
+{
+  "source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+  "current_generation": "/nix/store/a2pc274d02hszka433pm1z1fma97gygv-nixos-system-aspen1-26.11.20261020.5adc508",
+  "candidate": "/nix/store/ahx2nrbg212qazyci72wpy18xwfxgm20-nixos-system-aspen1-26.11.20261106.4fe25e1",
+  "scope": "actual dereferenced primary/drop-in SHA-256 and declarative hints for critical units; no activation or ordered restart prediction",
+  "critical_units": {
+    "NetworkManager": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "NetworkManager.service",
+          "current": {
+            "relative": "NetworkManager.service",
+            "resolved": "/nix/store/1pc367jz890q3pyp213c1xhpr7r8c26h-networkmanager-1.58.1/etc/systemd/system/NetworkManager.service",
+            "sha256": "c710e4b1b3148f67b0858d29deb3afd57afe918c29387cac3f70291db9a13390",
+            "hints": [
+              "Wants=network.target",
+              "After=network-pre.target dbus.service",
+              "Before=network.target ",
+              "Type=dbus"
+            ]
+          },
+          "candidate": {
+            "relative": "NetworkManager.service",
+            "resolved": "/nix/store/yl9lagnfzmlqmn1v3vl839q84c320nak-networkmanager-1.58.1/etc/systemd/system/NetworkManager.service",
+            "sha256": "7f137dfa6082ccbec5d86ae74f7405eeae9b79b61627d3b5cac87205377fbf7b",
+            "hints": [
+              "Wants=network.target",
+              "After=network-pre.target dbus.service",
+              "Before=network.target ",
+              "Type=dbus"
+            ]
+          }
+        },
+        {
+          "relative": "NetworkManager.service.d/overrides.conf",
+          "current": {
+            "relative": "NetworkManager.service.d/overrides.conf",
+            "resolved": "/nix/store/20mhb9kvqnx3k4n0sicakgbhlvi292jj-unit-NetworkManager.service/NetworkManager.service",
+            "sha256": "c3f297a835ec99a95c793eb7f3eba755f14b5465e967b48f9ef77303b5b2e5a4",
+            "hints": [
+              "X-Restart-Triggers=/nix/store/kik4sygh5jcwaafp54xhskb45gk2dx5c-X-Restart-Triggers-NetworkManager"
+            ]
+          },
+          "candidate": {
+            "relative": "NetworkManager.service.d/overrides.conf",
+            "resolved": "/nix/store/06mq251wf6mqy8q3l5n9ip9vamcyqvz0-unit-NetworkManager.service/NetworkManager.service",
+            "sha256": "27d7ccad554e91b15630f2b714d263f2cf4f79ffa269f29185d94b26cd301d6e",
+            "hints": [
+              "X-Restart-Triggers=/nix/store/kik4sygh5jcwaafp54xhskb45gk2dx5c-X-Restart-Triggers-NetworkManager"
+            ]
+          }
+        }
+      ]
+    },
+    "systemd-networkd": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "systemd-networkd.service",
+          "current": {
+            "relative": "systemd-networkd.service",
+            "resolved": "/nix/store/kzfnrdcqz08ky2m2dvad2lwahlfb4c96-systemd-262/example/systemd/system/systemd-networkd.service",
+            "sha256": "468b2cc0160e895f89c257295c5ee715dc0d6d18c9906ea6fbec568c12076db1",
+            "hints": [
+              "After=systemd-udevd.service network-pre.target systemd-sysusers.service systemd-sysctl.service",
+              "Before=network.target multi-user.target shutdown.target initrd-switch-root.target",
+              "Wants=network.target systemd-networkd-persistent-storage.service",
+              "Type=notify-reload"
+            ]
+          },
+          "candidate": {
+            "relative": "systemd-networkd.service",
+            "resolved": "/nix/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262/example/systemd/system/systemd-networkd.service",
+            "sha256": "00cfa301db847131d3fd93adb872380a7f10f15b71ff3e1c23ef0cc3db129f35",
+            "hints": [
+              "After=systemd-udevd.service network-pre.target systemd-sysusers.service systemd-sysctl.service",
+              "Before=network.target multi-user.target shutdown.target initrd-switch-root.target",
+              "Wants=network.target systemd-networkd-persistent-storage.service",
+              "Type=notify-reload"
+            ]
+          }
+        },
+        {
+          "relative": "systemd-networkd.service.d/overrides.conf",
+          "current": {
+            "relative": "systemd-networkd.service.d/overrides.conf",
+            "resolved": "/nix/store/w6smlf9m73jghi3q82h3b6q0mnhmmnpk-unit-systemd-networkd.service/systemd-networkd.service",
+            "sha256": "3939bf5974a33809707b9516340ac8027f591b9e1c35800d574b1ade3fcac222",
+            "hints": [
+              "X-Reload-Triggers=/nix/store/bnmj595mbksfvhgaakjbqp7s5rbx1niq-X-Reload-Triggers-systemd-networkd",
+              "X-Restart-Triggers=/nix/store/vybvdm5p140a3gf7kigmj2sgp4bjc3js-X-Restart-Triggers-systemd-networkd",
+              "X-StopIfChanged=false",
+              "X-NotSocketActivated=true"
+            ]
+          },
+          "candidate": {
+            "relative": "systemd-networkd.service.d/overrides.conf",
+            "resolved": "/nix/store/myzc7grkslg5vjffxc0rkai7rfchfzf0-unit-systemd-networkd.service/systemd-networkd.service",
+            "sha256": "5f92171e9b9ca896d6b471fd48108646809be2d1d221b839e659c5f24177f3ef",
+            "hints": [
+              "X-Reload-Triggers=/nix/store/bnmj595mbksfvhgaakjbqp7s5rbx1niq-X-Reload-Triggers-systemd-networkd",
+              "X-Restart-Triggers=/nix/store/vybvdm5p140a3gf7kigmj2sgp4bjc3js-X-Restart-Triggers-systemd-networkd",
+              "X-StopIfChanged=false",
+              "X-NotSocketActivated=true"
+            ]
+          }
+        }
+      ]
+    },
+    "sshd": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "sshd.service",
+          "current": {
+            "relative": "sshd.service",
+            "resolved": "/nix/store/z0yci0rc1ikclpa25hyamawcxq7khv6p-unit-sshd.service/sshd.service",
+            "sha256": "53588b763b333740a96657ab19c7342670203c4f364bfe5e5e6d7676e2fdbf2a",
+            "hints": [
+              "After=network.target sshd-keygen.service",
+              "Wants=sshd-keygen.service",
+              "X-Restart-Triggers=/nix/store/65af6rrkb976yfg3pj8dbgwrchanws9w-X-Restart-Triggers-sshd",
+              "X-StopIfChanged=false",
+              "Type=notify-reload"
+            ]
+          },
+          "candidate": {
+            "relative": "sshd.service",
+            "resolved": "/nix/store/5h34ng5wzgch9q7a0lgj9673h0czw1fs-unit-sshd.service/sshd.service",
+            "sha256": "00282f27e8e143f2b33e22f1508ade93f784ee523948e0c58af9a6ee197220e1",
+            "hints": [
+              "After=network.target sshd-keygen.service",
+              "Wants=sshd-keygen.service",
+              "X-Restart-Triggers=/nix/store/z93394ni7nh5lhn6cv3r7hqynxmnm2da-X-Restart-Triggers-sshd",
+              "X-StopIfChanged=false",
+              "Type=notify-reload"
+            ]
+          }
+        }
+      ]
+    },
+    "tailscaled": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "tailscaled.service",
+          "current": {
+            "relative": "tailscaled.service",
+            "resolved": "/nix/store/6y1ggw25afqqclv4x62is94f27hdj38x-tailscale-1.104.1/lib/systemd/system/tailscaled.service",
+            "sha256": "5d557f372bfebbd342e082d8880297b590a7154a6aa41a4272537f280b4eaf22",
+            "hints": [
+              "Wants=network-pre.target",
+              "After=network-pre.target NetworkManager.service systemd-resolved.service",
+              "Type=notify"
+            ]
+          },
+          "candidate": {
+            "relative": "tailscaled.service",
+            "resolved": "/nix/store/as28f0vrmbf5anr3npn7j5szf44cbijv-tailscale-1.104.5/lib/systemd/system/tailscaled.service",
+            "sha256": "b532feecbf0f4af4ab2d50346b57ee7293e5c239edbf0109fb59b311dad94176",
+            "hints": [
+              "Wants=network-pre.target",
+              "After=network-pre.target NetworkManager.service systemd-resolved.service",
+              "Type=notify"
+            ]
+          }
+        },
+        {
+          "relative": "tailscaled.service.d/overrides.conf",
+          "current": {
+            "relative": "tailscaled.service.d/overrides.conf",
+            "resolved": "/nix/store/b6yrmbxl9xbmpv5cc6lp9rgn4c06m7ap-unit-tailscaled.service/tailscaled.service",
+            "sha256": "895ae282b8f8fbb1b1712389235073b49d0789c187dbff5a2247ee6969166b26",
+            "hints": [
+              "After=NetworkManager-wait-online.service",
+              "X-StopIfChanged=false"
+            ]
+          },
+          "candidate": {
+            "relative": "tailscaled.service.d/overrides.conf",
+            "resolved": "/nix/store/gbaq9k6214yiws4gkvx5www99n9pwxry-unit-tailscaled.service/tailscaled.service",
+            "sha256": "c2abf4667ac9ade50f432a68205fc61428e3934d3f67e61dd4ee639dca461c82",
+            "hints": [
+              "After=NetworkManager-wait-online.service network-online.target",
+              "Wants=network-online.target",
+              "X-StopIfChanged=false"
+            ]
+          }
+        }
+      ]
+    },
+    "tailscaled-set": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "tailscaled-set.service",
+          "current": null,
+          "candidate": {
+            "relative": "tailscaled-set.service",
+            "resolved": "/nix/store/wx90py5829mkl03bari52kbp4mj2xn5v-unit-tailscaled-set.service/tailscaled-set.service",
+            "sha256": "a4563432af4ac072dad6048e37557de2ba68d277f119e9e6694ea4ea5323b38e",
+            "hints": [
+              "After=tailscaled.service tailscaled-autoconnect.service",
+              "Wants=tailscaled.service",
+              "Type=oneshot"
+            ]
+          }
+        }
+      ]
+    },
+    "radicle-node": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "radicle-node.service",
+          "current": {
+            "relative": "radicle-node.service",
+            "resolved": "/nix/store/2g28gylvqndc4yrx94i2liyrjwiy6dyi-unit-radicle-node.service/radicle-node.service",
+            "sha256": "d5b7eb513c8c2e4623a170440d0b0f85c825cc54c1f65b3c84b075c2b1fbda70",
+            "hints": [
+              "After=network.target network-online.target",
+              "Requires=network-online.target"
+            ]
+          },
+          "candidate": {
+            "relative": "radicle-node.service",
+            "resolved": "/nix/store/51r4kpwjkih6pyr43jwvky0gpa10d3y1-unit-radicle-node.service/radicle-node.service",
+            "sha256": "74e62e81a60a4cfef8e7cb60e40c35543ced4f93a62dd4a0e9758e3dd10258ad",
+            "hints": [
+              "After=network.target network-online.target",
+              "Requires=network-online.target"
+            ]
+          }
+        },
+        {
+          "relative": "radicle-node.service.d/confinement.conf",
+          "current": {
+            "relative": "radicle-node.service.d/confinement.conf",
+            "resolved": "/nix/store/dccv0kfc5sp4r8qq39203h116f7047rg-radicle-node-chroot-paths/lib/systemd/system/radicle-node.service.d/confinement.conf",
+            "sha256": "dcebd1ab57425a1c396bc829d6c6281106e0210c847bbe3e1c1db125d4e7d23c",
+            "hints": []
+          },
+          "candidate": {
+            "relative": "radicle-node.service.d/confinement.conf",
+            "resolved": "/nix/store/jdjsdmjnsyrszkkyg2j07rpcrjck8qm6-radicle-node-chroot-paths/lib/systemd/system/radicle-node.service.d/confinement.conf",
+            "sha256": "146ccb11d7d39305a46518c86ca6f2138c6bc4e344b7d3b60cecf7a858202361",
+            "hints": []
+          }
+        }
+      ]
+    },
+    "radicle-httpd": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "radicle-httpd.service",
+          "current": {
+            "relative": "radicle-httpd.service",
+            "resolved": "/nix/store/nhpkmr7awpga2samb6pspb32llmqjris-unit-radicle-httpd.service/radicle-httpd.service",
+            "sha256": "ac24b134866cd06119f012fa9eca52cb6e4d2fb8b19cdd714bbd42f3b555a47e",
+            "hints": [
+              "After=network.target network-online.target",
+              "Requires=network-online.target"
+            ]
+          },
+          "candidate": {
+            "relative": "radicle-httpd.service",
+            "resolved": "/nix/store/4zpwzddf2nkciv08s8f2g90zk0wsnlbj-unit-radicle-httpd.service/radicle-httpd.service",
+            "sha256": "8d56e3531db49d37d8698207d41e2f371e38143b5e534104313d5c1500e558fa",
+            "hints": [
+              "After=network.target network-online.target",
+              "Requires=network-online.target"
+            ]
+          }
+        },
+        {
+          "relative": "radicle-httpd.service.d/confinement.conf",
+          "current": {
+            "relative": "radicle-httpd.service.d/confinement.conf",
+            "resolved": "/nix/store/f38g1ww28raqc8gh08grnylhmzb4hz18-radicle-httpd-chroot-paths/lib/systemd/system/radicle-httpd.service.d/confinement.conf",
+            "sha256": "6c9b98b1ff22694f3f1f1ff33364f853140b6307cb7d12ebe8d9abfc97c8d15b",
+            "hints": []
+          },
+          "candidate": {
+            "relative": "radicle-httpd.service.d/confinement.conf",
+            "resolved": "/nix/store/jcmra5k4ffgv2vvdln740m2rw0xyd9sa-radicle-httpd-chroot-paths/lib/systemd/system/radicle-httpd.service.d/confinement.conf",
+            "sha256": "28662e18055a111247bd8eead3102791b2a9e307ba8b6fee55035c6ff56cb829",
+            "hints": []
+          }
+        }
+      ]
+    },
+    "borgbackup-job-britton-desktop": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "borgbackup-job-britton-desktop.service",
+          "current": {
+            "relative": "borgbackup-job-britton-desktop.service",
+            "resolved": "/nix/store/6ra1wrpa8i2xhj1x53715vc71ydbdiv5-unit-borgbackup-job-britton-desktop.service/borgbackup-job-britton-desktop.service",
+            "sha256": "dfc0a5c9346570b6e918ed6cb12a53678050cbbef6e129ec38773785375a9c13",
+            "hints": []
+          },
+          "candidate": {
+            "relative": "borgbackup-job-britton-desktop.service",
+            "resolved": "/nix/store/rk8ylhhq182sfnhck91yz0mcrcx9pkaj-unit-borgbackup-job-britton-desktop.service/borgbackup-job-britton-desktop.service",
+            "sha256": "3d70572eee8084b31fea2a9724eee38cd4650c4e086cb163fc4cb3beddba1809",
+            "hints": []
+          }
+        }
+      ]
+    },
+    "home-manager-brittonr": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "home-manager-brittonr.service",
+          "current": {
+            "relative": "home-manager-brittonr.service",
+            "resolved": "/nix/store/a4q5frgxdfra9spfzfj489s6j40i2ah1-unit-home-manager-brittonr.service/home-manager-brittonr.service",
+            "sha256": "dae706437b2f14d1edd0ce31139cb3a25e34e553a6d031008a5724fa62bacb30",
+            "hints": [
+              "After=nix-daemon.socket",
+              "Before=systemd-user-sessions.service",
+              "Wants=nix-daemon.socket",
+              "X-StopIfChanged=false",
+              "Type=oneshot"
+            ]
+          },
+          "candidate": {
+            "relative": "home-manager-brittonr.service",
+            "resolved": "/nix/store/xs7wlsikz8hy69hzw1aza4g1cg2j291q-unit-home-manager-brittonr.service/home-manager-brittonr.service",
+            "sha256": "5b65bdbab48da54480748d7f29dcb02cd1c859c85e161e8f9fdb2bc815af3705",
+            "hints": [
+              "After=nix-daemon.socket",
+              "Before=systemd-user-sessions.service",
+              "Wants=nix-daemon.socket",
+              "X-StopIfChanged=false",
+              "Type=oneshot"
+            ]
+          }
+        }
+      ]
+    },
+    "rustfs": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "rustfs.service",
+          "current": {
+            "relative": "rustfs.service",
+            "resolved": "/nix/store/r0ywkbn3ny8p6bc1yqws6y0q3929qgvb-unit-rustfs.service/rustfs.service",
+            "sha256": "d3bca4790c7c483d79912266aa3ba5d03fb0b473538547ffefb105f3d966fa29",
+            "hints": [
+              "After=network-online.target tailscaled.service",
+              "Wants=network-online.target tailscaled.service",
+              "Type=notify"
+            ]
+          },
+          "candidate": {
+            "relative": "rustfs.service",
+            "resolved": "/nix/store/03xc2qgln5j5al87jn1cmy9pil7ns1lh-unit-rustfs.service/rustfs.service",
+            "sha256": "8da2f864ba9dd885ea86f037419f7205be9491cd54476df3cc354705ea221264",
+            "hints": [
+              "After=network-online.target tailscaled.service",
+              "Wants=network-online.target tailscaled.service",
+              "Type=notify"
+            ]
+          }
+        }
+      ]
+    },
+    "rustfs-niks3-cache": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "rustfs-niks3-cache.service",
+          "current": {
+            "relative": "rustfs-niks3-cache.service",
+            "resolved": "/nix/store/rj396dargsnl0g1w9sgfk4r52lpli55j-unit-rustfs-niks3-cache.service/rustfs-niks3-cache.service",
+            "sha256": "9e78be43271b87a870355908c553591db895c0a20e5b806f8687b8229966ab48",
+            "hints": [
+              "After=network-online.target tailscaled.service",
+              "Wants=network-online.target tailscaled.service",
+              "Type=notify"
+            ]
+          },
+          "candidate": {
+            "relative": "rustfs-niks3-cache.service",
+            "resolved": "/nix/store/8jdakpnm6a46gg37frznn61caaz8n9d9-unit-rustfs-niks3-cache.service/rustfs-niks3-cache.service",
+            "sha256": "7d3cb5b506bb4b0e765088f813ba262eaab1620549be83545a3ed6ab8ba2b909",
+            "hints": [
+              "After=network-online.target tailscaled.service",
+              "Wants=network-online.target tailscaled.service",
+              "Type=notify"
+            ]
+          }
+        }
+      ]
+    },
+    "niks3": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "niks3.service",
+          "current": {
+            "relative": "niks3.service",
+            "resolved": "/nix/store/krb6vgdmw3b2xqywkan1c81bxy0nzvry-unit-niks3.service/niks3.service",
+            "sha256": "d036d5e206b8ba202f5daae391cefb9d3c7ac65f0232cbb19add97d03360e459",
+            "hints": [
+              "After=niks3-storage-provision.service network.target niks3.socket postgresql.service",
+              "Requires=niks3-storage-provision.service niks3.socket postgresql.service",
+              "Type=notify"
+            ]
+          },
+          "candidate": {
+            "relative": "niks3.service",
+            "resolved": "/nix/store/pzz5kz3ajjzy1brh0rc3hhyhi8v331cg-unit-niks3.service/niks3.service",
+            "sha256": "d3b189e996f581482cff69cfb8981fb5650f0f6667b132b58bbf6f33c13bccae",
+            "hints": [
+              "After=niks3-storage-provision.service network.target niks3.socket postgresql.service",
+              "Requires=niks3-storage-provision.service niks3.socket postgresql.service",
+              "Type=notify"
+            ]
+          }
+        }
+      ]
+    },
+    "harmonia": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "harmonia.service",
+          "current": {
+            "relative": "harmonia.service",
+            "resolved": "/nix/store/fxi28ilsvqq5063w9s794w9bbk1pwxnc-unit-harmonia.service/harmonia.service",
+            "sha256": "0a265f253dc2c42826242c3e2f915520db52cf9a752593802aff7c82b8e76471",
+            "hints": [
+              "After=harmonia.socket",
+              "Requires=harmonia.socket",
+              "Type=notify"
+            ]
+          },
+          "candidate": {
+            "relative": "harmonia.service",
+            "resolved": "/nix/store/gmphzb7dg0ivyi6i160fhzzdlnjzic94-unit-harmonia.service/harmonia.service",
+            "sha256": "59b5ff44ec4378e11bd1f39c71938760680e0e3c89070bda7cb0a8ab0ce5bbbe",
+            "hints": [
+              "After=harmonia.socket",
+              "Requires=harmonia.socket",
+              "Type=notify"
+            ]
+          }
+        }
+      ]
+    },
+    "laya-laya-aspen1": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "laya-laya-aspen1.service",
+          "current": {
+            "relative": "laya-laya-aspen1.service",
+            "resolved": "/nix/store/qcj7z13yrdmn0j6bggnwfblgs1xlg2jb-unit-laya-laya-aspen1.service/laya-laya-aspen1.service",
+            "sha256": "d5db28c508c3cbb16ac16d869ce621dd56193608dbc032e0f97e18f37494ea83",
+            "hints": [
+              "After=network-online.target tailscaled.service",
+              "Wants=network-online.target",
+              "Type=simple"
+            ]
+          },
+          "candidate": {
+            "relative": "laya-laya-aspen1.service",
+            "resolved": "/nix/store/mkphgcbp0cgk9sab7ffxl09hjfacqj30-unit-laya-laya-aspen1.service/laya-laya-aspen1.service",
+            "sha256": "433a8a5b55024e4b42bf7ba21a6ae0136573047532819a4b327ba9b3a0d5cdd7",
+            "hints": [
+              "After=network-online.target tailscaled.service",
+              "Wants=network-online.target",
+              "Type=simple"
+            ]
+          }
+        }
+      ]
+    },
+    "mesh-llm-mesh-llm-private-inference": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "mesh-llm-mesh-llm-private-inference.service",
+          "current": {
+            "relative": "mesh-llm-mesh-llm-private-inference.service",
+            "resolved": "/nix/store/y6fmjyfqkcgl56f778x1jm1drxa119lf-unit-mesh-llm-mesh-llm-private-inference.service/mesh-llm-mesh-llm-private-inference.service",
+            "sha256": "51a732e2360e2928f659d079dfd23ed1a6394b292a85a0376fa18f5e70d1a025",
+            "hints": [
+              "After=network-online.target docker-diffusion-gemma.service laya-laya-aspen1.service",
+              "Wants=network-online.target docker-diffusion-gemma.service laya-laya-aspen1.service",
+              "Type=simple"
+            ]
+          },
+          "candidate": {
+            "relative": "mesh-llm-mesh-llm-private-inference.service",
+            "resolved": "/nix/store/fl3753a8bn02b898z3g5pq4px09vkvps-unit-mesh-llm-mesh-llm-private-inference.service/mesh-llm-mesh-llm-private-inference.service",
+            "sha256": "5d1c8ec350c4b7a1cc17a25210f34c2f06cb040e03d3cfc78814b3d62769c2d9",
+            "hints": [
+              "After=network-online.target docker-diffusion-gemma.service laya-laya-aspen1.service",
+              "Wants=network-online.target docker-diffusion-gemma.service laya-laya-aspen1.service",
+              "Type=simple"
+            ]
+          }
+        }
+      ]
+    },
+    "scx_loader": {
+      "changed": true,
+      "files": [
+        {
+          "relative": "scx_loader.service",
+          "current": null,
+          "candidate": {
+            "relative": "scx_loader.service",
+            "resolved": "/nix/store/b3cvckwfasa44hqccp8awp8y7xrkgjn5-scx-loader-1.1.3/lib/systemd/system/scx_loader.service",
+            "sha256": "a65dafab7c4fdb3eff9963e1b67931e182c241439dfb7ff73edeb300ea15475e",
+            "hints": [
+              "Type=dbus"
+            ]
+          }
+        },
+        {
+          "relative": "scx_loader.service.d/overrides.conf",
+          "current": null,
+          "candidate": {
+            "relative": "scx_loader.service.d/overrides.conf",
+            "resolved": "/nix/store/0dhkkmzy795hp4g9m4ba74xhsqyzn56b-unit-scx_loader.service/scx_loader.service",
+            "sha256": "fb85b21f918cdaa3bc0f223922b226466d3bea485d4e2781f3c7b4a9ce46e954",
+            "hints": []
+          }
+        }
+      ]
+    }
+  },
+  "scheduler_artifacts": {
+    "current": {
+      "scx.service": {
+        "directives": [
+          "Description=SCX scheduler daemon",
+          "ExecStart=/nix/store/nnm9gdr70ihc6zc9298mzz8jpcgaciql-bash-5.3p20/bin/bash -c 'exec /nix/store/4v8cb25mpr9qs8wsyx09ig07q4b81i1m-scx_full-1.1.4/bin/${SCX_SCHEDULER_OVERRIDE:-$SCX_SCHEDULER} ${SCX_FLAGS_OVERRIDE:-$SCX_FLAGS}'",
+          "Type=simple"
+        ],
+        "multi_user_wants_entry": true
+      }
+    },
+    "candidate": {
+      "scx_loader.service": {
+        "directives": [
+          "Description=DBUS on-demand loader of sched-ext schedulers",
+          "Type=dbus",
+          "ExecStart=/nix/store/b3cvckwfasa44hqccp8awp8y7xrkgjn5-scx-loader-1.1.3/bin/scx_loader"
+        ],
+        "multi_user_wants_entry": true
+      }
+    }
+  },
+  "current_scheduler_units": "Id=scx.service\nLoadState=loaded\nActiveState=active\nSubState=running\nFragmentPath=/etc/systemd/system/scx.service\nInvocationID=fc92fd3738934c4a9db3ee2b082dcfcd\n\nId=scx_loader.service\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nFragmentPath=\nInvocationID=\n",
+  "scheduler_query_exit_code": 0,
+  "native_dry_activate_executed": false
+}

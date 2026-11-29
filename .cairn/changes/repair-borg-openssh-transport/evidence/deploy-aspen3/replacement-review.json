@@ -1,0 +1,321 @@
+{
+  "host": "aspen3",
+  "scope": "Planning-only Aspen3 replacement review; absolute USB SSD hold",
+  "identities": {
+    "original_source": "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+    "replacement_source": "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source",
+    "replacement_onixpkgs": "/nix/store/w8izrrjgk8q9178lq1hnmijqfp9aph1j-source",
+    "original_runtime_and_fresh_current_and_profile": "/nix/store/8rily2cxypbdhclhc8kjhz9j044amj5v-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "old_reviewed_candidate": "/nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "new_replacement_candidate": "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "new_derivation": "/nix/store/1w9ghpz2cyv3inkmvymzrn6gsisxnd3x-nixos-system-aspen3-26.11.20261106.4fe25e1.drv",
+    "new_local_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-clients-1",
+    "old_local_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen3",
+    "new_derivation_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-cohort-derivation-3",
+    "original_source_root": "/home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/source",
+    "local_root_resolution_command": "readlink -f /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-clients-1 /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/aspen3 /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/source /home/brittonr/.local/state/onix-borg-deployment-plans/20261113T232207Z/replacement-cohort-derivation-3",
+    "local_root_resolution_exit": 0,
+    "local_root_resolution_targets": [
+      "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+      "/nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1",
+      "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source",
+      "/nix/store/1w9ghpz2cyv3inkmvymzrn6gsisxnd3x-nixos-system-aspen3-26.11.20261106.4fe25e1.drv"
+    ]
+  },
+  "commands": {
+    "rsync_options": "--dry-run --recursive --links --checksum --itemize-changes --delete --out-format=%i %n%L",
+    "old_new_system_units": {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1/etc/systemd/system/",
+        "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1/etc/systemd/system/"
+      ],
+      "exit_code": 0,
+      "output": "replacement-unit-tree-diff.log"
+    },
+    "old_new_nixos_user_units": {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1/etc/systemd/user/",
+        "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1/etc/systemd/user/"
+      ],
+      "exit_code": 0,
+      "output": "replacement-user-unit-tree-diff.log",
+      "output_empty": true
+    },
+    "old_new_home_manager": {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation/",
+        "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation/"
+      ],
+      "exit_code": 0,
+      "output": "replacement-home-manager-tree-diff.log"
+    },
+    "hm_home_files": {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation/home-files/",
+        "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation/home-files/"
+      ],
+      "exit_code": 0,
+      "output": "replacement-home-files-diff.log"
+    },
+    "hm_home_path": {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation/home-path/",
+        "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation/home-path/"
+      ],
+      "exit_code": 0,
+      "output": "replacement-home-path-diff.log"
+    },
+    "fish_completion_tree": {
+      "argv": [
+        "/run/current-system/sw/bin/rsync",
+        "--dry-run",
+        "--recursive",
+        "--links",
+        "--checksum",
+        "--itemize-changes",
+        "--delete",
+        "--out-format=%i %n%L",
+        "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation/home-files/.local/share/fish/home-manager/generated_completions/",
+        "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation/home-files/.local/share/fish/home-manager/generated_completions/"
+      ],
+      "exit_code": 0,
+      "output": "replacement-fish-completions-diff.log",
+      "output_empty": true
+    },
+    "home_activation_diff": {
+      "argv": [
+        "diff",
+        "-u",
+        "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation/activate",
+        "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation/activate"
+      ],
+      "exit_code": 1,
+      "exit_meaning": "Expected newGenPath difference; script never executed",
+      "output": "replacement-home-activate-diff.log"
+    },
+    "closure_old": {
+      "command": "nix path-info --recursive --json --json-format 1 /nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1 | jq -c 'with_entries(.value |= {narSize,narHash})'",
+      "exit_code": 0,
+      "output": "replacement-closure-old-metadata.json"
+    },
+    "closure_new": {
+      "command": "nix path-info --recursive --json --json-format 1 /nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1 | jq -c 'with_entries(.value |= {narSize,narHash})'",
+      "exit_code": 0,
+      "output": "replacement-closure-new-metadata.json"
+    },
+    "closure_diff": {
+      "inputs": [
+        "replacement-closure-old-metadata.json",
+        "replacement-closure-new-metadata.json"
+      ],
+      "command": "jq -s '.[0] as $old | .[1] as $new | (($new|keys)-($old|keys)) as $added | (($old|keys)-($new|keys)) as $removed | {old_path_count:($old|length),new_path_count:($new|length),old_nar_size_bytes:([$old[].narSize]|add),new_nar_size_bytes:([$new[].narSize]|add),added_paths:$added,removed_paths:$removed,added_nar_bytes:([$added[] as $p|$new[$p].narSize]|add),removed_nar_bytes:([$removed[] as $p|$old[$p].narSize]|add),shared_registered_metadata_drift:[($old|keys)[] as $p|select($new[$p] != null and $new[$p] != $old[$p])|{path:$p,old:$old[$p],new:$new[$p]}]}' .cairn/changes/repair-borg-openssh-transport/evidence/deploy-aspen3/replacement-closure-old-metadata.json .cairn/changes/repair-borg-openssh-transport/evidence/deploy-aspen3/replacement-closure-new-metadata.json > .cairn/changes/repair-borg-openssh-transport/evidence/deploy-aspen3/replacement-closure-diff.json",
+      "exit_code": 0,
+      "output": "replacement-closure-diff.json"
+    },
+    "runtime": {
+      "argv": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "HostKeyAlias=aspen3.clan",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "root@100.108.13.4",
+        "set -e; set -o pipefail; printf \"CURRENT_SYSTEM=\"; readlink -f /run/current-system; printf \"SYSTEM_PROFILE=\"; readlink -f /nix/var/nix/profiles/system; printf \"BOOTED_SYSTEM=\"; readlink -f /run/booted-system; printf \"BOOT_ID=\"; cat /proc/sys/kernel/random/boot_id; printf \"KERNEL=\"; readlink -f /run/current-system/kernel; printf \"INITRD=\"; readlink -f /run/current-system/initrd; printf \"RUN_SSH_PREF=\"; tailscale debug prefs | jq -c \"{RunSSH,WantRunning}\"; printf \"SSD_HOLD_MOUNTINFO_MATCHES_BEGIN\\n\"; awk '$5 == \"/mnt/usb4-nvme\" { print }' /proc/self/mountinfo; printf \"SSD_HOLD_MOUNTINFO_MATCHES_END\\n\"; systemctl show 'mnt-usb4\\x2dnvme.mount' aspen3-usb-nvme.target aspen3-usb-nvme-prepare.service rustfs.service kache-rustfs.service celld.service celld-site.service celld-site-storage-provision.service celld-site-ingress.service -p Id -p LoadState -p ActiveState -p SubState -p InvocationID -p ExecMainStartTimestampMonotonic -p FragmentPath -p DropInPaths"
+      ],
+      "exit_code": 0,
+      "stdout_and_stderr": "replacement-runtime-metadata.log"
+    },
+    "source_checksums": {
+      "argv": [
+        "sha256sum",
+        "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source/inventory/home-profiles/brittonr/base/tailscale-ssh-sync.py",
+        "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source/inventory/home-profiles/brittonr/base/tailscale-ssh-sync.py",
+        "/nix/store/njad4sqz0g8rm817ig9l3fq0q8hg2l1z-source/inventory/home-profiles/brittonr/base/tailscale-ssh-sync.nix",
+        "/nix/store/6iazj7by3qfy8cr77f5vb4bkwx5a9hza-source/inventory/home-profiles/brittonr/base/tailscale-ssh-sync.nix"
+      ],
+      "exit_code": 0
+    },
+    "packaged_checksums": {
+      "argv": [
+        "sha256sum",
+        "/nix/store/r3860yva7izzp2in96vfy0n8bdfqggbp-tailscale-ssh-sync.py",
+        "/nix/store/4hzfn1vv9mv82dkcxrx970pgsnnnvflc-tailscale-ssh-sync.py",
+        "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation/home-files/.ssh/config",
+        "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation/home-files/.ssh/config"
+      ],
+      "exit_code": 0
+    }
+  },
+  "old_to_new": {
+    "system_unit_entry_changes": [
+      "home-manager-brittonr.service"
+    ],
+    "nixos_user_unit_changes": [],
+    "home_manager_service_old": "/nix/store/mh06g1q5pym7jr3myw3cvfv67lhpivq8-unit-home-manager-brittonr.service/home-manager-brittonr.service",
+    "home_manager_service_new": "/nix/store/62r864h11kp99b4lljgks2hqklpb3605-unit-home-manager-brittonr.service/home-manager-brittonr.service",
+    "home_manager_generation_old": "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation",
+    "home_manager_generation_new": "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation",
+    "home_manager_effect": "ExecStart now passes the new HM generation to unchanged hm-setup-env. Generated HM activation changes its newGenPath only; extra-dependencies replaces the tailscale-ssh-sync-fish-completions path. The putter has 119 target paths before and after, with none added or removed; new sources use the new home-files root. Four home-files store links change: .manpath, fontconfig 10-hm-fonts.conf, tailscale-ssh-sync.service, generated fish completions. home-path replaces bin/tailscale-ssh-sync and regenerates fontconfig caches. The linked fish completion tree and the enabled tailscale-ssh-sync.timer file/link are unchanged. These are additional HM ownership/activation effects, not an ordered restart prediction.",
+    "putter_target_comparison": {
+      "command": "jq -s '{old_count:(.[0].files|length),new_count:(.[1].files|length),added_targets:([.[1].files[].target]-[.[0].files[].target]),removed_targets:([.[0].files[].target]-[.[1].files[].target])}' /nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation/putter.json /nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation/putter.json",
+      "exit_code": 0,
+      "old_count": 119,
+      "new_count": 119,
+      "added": [],
+      "removed": []
+    },
+    "source_reference_check": {
+      "module_sha256_old_and_new": "5e3fdb734fbf58859aaa619ead0dfc64ce5179f4b4f52a33ab17186627151244",
+      "python_sha256_both_source_and_packaged_copies": "f22138c1dbbefe0ec7f4894ece1ade33f0f0fa515be1143f95273770125883e4",
+      "old_packaged_python": "/nix/store/r3860yva7izzp2in96vfy0n8bdfqggbp-tailscale-ssh-sync.py",
+      "new_packaged_python": "/nix/store/4hzfn1vv9mv82dkcxrx970pgsnnnvflc-tailscale-ssh-sync.py",
+      "old_wrapper": "/nix/store/k8nky382m11v83azndza285kssa38vww-tailscale-ssh-sync/bin/tailscale-ssh-sync",
+      "new_wrapper": "/nix/store/yi6vwrd9ahrjrhcc9i8z7s03wxiq42l0-tailscale-ssh-sync/bin/tailscale-ssh-sync",
+      "both_wrapper_tailscale_binary": "/nix/store/as28f0vrmbf5anr3npn7j5szf44cbijv-tailscale-1.104.5/bin/tailscale",
+      "ssh_config_old_and_new_sha256": "a3b3a793b2170b9cf32ea717aaab3597bdc63510784e57119d034b144fbf584d",
+      "conclusion": "The immutable copied Python store reference, wrapper and user service ExecStart change, but module, code and managed SSH config bytes are identical. Existing one-minute user timer can refresh addresses after later HM activation; none was run here."
+    },
+    "closure": {
+      "old_path_count": 4857,
+      "new_path_count": 4857,
+      "old_nar_size_bytes": 60284933600,
+      "new_nar_size_bytes": 60284933568,
+      "added_paths": [
+        "/nix/store/4hzfn1vv9mv82dkcxrx970pgsnnnvflc-tailscale-ssh-sync.py",
+        "/nix/store/5diji2a07mkf5x7k3avylzn7jk9jhxvl-home-manager-files",
+        "/nix/store/62r864h11kp99b4lljgks2hqklpb3605-unit-home-manager-brittonr.service",
+        "/nix/store/8r9hzkph21d77jf541v2ljp5sl15qhw9-brittonr-fish-completions",
+        "/nix/store/a3m1wfal7bxjalq6skcm7ad6l5zm2ann-tailscale-ssh-sync.service",
+        "/nix/store/c5x862i8svmrsc428278df1pa9xbrszv-user-environment",
+        "/nix/store/fy95ln01z0zwcsh6qqi4c6snaknav12r-man-cache",
+        "/nix/store/g59sgirval8yabg62xnlxn7pa4vm7hxk-nixos-system-aspen3-26.11.20261106.4fe25e1",
+        "/nix/store/iir60lfkkqpyq72pw75aqmfbdx0f0961-hm-putter.json",
+        "/nix/store/ijyfp5avkviz495fnmqrycm0pw06x06x-etc",
+        "/nix/store/jw3qwxxfm0lgdai0yqyrry4ah2bg90p7-hm_hmfontconfigfonts.xml",
+        "/nix/store/kwws18xhyvjg63s7f68349pnmwbn565x-home-manager-generation",
+        "/nix/store/l2mgybzn0a8g2y7jpikwh82blimi72m5-home-manager-path",
+        "/nix/store/q0jaj50rlngnibi3cnxigwpj4bs86m48-hm_.manpath",
+        "/nix/store/yi6vwrd9ahrjrhcc9i8z7s03wxiq42l0-tailscale-ssh-sync",
+        "/nix/store/z26l8vn01s17smd1v8ilprww54wycmbf-tailscale-ssh-sync-fish-completions",
+        "/nix/store/zf6pcg2g73zfv3lbaqib8q7hgb2zqv2v-system-units"
+      ],
+      "removed_paths": [
+        "/nix/store/1swz01zxkh1gl1hfysjjmckvlwrg2mbw-hm-putter.json",
+        "/nix/store/590n7wsby3hwsbsyq93xiqpp1h97rsy0-nixos-system-aspen3-26.11.20261106.4fe25e1",
+        "/nix/store/8418wgyyfl3gndpsmdd3wx9rqzdjqray-brittonr-fish-completions",
+        "/nix/store/9zv5qygjg0mlh4sd1z54zi6g1bxvr10k-tailscale-ssh-sync-fish-completions",
+        "/nix/store/a5h82jhgny8p83hw862i3l0366fwx9kd-etc",
+        "/nix/store/bb4m8mwkmhyxg9fcawgc2v7k0razniih-tailscale-ssh-sync.service",
+        "/nix/store/bff6fawhlyddckb3hhzv6ybpmczwabdg-home-manager-generation",
+        "/nix/store/cgfmjamci932ynjal78c22m7dfg6ifnz-hm_.manpath",
+        "/nix/store/fgrvnz5y88zgngiviw4v5fnhnkfhydma-man-cache",
+        "/nix/store/k8nky382m11v83azndza285kssa38vww-tailscale-ssh-sync",
+        "/nix/store/l9qcw4rd5gnb0d9c94sdxkia1qrs7ni7-system-units",
+        "/nix/store/mawn0k8rs6800q08zxy6z7ib274iy6nr-home-manager-files",
+        "/nix/store/mh06g1q5pym7jr3myw3cvfv67lhpivq8-unit-home-manager-brittonr.service",
+        "/nix/store/n56y6zv6igk4v0mvz6i87gqcll5dvq6c-home-manager-path",
+        "/nix/store/r3860yva7izzp2in96vfy0n8bdfqggbp-tailscale-ssh-sync.py",
+        "/nix/store/yzv41czgnpayswq639rrd9df3bzj7xkj-hm_hmfontconfigfonts.xml",
+        "/nix/store/z9k2vx5w5f9a7m94r8a7wn43adafa9ln-user-environment"
+      ],
+      "added_nar_bytes": 17313224,
+      "removed_nar_bytes": 17313256,
+      "shared_registered_metadata_drift": [],
+      "evidence": "replacement-closure-diff.json"
+    },
+    "boot": {
+      "kernel_old_new_current": "/nix/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60/bzImage",
+      "initrd_old_new_current": "/nix/store/8b0clbgx23r7cjrh4285jvwh36kfvwjz-initrd-linux-6.18.60/initrd",
+      "old_new_bootspec_kernel_parameters_identical": true,
+      "booted_generation": "/nix/store/n814ass4qgcx23jcfj1a2mvfa8hyj19x-nixos-system-aspen3-26.11.20261104.6dadaf4"
+    },
+    "installer_manifests": {
+      "main_old_and_new": "/nix/store/sd9zjz29pk97czcmiigq39f27r8399wz-manifest.json",
+      "users_old_and_new": "/nix/store/10vjpkzyq8ky15k4vwl52zykiwx3wayl-manifest-for-users.json",
+      "installer_old_and_new": "/nix/store/cd1n4xg2sjb70p4y6xq8lywb0q67pn16-sops-install-secrets-0.0.1/bin/sops-install-secrets",
+      "limit": "Input store identities only; no decrypted active-file or plaintext inspection, vars upload or installer execution. Native dry-activate remains unsafe due SOPS installer and unguarded users writes."
+    },
+    "recovery_hold": "No old-to-new generated hold unit, mount drop-in or held service differences. Both generated fstab files retain noauto,nofail,x-systemd.device-timeout=5s and fsck pass 0 (noCheck); generated target has static Wants for rustfs, kache-rustfs, celld, celld-site, celld-site-storage-provision, celld-site-ingress and Requires the mount/preparation units."
+  },
+  "original_review_reconciliation": {
+    "original_runtime_to_old_candidate_seven_changed_entries": [
+      "borgbackup-job-aspen1.service",
+      "mandb.service",
+      "zfs-snapshot-frequent.service",
+      "zfs-snapshot-frequent.timer",
+      "zfs-snapshot-hourly.service",
+      "dbus-broker.service.d/overrides.conf",
+      "polkit.service.d/overrides.conf"
+    ],
+    "additional_new_entry": "home-manager-brittonr.service: original no-HM-difference finding no longer applies; prior snapshot-retention and Borg timer approval issues remain",
+    "cross_store_metadata_caveat": "Original runtime-vs-old-candidate read-only comparison found eight common paths with different registered NAR hashes/sizes across stores (common-nar-metadata-drift.json). The zero shared-path drift in this old-to-new LOCAL comparison does not resolve that target-store caveat. No bytes checked, normalized, copied, repaired or claimed corrupt.",
+    "new_remote_closure_staged": false,
+    "remote_gc_root_created": false
+  },
+  "fresh_runtime": {
+    "current_and_profile": "/nix/store/8rily2cxypbdhclhc8kjhz9j044amj5v-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "booted": "/nix/store/n814ass4qgcx23jcfj1a2mvfa8hyj19x-nixos-system-aspen3-26.11.20261104.6dadaf4",
+    "boot_id": "6c2b8bec-2e9f-4107-8638-d3f6b6a816b8",
+    "RunSSH": false,
+    "WantRunning": true,
+    "declared_extraUpFlags": [
+      "--ssh"
+    ],
+    "declared_extraSetFlags": [],
+    "preference_discrepancy": "Aspen3 is not a receiver; a fresh future Tailscale up/auth with declared --ssh could enable Tailscale SSH despite current RunSSH=false. No settings changed.",
+    "usb_mountinfo": "Exact /mnt/usb4-nvme filter of /proc/self/mountinfo had no matching entry",
+    "mount_unit": "mnt-usb4\\x2dnvme.mount loaded/inactive/dead, empty InvocationID",
+    "held_target_preparation_six_services": "All eight loaded/inactive/dead with empty InvocationID; services ExecMainStartTimestampMonotonic=0",
+    "original_ownership": "Original unit-metadata-before.log showed HM active/exited with no drop-in; SSH/tailscaled/radicle original owner data is historical, not freshly re-queried under the hold restriction."
+  },
+  "non_claims": [
+    "No activation, native dry-activate, Home Manager activation or installer execution; no authoritative native ordered stop/restart list.",
+    "No tests/builds/lint/formatting, USB device scan, mounted-path or SSD data read, mount/target/preparation/storage service action, backup/prune/replay/repair or reboot.",
+    "No vars upload, secret plaintext, trust/SSH preference change, publication, remote staging/root, active-secret equivalence or production backup/restore success.",
+    "No byte-integrity or transfer-size promise, and no guarantee of zero indirect network/session/Home Manager disruption."
+  ]
+}

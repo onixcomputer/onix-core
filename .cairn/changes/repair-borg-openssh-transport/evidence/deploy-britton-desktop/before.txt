@@ -1,0 +1,3156 @@
+TIME=2026-11-13T18:25:13-05:00
+CURRENT_SYSTEM=/nix/store/1fii1p39lswx30js823f06vgizmyg4bn-nixos-system-britton-desktop-26.11.20261106.4fe25e1
+BOOTED_SYSTEM=/nix/store/1fii1p39lswx30js823f06vgizmyg4bn-nixos-system-britton-desktop-26.11.20261106.4fe25e1
+SYSTEM_PROFILE=/nix/store/1fii1p39lswx30js823f06vgizmyg4bn-nixos-system-britton-desktop-26.11.20261106.4fe25e1
+GENERATION=system-883-link
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/nvme1n1p3  1.8T  1.7T  4.3G 100% /
+datapool/nix    290G  287G  3.3G  99% /nix
+/dev/nvme1n1p3  1.8T  1.7T  4.3G 100% /
+Filesystem        Inodes    IUsed    IFree IUse% Mounted on
+/dev/nvme1n1p3 121511936 21889958 99621978   19% /
+datapool/nix    18412475 11525291  6887184   63% /nix
+/dev/nvme1n1p3 121511936 21889958 99621978   19% /
+UNIT                                   LOAD   ACTIVE SUB    DESCRIPTION
+borgbackup-job-aspen1.service          loaded failed failed BorgBackup job aspen1
+kache-rustfs-storage-provision.service loaded failed failed Provision bucket-scoped RustFS storage for Kache
+radicle-seaglass-replicate.service     loaded failed failed Replicate private Seaglass source into managed Radicle storage
+
+Legend: LOAD   → Reflects whether the unit definition was properly loaded.
+        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.
+        SUB    → The low-level unit activation state, values depend on unit type.
+
+3 loaded units listed.
+UNIT                                                                                 LOAD      ACTIVE     SUB          DESCRIPTION
+alloy.service                                                                        loaded    active     running      alloy.service
+apparmor.service                                                                     loaded    active     exited       Load AppArmor policies
+auditd.service                                                                       not-found inactive   dead         auditd.service
+avahi-daemon.service                                                                 loaded    active     running      Avahi mDNS/DNS-SD Stack
+berkeley-mono-font-install.service                                                   loaded    active     exited       Install Berkeley Mono font from decrypted var
+bluetooth.service                                                                    loaded    active     running      Bluetooth service
+bookshelf.service                                                                    loaded    active     running      Private Bookshelf ebook library
+borgbackup-job-aspen1.service                                                        loaded    failed     failed       BorgBackup job aspen1
+borgbackup-repo-aspen1.service                                                       loaded    inactive   dead         Create BorgBackup repository aspen1 directory
+calibre-server.service                                                               loaded    active     running      Calibre Server
+cargo-target-prune.service                                                           loaded    inactive   dead         Remove inactive Cargo target directories from build storage
+celld-site-ingress.service                                                           loaded    active     running      Trailing-slash compatibility ingress for celld-site
+celld-site.service                                                                   loaded    activating auto-restart Self-hosted Durable Objects node celld-site
+celld.service                                                                        loaded    activating auto-restart Self-hosted Durable Objects node celld
+chronyd.service                                                                      loaded    active     running      chrony NTP daemon
+cloudflared-tunnel-britton-desktop-site.service                                      loaded    active     running      cloudflared-tunnel-britton-desktop-site.service
+collie-serve.service                                                                 loaded    active     exited       Desktop tailnet proxy and wiki front door
+containerd.service                                                                   not-found inactive   dead         containerd.service
+cpufreq.service                                                                      loaded    active     exited       CPU Frequency Setup
+cups-browsed.service                                                                 loaded    active     running      CUPS Remote Printer Discovery
+cups.service                                                                         loaded    active     running      CUPS Scheduler
+das_watchdog.service                                                                 loaded    active     running      Watchdog to ensure a realtime process won't hang the machine
+dbus-broker.service                                                                  loaded    active     running      D-Bus System Message Bus
+ddclient-private.service                                                             loaded    active     running      Dynamic DNS Client (Private/Tailscale domains)
+dhcpcd.service                                                                       loaded    active     running      DHCP Client
+dlm.service                                                                          loaded    active     running      DisplayLink Manager Service
+docker-gc.service                                                                    loaded    inactive   dead         Docker garbage collection
+docker-prune.service                                                                 loaded    inactive   dead         Prune docker resources
+docker-tt-inference-server-llama-3-1-8b-instruct-p150.service                        not-found inactive   dead         docker-tt-inference-server-llama-3-1-8b-instruct-p150.service
+docker.service                                                                       loaded    active     running      Docker Application Container Engine
+dracut-mount.service                                                                 not-found inactive   dead         dracut-mount.service
+drift-rustfs-provision.service                                                       loaded    inactive   dead         Provision private Drift storage on RustFS
+emergency.service                                                                    loaded    inactive   dead         Emergency Shell
+fast-nix-gc.service                                                                  loaded    inactive   dead         Fast Nix Garbage Collector
+fast-nix-optimise.service                                                            loaded    inactive   dead         Fast Nix Store Optimiser
+firewalld.service                                                                    not-found inactive   dead         firewalld.service
+fstrim.service                                                                       loaded    inactive   dead         Discard unused blocks on filesystems from /etc/fstab
+generate-shutdown-ramfs.service                                                      loaded    inactive   dead         Generate shutdown ramfs
+getty@tty1.service                                                                   loaded    inactive   dead         Getty on tty1
+grafana.service                                                                      loaded    active     running      Grafana Service Daemon
+greetd.service                                                                       loaded    active     running      greetd.service
+herdr-iroh.service                                                                   loaded    active     running      herdr API over iroh
+hermes-gateway-hermes-matrix-gateway.service                                         loaded    active     running      Hermes Agent Matrix gateway (hermes-matrix-gateway)
+hister.service                                                                       loaded    active     running      Hister web history service
+home-manager-brittonr.service                                                        loaded    active     exited       Home Manager environment for brittonr
+homepage-dashboard.service                                                           loaded    active     running      Homepage Dashboard
+initrd-switch-root.service                                                           not-found inactive   dead         initrd-switch-root.service
+iroh-ssh.service                                                                     loaded    active     running      iroh-ssh server
+irqbalance.service                                                                   loaded    active     running      irqbalance daemon
+kache-rustfs-storage-provision.service                                               loaded    failed     failed       Provision bucket-scoped RustFS storage for Kache
+kache-rustfs.service                                                                 loaded    inactive   dead         Interactive Kache daemon with RustFS remote storage
+kanata-default.service                                                               loaded    active     running      kanata-default.service
+kiln-aspen-canary-host.service                                                       loaded    active     running      Kiln semantics hosted by Aspen for kiln-aspen-canary
+kiln-aspen-canary-lattice.service                                                    loaded    active     running      Exact Lattice workflow exchange for kiln-aspen-canary
+kiln-aspen-ci-host.service                                                           loaded    inactive   dead         Durable production Kiln semantics hosted by Aspen for kiln-aspen-ci
+kiln-aspen-ci-lattice.service                                                        loaded    active     running      Exact production Lattice workflow exchange for kiln-aspen-ci
+kiln-aspen-ci-source-admission.service                                               loaded    active     exited       Admit the exact read-only Seaglass repository view for kiln-aspen-ci
+kiln-aspen-ci-source-refresh.service                                                 loaded    inactive   dead         Refresh Seaglass source-view admission after repository mutation for kiln-aspen-ci
+kiln-aspen-ci-status-sync.service                                                    loaded    inactive   dead         Propagate admitted CI status to connected peers for kiln-aspen-ci
+kmod-static-nodes.service                                                            loaded    active     exited       Create List of Static Device Nodes
+lastlog2-import.service                                                              loaded    inactive   dead         Import lastlog data into lastlog2 database
+linger-users.service                                                                 loaded    inactive   dead         linger-users.service
+llamacpp-server-supra-router.service                                                 loaded    active     running      CPU inference server — Supra-Router-51M
+llamacpp-server-vibethinker-britton-desktop.service                                  not-found inactive   dead         llamacpp-server-vibethinker-britton-desktop.service
+logrotate-checkconf.service                                                          loaded    active     exited       Logrotate configuration check
+logrotate.service                                                                    loaded    inactive   dead         Logrotate Service
+loki.service                                                                         loaded    active     running      Loki Service Daemon
+mandb.service                                                                        loaded    inactive   dead         mandb.service
+mesh-llm-mesh-llm-private-inference-api-watchdog.service                             loaded    inactive   dead         Restart mesh-llm-mesh-llm-private-inference when its API listener disappears or a joiner loses every peer
+mesh-llm-mesh-llm-private-inference-research-http.service                            loaded    active     running      Private research-only Mesh-LLM HTTP ingress (mesh-llm-private-inference)
+mesh-llm-mesh-llm-private-inference.service                                          loaded    active     running      Private Mesh-LLM sidecar (mesh-llm-private-inference, joiner)
+modprobe@configfs.service                                                            loaded    inactive   dead         Load Kernel Module configfs
+modprobe@drm.service                                                                 loaded    inactive   dead         Load Kernel Module drm
+modprobe@efi_pstore.service                                                          loaded    inactive   dead         Load Kernel Module efi_pstore
+modprobe@fuse.service                                                                loaded    inactive   dead         Load Kernel Module fuse
+mpd.service                                                                          loaded    active     running      Music Player Daemon
+network-addresses-enp12s0.service                                                    loaded    active     exited       Address configuration of enp12s0
+network-addresses-enp13s0.service                                                    loaded    active     exited       Address configuration of enp13s0
+NetworkManager-dispatcher.service                                                    loaded    inactive   dead         Network Manager Script Dispatcher Service
+NetworkManager-wait-online.service                                                   masked    inactive   dead         NetworkManager-wait-online.service
+NetworkManager.service                                                               loaded    active     running      Network Manager
+nfs-kernel-server.service                                                            not-found inactive   dead         nfs-kernel-server.service
+nfs-server.service                                                                   not-found inactive   dead         nfs-server.service
+nftables.service                                                                     loaded    active     exited       nftables firewall
+niks3-queue-metrics.service                                                          loaded    inactive   dead         Export durable niks3 queue depth
+nix-cleanup-gcroots.service                                                          loaded    inactive   dead         nix-cleanup-gcroots.service
+nix-daemon.service                                                                   loaded    active     running      Nix Daemon
+nscd.service                                                                         loaded    active     running      Name Service Cache Daemon (nsncd)
+nslcd.service                                                                        not-found inactive   dead         nslcd.service
+ntpd.service                                                                         not-found inactive   dead         ntpd.service
+openvswitch.service                                                                  not-found inactive   dead         openvswitch.service
+pcscd.service                                                                        loaded    active     running      PC/SC Smart Card Daemon
+plymouth-halt.service                                                                loaded    inactive   dead         Show Plymouth Halt Screen
+plymouth-kexec.service                                                               loaded    inactive   dead         Show Plymouth Reboot with kexec Screen
+plymouth-poweroff.service                                                            loaded    inactive   dead         Show Plymouth Power Off Screen
+plymouth-quit-wait.service                                                           loaded    active     exited       Hold until boot process finishes up
+plymouth-quit.service                                                                loaded    active     exited       Terminate Plymouth Boot Screen
+plymouth-read-write.service                                                          loaded    active     exited       Tell Plymouth To Write Out Runtime Data
+plymouth-reboot.service                                                              loaded    inactive   dead         Show Plymouth Reboot Screen
+plymouth-start.service                                                               loaded    active     exited       Show Plymouth Boot Screen
+polkit.service                                                                       loaded    active     running      Authorization Manager
+post-boot.service                                                                    loaded    active     exited       Post-Boot Actions
+prepare-kexec.service                                                                loaded    inactive   dead         Preparation for kexec
+prometheus-blackbox-exporter.service                                                 loaded    active     running      prometheus-blackbox-exporter.service
+prometheus-node-exporter.service                                                     loaded    active     running      prometheus-node-exporter.service
+prometheus-systemd-exporter.service                                                  loaded    active     running      prometheus-systemd-exporter.service
+prometheus.service                                                                   loaded    active     running      prometheus.service
+qwen38-p150x2.service                                                                loaded    active     running      Qwen3.8-27B serialized OpenAI-compatible service on P150x2
+radicle-ci-broker.service                                                            loaded    inactive   dead         radicle-ci-broker.service
+radicle-ci-reports.service                                                           loaded    inactive   dead         Serve private Radicle CI reports through the local Traefik backend
+radicle-node.service                                                                 loaded    active     running      Radicle Node
+radicle-policy-reconcile.service                                                     loaded    inactive   dead         Reconcile the exact Onix-managed Radicle seeding policy
+radicle-replica-identity-verify.service                                              loaded    inactive   dead         Verify the pinned Radicle replica identity before node start
+radicle-seaglass-replicate.service                                                   loaded    failed     failed       Replicate private Seaglass source into managed Radicle storage
+rc-local.service                                                                     not-found inactive   dead         rc-local.service
+reload-systemd-vconsole-setup.service                                                loaded    active     exited       Reset console on configuration changes
+rescue.service                                                                       loaded    inactive   dead         Rescue Shell
+resolvconf.service                                                                   not-found inactive   dead         resolvconf.service
+robitzs-site.service                                                                 loaded    active     running      robitzs.ch static site origin
+rpc-statd-notify.service                                                             not-found inactive   dead         rpc-statd-notify.service
+rtkit-daemon.service                                                                 loaded    active     running      RealtimeKit Scheduling Policy Service
+rustfs-authority-backup-rustfs-cluster.service                                       loaded    inactive   dead         Back up authoritative RustFS buckets
+rustfs.service                                                                       loaded    active     running      RustFS object storage instance rustfs-cluster
+serial-getty@ttyS0.service                                                           loaded    active     running      Serial Getty on ttyS0
+smb.service                                                                          not-found inactive   dead         smb.service
+sops-install-secrets.service                                                         not-found inactive   dead         sops-install-secrets.service
+sshd-keygen.service                                                                  loaded    inactive   dead         SSH Host Keys Generation
+sshd.service                                                                         loaded    active     running      SSH Daemon
+static-server-demo.service                                                           loaded    active     running      Static file server (demo)
+static-server-test.service                                                           loaded    active     running      Static file server (test)
+suid-sgid-wrappers.service                                                           loaded    inactive   dead         Create SUID/SGID Wrappers
+syncthing.service                                                                    loaded    active     running      Syncthing service
+syslog.service                                                                       not-found inactive   dead         syslog.service
+systemd-ask-password-console.service                                                 loaded    inactive   dead         Dispatch Password Requests to Console
+systemd-ask-password-plymouth.service                                                loaded    active     running      Forward Password Requests to Plymouth
+systemd-ask-password-wall.service                                                    loaded    inactive   dead         Forward Password Requests to Wall
+systemd-binfmt.service                                                               loaded    active     exited       Set Up Additional Binary Formats
+systemd-boot-random-seed.service                                                     loaded    inactive   dead         Update Boot Loader Random Seed
+systemd-fsck-root.service                                                            loaded    active     exited       File System Check on Root Device
+systemd-fsck@dev-disk-by\x2dpartlabel-disk\x2dmain\x2dESP\x2dsamsung\x2d9100.service loaded    active     exited       File System Check on /dev/disk/by-partlabel/disk-main-ESP-samsung-9100
+systemd-halt.service                                                                 loaded    inactive   dead         System Halt
+systemd-hibernate-clear.service                                                      loaded    inactive   dead         Clear Stale Hibernate Storage Info
+systemd-hostnamed.service                                                            loaded    inactive   dead         Hostname Service
+systemd-hwdb-update.service                                                          not-found inactive   dead         systemd-hwdb-update.service
+systemd-importd.service                                                              loaded    inactive   dead         Disk Image Download Service
+systemd-journal-catalog-update.service                                               loaded    inactive   dead         Rebuild Journal Catalog
+systemd-journal-flush.service                                                        loaded    active     exited       Flush Journal to Persistent Storage
+systemd-journald.service                                                             loaded    active     running      Journal Service
+systemd-kexec.service                                                                loaded    inactive   dead         Reboot via kexec
+systemd-logind.service                                                               loaded    active     running      User Login Management
+systemd-machine-id-commit.service                                                    loaded    inactive   dead         Save Transient machine-id to Disk
+systemd-machined.service                                                             loaded    inactive   dead         Virtual Machine and Container Registration Service
+systemd-modules-load.service                                                         loaded    active     exited       Load Kernel Modules
+systemd-networkd-persistent-storage.service                                          loaded    active     exited       Enable Persistent Storage in systemd-networkd
+systemd-networkd.service                                                             loaded    active     running      Network Management
+systemd-oomd.service                                                                 loaded    active     running      Userspace Out-Of-Memory (OOM) Killer
+systemd-pcrlogin@0.service                                                           loaded    inactive   dead         TPM NvPCR Measurement of User Record for UID 0
+systemd-pcrlogin@1555.service                                                        loaded    inactive   dead         TPM NvPCR Measurement of User Record for UID 1555
+systemd-pcrlogin@987.service                                                         loaded    inactive   dead         TPM NvPCR Measurement of User Record for UID 987
+systemd-pcrnvdone.service                                                            not-found inactive   dead         systemd-pcrnvdone.service
+systemd-pcrosseparator.service                                                       not-found inactive   dead         systemd-pcrosseparator.service
+systemd-pcrphase-initrd.service                                                      not-found inactive   dead         systemd-pcrphase-initrd.service
+systemd-poweroff.service                                                             loaded    inactive   dead         System Power Off
+systemd-pstore.service                                                               loaded    inactive   dead         Platform Persistent Storage Archival
+systemd-quotacheck-root.service                                                      not-found inactive   dead         systemd-quotacheck-root.service
+systemd-quotacheck.service                                                           not-found inactive   dead         systemd-quotacheck.service
+systemd-random-seed.service                                                          loaded    active     exited       Load/Save OS Random Seed
+systemd-reboot.service                                                               loaded    inactive   dead         System Reboot
+systemd-remount-fs.service                                                           loaded    active     exited       Remount Root and Kernel File Systems
+systemd-resolved.service                                                             loaded    active     running      Network Name Resolution
+systemd-rfkill.service                                                               loaded    inactive   dead         Load/Save RF Kill Switch Status
+systemd-soft-reboot.service                                                          loaded    inactive   dead         Reboot System Userspace
+systemd-sysctl.service                                                               loaded    active     exited       Apply Kernel Variables
+systemd-sysusers.service                                                             not-found inactive   dead         systemd-sysusers.service
+systemd-timesyncd.service                                                            not-found inactive   dead         systemd-timesyncd.service
+systemd-tmpfiles-clean.service                                                       loaded    inactive   dead         Cleanup of Temporary Directories
+systemd-tmpfiles-resetup.service                                                     loaded    inactive   dead         Re-setup tmpfiles on a system that is already running.
+systemd-tmpfiles-setup-dev-early.service                                             loaded    active     exited       Create Static Device Nodes in /dev gracefully
+systemd-tmpfiles-setup-dev.service                                                   loaded    active     exited       Create Static Device Nodes in /dev
+systemd-tmpfiles-setup.service                                                       loaded    active     exited       Create System Files and Directories
+systemd-tpm2-setup-early.service                                                     loaded    inactive   dead         Early TPM SRK Setup
+systemd-tpm2-setup.service                                                           loaded    inactive   dead         TPM SRK Setup
+systemd-udev-load-credentials.service                                                not-found inactive   dead         systemd-udev-load-credentials.service
+systemd-udev-trigger.service                                                         loaded    active     exited       Coldplug All udev Devices
+systemd-udevd.service                                                                loaded    active     running      Rule-based Manager for Device Events and Files
+systemd-update-done.service                                                          loaded    inactive   dead         Update is Completed
+systemd-update-utmp.service                                                          loaded    active     exited       Record System Boot/Shutdown in UTMP
+systemd-user-sessions.service                                                        loaded    active     exited       Permit User Sessions
+systemd-vconsole-setup.service                                                       loaded    active     exited       Virtual Console Setup
+systemd-zram-setup@zram0.service                                                     loaded    active     exited       Create swap on /dev/zram0
+tailscale.service                                                                    not-found inactive   dead         tailscale.service
+tailscaled-autoconnect.service                                                       loaded    inactive   dead         tailscaled-autoconnect.service
+tailscaled.service                                                                   loaded    active     running      Tailscale node agent
+tailscalesd.service                                                                  loaded    active     running      Tailscale Service Discovery for Prometheus
+tenstorrent-hugepages.service                                                        loaded    inactive   dead         Configure 1GiB hugepages for Tenstorrent ASICs
+thunderbird-profile-thunderbird-desktop.service                                      loaded    active     exited       Sync Thunderbird profile (thunderbird-desktop)
+thunderbolt-link-guard.service                                                       loaded    inactive   dead         Verify and repair the USB4/Thunderbolt host-to-host link
+traefik.service                                                                      loaded    active     running      Traefik web server
+underclass-mesh-gateway.service                                                      loaded    active     running      Loopback Underclass gateway for Mesh-LLM
+underclass.service                                                                   loaded    active     running      underclass pooled subscription proxy
+upmpdcli.service                                                                     loaded    active     running      UPnP Media Renderer front-end for MPD
+user-runtime-dir@0.service                                                           loaded    active     exited       User Runtime Directory /run/user/0
+user-runtime-dir@1555.service                                                        loaded    active     exited       User Runtime Directory /run/user/1555
+user-runtime-dir@987.service                                                         loaded    active     exited       User Runtime Directory /run/user/987
+user@0.service                                                                       loaded    active     running      User Manager for UID 0
+user@1555.service                                                                    loaded    active     running      User Manager for UID 1555
+user@987.service                                                                     loaded    active     running      User Manager for UID 987
+wpa_supplicant.service                                                               loaded    active     running      WPA Supplicant instance
+zfs-mount.service                                                                    loaded    active     exited       Mount ZFS filesystems
+zfs-scrub.service                                                                    loaded    inactive   dead         ZFS pools scrubbing
+zfs-share.service                                                                    loaded    active     exited       ZFS file system shares
+zfs-snapshot-daily.service                                                           loaded    inactive   dead         ZFS auto-snapshotting every day
+zfs-snapshot-frequent.service                                                        loaded    inactive   dead         ZFS auto-snapshotting every 15 mins
+zfs-snapshot-hourly.service                                                          loaded    inactive   dead         ZFS auto-snapshotting every hour
+zfs-snapshot-monthly.service                                                         loaded    inactive   dead         ZFS auto-snapshotting every month
+zfs-snapshot-weekly.service                                                          loaded    inactive   dead         ZFS auto-snapshotting every week
+zfs-sync-datapool.service                                                            loaded    inactive   dead         Sync ZFS pool "datapool"
+zfs-zed.service                                                                      loaded    active     running      ZFS Event Daemon (zed)
+zpool-trim.service                                                                   loaded    inactive   dead         ZFS pools trim
+
+Legend: LOAD   → Reflects whether the unit definition was properly loaded.
+        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.
+        SUB    → The low-level unit activation state, values depend on unit type.
+
+219 loaded units listed.
+To show all installed unit files use 'systemctl list-unit-files'.
+Id=alloy.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/alloy.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13717100
+NeedDaemonReload=no
+InvocationID=a5ebb2ce3ee7499a865869c145045304
+MainPID=2052
+ExecMainStartTimestampMonotonic=13716906
+
+Id=apparmor.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/apparmor.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=7854365
+NeedDaemonReload=no
+InvocationID=5bcba89bc45543d6aff68baa2c46a988
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=auditd.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=avahi-daemon.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/avahi-daemon.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13647633
+NeedDaemonReload=no
+InvocationID=283bfaaba37b48909700f1fcddf5a6be
+MainPID=1757
+ExecMainStartTimestampMonotonic=13514746
+
+Id=berkeley-mono-font-install.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/berkeley-mono-font-install.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=15567777
+NeedDaemonReload=no
+InvocationID=9fd3e79f28724b5690be9d4fa6788a89
+MainPID=0
+ExecMainStartTimestampMonotonic=13515302
+
+Id=bluetooth.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/bluetooth.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/bluetooth.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13598351
+NeedDaemonReload=no
+InvocationID=0a1278e31a9d495cbdc19d45bc42a703
+MainPID=1766
+ExecMainStartTimestampMonotonic=13524866
+
+Id=bookshelf.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/bookshelf.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=28252110
+NeedDaemonReload=no
+InvocationID=25a8b107cb824e0f8dd26c7946441638
+MainPID=7944
+ExecMainStartTimestampMonotonic=28251757
+
+Id=borgbackup-job-aspen1.service
+ActiveState=failed
+SubState=failed
+FragmentPath=/etc/systemd/system/borgbackup-job-aspen1.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=95597221547
+NeedDaemonReload=no
+InvocationID=ac039e52c1bb40ddb740a03f6816369c
+MainPID=0
+ExecMainStartTimestampMonotonic=95597221124
+
+Id=borgbackup-repo-aspen1.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/borgbackup-repo-aspen1.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=d01ae6c95abc4c868ab24d79072be37e
+MainPID=0
+ExecMainStartTimestampMonotonic=13525420
+
+Id=calibre-server.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/calibre-server.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13717719
+NeedDaemonReload=no
+InvocationID=88beb10e88654401b7b7803aa1470b60
+MainPID=2054
+ExecMainStartTimestampMonotonic=13717587
+
+Id=cargo-target-prune.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/cargo-target-prune.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=celld-site-ingress.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/celld-site-ingress.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=158301561611
+NeedDaemonReload=no
+InvocationID=2ccf2bc74895463d8afed5db09e46d1f
+MainPID=1826455
+ExecMainStartTimestampMonotonic=158301561311
+
+Id=celld-site.service
+ActiveState=activating
+SubState=auto-restart
+FragmentPath=/etc/systemd/system/celld-site.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=158301560171
+NeedDaemonReload=no
+InvocationID=a900bbbc5b0a41af9dd819c9ab44b75a
+MainPID=0
+ExecMainStartTimestampMonotonic=158301559780
+
+Id=celld.service
+ActiveState=activating
+SubState=auto-restart
+FragmentPath=/etc/systemd/system/celld.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=158307907452
+NeedDaemonReload=no
+InvocationID=fe265cbbdf634b0a85240eddd51dfed9
+MainPID=0
+ExecMainStartTimestampMonotonic=158307907152
+
+Id=chronyd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/chronyd.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13905217
+NeedDaemonReload=no
+InvocationID=33486dd769114d20bc81ffda6e399781
+MainPID=2059
+ExecMainStartTimestampMonotonic=13729624
+
+Id=cloudflared-tunnel-britton-desktop-site.service
+ActiveState=active
+SubState=running
+FragmentPath=/usr/local/lib/systemd/system/cloudflared-tunnel-britton-desktop-site.service
+DropInPaths=
+UnitFileState=disabled
+ActiveEnterTimestampMonotonic=22604828
+NeedDaemonReload=no
+InvocationID=9ad459f5f99849bea193c65e51fded61
+MainPID=3504
+ExecMainStartTimestampMonotonic=22514064
+
+Id=collie-serve.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/collie-serve.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=32960478
+NeedDaemonReload=no
+InvocationID=a7e1a1b6a7a0420cbafc78137d03f688
+MainPID=0
+ExecMainStartTimestampMonotonic=32939428
+
+Id=containerd.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=cpufreq.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/cpufreq.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13594304
+NeedDaemonReload=no
+InvocationID=b9b3d3aae76b468cb0d634f831e45931
+MainPID=0
+ExecMainStartTimestampMonotonic=13525886
+
+Id=cups-browsed.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/cups-browsed.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13655048
+NeedDaemonReload=no
+InvocationID=f1fd71a1dc7b4addbe6d5e7337b9e691
+MainPID=1948
+ExecMainStartTimestampMonotonic=13654862
+
+Id=cups.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/cups.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/cups.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=13956973
+NeedDaemonReload=no
+InvocationID=dd60781544d44f8883491b9fe5feaa05
+MainPID=2244
+ExecMainStartTimestampMonotonic=13906332
+
+Id=das_watchdog.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/das_watchdog.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=183200223
+NeedDaemonReload=no
+InvocationID=cd6530080a1e47a1ba4bd5a2ec8456b1
+MainPID=15339
+ExecMainStartTimestampMonotonic=183200036
+
+Id=dbus-broker.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/dbus-broker.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/dbus-broker.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13503234
+NeedDaemonReload=no
+InvocationID=c9aad71e1995453095266cf8bd59ba70
+MainPID=1744
+ExecMainStartTimestampMonotonic=13475534
+
+Id=ddclient-private.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/ddclient-private.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=26228822
+NeedDaemonReload=no
+InvocationID=ad496945d7b746a4b43f54c5ef19defb
+MainPID=5693
+ExecMainStartTimestampMonotonic=26220000
+
+Id=dhcpcd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/dhcpcd.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22513075
+NeedDaemonReload=no
+InvocationID=dc994bfb8ca54e69abc0a138524e85c3
+MainPID=1914
+ExecMainStartTimestampMonotonic=13610000
+
+Id=dlm.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/dlm.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=16283684
+NeedDaemonReload=no
+InvocationID=a13ad64a08b04fa6a1a93ab36dfc0443
+MainPID=3054
+ExecMainStartTimestampMonotonic=16283381
+
+Id=docker-gc.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/docker-gc.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=docker-prune.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/docker-prune.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=docker-tt-inference-server-llama-3-1-8b-instruct-p150.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=docker.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/docker.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/docker.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=23500225
+NeedDaemonReload=no
+InvocationID=9da1cd10cb54474986600971923188c9
+MainPID=3505
+ExecMainStartTimestampMonotonic=22514648
+
+Id=dracut-mount.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=drift-rustfs-provision.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/drift-rustfs-provision.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=emergency.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/emergency.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/emergency.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=fast-nix-gc.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/fast-nix-gc.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=fast-nix-optimise.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/fast-nix-optimise.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=d8c255ee31e843b4a82f4608eaa8d1c5
+MainPID=0
+ExecMainStartTimestampMonotonic=106397515647
+
+Id=firewalld.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=fstrim.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/fstrim.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=generate-shutdown-ramfs.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/generate-shutdown-ramfs.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=getty@tty1.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/getty@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/getty@.service.d/overrides.conf
+UnitFileState=disabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=grafana.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/grafana.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22623234
+NeedDaemonReload=no
+InvocationID=dd390c0249bc47699cd8e4f09e6f03c1
+MainPID=3653
+ExecMainStartTimestampMonotonic=22623049
+
+Id=greetd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/greetd.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=16282395
+NeedDaemonReload=no
+InvocationID=2fea44d898a84c48aadd2828be2c2005
+MainPID=3053
+ExecMainStartTimestampMonotonic=16281812
+
+Id=herdr-iroh.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/herdr-iroh.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22546961
+NeedDaemonReload=no
+InvocationID=6d967bf89d0e48f1abf1f7dac0dc97d9
+MainPID=3508
+ExecMainStartTimestampMonotonic=22546702
+
+Id=hermes-gateway-hermes-matrix-gateway.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/hermes-gateway-hermes-matrix-gateway.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22610743
+NeedDaemonReload=no
+InvocationID=232f1d80634c4921ba4532fd2b73e95f
+MainPID=3567
+ExecMainStartTimestampMonotonic=22610537
+
+Id=hister.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/hister.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13761569
+NeedDaemonReload=no
+InvocationID=e02bc14de0e548859b04c1dce3894a21
+MainPID=2070
+ExecMainStartTimestampMonotonic=13761352
+
+Id=home-manager-brittonr.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/home-manager-brittonr.service
+DropInPaths=/etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=16207771
+NeedDaemonReload=no
+InvocationID=f525c7d2b4304d61aa2fee5d15256175
+MainPID=0
+ExecMainStartTimestampMonotonic=14075645
+
+Id=homepage-dashboard.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/homepage-dashboard.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13956643
+NeedDaemonReload=no
+InvocationID=115cd36a20294ef8ac182e37eec379cb
+MainPID=2394
+ExecMainStartTimestampMonotonic=13956437
+
+Id=initrd-switch-root.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=25e40b995be44052969ea0d0d75c75f6
+MainPID=0
+ExecMainStartTimestampMonotonic=5442320
+
+Id=iroh-ssh.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/iroh-ssh.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22606030
+NeedDaemonReload=no
+InvocationID=b524cbef00dd414e8076605597362a05
+MainPID=3557
+ExecMainStartTimestampMonotonic=22605868
+
+Id=irqbalance.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/irqbalance.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/irqbalance.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13547315
+NeedDaemonReload=no
+InvocationID=dd2b4afa77f14c19aa22e42288c948cf
+MainPID=1809
+ExecMainStartTimestampMonotonic=13547163
+
+Id=kache-rustfs-storage-provision.service
+ActiveState=failed
+SubState=failed
+FragmentPath=/etc/systemd/system/kache-rustfs-storage-provision.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=31e7bb32a15b40ed88d8242f1af5bd6f
+MainPID=0
+ExecMainStartTimestampMonotonic=22977474
+
+Id=kache-rustfs.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/kache-rustfs.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=kanata-default.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/kanata-default.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=15568154
+NeedDaemonReload=no
+InvocationID=b0b67787f20a480584f85cc0f67ba64a
+MainPID=1810
+ExecMainStartTimestampMonotonic=13548084
+
+Id=kiln-aspen-canary-host.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/kiln-aspen-canary-host.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13987001
+NeedDaemonReload=no
+InvocationID=42687e401a55416d9f6649a5bae35fa5
+MainPID=2420
+ExecMainStartTimestampMonotonic=13959889
+
+Id=kiln-aspen-canary-lattice.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/kiln-aspen-canary-lattice.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13913355
+NeedDaemonReload=no
+InvocationID=54e83b49f14548e484180b65d2c27f20
+MainPID=1939
+ExecMainStartTimestampMonotonic=13647437
+
+Id=kiln-aspen-ci-host.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/kiln-aspen-ci-host.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=b8133c9c58d1498e9a63114f1a97fb62
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=kiln-aspen-ci-lattice.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/kiln-aspen-ci-lattice.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=23408293
+NeedDaemonReload=no
+InvocationID=762faeb66a8f459a8c1935a199548561
+MainPID=4839
+ExecMainStartTimestampMonotonic=23302953
+
+Id=kiln-aspen-ci-source-admission.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/kiln-aspen-ci-source-admission.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=23116960
+NeedDaemonReload=no
+InvocationID=9b4bc610e8ee4aaebb830b53cc1eb132
+MainPID=0
+ExecMainStartTimestampMonotonic=22745482
+
+Id=kiln-aspen-ci-source-refresh.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/kiln-aspen-ci-source-refresh.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=04384d83fe67419583f96cb178d0dc9f
+MainPID=0
+ExecMainStartTimestampMonotonic=158163185959
+
+Id=kiln-aspen-ci-status-sync.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/kiln-aspen-ci-status-sync.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=kmod-static-nodes.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/kmod-static-nodes.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/kmod-static-nodes.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6266583
+NeedDaemonReload=no
+InvocationID=57314148428846018dd9d53c6c07afd0
+MainPID=0
+ExecMainStartTimestampMonotonic=6261463
+
+Id=lastlog2-import.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/lastlog2-import.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/lastlog2-import.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=linger-users.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/linger-users.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=cf551d40772c499b8d4dcdead95ee1c0
+MainPID=0
+ExecMainStartTimestampMonotonic=13693745
+
+Id=llamacpp-server-supra-router.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/llamacpp-server-supra-router.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22594179
+NeedDaemonReload=no
+InvocationID=75f25c88cddb4a61aadad16085595253
+MainPID=3532
+ExecMainStartTimestampMonotonic=22594026
+
+Id=llamacpp-server-vibethinker-britton-desktop.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=logrotate-checkconf.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/logrotate-checkconf.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13595010
+NeedDaemonReload=no
+InvocationID=56b8737645034af6a538ac34274cdb65
+MainPID=0
+ExecMainStartTimestampMonotonic=13558708
+
+Id=logrotate.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/logrotate.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=42aef5db111c477ea0b8403400bfc6ad
+MainPID=0
+ExecMainStartTimestampMonotonic=156800975366
+
+Id=loki.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/loki.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22558292
+NeedDaemonReload=no
+InvocationID=5479710e90c54109bf115809cca3fcdb
+MainPID=3514
+ExecMainStartTimestampMonotonic=22558056
+
+Id=mandb.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/mandb.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13559281
+NeedDaemonReload=no
+InvocationID=6ce2b457dbda435481402edc771debfe
+MainPID=0
+ExecMainStartTimestampMonotonic=13559154
+
+Id=mesh-llm-mesh-llm-private-inference-api-watchdog.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/mesh-llm-mesh-llm-private-inference-api-watchdog.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=b57627b814224bf781fe58314f5edee6
+MainPID=0
+ExecMainStartTimestampMonotonic=158291393643
+
+Id=mesh-llm-mesh-llm-private-inference-research-http.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/mesh-llm-mesh-llm-private-inference-research-http.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=114420960
+NeedDaemonReload=no
+InvocationID=aca06241f70f49bab8bd4e44839823a4
+MainPID=12441
+ExecMainStartTimestampMonotonic=114420640
+
+Id=mesh-llm-mesh-llm-private-inference.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/mesh-llm-mesh-llm-private-inference.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=134751120928
+NeedDaemonReload=no
+InvocationID=7022dcb398bd4c93b03d053c01835550
+MainPID=3815095
+ExecMainStartTimestampMonotonic=134751120434
+
+Id=modprobe@configfs.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/modprobe@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/modprobe@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=af7b84de343b4f5f92cdd06272e450c0
+MainPID=0
+ExecMainStartTimestampMonotonic=6261871
+
+Id=modprobe@drm.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/modprobe@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/modprobe@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=modprobe@efi_pstore.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/modprobe@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/modprobe@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=modprobe@fuse.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/modprobe@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/modprobe@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=e202bd6edc3644c89c684d81ab59e573
+MainPID=0
+ExecMainStartTimestampMonotonic=6262243
+
+Id=mpd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/mpd.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/mpd.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=14183689
+NeedDaemonReload=no
+InvocationID=eb3a609711824eb0aa4de45a9dd9a1f3
+MainPID=2421
+ExecMainStartTimestampMonotonic=13960634
+
+Id=network-addresses-enp12s0.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/network-addresses-enp12s0.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13695150
+NeedDaemonReload=no
+InvocationID=be7e9f1503e8460da5be352c33022cae
+MainPID=0
+ExecMainStartTimestampMonotonic=13611678
+
+Id=network-addresses-enp13s0.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/network-addresses-enp13s0.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13695390
+NeedDaemonReload=no
+InvocationID=1501e2b13bb34cada65a224212e5849f
+MainPID=0
+ExecMainStartTimestampMonotonic=13612135
+
+Id=NetworkManager-dispatcher.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/NetworkManager-dispatcher.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/NetworkManager-dispatcher.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=121988914694
+NeedDaemonReload=no
+InvocationID=dd8edb99124a4088b69db9f00d3d0678
+MainPID=0
+ExecMainStartTimestampMonotonic=121988885590
+
+Id=NetworkManager-wait-online.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/NetworkManager-wait-online.service
+DropInPaths=
+UnitFileState=masked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=NetworkManager.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/NetworkManager.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/NetworkManager.service.d/NetworkManager-ovs.conf /nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/NetworkManager.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13704231
+NeedDaemonReload=no
+InvocationID=cf6980655e7148558b26195b02c574c9
+MainPID=1909
+ExecMainStartTimestampMonotonic=13611109
+
+Id=nfs-kernel-server.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=nfs-server.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=nftables.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/nftables.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13599516
+NeedDaemonReload=no
+InvocationID=5432c4ae14474b4195d08c8e41753e06
+MainPID=0
+ExecMainStartTimestampMonotonic=13480652
+
+Id=niks3-queue-metrics.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/niks3-queue-metrics.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=305076567c454bf6a724afe05128628c
+MainPID=0
+ExecMainStartTimestampMonotonic=158291394741
+
+Id=nix-cleanup-gcroots.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/nix-cleanup-gcroots.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=nix-daemon.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/nix-daemon.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/nix-daemon.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=137626212889
+NeedDaemonReload=no
+InvocationID=bdba79b8023d4855abf597a38c06a8a8
+MainPID=617671
+ExecMainStartTimestampMonotonic=137626212571
+
+Id=nscd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/nscd.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13593437
+NeedDaemonReload=no
+InvocationID=890ac5511ca441a6bfe8d06bd05aed9d
+MainPID=1829
+ExecMainStartTimestampMonotonic=13569038
+
+Id=nslcd.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=ntpd.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=openvswitch.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=pcscd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/pcscd.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/pcscd.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=158268694748
+NeedDaemonReload=no
+InvocationID=3c9ad0d5234444ea8d01db761a9369c9
+MainPID=1819701
+ExecMainStartTimestampMonotonic=158268694434
+
+Id=plymouth-halt.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/plymouth-halt.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-halt.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=plymouth-kexec.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/plymouth-kexec.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-kexec.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=plymouth-poweroff.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/plymouth-poweroff.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-poweroff.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=plymouth-quit-wait.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/plymouth-quit-wait.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-quit-wait.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=16279545
+NeedDaemonReload=no
+InvocationID=4a27515b210c4a0bbe4f48114cc7528a
+MainPID=0
+ExecMainStartTimestampMonotonic=16244705
+
+Id=plymouth-quit.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/plymouth-quit.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-quit.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=16280066
+NeedDaemonReload=no
+InvocationID=99439e715e6f4dc5885618bd3b311b34
+MainPID=0
+ExecMainStartTimestampMonotonic=16246028
+
+Id=plymouth-read-write.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/plymouth-read-write.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-read-write.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=7856496
+NeedDaemonReload=no
+InvocationID=b8c4f7adaa194293b5d3e1ad150ec0e0
+MainPID=0
+ExecMainStartTimestampMonotonic=7842577
+
+Id=plymouth-reboot.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/plymouth-reboot.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-reboot.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=plymouth-start.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/plymouth-start.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/plymouth-start.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=1408967
+NeedDaemonReload=no
+InvocationID=886c68552f4549bcab547603a452acd8
+MainPID=0
+ExecMainStartTimestampMonotonic=1390000
+
+Id=polkit.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/polkit.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/polkit.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=13947784
+NeedDaemonReload=no
+InvocationID=3eb4833b73c04f9181ccec70f633a63a
+MainPID=2097
+ExecMainStartTimestampMonotonic=13785357
+
+Id=post-boot.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/post-boot.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13595185
+NeedDaemonReload=no
+InvocationID=61864825666a4077858f34048c136351
+MainPID=0
+ExecMainStartTimestampMonotonic=13569567
+
+Id=prepare-kexec.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/prepare-kexec.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=prometheus-blackbox-exporter.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/prometheus-blackbox-exporter.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13797643
+NeedDaemonReload=no
+InvocationID=17b16d5c6f604619b91a1f16005abb5d
+MainPID=2098
+ExecMainStartTimestampMonotonic=13797413
+
+Id=prometheus-node-exporter.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/prometheus-node-exporter.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13809221
+NeedDaemonReload=no
+InvocationID=f3a44f409098439ca23946e8f606847c
+MainPID=2100
+ExecMainStartTimestampMonotonic=13808989
+
+Id=prometheus-systemd-exporter.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/prometheus-systemd-exporter.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13821199
+NeedDaemonReload=no
+InvocationID=d18d63303f684e3c8cf697d1cfa9b28a
+MainPID=2101
+ExecMainStartTimestampMonotonic=13820968
+
+Id=prometheus.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/prometheus.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13849151
+NeedDaemonReload=no
+InvocationID=a5f16f063099462ab6cfc82492d6fe0a
+MainPID=2105
+ExecMainStartTimestampMonotonic=13848895
+
+Id=qwen38-p150x2.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/qwen38-p150x2.service
+DropInPaths=/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=114418212
+NeedDaemonReload=no
+InvocationID=96f142c889d94b748af279d916c4f380
+MainPID=3515
+ExecMainStartTimestampMonotonic=22559758
+
+Id=radicle-ci-broker.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/radicle-ci-broker.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=radicle-ci-reports.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/radicle-ci-reports.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=radicle-node.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/radicle-node.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/radicle-node.service.d/confinement.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=139373413
+NeedDaemonReload=no
+InvocationID=e2362bb200fb45bf9d0294f553436bae
+MainPID=13772
+ExecMainStartTimestampMonotonic=139221881
+
+Id=radicle-policy-reconcile.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/radicle-policy-reconcile.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=445d566be19b416a893ba19d36787983
+MainPID=0
+ExecMainStartTimestampMonotonic=158225485314
+
+Id=radicle-replica-identity-verify.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/radicle-replica-identity-verify.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=34dc7300dfd647588b1cbac62029ad42
+MainPID=0
+ExecMainStartTimestampMonotonic=139142460
+
+Id=radicle-seaglass-replicate.service
+ActiveState=failed
+SubState=failed
+FragmentPath=/etc/systemd/system/radicle-seaglass-replicate.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=e44871dd001f40a99199e1e76bdaa3b7
+MainPID=0
+ExecMainStartTimestampMonotonic=22798653
+
+Id=rc-local.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=reload-systemd-vconsole-setup.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/reload-systemd-vconsole-setup.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13580810
+NeedDaemonReload=no
+InvocationID=71d9fed63bb74e54a7566d73e65c77ab
+MainPID=0
+ExecMainStartTimestampMonotonic=13580665
+
+Id=rescue.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/rescue.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/rescue.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=resolvconf.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=robitzs-site.service
+ActiveState=active
+SubState=running
+FragmentPath=/usr/local/lib/systemd/system/robitzs-site.service
+DropInPaths=
+UnitFileState=disabled
+ActiveEnterTimestampMonotonic=13862116
+NeedDaemonReload=no
+InvocationID=a5233c0b8c9a460893fdd8c192c0a282
+MainPID=2106
+ExecMainStartTimestampMonotonic=13861910
+
+Id=rpc-statd-notify.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=rtkit-daemon.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/rtkit-daemon.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/rtkit-daemon.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=16166670942
+NeedDaemonReload=no
+InvocationID=92c3d738eaf748d0beea7649a15f11f5
+MainPID=3268685
+ExecMainStartTimestampMonotonic=16166609581
+
+Id=rustfs-authority-backup-rustfs-cluster.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/rustfs-authority-backup-rustfs-cluster.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=96ff13ba5ec84a2bbef1d022b2a21a15
+MainPID=0
+ExecMainStartTimestampMonotonic=101896630532
+
+Id=rustfs.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/rustfs.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=69595760649
+NeedDaemonReload=no
+InvocationID=e4489c1356be42668f9770bf399e4d07
+MainPID=3832021
+ExecMainStartTimestampMonotonic=69550255995
+
+Id=serial-getty@ttyS0.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/serial-getty@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/serial-getty@.service.d/overrides.conf
+UnitFileState=enabled-runtime
+ActiveEnterTimestampMonotonic=16285044
+NeedDaemonReload=no
+InvocationID=5bafd78262744ff3b7c1fd4669335072
+MainPID=3055
+ExecMainStartTimestampMonotonic=16284673
+
+Id=smb.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=sops-install-secrets.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=sshd-keygen.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/sshd-keygen.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=sshd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/sshd.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13910923
+NeedDaemonReload=no
+InvocationID=129862e008ed4969ba1becc5391b79de
+MainPID=2107
+ExecMainStartTimestampMonotonic=13862642
+
+Id=static-server-demo.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/static-server-demo.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13927796
+NeedDaemonReload=no
+InvocationID=79db5e379f17476d968b8b72cfea9aa9
+MainPID=2271
+ExecMainStartTimestampMonotonic=13927642
+
+Id=static-server-test.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/static-server-test.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13928191
+NeedDaemonReload=no
+InvocationID=b92899d289154d81a2d41b1e649cffe9
+MainPID=2272
+ExecMainStartTimestampMonotonic=13928043
+
+Id=suid-sgid-wrappers.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/suid-sgid-wrappers.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=af6d4fd66c0b4af480e8d158892b3922
+MainPID=0
+ExecMainStartTimestampMonotonic=7842921
+
+Id=syncthing.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/syncthing.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13902948
+NeedDaemonReload=no
+InvocationID=34ed74acf51a4a7e9b9690c9cae0e3ec
+MainPID=2242
+ExecMainStartTimestampMonotonic=13902538
+
+Id=syslog.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-ask-password-console.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-ask-password-console.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-ask-password-plymouth.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/systemd-ask-password-plymouth.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-ask-password-plymouth.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6262879
+NeedDaemonReload=no
+InvocationID=8b5849329d73479cb4dde687a2ef485c
+MainPID=1331
+ExecMainStartTimestampMonotonic=6262760
+
+Id=systemd-ask-password-wall.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-ask-password-wall.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-binfmt.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-binfmt.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-binfmt.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13449477
+NeedDaemonReload=no
+InvocationID=57036af66cd34db5b0417bc701c93a42
+MainPID=0
+ExecMainStartTimestampMonotonic=13422933
+
+Id=systemd-boot-random-seed.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-boot-random-seed.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-boot-random-seed.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-fsck-root.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-fsck-root.service
+DropInPaths=
+UnitFileState=enabled-runtime
+ActiveEnterTimestampMonotonic=1965273
+NeedDaemonReload=no
+InvocationID=52355b69094c49339e29b551cecb4e9d
+MainPID=0
+ExecMainStartTimestampMonotonic=1451913
+
+Id=systemd-fsck@dev-disk-by\x2dpartlabel-disk\x2dmain\x2dESP\x2dsamsung\x2d9100.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-fsck@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-fsck@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=6613349
+NeedDaemonReload=no
+InvocationID=8820c077804145dfad7cd4b67a54652d
+MainPID=0
+ExecMainStartTimestampMonotonic=6573871
+
+Id=systemd-halt.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-halt.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-hibernate-clear.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-hibernate-clear.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-hostnamed.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-hostnamed.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-hostnamed.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=13662594
+NeedDaemonReload=no
+InvocationID=86cc0be5be114f14b5f609926a8babf2
+MainPID=0
+ExecMainStartTimestampMonotonic=13612782
+
+Id=systemd-hwdb-update.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-importd.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-importd.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-importd.service.d/overrides.conf
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-journal-catalog-update.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-journal-catalog-update.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-journal-flush.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-journal-flush.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-journal-flush.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6321469
+NeedDaemonReload=no
+InvocationID=c993e70af70b42c4b0e93b6420d67278
+MainPID=0
+ExecMainStartTimestampMonotonic=6290728
+
+Id=systemd-journald.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/systemd-journald.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-journald.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6274480
+NeedDaemonReload=no
+InvocationID=b3896d3789e346e88c1ee1481363d6e6
+MainPID=1332
+ExecMainStartTimestampMonotonic=6263416
+
+Id=systemd-kexec.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-kexec.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-logind.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/systemd-logind.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-logind.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13674019
+NeedDaemonReload=no
+InvocationID=b1c226e6626046d882f2d54d3e275c59
+MainPID=1928
+ExecMainStartTimestampMonotonic=13644271
+
+Id=systemd-machine-id-commit.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-machine-id-commit.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-machined.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-machined.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-modules-load.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-modules-load.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-modules-load.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6366289
+NeedDaemonReload=no
+InvocationID=ddcc555ce3004cd5b79d4493c2b9c638
+MainPID=0
+ExecMainStartTimestampMonotonic=6263874
+
+Id=systemd-networkd-persistent-storage.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-networkd-persistent-storage.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=13928437
+NeedDaemonReload=no
+InvocationID=3d862e9b9e15417fae106d5b7b8cb9c2
+MainPID=0
+ExecMainStartTimestampMonotonic=13903940
+
+Id=systemd-networkd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/systemd-networkd.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-networkd.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13716076
+NeedDaemonReload=no
+InvocationID=526fd7cb79144252a5f1c2127e396167
+MainPID=1929
+ExecMainStartTimestampMonotonic=13645078
+
+Id=systemd-oomd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/systemd-oomd.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-oomd.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=7851433
+NeedDaemonReload=no
+InvocationID=f91bd6fe9efc4d1aa18bbfc117347dc7
+MainPID=1597
+ExecMainStartTimestampMonotonic=7794319
+
+Id=systemd-pcrlogin@0.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-pcrlogin@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-pcrlogin@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-pcrlogin@1555.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-pcrlogin@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-pcrlogin@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-pcrlogin@987.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-pcrlogin@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-pcrlogin@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-pcrnvdone.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-pcrosseparator.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-pcrphase-initrd.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-poweroff.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-poweroff.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-pstore.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-pstore.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-pstore.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-quotacheck-root.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-quotacheck.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-random-seed.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-random-seed.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-random-seed.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6306092
+NeedDaemonReload=no
+InvocationID=9f449bdd2cd34642ba377b5200316905
+MainPID=0
+ExecMainStartTimestampMonotonic=6291215
+
+Id=systemd-reboot.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-reboot.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-remount-fs.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-remount-fs.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-remount-fs.service.d/overrides.conf
+UnitFileState=enabled-runtime
+ActiveEnterTimestampMonotonic=6290094
+NeedDaemonReload=no
+InvocationID=8adc63f367324922b511adcf96a231d2
+MainPID=0
+ExecMainStartTimestampMonotonic=6264297
+
+Id=systemd-resolved.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/systemd-resolved.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-resolved.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6416311
+NeedDaemonReload=no
+InvocationID=82a5066536924402a6bfeb81391fb2bd
+MainPID=1482
+ExecMainStartTimestampMonotonic=6382705
+
+Id=systemd-rfkill.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-rfkill.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=6691429
+NeedDaemonReload=no
+InvocationID=a88bb7fd8fbe4f18ac80367afd38cd87
+MainPID=0
+ExecMainStartTimestampMonotonic=6665768
+
+Id=systemd-soft-reboot.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-soft-reboot.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-sysctl.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-sysctl.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-sysctl.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6381847
+NeedDaemonReload=no
+InvocationID=69a7016839134e509cec14c9be009b14
+MainPID=0
+ExecMainStartTimestampMonotonic=6368507
+
+Id=systemd-sysusers.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-timesyncd.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-tmpfiles-clean.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-tmpfiles-clean.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=5913752f515940e3875e1ff385131139
+MainPID=0
+ExecMainStartTimestampMonotonic=87300204453
+
+Id=systemd-tmpfiles-resetup.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-tmpfiles-resetup.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-tmpfiles-setup-dev-early.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-tmpfiles-setup-dev-early.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6276545
+NeedDaemonReload=no
+InvocationID=66685946ff8d47f0a1d15f88c3ffe9c9
+MainPID=0
+ExecMainStartTimestampMonotonic=6267821
+
+Id=systemd-tmpfiles-setup-dev.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-tmpfiles-setup-dev.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6295298
+NeedDaemonReload=no
+InvocationID=d735d90c4fea486aadf01a93047c5353
+MainPID=0
+ExecMainStartTimestampMonotonic=6277773
+
+Id=systemd-tmpfiles-setup.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-tmpfiles-setup.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13421599
+NeedDaemonReload=no
+InvocationID=1400b0455f714c19ad0a5b53f0947200
+MainPID=0
+ExecMainStartTimestampMonotonic=7843382
+
+Id=systemd-tpm2-setup-early.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-tpm2-setup-early.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-tpm2-setup.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-tpm2-setup.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-udev-load-credentials.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-udev-trigger.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-udev-trigger.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6370018
+NeedDaemonReload=no
+InvocationID=8d614ba934074e0eb8d94be9982829d7
+MainPID=0
+ExecMainStartTimestampMonotonic=6264764
+
+Id=systemd-udevd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/systemd-udevd.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-udevd.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6344646
+NeedDaemonReload=no
+InvocationID=ea46ff2377fc47f8a8c197bf4382379a
+MainPID=1386
+ExecMainStartTimestampMonotonic=6295839
+
+Id=systemd-update-done.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/systemd-update-done.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=systemd-update-utmp.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-update-utmp.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-update-utmp.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13446939
+NeedDaemonReload=no
+InvocationID=9b2ce72d1a4642799cc8beb9ce0eecac
+MainPID=0
+ExecMainStartTimestampMonotonic=13423666
+
+Id=systemd-user-sessions.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-user-sessions.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-user-sessions.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=16243272
+NeedDaemonReload=no
+InvocationID=57c8219aaf98435f83a4eb7fee61cf46
+MainPID=0
+ExecMainStartTimestampMonotonic=16209183
+
+Id=systemd-vconsole-setup.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-vconsole-setup.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=6624248
+NeedDaemonReload=no
+InvocationID=b1c8b8040ba9451985f2456016f65f75
+MainPID=0
+ExecMainStartTimestampMonotonic=6581540
+
+Id=systemd-zram-setup@zram0.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/systemd-zram-setup@.service
+DropInPaths=/run/systemd/generator/systemd-zram-setup@zram0.service.d/bindings.conf /nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/systemd-zram-setup@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=6559031
+NeedDaemonReload=no
+InvocationID=8d47206ae93c43078958e01c79a5a95b
+MainPID=0
+ExecMainStartTimestampMonotonic=6392017
+
+Id=tailscale.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=
+DropInPaths=
+UnitFileState=
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=tailscaled-autoconnect.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/tailscaled-autoconnect.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=23903710
+NeedDaemonReload=no
+InvocationID=36f624ca5ed54b04945c6851a823776b
+MainPID=0
+ExecMainStartTimestampMonotonic=22853821
+
+Id=tailscaled.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/tailscaled.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/tailscaled.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22825424
+NeedDaemonReload=no
+InvocationID=cb6b12b52dfe42f68c7958c6f3808b07
+MainPID=3525
+ExecMainStartTimestampMonotonic=22581658
+
+Id=tailscalesd.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/tailscalesd.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22854705
+NeedDaemonReload=no
+InvocationID=ef4378acc5464d309fbdae5f0e146e69
+MainPID=3947
+ExecMainStartTimestampMonotonic=22854510
+
+Id=tenstorrent-hugepages.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/tenstorrent-hugepages.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=29035dbc49624c1e9e701025f8e1254c
+MainPID=0
+ExecMainStartTimestampMonotonic=6265289
+
+Id=thunderbird-profile-thunderbird-desktop.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/thunderbird-profile-thunderbird-desktop.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13646939
+NeedDaemonReload=no
+InvocationID=7f6ff3d3572e45e4a59bb342f083ad91
+MainPID=0
+ExecMainStartTimestampMonotonic=13581232
+
+Id=thunderbolt-link-guard.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/thunderbolt-link-guard.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=8cd9ed10ac1044f990f07479929e5389
+MainPID=0
+ExecMainStartTimestampMonotonic=157882174724
+
+Id=traefik.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/traefik.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22627771
+NeedDaemonReload=no
+InvocationID=f42306c284b449ae9e8868aa6a6448b0
+MainPID=3662
+ExecMainStartTimestampMonotonic=22627505
+
+Id=underclass-mesh-gateway.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/underclass-mesh-gateway.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22620618
+NeedDaemonReload=no
+InvocationID=9e663d8072fb4fd59d8ccdd640e2e46b
+MainPID=3531
+ExecMainStartTimestampMonotonic=22593075
+
+Id=underclass.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/underclass.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=22589380
+NeedDaemonReload=no
+InvocationID=8998ea2a77364a59a226d62d1f96713f
+MainPID=3530
+ExecMainStartTimestampMonotonic=22589177
+
+Id=upmpdcli.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/upmpdcli.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=14202145
+NeedDaemonReload=no
+InvocationID=1deaef2529ee465da90f3c1d095380b9
+MainPID=2575
+ExecMainStartTimestampMonotonic=14201542
+
+Id=user-runtime-dir@0.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/user-runtime-dir@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/user-runtime-dir@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=158307934662
+NeedDaemonReload=no
+InvocationID=f86f65b28c1447aebea1ca1a7f350593
+MainPID=0
+ExecMainStartTimestampMonotonic=158307928627
+
+Id=user-runtime-dir@1555.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/user-runtime-dir@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/user-runtime-dir@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=13700225
+NeedDaemonReload=no
+InvocationID=f1958601adb54dc399a885bf1644c104
+MainPID=0
+ExecMainStartTimestampMonotonic=13694369
+
+Id=user-runtime-dir@987.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/user-runtime-dir@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/user-runtime-dir@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=22372398
+NeedDaemonReload=no
+InvocationID=a6feeea1b46e47c991dd320657263674
+MainPID=0
+ExecMainStartTimestampMonotonic=22343571
+
+Id=user@0.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/user@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/user@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=158309877605
+NeedDaemonReload=no
+InvocationID=6695d46551784a4bad14ec79b75efe8c
+MainPID=1827932
+ExecMainStartTimestampMonotonic=158307935243
+
+Id=user@1555.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/user@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/user@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=13905536
+NeedDaemonReload=no
+InvocationID=f8c8edcc090746f89aa8e7f5bc4304df
+MainPID=2029
+ExecMainStartTimestampMonotonic=13700815
+
+Id=user@987.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/user@.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/user@.service.d/overrides.conf
+UnitFileState=static
+ActiveEnterTimestampMonotonic=22464742
+NeedDaemonReload=no
+InvocationID=1256aacaf57f4ed09693ffddc4fe69b9
+MainPID=3433
+ExecMainStartTimestampMonotonic=22373297
+
+Id=wpa_supplicant.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/wpa_supplicant.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13701767
+NeedDaemonReload=no
+InvocationID=0eed30a5d6b54939a6b89fefdc01d0f6
+MainPID=2032
+ExecMainStartTimestampMonotonic=13701629
+
+Id=zfs-mount.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/zfs-mount.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/zfs-mount.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=6553229
+NeedDaemonReload=no
+InvocationID=af1278d37fb94c05872f7312232f0e6c
+MainPID=0
+ExecMainStartTimestampMonotonic=6369616
+
+Id=zfs-scrub.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zfs-scrub.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=zfs-share.service
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/zfs-share.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/zfs-share.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13600186
+NeedDaemonReload=no
+InvocationID=506ed37858f449ff9cc01d398288ee23
+MainPID=0
+ExecMainStartTimestampMonotonic=13592358
+
+Id=zfs-snapshot-daily.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zfs-snapshot-daily.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=3896bc70285044e995b3e7b568864f11
+MainPID=0
+ExecMainStartTimestampMonotonic=91996531780
+
+Id=zfs-snapshot-frequent.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zfs-snapshot-frequent.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=40b9757a369547788837850df3509910
+MainPID=0
+ExecMainStartTimestampMonotonic=157698333434
+
+Id=zfs-snapshot-hourly.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zfs-snapshot-hourly.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=97e6ef09e1fb43a8be89125a351bfb1f
+MainPID=0
+ExecMainStartTimestampMonotonic=156800973982
+
+Id=zfs-snapshot-monthly.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zfs-snapshot-monthly.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=zfs-snapshot-weekly.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zfs-snapshot-weekly.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=zfs-sync-datapool.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zfs-sync-datapool.service
+DropInPaths=
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+
+Id=zfs-zed.service
+ActiveState=active
+SubState=running
+FragmentPath=/etc/systemd/system/zfs-zed.service
+DropInPaths=/nix/store/nkqyzl21hpv8hc3bl4bhwn0lfqd83aaw-system-units/zfs-zed.service.d/overrides.conf
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=13592931
+NeedDaemonReload=no
+InvocationID=49175389bd514d5294004ede02670edb
+MainPID=1848
+ExecMainStartTimestampMonotonic=13592800
+
+Id=zpool-trim.service
+ActiveState=inactive
+SubState=dead
+FragmentPath=/etc/systemd/system/zpool-trim.service
+DropInPaths=
+UnitFileState=linked
+ActiveEnterTimestampMonotonic=0
+NeedDaemonReload=no
+InvocationID=
+MainPID=0
+ExecMainStartTimestampMonotonic=0
+[REDIRECTED] /etc/systemd/system/ModemManager.service.d/overrides.conf → /etc/systemd/system/zfs.target.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/ModemManager.service → /etc/systemd/system/ModemManager.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/NetworkManager-dispatcher.service → /etc/systemd/system/NetworkManager-dispatcher.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/NetworkManager.service → /etc/systemd/system/NetworkManager.service.d/NetworkManager-ovs.conf
+[EXTENDED]   /etc/systemd/system/NetworkManager.service → /etc/systemd/system/NetworkManager.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/bluetooth.service → /etc/systemd/system/bluetooth.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/container-getty@.service → /etc/systemd/system/container-getty@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/cups.service → /etc/systemd/system/cups.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/cups.socket → /etc/systemd/system/cups.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/dbus-broker.service → /etc/systemd/system/dbus-broker.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/dbus.service → /etc/systemd/system/dbus.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/docker.service → /etc/systemd/system/docker.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/docker.socket → /etc/systemd/system/docker.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/emergency.service → /etc/systemd/system/emergency.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/fstrim.timer → /etc/systemd/system/fstrim.timer.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/getty.target → /etc/systemd/system/getty.target.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/getty@.service → /etc/systemd/system/getty@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/irqbalance.service → /etc/systemd/system/irqbalance.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/kmod-static-nodes.service → /etc/systemd/system/kmod-static-nodes.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/lastlog2-import.service → /etc/systemd/system/lastlog2-import.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/local-fs.target → /etc/systemd/system/local-fs.target.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/modprobe@.service → /etc/systemd/system/modprobe@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/mpd.service → /etc/systemd/system/mpd.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/multi-user.target → /etc/systemd/system/multi-user.target.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/network.target → /etc/systemd/system/network.target.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/nix-daemon.service → /etc/systemd/system/nix-daemon.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/nix-daemon.socket → /etc/systemd/system/nix-daemon.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/pcscd.service → /etc/systemd/system/pcscd.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/pcscd.socket → /etc/systemd/system/pcscd.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-halt.service → /etc/systemd/system/plymouth-halt.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-kexec.service → /etc/systemd/system/plymouth-kexec.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-poweroff.service → /etc/systemd/system/plymouth-poweroff.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-quit-wait.service → /etc/systemd/system/plymouth-quit-wait.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-quit.service → /etc/systemd/system/plymouth-quit.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-read-write.service → /etc/systemd/system/plymouth-read-write.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-reboot.service → /etc/systemd/system/plymouth-reboot.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/plymouth-start.service → /etc/systemd/system/plymouth-start.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/polkit-agent-helper.socket → /etc/systemd/system/polkit-agent-helper.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/polkit-agent-helper@.service → /etc/systemd/system/polkit-agent-helper@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/polkit.service → /etc/systemd/system/polkit.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/qwen38-p150x2.service → /usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf
+[EXTENDED]   /etc/systemd/system/radicle-node.service → /etc/systemd/system/radicle-node.service.d/confinement.conf
+[EXTENDED]   /etc/systemd/system/remote-fs.target → /etc/systemd/system/remote-fs.target.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/rescue.service → /etc/systemd/system/rescue.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/rtkit-daemon.service → /etc/systemd/system/rtkit-daemon.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/serial-getty@.service → /etc/systemd/system/serial-getty@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-ask-password-plymouth.path → /etc/systemd/system/systemd-ask-password-plymouth.path.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-ask-password-plymouth.service → /etc/systemd/system/systemd-ask-password-plymouth.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-backlight@.service → /etc/systemd/system/systemd-backlight@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-binfmt.service → /etc/systemd/system/systemd-binfmt.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-bless-boot.service → /etc/systemd/system/systemd-bless-boot.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-boot-random-seed.service → /etc/systemd/system/systemd-boot-random-seed.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-fsck@.service → /etc/systemd/system/systemd-fsck@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-hostnamed.service → /etc/systemd/system/systemd-hostnamed.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-importd.service → /etc/systemd/system/systemd-importd.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-journal-flush.service → /etc/systemd/system/systemd-journal-flush.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-journald-audit.socket → /etc/systemd/system/systemd-journald-audit.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-journald.service → /etc/systemd/system/systemd-journald.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-journald@.service → /etc/systemd/system/systemd-journald@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-localed.service → /etc/systemd/system/systemd-localed.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-logind.service → /etc/systemd/system/systemd-logind.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-modules-load.service → /etc/systemd/system/systemd-modules-load.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-networkd-varlink-metrics.socket → /etc/systemd/system/systemd-networkd-varlink-metrics.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-networkd-wait-online@.service → /etc/systemd/system/systemd-networkd-wait-online@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-networkd.service → /etc/systemd/system/systemd-networkd.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-networkd.socket → /etc/systemd/system/systemd-networkd.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-nspawn@.service → /etc/systemd/system/systemd-nspawn@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-oomd.service → /etc/systemd/system/systemd-oomd.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-pcrlogin@.service → /etc/systemd/system/systemd-pcrlogin@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-pstore.service → /etc/systemd/system/systemd-pstore.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-random-seed.service → /etc/systemd/system/systemd-random-seed.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-remount-fs.service → /etc/systemd/system/systemd-remount-fs.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-resolved.service → /etc/systemd/system/systemd-resolved.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-sysctl.service → /etc/systemd/system/systemd-sysctl.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-timedated.service → /etc/systemd/system/systemd-timedated.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-udevd.service → /etc/systemd/system/systemd-udevd.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-update-utmp.service → /etc/systemd/system/systemd-update-utmp.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-user-sessions.service → /etc/systemd/system/systemd-user-sessions.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/systemd-zram-setup@.service → /etc/systemd/system/systemd-zram-setup@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/tailscaled.service → /etc/systemd/system/tailscaled.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/user-runtime-dir@.service → /etc/systemd/system/user-runtime-dir@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/user.slice → /etc/systemd/system/user.slice.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/user@.service → /etc/systemd/system/user@.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/zfs-import.target → /etc/systemd/system/zfs-import.target.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/zfs-mount.service → /etc/systemd/system/zfs-mount.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/zfs-share.service → /etc/systemd/system/zfs-share.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/zfs-zed.service → /etc/systemd/system/zfs-zed.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/system/zfs.target → /etc/systemd/system/zfs.target.d/overrides.conf
+[REDIRECTED] /etc/systemd/user/dbus-broker.service.d/overrides.conf → /etc/systemd/user/wireplumber.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/dbus-broker.service → /etc/systemd/user/dbus-broker.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/dbus.service → /etc/systemd/user/dbus.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/dbus.socket → /etc/systemd/user/dbus.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/filter-chain.service → /etc/systemd/user/filter-chain.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/gcr-ssh-agent.service → /etc/systemd/user/gcr-ssh-agent.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/gcr-ssh-agent.socket → /etc/systemd/user/gcr-ssh-agent.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/obex.service → /etc/systemd/user/obex.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/pipewire-pulse.service → /etc/systemd/user/pipewire-pulse.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/pipewire-pulse.socket → /etc/systemd/user/pipewire-pulse.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/pipewire.service → /etc/systemd/user/pipewire.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/pipewire.socket → /etc/systemd/user/pipewire.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/speech-dispatcher.socket → /etc/systemd/user/speech-dispatcher.socket.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/systemd-tmpfiles-clean.timer → /etc/systemd/user/systemd-tmpfiles-clean.timer.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/systemd-tmpfiles-setup.service → /etc/systemd/user/systemd-tmpfiles-setup.service.d/overrides.conf
+[EXTENDED]   /etc/systemd/user/wireplumber.service → /etc/systemd/user/wireplumber.service.d/overrides.conf
+
+104 overridden configuration files found.
+ATTACHMENTS
+/etc/systemd/system.control|d|root:root|
+/etc/systemd/system.control/home-manager-brittonr.service.d|d|root:root|
+/etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf|l|root:root|/nix/store/i0w283w83amn7wc1jqz0m73kg9pipmck-tailscale-ssh-selected-britton-desktop/home-manager-post-activation.conf
+/run/systemd/system|d|root:root|
+/usr/local/lib/systemd/system|d|root:root|
+/usr/local/lib/systemd/system/cloudflared-tunnel-britton-desktop-site.service|l|root:root|/nix/store/s77awwhanmmys4pf0i5ix9wcdx6m5zd5-unit-cloudflared-tunnel-britton-desktop-site.service/cloudflared-tunnel-britton-desktop-site.service
+/usr/local/lib/systemd/system/clef-p150x2.service|f|root:root|
+/usr/local/lib/systemd/system/robitzs-site.service|l|root:root|/nix/store/d2zcmbl6lq9fi7j1835pxwv1xwl1xp19-unit-robitzs-site.service/robitzs-site.service
+/usr/local/lib/systemd/system/multi-user.target.wants|d|root:root|
+/usr/local/lib/systemd/system/multi-user.target.wants/cloudflared-tunnel-britton-desktop-site.service|l|root:root|../cloudflared-tunnel-britton-desktop-site.service
+/usr/local/lib/systemd/system/multi-user.target.wants/robitzs-site.service|l|root:root|../robitzs-site.service
+/usr/local/lib/systemd/system/qwen38-p150x2.service.d|d|root:root|
+/usr/local/lib/systemd/system/qwen38-p150x2.service.d/99-profile.conf|f|root:root|
+/home/brittonr/.config/systemd/user|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/sockets.target.wants|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/sockets.target.wants/yubikey-agent.socket|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/sockets.target.wants/yubikey-agent.socket
+/home/brittonr/.config/systemd/user/kiln-web-proxy-auth.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/lisgd-niri.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/lisgd-niri.service
+/home/brittonr/.config/systemd/user/tailscale-ssh-sync.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/tailscale-ssh-sync.service
+/home/brittonr/.config/systemd/user/gnome-keyring.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/gnome-keyring.service
+/home/brittonr/.config/systemd/user/tray.target|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/tray.target
+/home/brittonr/.config/systemd/user/pueued.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/pueued.service
+/home/brittonr/.config/systemd/user/noctalia-niri-sync.path|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/noctalia-niri-sync.path
+/home/brittonr/.config/systemd/user/kiln-web-service.service.d|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/kiln-web-service.service.d/work.conf|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/pueue-gc.timer|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/apply-theme-wallpaper.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/apply-theme-wallpaper.service
+/home/brittonr/.config/systemd/user/niri-sticky-daemon.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/niri-sticky-daemon.service
+/home/brittonr/.config/systemd/user/hermes-dashboard.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/paths.target.wants|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/paths.target.wants/mine-wake.path|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/mine-wake.path
+/home/brittonr/.config/systemd/user/tailscale-ssh-sync.timer|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/tailscale-ssh-sync.timer
+/home/brittonr/.config/systemd/user/hypridle.service|l|brittonr:brittonr|/nix/store/2r1rk36gh9lxrg5fbd6r8p90qsnndb7x-home-manager-files/.config/systemd/user/hypridle.service
+/home/brittonr/.config/systemd/user/noctalia-niri-sync.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/noctalia-niri-sync.service
+/home/brittonr/.config/systemd/user/yubikey-agent.socket|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/yubikey-agent.socket
+/home/brittonr/.config/systemd/user/glm-flash-campaign.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/darkman.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/darkman.service
+/home/brittonr/.config/systemd/user/folio-positions.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/mine-mind.timer|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/swayidle.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/swayidle.service
+/home/brittonr/.config/systemd/user/mine-wake.timer|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/network-manager-applet.service|l|brittonr:brittonr|/nix/store/2r1rk36gh9lxrg5fbd6r8p90qsnndb7x-home-manager-files/.config/systemd/user/network-manager-applet.service
+/home/brittonr/.config/systemd/user/hyprpaper.service|l|brittonr:brittonr|/nix/store/2r1rk36gh9lxrg5fbd6r8p90qsnndb7x-home-manager-files/.config/systemd/user/hyprpaper.service
+/home/brittonr/.config/systemd/user/mine-heartbeat.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/default.target.wants|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/default.target.wants/kiln-web-proxy-auth.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/kiln-web-proxy-auth.service
+/home/brittonr/.config/systemd/user/default.target.wants/pueued.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/default.target.wants/pueued.service
+/home/brittonr/.config/systemd/user/default.target.wants/noctalia-niri-sync.path|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/default.target.wants/noctalia-niri-sync.path
+/home/brittonr/.config/systemd/user/default.target.wants/hermes-dashboard.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/hermes-dashboard.service
+/home/brittonr/.config/systemd/user/default.target.wants/folio-positions.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/folio-positions.service
+/home/brittonr/.config/systemd/user/default.target.wants/ssh-clipboard.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/ssh-clipboard.service
+/home/brittonr/.config/systemd/user/default.target.wants/deepseek-iroh-client.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/deepseek-iroh-client.service
+/home/brittonr/.config/systemd/user/default.target.wants/radicle-personal-node.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/default.target.wants/radicle-personal-node.service
+/home/brittonr/.config/systemd/user/default.target.wants/kiln-tailnet-proxy.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/kiln-tailnet-proxy.service
+/home/brittonr/.config/systemd/user/default.target.wants/collie.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/collie.service
+/home/brittonr/.config/systemd/user/default.target.wants/kiln-web-service.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/kiln-web-service.service
+/home/brittonr/.config/systemd/user/default.target.wants/kiln-web-lattice.service|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/kiln-web-lattice.service
+/home/brittonr/.config/systemd/user/default.target.wants/set-SSH_AUTH_SOCK.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/default.target.wants/set-SSH_AUTH_SOCK.service
+/home/brittonr/.config/systemd/user/default.target.wants/kiln-website-exploration.service|l|brittonr:brittonr|/nix/store/nszmpy30klnlfrnqjsicy4498mcq2yg9-kiln-website-exploration-0.1.0/share/systemd/user/kiln-website-exploration.service
+/home/brittonr/.config/systemd/user/default.target.wants/meshtop.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/default.target.wants/meshtop.service
+/home/brittonr/.config/systemd/user/mine-mind.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/gammastep.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/gammastep.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/lisgd-niri.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/graphical-session.target.wants/lisgd-niri.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/niri-sticky-daemon.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/graphical-session.target.wants/niri-sticky-daemon.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/hypridle.service|l|brittonr:brittonr|/nix/store/2r1rk36gh9lxrg5fbd6r8p90qsnndb7x-home-manager-files/.config/systemd/user/graphical-session.target.wants/hypridle.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/darkman.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/graphical-session.target.wants/darkman.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/swayidle.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/graphical-session.target.wants/swayidle.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/network-manager-applet.service|l|brittonr:brittonr|/nix/store/2r1rk36gh9lxrg5fbd6r8p90qsnndb7x-home-manager-files/.config/systemd/user/graphical-session.target.wants/network-manager-applet.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/hyprpaper.service|l|brittonr:brittonr|/nix/store/2r1rk36gh9lxrg5fbd6r8p90qsnndb7x-home-manager-files/.config/systemd/user/graphical-session.target.wants/hyprpaper.service
+/home/brittonr/.config/systemd/user/graphical-session.target.wants/gammastep.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/graphical-session.target.wants/gammastep.service
+/home/brittonr/.config/systemd/user/kiln-dashboard-refresh.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/mine-wake.path|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/ssh-clipboard.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/deepseek-iroh-client.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/niri.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/niri.service
+/home/brittonr/.config/systemd/user/mine-heartbeat.timer|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/pueue-gc.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/radicle-personal-node.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/radicle-personal-node.service
+/home/brittonr/.config/systemd/user/kiln-tailnet-proxy.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/collie.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/kiln-web-service.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/timers.target.wants|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/timers.target.wants/pueue-gc.timer|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/pueue-gc.timer
+/home/brittonr/.config/systemd/user/timers.target.wants/tailscale-ssh-sync.timer|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/timers.target.wants/tailscale-ssh-sync.timer
+/home/brittonr/.config/systemd/user/timers.target.wants/mine-mind.timer|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/mine-mind.timer
+/home/brittonr/.config/systemd/user/timers.target.wants/mine-wake.timer|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/mine-wake.timer
+/home/brittonr/.config/systemd/user/timers.target.wants/mine-heartbeat.timer|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/mine-heartbeat.timer
+/home/brittonr/.config/systemd/user/timers.target.wants/glm-flash-campaign.timer|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/glm-flash-campaign.timer
+/home/brittonr/.config/systemd/user/timers.target.wants/kiln-dashboard-refresh.timer|l|brittonr:brittonr|/home/brittonr/.config/systemd/user/kiln-dashboard-refresh.timer
+/home/brittonr/.config/systemd/user/kiln-web-lattice.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/glm-flash-campaign.timer|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/kiln-dashboard-refresh.timer|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/niri.service.d|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/niri.service.d/onix-vt.conf|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/set-SSH_AUTH_SOCK.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/set-SSH_AUTH_SOCK.service
+/home/brittonr/.config/systemd/user/kiln-website-exploration.service|l|brittonr:brittonr|/nix/store/nszmpy30klnlfrnqjsicy4498mcq2yg9-kiln-website-exploration-0.1.0/share/systemd/user/kiln-website-exploration.service
+/home/brittonr/.config/systemd/user/yubikey-agent.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/yubikey-agent.service
+/home/brittonr/.config/systemd/user/mine-wake.service|f|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/graphical-session-pre.target.wants|d|brittonr:brittonr|
+/home/brittonr/.config/systemd/user/graphical-session-pre.target.wants/gnome-keyring.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/graphical-session-pre.target.wants/gnome-keyring.service
+/home/brittonr/.config/systemd/user/meshtop.service|l|brittonr:brittonr|/nix/store/ag3lwb3cpbyi7m8pq4mlidla158747pj-home-manager-files/.config/systemd/user/meshtop.service
+MESHTOP_METADATA
+/home/brittonr/.config/systemd/user/meshtop.service|symbolic link|brittonr:brittonr|777|2026-11-11 03:02:28.572962512 -0500
+/nix/store/1fgadq4nwmla1hvq4kpifj6fmzizkrvw-meshtop.service/meshtop.service
+USER_SERVICES
+UNIT                                        LOAD      ACTIVE     SUB          JOB   DESCRIPTION
+collie.service                              loaded    active     running            Collie
+darkman.service                             loaded    inactive   dead               Darkman system service
+dbus-:1.2-org.freedesktop.secrets@0.service loaded    active     running            dbus-:1.2-org.freedesktop.secrets@0.service
+dbus-broker.service                         loaded    active     running            D-Bus User Message Bus
+dconf.service                               loaded    active     running            User preferences database
+deepseek-iroh-client.service                loaded    active     running            Local OpenAI endpoint for DeepSeek through Iroh
+folio-positions.service                     loaded    active     running            Folio reading positions for calibre, in front of calibre-server
+gammastep.service                           loaded    inactive   dead               Gammastep colour temperature adjuster
+gcr-ssh-agent.service                       loaded    active     running            GCR ssh-agent wrapper
+glm-flash-campaign.service                  loaded    failed     failed             GLM-5.3-Flash campaign Cairn drain (window-guarded launcher)
+hc-hold-a5723117.service                    loaded    active     running            [systemd-run] /home/brittonr/.local/bin/herdr-core hold --socket /run/user/1555/herdr-core/default.holder.a5bc8c43.sock
+hc-serve-c0a5418d.service                   loaded    active     running            [systemd-run] /home/brittonr/.local/bin/herdr-core serve
+hc-shutdown-15c28d621ad92c4c.service        loaded    active     exited             [systemd-run] /bin/sh -c :
+hermes-dashboard.service                    loaded    activating auto-restart       Hermes Agent dashboard (localhost for Tailscale Serve)
+hypridle.service                            not-found inactive   dead               hypridle.service
+hyprpaper.service                           not-found inactive   dead               hyprpaper.service
+kiln-dashboard-refresh.service              loaded    activating start        start Collect and publish one read-only Kiln dashboard report
+kiln-tailnet-proxy.service                  loaded    active     running            Origin-checked tailnet proxy for Kiln
+kiln-web-lattice.service                    loaded    inactive   dead               Qualified Lattice workflow provider for local Kiln self-CI
+kiln-web-proxy-auth.service                 loaded    active     running            Kiln registered Tailscale peer identity resolver
+kiln-web-service.service                    loaded    active     running            Kiln local authenticated HTTPS operations
+kiln-website-exploration.service            loaded    active     running            Kiln disposable website exploration
+lisgd-niri.service                          loaded    inactive   dead               Touchscreen gesture daemon for Niri
+meshtop.service                             loaded    active     running            Read-only meshtop monitoring agent
+mine-heartbeat.service                      loaded    inactive   dead               mine heartbeat
+mine-mind.service                           loaded    inactive   dead               mine-mind key turn
+mine-wake.service                           loaded    inactive   dead               mine-wake
+network-manager-applet.service              not-found inactive   dead               network-manager-applet.service
+niri-sticky-daemon.service                  loaded    inactive   dead               Niri sticky/PiP window daemon
+nixos-activation.service                    loaded    active     exited             Run user-specific NixOS activation
+noctalia-niri-sync.service                  loaded    inactive   dead               Reload niri config after noctalia colour change
+pipewire-media-session.service              not-found inactive   dead               pipewire-media-session.service
+pipewire-pulse.service                      loaded    inactive   dead               PipeWire PulseAudio
+pipewire-session-manager.service            not-found inactive   dead               pipewire-session-manager.service
+pipewire.service                            loaded    active     running            PipeWire Multimedia Service
+pueue-gc.service                            loaded    inactive   dead               Clean finished pueue tasks
+pueued.service                              loaded    active     running            Pueue Daemon - CLI process scheduler and manager
+pulseaudio.service                          loaded    inactive   dead               Sound Service
+radicle-personal-node.service               loaded    active     running            Supervise the personal Radicle node
+set-SSH_AUTH_SOCK.service                   loaded    inactive   dead               Sets SSH_AUTH_SOCK in the D-BUS daemon and systemd
+speech-dispatcher.service                   loaded    inactive   dead               Common interface to speech synthesizers
+ssh-clipboard.service                       loaded    failed     failed             Native encrypted clipboard sync over SSH
+swayidle.service                            loaded    inactive   dead               Idle manager (screensaver, lock, DPMS)
+systemd-tmpfiles-clean.service              loaded    inactive   dead               Cleanup of User's Temporary Files and Directories
+systemd-tmpfiles-setup.service              loaded    active     exited             Create User Files and Directories
+tailscale-ssh-sync.service                  loaded    inactive   dead               Refresh SSH aliases from the local Tailscale inventory
+wireplumber.service                         loaded    active     running            Multimedia Service Session Manager
+yubikey-agent.service                       loaded    active     running            Seamless ssh-agent for YubiKeys
+
+Legend: LOAD   → Reflects whether the unit definition was properly loaded.
+        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.
+        SUB    → The low-level unit activation state, values depend on unit type.
+        JOB    → Pending job for the unit.
+
+48 loaded units listed.
+To show all installed unit files use 'systemctl list-unit-files'.
+HOME_MANAGER
+ActiveState=active
+SubState=exited
+FragmentPath=/etc/systemd/system/home-manager-brittonr.service
+DropInPaths=/etc/systemd/system.control/home-manager-brittonr.service.d/50-tailscale-ssh-sync.conf
+Result=success
+ExecMainStatus=0
+
+EXIT_CODE=0

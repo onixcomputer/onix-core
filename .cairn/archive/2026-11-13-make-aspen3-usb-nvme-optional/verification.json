@@ -1,0 +1,113 @@
+{
+  "change": "make-aspen3-usb-nvme-optional",
+  "date": "2026-11-13",
+  "filesystem_uuid": "a47086f0-54df-4a9e-afec-94d06ad7e41b",
+  "vm": {
+    "status": "passed",
+    "test": "tests/aspen3-optional-nvme.nix",
+    "check": "vm-aspen3-optional-nvme",
+    "derivation": "/nix/store/ajbhp247pb0c8j6iykl55lx0m2yd8ck9-vm-test-run-aspen3-optional-nvme.drv",
+    "output": "/nix/store/svn2giyyvz87wij0j1rarn686plnd5yg-vm-test-run-aspen3-optional-nvme",
+    "runtime_seconds": 31.91,
+    "asserted_scenarios": [
+      "Healthy cold boot with no NVMe and no application directories beneath the mount point",
+      "Real Rust compilation and execution through the production wrapper while Kache is inactive, without creating cache directories or starting Kache",
+      "Explicit opt-in fails when the expected device is absent",
+      "Generation activation with the expected device present leaves the target, consumers and mount inactive",
+      "A different mounted ext4 UUID is rejected without application initialization",
+      "The expected filesystem mounted read-only is rejected",
+      "Explicit opt-in on writable expected storage prepares 0700 directories with rustfs:rustfs and brittonr:users ownership and starts all six consumers",
+      "A Cargo workspace-wrapper chain changes a real compiled program while the managed service is active, bypassing Kache",
+      "Target stop stops all consumers, unmounts and preserves data on the external filesystem",
+      "Stopping the mount propagates to the target and all consumers without underlying internal application directories"
+    ],
+    "observed_shutdown_order": "In the VM journal, all five clients stopped before rustfs.service, then preparation stopped and the mount unmounted. This was observed for both target stop and mount stop.",
+    "limits": [
+      "Uses disposable VM image files, not the unrecovered physical SSD",
+      "Exercises the production storage policy with minimal real file writers, not the distributed RustFS/Celld cluster",
+      "Mount-loss coverage uses systemd mount shutdown, not a physical USB removal"
+    ]
+  },
+  "production_evaluation": {
+    "status": "passed",
+    "source": "/nix/store/ag1ddf42jg0cm2zsdhhk6142c5k3z9h2-source",
+    "toplevel_derivation": "/nix/store/q6m9sx6bp6ay94bplycznlj6z2rh7g8c-nixos-system-aspen3-26.11.20261106.4fe25e1.drv",
+    "toplevel_output": "/nix/store/8rily2cxypbdhclhc8kjhz9j044amj5v-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "toplevel_build": "passed",
+    "mount_options": ["noauto", "nofail", "x-systemd.device-timeout=5s"],
+    "automatic_fsck": false,
+    "target_automatic_start": false,
+    "consumer_automatic_start": false,
+    "consumer_count": 6,
+    "other_storage_consumers": {},
+    "boot_tmpfiles_groups": {"rustfs": {}, "kache": {}},
+    "other_hosts_startup_unchanged": ["aspen1", "britton-desktop"]
+  },
+  "live_pre_activation": {
+    "host": "aspen3",
+    "verified_route": "100.108.13.4, with SSH HostKeyAlias aspen3",
+    "current_system": "/nix/store/ki4pwjg4y6k69ajpqdpjbzwik5mn2k39-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "all_six_storage_consumers": "inactive/dead",
+    "external_nvme": "unmounted",
+    "underlying_rustfs_and_kache_directories": "absent"
+  },
+  "activation_preview": {
+    "status": "dry-activate passed before the explicitly approved activation",
+    "stop_then_start": ["polkit.service", "systemd-tmpfiles-resetup.service"],
+    "reload": ["dbus-broker.service", "mnt-usb4\\x2dnvme.mount"],
+    "restart": ["home-manager-brittonr.service"],
+    "storage_consumer_starts": [],
+    "closure_paths_before": 4852,
+    "closure_paths_after": 4857,
+    "closure_size_delta": "+5.19 KiB",
+    "temporary_remote_gc_root": "/nix/var/nix/gcroots/onix-aspen3-optional-6bb3c65b"
+  },
+  "activation_authorization": {
+    "decision": "activate_exact_generation",
+    "source": "User's interactive approval of the exact staged generation and listed service interruptions",
+    "constraints": "Keep the SSD unmounted and all six storage consumers off; no recovery, journal replay, formatting or opt-in"
+  },
+  "lifecycle_validation": {
+    "proposal_gate": "PASS",
+    "design_gate": "PASS",
+    "tasks_gate": "PASS, all seven tasks completed",
+    "tasks_gate_receipt_hash": "00318caaa8b51d86f8ca23c122ad2a68f6461c2a1d3b0d19766320951d30e52a",
+    "repository_validate": "passed, no issues or findings",
+    "policy": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+    "validate_receipt_hash": "b5cb4a99e3507c8d4c408eae90b1547efd29a296aa9deccbdc0853c41971289d",
+    "launcher_limit": "The prescribed nix run launcher timed out twice, initially while waiting for automatic GC; the installed cairn executable completed against the same explicit canonical policy."
+  },
+  "activation": {
+    "status": "passed",
+    "running_and_selected_system": "/nix/store/8rily2cxypbdhclhc8kjhz9j044amj5v-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "initial_switch_exit_code": 1,
+    "initial_switch_error": "The switcher failed to get the inactive fstab-generated mnt-usb4\\x2dnvme.mount after the unit became unloaded during activation.",
+    "ordering_only_hold_attempt": "An After-only transient reference did not retain the generated mount through daemon reload; the same unloaded-unit error remained. The transient service was stopped.",
+    "completion": "A temporary standard-library helper held LoadUnit/RefUnit on a persistent system D-Bus connection while the exact approved generation's switch completed. No mount or storage target was started. UnrefUnit and connection closure released the reference afterward.",
+    "final_switch_exit_code": 0,
+    "system_state": "running",
+    "all_six_storage_consumers": "inactive/dead",
+    "manual_target": "inactive",
+    "external_nvme": "unmounted",
+    "automatic_storage_dependencies_in_multi_user_target": [],
+    "underlying_rustfs_and_kache_directories": "absent after compilation",
+    "activated_cargo_config": "/nix/store/45vbc9i3vxmvwnsrp670xyrikf2mdcnv-cargo-config.toml",
+    "ordinary_user_compiler_probe": {
+      "user": "brittonr",
+      "wrapper": "/nix/store/1gq041cdycnk8h7zmw022ylmw804sphb-cargo-rustc-kache-wrapper/bin/cargo-rustc-kache-wrapper",
+      "compiler": "/nix/store/6l9kbzxwq9ij2lcmwl2qb1jdpqisjr8l-rustc-wrapper-1.99.0/bin/rustc",
+      "output": "aspen3-optional-nvme-ok",
+      "managed_kache_after_compile": "inactive"
+    },
+    "physical_host_reboot": "not performed; cold boot was exercised in the isolated VM"
+  },
+  "closeout": {
+    "archive": ".cairn/archive/2026-11-13-make-aspen3-usb-nvme-optional",
+    "accepted_spec": ".cairn/specs/workstation-hardware/spec.md",
+    "spec_delta_synced": true,
+    "temporary_local_and_remote_probes": "removed",
+    "temporary_copy_transport_and_dbus_helper": "removed",
+    "temporary_local_and_remote_gc_roots": "removed after the selected system profile rooted the deployed generation"
+  },
+  "recovery_boundary": "No physical SSD mount, fsck, journal replay, repair, formatting or data migration was performed for this change. Backup-first recovery remains separate."
+}
