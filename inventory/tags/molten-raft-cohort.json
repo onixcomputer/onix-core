@@ -1,6 +1,6 @@
 {
-  "environment": "onix-home-lan-3host-v1",
-  "runId": "molten-raft-cohort-onix-home-lan-3host-v1",
+  "environment": "onix-home-lan-3vm-v1",
+  "runId": "molten-raft-cohort-onix-home-lan-3vm-v1",
   "extensionId": "registry-extension",
   "workload": "register",
   "tickMs": 100,

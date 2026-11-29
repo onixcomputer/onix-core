@@ -1,6 +1,6 @@
 ## Why
 
-Aspen's live Raft engine needs a real multi-host cohort before its production admission can be evidenced (Aspen change `admit-live-raft-production-cohort`, Phase 3). Operator decision 5 (2026-11-29) fixed the environment `onix-home-lan-3host-v1` on britton-desktop, aspen1 and aspen3, deployed through onix-core and Clan. The operator then scoped the voters into isolated Cloud Hypervisor VMs, one per physical host for the production cohort, plus two more for operator-approved five-voter runs, on routed per-host subnets that never sit on the LAN directly.
+Aspen's live Raft engine needs a real multi-host cohort before its production admission can be evidenced (Aspen change `admit-live-raft-production-cohort`, Phase 3). Operator decision 5 (2026-11-29) fixed the environment on britton-desktop, aspen1 and aspen3, deployed through onix-core and Clan, as `onix-home-lan-3host-v1`. The operator then scoped the voters into isolated Cloud Hypervisor VMs, one per physical host for the production cohort, plus two more for operator-approved five-voter runs, on routed per-host subnets that never sit on the LAN directly; Aspen declares that environment as `onix-home-lan-3vm-v1`, and this cohort uses the same id.
 
 Nothing in onix-core yet pins Aspen, defines the guests, routes their subnets, carries the cohort keys or holds the operator's production-approval key. The `cloud-hypervisor-vm` service has been disabled since it blocked britton-desktop deploys, and aspen3's recorded LAN address is stale.
 

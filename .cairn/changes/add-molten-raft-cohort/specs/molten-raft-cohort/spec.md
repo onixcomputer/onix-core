@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Run Aspen's live Raft cohort `onix-home-lan-3host-v1` in isolated Cloud Hypervisor guests on britton-desktop, aspen1 and aspen3, from one pinned Aspen revision, with keys held as clan vars and the operator's approval key kept off every host.
+Run Aspen's live Raft cohort `onix-home-lan-3vm-v1` in isolated Cloud Hypervisor guests on britton-desktop, aspen1 and aspen3, from one pinned Aspen revision, with keys held as clan vars and the operator's approval key kept off every host.
 
 ## ADDED Requirements
 

@@ -1,4 +1,4 @@
-# Molten raft cohort (`onix-home-lan-3host-v1`)
+# Molten raft cohort (`onix-home-lan-3vm-v1`)
 
 Aspen's live Raft cohort (Molten codename) runs in isolated Cloud Hypervisor
 VMs on britton-desktop, aspen1 and aspen3, never on the bare hosts. Each host
@@ -401,4 +401,4 @@ suspend it. To let britton-desktop sleep between campaigns, set its
 - No disk-loss recovery.
 - The coordination operator key is on every guest.
 - The physical hosts are co-tenant workstations and servers.
-- Admission, when granted, is for `onix-home-lan-3host-v1` alone.
+- Admission, when granted, is for `onix-home-lan-3vm-v1` alone.
