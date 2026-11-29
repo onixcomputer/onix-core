@@ -928,6 +928,9 @@ in
     # r[impl onix.britton-desktop.herdr.wrapper.install]
     # r[impl onix.britton-desktop.herdr.wrapper.install.provider]
     herdr
+    inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.default
+    inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-deploy
+    inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-worktree-gc
   ];
 
   # ZFS on the 4TB data drive

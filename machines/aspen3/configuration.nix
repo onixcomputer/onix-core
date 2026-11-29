@@ -464,6 +464,9 @@ in
     # interactive terminal gets the same plugin set as britton-desktop.
     # r[impl onix.aspen3.herdr.wrapper.install]
     herdr
+    inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.default
+    inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-deploy
+    inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-worktree-gc
 
     # Antigravity keeps one Google account per profile, and its bundled
     # language_server scopes the credential through
@@ -474,7 +477,9 @@ in
       profile="$HOME/.antigravity-second"
       mkdir -p -m 700 "$profile/data" "$profile/config"
       export XDG_CONFIG_HOME="$profile/config"
-      exec ${inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-hub}/bin/antigravity \
+      exec ${
+        inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-hub
+      }/bin/antigravity \
         --user-data-dir="$profile/data" "$@"
     '')
     (makeDesktopItem {
