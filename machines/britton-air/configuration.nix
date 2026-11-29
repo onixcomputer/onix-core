@@ -71,13 +71,6 @@ in
   # `multiverse.enable = true` is set (see AGENTS.md "Package pinning").
   multiverse.lock = ../../multiverse.lock;
 
-  # A swarm member without clan vars: iroh-news makes its own key, approved
-  # once from britton-desktop (docs/swarm-news.md).
-  onix.swarmNews = {
-    enable = true;
-    username = "britton-air";
-  };
-
   nixpkgs.hostPlatform = "aarch64-darwin";
   nixpkgs.config.allowUnfree = true;
 
