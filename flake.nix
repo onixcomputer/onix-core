@@ -394,7 +394,7 @@
     # Kiln's fleet orchestration (docs/kiln-fleet.md): `kiln-fleet` on the
     # coordinator, the agent hosts and every swarm member.
     kiln-fleet = {
-      url = "git+https://github.com/OnixResearch/kiln.git?rev=40ce85d71653002872fdef83cfcf417903bdcbc8";
+      url = "git+https://github.com/OnixResearch/kiln.git?rev=8dbb655a150aaa7ea7be74a47d441917e46fbd3e";
     };
     musnix = {
       url = "github:musnix/musnix";
