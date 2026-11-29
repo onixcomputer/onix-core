@@ -82,7 +82,7 @@ let
       -o BatchMode=yes \
       -o ConnectTimeout=2 \
       "$target" \
-      "printf 'CPUS:%s\n' \"\$(nproc 2>/dev/null || echo 0)\"; printf 'LOADAVG:%s\n' \"\$(head -n 1 /proc/loadavg 2>/dev/null)\"; printf 'MEMINFO\n'; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null; printf 'GPU\n'; command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null || true"
+      "printf 'CPUS:%s\n' \"\$(nproc 2>/dev/null || echo 0)\"; printf 'LOADAVG:%s\n' \"\$(head -n 1 /proc/loadavg 2>/dev/null)\"; printf 'MEMINFO\n'; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null; printf 'GPU\n'; (command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | grep -E '^[0-9]+,') || true"
   '';
   pressureProbeWrapper = pkgs.writeShellScript "kiln-fleet-pressure" ''
     exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${pressureProbeAsAgents} "$@"
