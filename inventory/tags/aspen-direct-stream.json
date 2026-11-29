@@ -1,0 +1,14 @@
+{
+  "port": 47923,
+  "lanSubnet": "192.168.1.0/24",
+  "lanInterfaces": {
+    "aspen1": ["enp191s0"],
+    "aspen3": ["eth0", "wlan0"],
+    "britton-desktop": ["enp13s0"]
+  },
+  "peers": {
+    "aspen1": ["aspen3"],
+    "aspen3": ["aspen1", "britton-desktop"],
+    "britton-desktop": ["aspen3"]
+  }
+}

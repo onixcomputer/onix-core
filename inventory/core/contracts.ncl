@@ -9,6 +9,7 @@
 # instead of silently producing a misconfigured machine.
 let tag_file_tags = [
   "amd-gpu",
+  "aspen-direct-stream",
   "audio",
   "boot-partition-gc",
   "cloud-hypervisor-guest",
