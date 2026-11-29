@@ -6,14 +6,18 @@
 #
 # Usage: bootstrap.sh <machine-name> [disk-path] [disk-size]
 #
+# By default it builds the guest from the onix-core checkout that contains
+# this script. Set TOPLEVEL to a guest system already in this host's store
+# (built elsewhere and `nix copy`'d here) to skip the build; hosts whose root
+# cannot fetch the flake's private inputs need that. The cloud-hypervisor-host
+# tag installs this script as `cloud-hypervisor-bootstrap`.
+#
 # Requires: root, nix, sgdisk, mkfs.ext4
 set -euo pipefail
 
 MACHINE="${1:?Usage: bootstrap.sh <machine-name> [disk-path] [disk-size]}"
 DISK_PATH="${2:-/var/lib/cloud-hypervisor/${MACHINE}.img}"
 DISK_SIZE="${3:-40G}"
-
-FLAKE_ROOT="$(git -C "$(dirname "$0")/../.." rev-parse --show-toplevel)"
 
 echo "=== Cloud Hypervisor Guest Bootstrap ==="
 echo "  Machine:  $MACHINE"
@@ -22,8 +26,16 @@ echo "  Size:     $DISK_SIZE"
 echo
 
 # --- Build the guest system ---
-echo "Building guest NixOS system..."
-TOPLEVEL=$(nix build "${FLAKE_ROOT}#nixosConfigurations.${MACHINE}.config.system.build.toplevel" --no-link --print-out-paths)
+if [[ -n ${TOPLEVEL:-} ]]; then
+  if [[ ! -x "$TOPLEVEL/init" ]] || [[ $TOPLEVEL != *-nixos-system-"$MACHINE"-* ]]; then
+    echo "ERROR: TOPLEVEL=$TOPLEVEL is not a $MACHINE system in this store"
+    exit 1
+  fi
+else
+  echo "Building guest NixOS system..."
+  FLAKE_ROOT="$(git -C "$(dirname "$0")/../.." rev-parse --show-toplevel)"
+  TOPLEVEL=$(nix build "${FLAKE_ROOT}#nixosConfigurations.${MACHINE}.config.system.build.toplevel" --no-link --print-out-paths)
+fi
 echo "  toplevel: $TOPLEVEL"
 
 # --- Create disk image ---
