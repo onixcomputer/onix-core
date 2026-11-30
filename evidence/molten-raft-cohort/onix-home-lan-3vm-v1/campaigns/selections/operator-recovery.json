@@ -126,7 +126,7 @@
     ],
     "write_weight": 1
   },
-  "run_id": "r2p-20261130-operator-recovery",
+  "run_id": "r2p-20261130-operator-recovery-2",
   "scenario": {
     "kind": "operator-recovery",
     "steps": [
@@ -139,6 +139,10 @@
           {
             "host": "all",
             "script": "systemctl start molten-coordination.service"
+          },
+          {
+            "host": "all",
+            "script": "timeout 60 sh -c 'until sudo -u molten /nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'"
           }
         ],
         "id": "cold-restart",
@@ -149,6 +153,10 @@
           {
             "host": "all",
             "script": "systemctl start molten-coordination-renew.service"
+          },
+          {
+            "host": "all",
+            "script": "timeout 60 sh -c 'until sudo -u molten /nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'"
           }
         ],
         "id": "grant-renewal",
@@ -159,6 +167,10 @@
           {
             "host": "all",
             "script": "p=/nix/var/nix/profiles/system && g=$(readlink $p) && g=${g#system-} && g=${g%-link} && echo \"$g\" > /run/molten-campaign-forward-generation && nix-env -p $p --rollback && if grep -q /nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2/bin/molten $p/etc/systemd/system/molten-coordination.service; then $p/bin/switch-to-configuration switch; else nix-env -p $p --switch-generation \"$g\"; echo 'previous generation runs another binding' >&2; exit 1; fi"
+          },
+          {
+            "host": "all",
+            "script": "timeout 60 sh -c 'until sudo -u molten /nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'"
           }
         ],
         "id": "rollback",
@@ -169,6 +181,10 @@
           {
             "host": "all",
             "script": "p=/nix/var/nix/profiles/system && nix-env -p $p --switch-generation \"$(cat /run/molten-campaign-forward-generation)\" && $p/bin/switch-to-configuration switch && rm -f /run/molten-campaign-forward-generation"
+          },
+          {
+            "host": "all",
+            "script": "timeout 60 sh -c 'until sudo -u molten /nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'"
           }
         ],
         "id": "roll-forward",

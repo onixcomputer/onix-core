@@ -113,4 +113,28 @@ let catch_up = author (deployment & { profile = workloads.snapshot_catch_up }) i
 # not the 24 h `cohort-campaign.ncl` authors. The bounded-resources claim states this span.
 let soak_span_ms = 41400000 in
 let soaked = deployed.resource_soak & { scenario = { declared = { duration_ms | force = soak_span_ms } } } in
-std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
+# Aspen's runbook check (`src/reliability/campaign/faulting/verify.rs` `cohort`) reads every
+# endpoint once as soon as the members agree on a term, and right after a restart the new leader
+# can still answer `info` (run `r2p-20261130-operator-recovery`, 21:41Z). Each step therefore ends
+# with an operator action, run on every member after the step's own actions, that waits until the
+# member's signed coordination status reports ready (a quorum-current answer from the leader),
+# bounded at 60 s. The transcript records it like every other action.
+let wait_ready = "timeout 60 sh -c 'until sudo -u molten %{deployment.molten} reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'" in
+let settled =
+  std.array.map
+    (fun step => std.record.update "actions" (step.actions @ [{ host = "all", script = wait_ready }]) step)
+    deployed.operator_recovery.scenario.steps
+in
+# Reruns take a new run id: a bundle needs distinct run ids, and the first attempts stay on record
+# (`runs/NOTES.md`). The replay rerun starts from a reset that brings `molten-vm-bd1`, the replay's
+# member, up first so that it leads when the write is captured.
+let recovered =
+  deployed.operator_recovery
+  & { run_id | force = "%{deployment.run_prefix}-operator-recovery-2", scenario = { steps | force = settled } }
+in
+let replayed = deployed.stale_epoch_replay & { run_id | force = "%{deployment.run_prefix}-stale-epoch-replay-2" } in
+std.record.update "operator_recovery" recovered (
+  std.record.update "stale_epoch_replay" replayed (
+    std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
+  )
+)
