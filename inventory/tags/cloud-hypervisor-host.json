@@ -1,0 +1,20 @@
+{
+  "bridge": "br-chv",
+  "hosts": {
+    "britton-desktop": {
+      "vmPrefix": "172.16.0",
+      "lanAddress": "192.168.1.252",
+      "lanIface": "enp13s0"
+    },
+    "aspen1": {
+      "vmPrefix": "172.16.1",
+      "lanAddress": "192.168.1.239",
+      "lanIface": "enp191s0"
+    },
+    "aspen3": {
+      "vmPrefix": "172.16.2",
+      "lanAddress": "192.168.1.132",
+      "lanIface": "eth0"
+    }
+  }
+}

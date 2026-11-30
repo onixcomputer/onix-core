@@ -117,12 +117,16 @@ let { Machines, .. } = import "contracts.ncl" in
         "vllm-cluster-network",
         "swarm-news",
         "aspen-direct-stream",
+        "cloud-hypervisor-host",
+        "molten-raft-cohort-host",
       ],
       deploy.targetHost = "root@aspen1.local",
-      # Build here instead of on the target: the target's root cannot fetch
-      # GitHub-SSH cargo deps (octet's bounded-exec) during eval, while this
-      # host has GitHub SSH access and already builds every aspen closure.
-      deploy.buildHost = "britton-desktop",
+      # Build on the desktop instead of the target: the target's root cannot
+      # fetch GitHub-SSH inputs and cargo deps (octet's bounded-exec, the
+      # private molten flake input) during eval. Clan resolves a bare
+      # buildHost to root@, and the desktop's root has no GitHub key either,
+      # so build as brittonr, like aspen3.
+      deploy.buildHost = "brittonr@britton-desktop",
     },
 
     aspen2 = {
@@ -158,7 +162,7 @@ let { Machines, .. } = import "contracts.ncl" in
     aspen3 = {
       name = "aspen3",
       system = "x86_64-linux",
-      addresses.lan = "192.168.1.229",
+      addresses.lan = "192.168.1.132",
       tags = [
         "hm-laptop",
         "boot-partition-gc",
@@ -194,6 +198,8 @@ let { Machines, .. } = import "contracts.ncl" in
         "gaming",
         "swarm-news",
         "aspen-direct-stream",
+        "cloud-hypervisor-host",
+        "molten-raft-cohort-host",
       ],
       # aspen3's tailscale device registers as `aspen3-1`; the bare `aspen3`
       # name does not resolve to this host on the deploy LAN. Pin the deploy
@@ -250,6 +256,8 @@ let { Machines, .. } = import "contracts.ncl" in
         "thunderbolt-link",
         "swarm-news",
         "aspen-direct-stream",
+        "cloud-hypervisor-host",
+        "molten-raft-cohort-host",
       ],
       deploy.targetHost = "root@britton-desktop.clan",
     },
@@ -357,6 +365,62 @@ let { Machines, .. } = import "contracts.ncl" in
       deploy = {
         targetHost = "root@172.16.0.12",
         buildHost = "britton-desktop",
+      },
+    },
+
+    # ========== Molten raft cohort guests (docs/molten-raft-cohort.md) ==========
+    # Cloud Hypervisor VMs on routed per-host subnets; the hosts route the
+    # other subnets over the LAN, so these targets are reachable from
+    # britton-desktop. Build as brittonr: root on the desktop has no GitHub
+    # key for the private molten input.
+
+    molten-vm-bd1 = {
+      name = "molten-vm-bd1",
+      system = "x86_64-linux",
+      tags = ["cloud-hypervisor-guest", "minimal-docs", "molten-raft-cohort"],
+      deploy = {
+        targetHost = "root@172.16.0.21",
+        buildHost = "brittonr@britton-desktop",
+      },
+    },
+
+    molten-vm-bd2 = {
+      name = "molten-vm-bd2",
+      system = "x86_64-linux",
+      tags = ["cloud-hypervisor-guest", "minimal-docs", "molten-raft-cohort"],
+      deploy = {
+        targetHost = "root@172.16.0.22",
+        buildHost = "brittonr@britton-desktop",
+      },
+    },
+
+    molten-vm-a1-1 = {
+      name = "molten-vm-a1-1",
+      system = "x86_64-linux",
+      tags = ["cloud-hypervisor-guest", "minimal-docs", "molten-raft-cohort"],
+      deploy = {
+        targetHost = "root@172.16.1.21",
+        buildHost = "brittonr@britton-desktop",
+      },
+    },
+
+    molten-vm-a1-2 = {
+      name = "molten-vm-a1-2",
+      system = "x86_64-linux",
+      tags = ["cloud-hypervisor-guest", "minimal-docs", "molten-raft-cohort"],
+      deploy = {
+        targetHost = "root@172.16.1.22",
+        buildHost = "brittonr@britton-desktop",
+      },
+    },
+
+    molten-vm-a3-1 = {
+      name = "molten-vm-a3-1",
+      system = "x86_64-linux",
+      tags = ["cloud-hypervisor-guest", "minimal-docs", "molten-raft-cohort"],
+      deploy = {
+        targetHost = "root@172.16.2.21",
+        buildHost = "brittonr@britton-desktop",
       },
     },
 

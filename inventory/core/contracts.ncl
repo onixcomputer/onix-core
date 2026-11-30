@@ -31,6 +31,8 @@ let tag_file_tags = [
   "laptop-input",
   "media",
   "minimal-docs",
+  "molten-raft-cohort",
+  "molten-raft-cohort-host",
   "nvidia",
   "omnibin",
   "openpgp",

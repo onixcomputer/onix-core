@@ -62,7 +62,7 @@ in
       user = "brittonr",
     },
     "aspen3" = {
-      hostname = "192.168.1.229",
+      hostname = "192.168.1.132",
       user = "root",
       hostKeyAlias = "aspen3.clan",
     },

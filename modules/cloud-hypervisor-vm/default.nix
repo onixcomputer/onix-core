@@ -49,7 +49,40 @@ in
                 ;
 
               guestConfig = self.nixosConfigurations.${guestMachine}.config;
-              guestSystem = guestConfig.system.build;
+
+              # Every clan vars file the guest declares, where `clan vars
+              # generate` stores it, plus the guest's sops machine key (without
+              # it the guest has no sops key source). A guest evaluates only
+              # once they exist, so name what is missing instead of letting the
+              # guest's own evaluation fail deep inside some service.
+              guestVarFiles = lib.concatLists (
+                lib.mapAttrsToList (
+                  generator: definition:
+                  lib.mapAttrsToList (
+                    file: spec:
+                    let
+                      scope = if definition.share then "shared" else "per-machine/${guestMachine}";
+                    in
+                    "vars/${scope}/${generator}/${file}/${if spec.secret then "secret" else "value"}"
+                  ) definition.files
+                ) guestConfig.clan.core.vars.generators
+              );
+              guestSopsKey = lib.optional (
+                guestConfig.clan.core.vars.settings.secretStore == "sops"
+              ) "sops/secrets/${guestMachine}-age.key/secret";
+              missingVars = lib.filter (path: !builtins.pathExists "${self}/${path}") (
+                guestSopsKey ++ guestVarFiles
+              );
+              guestSystem =
+                if missingVars == [ ] then
+                  guestConfig.system.build
+                else
+                  throw ''
+                    cloud-hypervisor-vm: guest '${guestMachine}' has no generated clan vars for:
+                      ${lib.concatStringsSep "\n  " missingVars}
+                    Run `clan vars generate ${guestMachine}` and commit vars/ and sops/ before
+                    deploying this host.
+                  '';
 
               # cloud-hypervisor on x86_64 requires uncompressed vmlinux (not bzImage).
               # The .dev output of the kernel package has it.
@@ -103,6 +136,15 @@ in
                 ];
                 wants = [ "cloud-hypervisor-network.service" ];
                 wantedBy = [ "multi-user.target" ];
+                # A host is deployed before its guests are bootstrapped. An
+                # absent image skips the unit (a condition, not a failure), so
+                # the host's activation never fails on it; once bootstrap.sh
+                # writes the image, `systemctl start` (or the next boot) runs it.
+                unitConfig.ConditionPathExists = toString diskPath;
+                # A host switch must not bounce a running guest: new kernel,
+                # initrd or toplevel paths take effect on the next explicit
+                # restart (see machines/chv-dev1/README.md).
+                restartIfChanged = false;
 
                 serviceConfig = {
                   Type = "simple";
@@ -116,13 +158,6 @@ in
                         name = "chv-pre-${guestMachine}";
                         runtimeInputs = [ pkgs.iproute2 ];
                         text = ''
-                          # Verify disk image exists.
-                          if [[ ! -f "${toString diskPath}" ]]; then
-                            echo "ERROR: Disk image not found: ${toString diskPath}"
-                            echo "Run the bootstrap script first."
-                            exit 1
-                          fi
-
                           # Always delete+recreate the TAP. A stale TAP from a crashed run
                           # may have wrong flags (missing multi_queue or vnet_hdr), causing
                           # cloud-hypervisor's ioctl to fail when opening queue pairs.
@@ -133,7 +168,7 @@ in
                           ip tuntap add dev ${tapInterface} mode tap ${if multiQueue then "multi_queue" else ""} vnet_hdr
 
                           # Attach to the shared bridge. The bridge (br-chv) owns the
-                          # gateway IP 172.16.0.1/24 — individual TAPs get no IP.
+                          # host's VM-subnet gateway address; individual TAPs get no IP.
                           ip link set ${tapInterface} master br-chv
                           ip link set ${tapInterface} up
                         '';
@@ -146,7 +181,10 @@ in
                     "--kernel ${kernel}"
                     "--initramfs ${initrd}"
                     "--cmdline \"${kernelParams}\""
-                    "--disk path=${toString diskPath}${lib.optionalString multiQueue ",num_queues=${toString diskQueues}"}"
+                    # virtio-blk on a raw image. Cloud Hypervisor advertises
+                    # VIRTIO_BLK_F_FLUSH and fsyncs the image on every guest
+                    # flush, so a guest fsync reaches the host disk.
+                    "--disk path=${toString diskPath},image_type=raw${lib.optionalString multiQueue ",num_queues=${toString diskQueues}"}"
                     "--net tap=${tapInterface},mac=${macAddress}${lib.optionalString multiQueue ",num_queues=${toString netQueues}"}"
                     "--cpus boot=${toString cpus}"
                     "--memory size=${toString memory}M"
@@ -210,8 +248,8 @@ in
                 ];
               };
 
-              # No per-TAP firewall or NAT entries needed — the br-chv bridge
-              # is already trusted and NAT'd by the cloud-hypervisor-host tag.
+              # No per-TAP firewall entries: the cloud-hypervisor-host tag
+              # filters everything that crosses br-chv.
             };
         };
     };

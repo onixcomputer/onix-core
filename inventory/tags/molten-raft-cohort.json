@@ -1,0 +1,40 @@
+{
+  "environment": "onix-home-lan-3vm-v1",
+  "runId": "molten-raft-cohort-onix-home-lan-3vm-v1",
+  "extensionId": "registry-extension",
+  "workload": "register",
+  "tickMs": 100,
+  "grantLifetimeMs": 86400000,
+  "renewOnCalendar": "*-*-* 00,12:00:00",
+  "ports": {
+    "peer": 7400,
+    "client": 7600,
+    "public": 7500
+  },
+  "controller": "britton-desktop",
+  "approvalHost": "britton-desktop",
+  "activeCohort": "production",
+  "cohorts": {
+    "production": ["molten-vm-bd1", "molten-vm-a1-1", "molten-vm-a3-1"],
+    "five": [
+      "molten-vm-bd1",
+      "molten-vm-bd2",
+      "molten-vm-a1-1",
+      "molten-vm-a1-2",
+      "molten-vm-a3-1"
+    ]
+  },
+  "ntpServers": ["162.159.200.1", "162.159.200.123"],
+  "hosts": {
+    "britton-desktop": { "inhibitSleep": true },
+    "aspen1": { "inhibitSleep": true },
+    "aspen3": { "inhibitSleep": true }
+  },
+  "guests": {
+    "molten-vm-bd1": { "host": "britton-desktop", "address": "172.16.0.21" },
+    "molten-vm-bd2": { "host": "britton-desktop", "address": "172.16.0.22" },
+    "molten-vm-a1-1": { "host": "aspen1", "address": "172.16.1.21" },
+    "molten-vm-a1-2": { "host": "aspen1", "address": "172.16.1.22" },
+    "molten-vm-a3-1": { "host": "aspen3", "address": "172.16.2.21" }
+  }
+}

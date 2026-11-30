@@ -1,0 +1,404 @@
+# Molten raft cohort (`onix-home-lan-3vm-v1`)
+
+Aspen's live Raft cohort (Molten codename) runs in isolated Cloud Hypervisor
+VMs on britton-desktop, aspen1 and aspen3, never on the bare hosts. Each host
+runs its guests on its own routed VM subnet; the hosts route those subnets to
+each other over the home LAN and forward only the cohort's traffic.
+
+The onix-core side is:
+
+- the pinned Aspen and checker flake inputs;
+- five guest machines (`molten-vm-*`) with the `cloud-hypervisor-guest` and
+  `molten-raft-cohort` tags;
+- `cloud-hypervisor-vm` instances and the `cloud-hypervisor-host` and
+  `molten-raft-cohort-host` tags on the three hosts;
+- the clan vars for every key.
+
+Production admission itself (policy, environment declaration, signed approval)
+is a later step. Until it lands, every Molten service runs in denial mode.
+
+## Topology
+
+| Host | LAN address | LAN interface | VM subnet | Guests |
+| --- | --- | --- | --- | --- |
+| britton-desktop | 192.168.1.252 | `enp13s0` | 172.16.0.0/24 | `molten-vm-bd1` .21, `molten-vm-bd2` .22 |
+| aspen1 | 192.168.1.239 | `enp191s0` | 172.16.1.0/24 | `molten-vm-a1-1` .21, `molten-vm-a1-2` .22 |
+| aspen3 | 192.168.1.132 | `eth0` (wired only) | 172.16.2.0/24 | `molten-vm-a3-1` .21 |
+
+- **Cohorts** (`inventory/tags/molten-raft-cohort.json`):
+  - `production`: `molten-vm-bd1`, `molten-vm-a1-1` and `molten-vm-a3-1`, one voter per physical host.
+  - `five`: all five guests, for the operator-approved five-voter runs.
+
+  `activeCohort` selects the one the coordination service is lowered for. The
+  five-voter selection also needs an Aspen revision whose `molten.live-cohort.v1`
+  admits five members.
+- **Guests:** 2 vCPU, 4 GiB RAM, a 40 GiB raw image at
+  `/var/lib/cloud-hypervisor/<guest>.img`, direct kernel boot, virtio-blk and
+  virtio-net. Cloud Hypervisor advertises `VIRTIO_BLK_F_FLUSH` and fsyncs the
+  image on every guest flush, and the guest's ext4 keeps its write barriers, so
+  a guest fsync reaches the host disk. The host dataset under
+  `/var/lib/cloud-hypervisor` must not run with `sync=disabled`.
+- **Controller:** the campaign controller runs on the britton-desktop host. It
+  holds `client.key` and reaches every guest over the routes.
+- **Host addresses:** the routes name the hosts' LAN addresses, and every host
+  leases its address from DHCP, so the router must reserve .252, .239 and .132.
+  aspen3's `eth0` is a USB dongle; its `wlan0` is not part of the path.
+
+## Networking
+
+Policy lives in `inventory/tags/cloud-hypervisor-host.json` (per-host subnet
+prefix, LAN address and interface) and `inventory/tags/molten-raft-cohort.json`
+(guests, cohorts, ports, NTP servers).
+
+The `cloud-hypervisor-host` tag gives each host:
+
+- a `br-chv` bridge owning `<prefix>.1/24`, with every guest TAP attached;
+- dnsmasq, DHCP only, with no DNS server option;
+- IP forwarding.
+
+Guests reach no host service but DHCP: the bridge is not a trusted interface.
+
+The tag also adds an `inet cloud-hypervisor-forward` table. Its forward chain
+leaves traffic that never touches `br-chv` alone (docker's chains keep
+deciding that traffic). For traffic that does touch the bridge, it accepts
+established traffic, then the allow rules, and drops everything else. The tag
+itself allows only guest NTP (UDP 123) to non-private addresses, and the
+`cloud-hypervisor-nat` table masquerades that NTP egress and nothing else.
+
+The `molten-raft-cohort-host` tag adds:
+
+- **Routes:** `ip route replace <other subnet> via <other host's LAN address>
+  dev <LAN iface>` for both other hosts. They are applied by
+  `molten-cohort-routes.service` and re-applied by a NetworkManager dispatcher
+  script whenever the LAN interface comes up or renews its lease. There is no
+  NAT between VM subnets; each guest sees its peers' real addresses.
+- **Forward rules** (`onix.cloudHypervisorHost.forwardRules`):
+
+  ```
+  ip saddr { 172.16.0.0/24, 172.16.1.0/24, 172.16.2.0/24 } ip daddr { … } udp dport { 7400, 7600 } accept
+  ip saddr { … } ip daddr { … } tcp dport 7500 accept
+  ip saddr 192.168.1.252 ip daddr { … } tcp dport { 22, 7500 } accept
+  ```
+
+Nothing is exposed on the tailnet or WAN. There is no DNS egress, so guests
+name their NTP servers by address (`ntpServers`, Cloudflare's
+162.159.200.1 and 162.159.200.123).
+
+Each guest's own firewall admits UDP 7400/7600 from the VM subnets, TCP 7500
+from the VM subnets and the controller, and SSH.
+
+Partition faults belong inside the guests (an `inet molten-fault` table over
+root SSH) or in a separate host table, never in the NixOS tables. Do not
+deploy mid-campaign: an nftables reload replaces the NixOS tables.
+
+## Inputs
+
+- `inputs.molten` is `git+ssh://git@github.com/brittonr/aspen.git?rev=<R>`,
+  with **no** `follows`: a nixpkgs override would rebuild the binding into a
+  different store path from the one the cohort evidence measured. R must be the
+  exact Aspen commit the evidence campaigns run. To repin, edit the `rev` in
+  `flake.nix` and run `nix flake lock`.
+- Guests run `inputs.molten.packages.<system>.molten-startup-source-binding`,
+  the binary with build provenance, and import
+  `inputs.molten.nixosModules.molten`. They import
+  `nixosModules.molten-coordination` only when the pinned revision exports it.
+- `inputs.molten-checker` pins OnixOS at the revision Aspen's
+  `scripts/live-reliability-campaign.sh` pins (NAR hash
+  `sha256-IOMusYC4xnBCtePYR6ybLiT0BWnAfUKsKL7+eSeeAnM=`). Its
+  `semantic-history-contract` binary is the register model the workload names.
+
+Guests, aspen1 and aspen3 build as `brittonr@britton-desktop`, because root on
+the desktop has no GitHub key for the private inputs.
+
+## What runs in a guest
+
+| Piece | When |
+| --- | --- |
+| root SSH, timesyncd, zram, disk layout | always |
+| `services.molten` (node daemon) | once the source-signer `key.pub` is committed |
+| `services.molten-coordination` | the guest is in `activeCohort`, the module exists at the pin, and every public key the cohort needs is committed |
+
+Until a prerequisite exists, its services stay off and evaluation prints a
+warning naming what is missing. Nothing runs on partial key material or an
+unsigned trust selection.
+
+### `cohort.json`
+
+`modules/molten-cohort/cohort.nix` builds the `molten.live-cohort.v1` document
+at build time (no import-from-derivation):
+
+- `members`: each member's name, `node:<guest>` node id, and its public, peer
+  and client-bind sockets on its guest address, in cohort order;
+- `source_binding_ref`: the BLAKE3 of the binding's `binding.json`;
+- `workload`: the profile Aspen's `config/live-reliability/campaign.ncl`
+  exports for the members' public endpoints. Its identities are the binding
+  executable as generator and adapter, the checker binary as model, and the
+  fixed client outcome document;
+- `run_id`, `extension_id`, `tick_ms` and `grant_lifetime_ms`: from the policy.
+
+Every node refuses requests whose profile differs from the signed workload, so
+the workload selects which campaign plan can run. To switch it, set
+`"workload": "snapshot_catch_up"` (for the snapshot catch-up class) or
+`"register"`, redeploy every active guest, and renew the grants.
+
+### `keys.json` and source trust
+
+`publicKeysFile` is the `onixos.live-public-keys.v1` manifest. It is built from
+the committed public vars:
+
+- `shared.operator.key`;
+- `shared.client.key`;
+- `nodes.<member>.{probe.key,transport.key}`.
+
+`modules/molten-cohort/source-trust.nix` writes the `molten-node-source-trust-v1`
+selection. It names:
+
+- the verifier `nix`, from Aspen's own nixpkgs;
+- the binding output;
+- the committed `modules/molten-cohort/keys/molten-source-signer.pub`;
+- the binding, policy and profile refs.
+
+It generates no key, and the file is public.
+
+## Keys
+
+Cohort keys are clan vars:
+
+| Generator | Machine | Files | Deployed |
+| --- | --- | --- | --- |
+| `molten-cohort-node` | each guest | `probe.key`, `transport.key` (secret); `probe.entry.json`, `transport.entry.json` (public) | to that guest |
+| `molten-cohort-operator` | shared by the guests | `operator.key` (secret); `operator.entry.json` (public) | to every guest |
+| `molten-cohort-client` | britton-desktop | `client.key` (secret); `client.entry.json` (public) | to britton-desktop |
+
+The operator's two keys are clan **secrets**, never deployed:
+
+| Secret | Contents | Public half (committed) |
+| --- | --- | --- |
+| `sops/secrets/aspen-production-approval-operator-key` | 32-byte Ed25519 seed, JSON byte array | `modules/molten-cohort/keys/aspen-production-approval-operator.public-key-hex` |
+| `sops/secrets/molten-source-signer-key` | Nix signing key | `modules/molten-cohort/keys/molten-source-signer.pub` |
+
+- **Key format:** cohort keys are raw 32-byte Ed25519 seeds stored as JSON byte
+  arrays, the form `molten reliability live-authority` reads. Public entries are
+  `{"bytes": [...], "hex": "..."}`. `modules/molten-cohort/ed25519-key.py`
+  generates both.
+- **On the guest:** secrets stay root 0400. Aspen's `molten-cohort-keys.service`
+  copies them into `/run/molten-cohort/keys` for the `molten` user.
+- **Operator key custody:** the coordination `operator.key` is on every guest,
+  as in OnixOS, because each node signs its own grant. This is coordination
+  authority, not production approval.
+- **Approval key:** its public half (64 lowercase hex) is what Aspen pins as
+  `production_approval_operator.public_key_hex` in
+  `config/consensus-production-admission/operators.ncl`.
+- **Source signer:** distinct from britton-desktop's `nix-signing-key`, so
+  nothing else the workstation builds can satisfy Molten's source trust.
+
+### Who can decrypt the operator's keys
+
+A clan vars secret is always encrypted to its machine's
+`clan.core.sops.defaultGroups`. For britton-desktop that is `admins`, which
+also holds machine aspen1, a cohort host. Clan has no per-generator recipient
+option, so the two operator keys are not vars.
+
+`modules/molten-cohort/generate-operator-keys.sh` creates them with
+`clan secrets set <name> --user brittonr`. That encrypts each secret to the
+invoking admin and to `--user brittonr` only: no machine, and no group. No
+machine's default groups change. The script pipes each secret in, so it asks
+nothing, and it refuses to replace an existing key.
+
+An evaluation guard on britton-desktop (`modules/molten-cohort/host-generators.nix`)
+enforces the rule. Once either secret exists, britton-desktop fails to evaluate
+unless its sops file:
+
+- names only the operator's age keys (`sops/users/brittonr/key.json`);
+- uses no other sops backend;
+- has no machine link, no group link and no user link but `brittonr`.
+
+To inspect it by hand:
+
+```sh
+d=sops/secrets/aspen-production-approval-operator-key
+jq -r '.sops.age[].recipient' "$d/secret"     # ⊆ jq -r '.[].publickey' sops/users/brittonr/key.json
+ls "$d"                                       # secret users (no machines, no groups)
+```
+
+## Bring-up
+
+Generation, signing and deploys belong to the integration owner; agents do not
+run them. Run everything as brittonr on britton-desktop from one onix-core
+checkout, and deploy hosts and guests from the same revision: a host pins its
+guests' kernel, initrd and toplevel.
+
+1. **Router and forwarding preflight.** Reserve 192.168.1.252, .239 and .132
+   for the three hosts. On each host, confirm that docker's and Tailscale's
+   forward chains cannot drop routed 172.16.x traffic. The `ip filter FORWARD`
+   policy must be `accept`, and neither chain may hold a drop or reject that
+   could match it:
+
+   ```sh
+   for h in root@britton-desktop.clan root@aspen1.local root@aspen3-1; do
+     ssh "$h" 'nft list chain ip filter FORWARD | grep policy;
+       nft list chain ip filter DOCKER-FORWARD | grep -E "drop|reject|172\.16" || echo "DOCKER-FORWARD: no drop";
+       nft list chain ip filter ts-forward | grep -E "drop|reject"'
+   done
+   # expected: "policy accept", "DOCKER-FORWARD: no drop", and only
+   # `ip saddr 100.64.0.0/10 oifname "tailscale0" … drop` in ts-forward
+   ```
+
+   On 2026-11-29 all three hosts matched. DOCKER-USER was empty and
+   DOCKER-FORWARD had no drop or reject, and ts-forward drops only
+   100.64.0.0/10 traffic leaving through `tailscale0`.
+
+2. **Generate vars before anything lands on main.** New clan machines
+   evaluate only once their public vars exist: Clan's sshd service reads the
+   openssh host key, its certificate and `state-version`. Each host embeds its
+   guests' systems, so a host whose guest lacks vars fails to evaluate. The
+   `cloud-hypervisor-vm` module names that guest and each missing file
+   instead of failing deep inside the guest. Other hosts are unaffected.
+
+   Run this as brittonr on britton-desktop, with the operator's age key
+   available to sops, in this order:
+
+   ```sh
+   export NIX_CONFIG=$'min-free = 0\nmax-free = 0'
+   nix develop --accept-flake-config .#minimal -c clan vars generate molten-vm-bd1
+   nix develop --accept-flake-config .#minimal -c clan vars generate molten-vm-bd2
+   nix develop --accept-flake-config .#minimal -c clan vars generate molten-vm-a1-1
+   nix develop --accept-flake-config .#minimal -c clan vars generate molten-vm-a1-2
+   nix develop --accept-flake-config .#minimal -c clan vars generate molten-vm-a3-1
+   nix develop --accept-flake-config .#minimal -c clan vars generate britton-desktop
+   ```
+
+   - **Each guest run** creates the guest's sops machine key. It generates
+     `openssh`, `openssh-cert` (signed with the shared `openssh-ca`),
+     `state-version`, `nix-signing-key`, `user-password-brittonr` and
+     `molten-cohort-node`. The first guest run creates the shared
+     `molten-cohort-operator`; later guest runs, and the existing shared
+     `berkeley-mono-font`, only add the guest as a recipient.
+   - **The britton-desktop run** creates `molten-cohort-client`. Every other
+     britton-desktop var already exists, and its default sops groups are
+     unchanged.
+   - **Prompts:** the molten generators ask nothing. The fleet's
+     `user-password-brittonr` (Clan's `users` service, `prompt = true` for
+     every NixOS machine) asks once per guest for `user-password`; press Enter
+     to generate a random 6-word password. `berkeley-mono-font` would prompt
+     for a tarball path, but it already exists, so it does not.
+
+   Then create the operator's two keys. This is not a prompt; the script runs
+   `clan secrets set … --user brittonr`:
+
+   ```sh
+   nix develop --accept-flake-config .#minimal -c modules/molten-cohort/generate-operator-keys.sh
+   ```
+
+   Run `clan vars check <machine>` for each machine, check the operator
+   recipients as shown above, and commit `vars/`, `sops/` and
+   `modules/molten-cohort/keys/`. Clan commits each vars generator itself.
+
+3. **Sign the binding** with the source-signer key, once per pinned revision R:
+
+   ```sh
+   binding=$(nix build --no-link --print-out-paths \
+     .#nixosConfigurations.molten-vm-bd1.config.services.molten.package)
+   nix store sign --key-file <(clan secrets get molten-source-signer-key) "$binding"
+   ```
+
+4. **Build all eight systems at once.** This builds the shared derivations once,
+   instead of inside each host deploy. Guest builds inside britton-desktop
+   deploys hung on stale Nix locks in March, which is why the chv-dev guests
+   were disabled.
+
+   ```sh
+   nix build --no-link .#nixosConfigurations.{britton-desktop,aspen1,aspen3,molten-vm-bd1,molten-vm-bd2,molten-vm-a1-1,molten-vm-a1-2,molten-vm-a3-1}.config.system.build.toplevel
+   ```
+
+5. **Deploy the hosts** (`clan machines update britton-desktop`, then `aspen1`,
+   then `aspen3`; see AGENTS.md for aspen3's tailnet path). A guest whose image
+   does not exist yet is skipped (`ConditionPathExists`), so host activation
+   never fails on it.
+
+6. **Bootstrap each guest** as root on its host. The host's
+   `cloud-hypervisor-bootstrap` (`modules/cloud-hypervisor-vm/bootstrap.sh`)
+   installs a prebuilt system, because root on aspen1 and aspen3 cannot fetch
+   the private inputs:
+
+   ```sh
+   g=molten-vm-a1-1; host=root@aspen1.local
+   tl=$(nix build --no-link --print-out-paths .#nixosConfigurations.$g.config.system.build.toplevel)
+   nix copy --to "ssh-ng://$host" "$tl"
+   ssh "$host" "TOPLEVEL=$tl cloud-hypervisor-bootstrap $g && systemctl start cloud-hypervisor-$g"
+   ```
+
+   On britton-desktop, run the last line locally with `sudo` (the system is
+   already in the store). aspen3 runs Nix with `min-free = 100 GiB`, so root
+   `$tl` there (`nix-store --add-root`) until the bootstrap finishes.
+
+7. **Deploy each guest:** `clan machines update <guest> --host-key-check tofu`
+   the first time (the guest's host key is new). This uploads the guest's sops
+   key and secrets; the freshly installed image has neither.
+
+8. **Verify:**
+
+   ```sh
+   ip route | grep 172.16                                    # on each host: the two other subnets via LAN
+   nft list table inet cloud-hypervisor-forward              # cohort rules, counters
+   ssh root@172.16.1.21 systemctl is-active molten molten-coordination
+   ssh root@172.16.2.21 timedatectl timesync-status
+   systemctl list-unit-files suspend.target sleep.target    # masked on the hosts
+   ```
+
+Later guest changes take effect with `clan machines update <guest>`. A VM
+restart (`systemctl restart cloud-hypervisor-<guest>`) boots the kernel,
+initrd and toplevel its host pins, so redeploy the host from the same revision
+first. Host switches never restart a running guest.
+
+### Approvals
+
+The approval key signs production approvals offline, with raw Ed25519 (no
+prehash) over the approval's canonical packed Preserves bytes. The envelope is
+`approval.json`:
+
+```json
+{"schema": "molten.consensus.signed-operator-approval.v1",
+ "operator_id": "aspen-production-approval-operator",
+ "approval_hex": "...", "signature_hex": "..."}
+```
+
+`molten reliability verify-production-approval` checks it. The approval window
+is 30 days. The seed never leaves the operator's session:
+
+```sh
+clan secrets get aspen-production-approval-operator-key |
+  python3 -c 'import json,sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+key = Ed25519PrivateKey.from_private_bytes(bytes(json.load(sys.stdin)))
+print(key.sign(bytes.fromhex(open(sys.argv[1]).read().strip())).hex())' approval.hex
+```
+
+### Grants
+
+Grants are capped at 24 h (`grantLifetimeMs` = 86400000). Aspen's renew timer
+runs on `renewOnCalendar` (00:00 and 12:00): it re-derives the grants and
+restarts the coordination service. Schedule campaigns away from those times.
+
+## Sleep
+
+A sleeping host pauses its guests, which is a crash-stop outside the declared
+failure model. On hosts with `inhibitSleep` (all three), the
+`molten-raft-cohort-host` tag:
+
+- masks `sleep`, `suspend`, `hibernate`, `hybrid-sleep` and
+  `suspend-then-hibernate`;
+- sets logind's lid, suspend-key, hibernate-key and idle actions to `ignore`.
+
+That matters most on aspen3, a laptop whose lid and low-battery rule otherwise
+suspend it. To let britton-desktop sleep between campaigns, set its
+`inhibitSleep` to false.
+
+## Non-claims
+
+- Single L2 LAN only, with routed VM subnets.
+- Static membership.
+- No disk-loss recovery.
+- The coordination operator key is on every guest.
+- The physical hosts are co-tenant workstations and servers.
+- Admission, when granted, is for `onix-home-lan-3vm-v1` alone.

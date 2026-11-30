@@ -1401,7 +1401,15 @@ in
       },
     },
 
-    # ========== Cloud Hypervisor VMs (disabled — blocks britton-desktop deploys) ==========
+    # ========== Cloud Hypervisor VMs ==========
+    #
+    # chv-dev1..3 were disabled in 67223eac (2026-03-24) because a host's
+    # closure includes each guest's kernel, initrd and toplevel, and the
+    # guest builds inside britton-desktop deploys hung on stale Nix locks for
+    # hours; an unbootstrapped image also failed the unit at activation. The
+    # module now skips a guest whose image is absent (ConditionPathExists) and
+    # never restarts a running guest on a host switch. Build the guest
+    # toplevels before deploying a host (docs/molten-raft-cohort.md).
 
     # chv-dev1 = {
     #   module = { name = "cloud-hypervisor-vm", input = "self" },
@@ -1441,6 +1449,75 @@ in
     #     guestIp = "172.16.0.12",
     #   },
     # },
+
+    # Molten raft cohort guests (docs/molten-raft-cohort.md): 2 vCPU, 4 GiB,
+    # one raw image each, on the host's routed VM subnet
+    # (inventory/tags/cloud-hypervisor-host.json). guestIp must match
+    # inventory/tags/molten-raft-cohort.json; the host tag asserts it.
+    molten-vm-bd1 = {
+      module = { name = "cloud-hypervisor-vm", input = "self" },
+      roles.host.machines.britton-desktop.settings = {
+        guestMachine = "molten-vm-bd1",
+        cpus = 2,
+        memory = 4096,
+        diskPath = "/var/lib/cloud-hypervisor/molten-vm-bd1.img",
+        tapInterface = "tap-mvm-bd1",
+        macAddress = "52:54:00:4d:00:01",
+        guestIp = "172.16.0.21",
+      },
+    },
+
+    molten-vm-bd2 = {
+      module = { name = "cloud-hypervisor-vm", input = "self" },
+      roles.host.machines.britton-desktop.settings = {
+        guestMachine = "molten-vm-bd2",
+        cpus = 2,
+        memory = 4096,
+        diskPath = "/var/lib/cloud-hypervisor/molten-vm-bd2.img",
+        tapInterface = "tap-mvm-bd2",
+        macAddress = "52:54:00:4d:00:02",
+        guestIp = "172.16.0.22",
+      },
+    },
+
+    molten-vm-a1-1 = {
+      module = { name = "cloud-hypervisor-vm", input = "self" },
+      roles.host.machines.aspen1.settings = {
+        guestMachine = "molten-vm-a1-1",
+        cpus = 2,
+        memory = 4096,
+        diskPath = "/var/lib/cloud-hypervisor/molten-vm-a1-1.img",
+        tapInterface = "tap-mvm-a1-1",
+        macAddress = "52:54:00:4d:01:01",
+        guestIp = "172.16.1.21",
+      },
+    },
+
+    molten-vm-a1-2 = {
+      module = { name = "cloud-hypervisor-vm", input = "self" },
+      roles.host.machines.aspen1.settings = {
+        guestMachine = "molten-vm-a1-2",
+        cpus = 2,
+        memory = 4096,
+        diskPath = "/var/lib/cloud-hypervisor/molten-vm-a1-2.img",
+        tapInterface = "tap-mvm-a1-2",
+        macAddress = "52:54:00:4d:01:02",
+        guestIp = "172.16.1.22",
+      },
+    },
+
+    molten-vm-a3-1 = {
+      module = { name = "cloud-hypervisor-vm", input = "self" },
+      roles.host.machines.aspen3.settings = {
+        guestMachine = "molten-vm-a3-1",
+        cpus = 2,
+        memory = 4096,
+        diskPath = "/var/lib/cloud-hypervisor/molten-vm-a3-1.img",
+        tapInterface = "tap-mvm-a3-1",
+        macAddress = "52:54:00:4d:02:01",
+        guestIp = "172.16.2.21",
+      },
+    },
 
     # ========== Upstream clan-core services ==========
     # (borgbackup and matrix-synapse have extraModules stubs in .nix)
