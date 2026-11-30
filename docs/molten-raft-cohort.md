@@ -188,8 +188,10 @@ The operator's two keys are clan **secrets**, never deployed:
 - **On the guest:** secrets stay root 0400. Aspen's `molten-cohort-keys.service`
   copies them into `/run/molten-cohort/keys` for the `molten` user.
 - **Operator key custody:** the coordination `operator.key` is on every guest,
-  as in OnixOS, because each node signs its own grant. This is coordination
-  authority, not production approval.
+  as in OnixOS, because each node signs its own grant. During a campaign the
+  controller also holds a RAM copy, to sign its client grants (see
+  [Campaigns](#campaigns)). This is coordination authority, not production
+  approval.
 - **Approval key:** its public half (64 lowercase hex) is what Aspen pins as
   `production_approval_operator.public_key_hex` in
   `config/consensus-production-admission/operators.ncl`.
@@ -438,6 +440,44 @@ print(key.sign(bytes.fromhex(open(sys.argv[1]).read().strip())).hex())' approval
 Grants are capped at 24 h (`grantLifetimeMs` = 86400000). Aspen's renew timer
 runs on `renewOnCalendar` (00:00 and 12:00): it re-derives the grants and
 restarts the coordination service. Schedule campaigns away from those times.
+
+### Campaigns
+
+The evidence campaigns run Aspen's `molten reliability campaign` as brittonr
+on britton-desktop, against the selections in
+`evidence/molten-raft-cohort/onix-home-lan-3vm-v1/campaigns/selections/`.
+`deployment.ncl` there records every deployed value, and `export.sh`
+re-derives the selections from the pinned Aspen source after checking each
+digest against its store path. Every selection runs in denial mode.
+
+The controller needs, under `/run/user/1555/molten-controller` (RAM, mode 0700):
+
+- `client.key`, copied from britton-desktop's root-only
+  `/run/secrets/vars/per-machine/britton-desktop/molten-cohort-client/client.key`;
+- `keys/{client.key,operator.key,public/keys.json}`. The coordination
+  `operator.key` and the public manifest are copied from a guest's
+  `/run/molten-cohort/keys`: `molten reliability live-authority --controller`
+  signs each member's client grant with the operator key, so the controller
+  holds it for the campaign as well;
+- `authority/<guest>/`, one provisioned root per member:
+
+  ```sh
+  m=$binding/bin/molten; c=/run/user/1555/molten-controller
+  mkdir -p "$c/lowered"
+  $m reliability live-authority --cohort "$cohort_file" --keys "$c/keys" --controller --out "$c/lowered"
+  for g in molten-vm-bd1 molten-vm-a1-1 molten-vm-a3-1; do
+    $m reliability provision --state-root "$c/authority/$g" --operator-key "$c/lowered/$g/operator-key.json" \
+      --policy "$c/lowered/$g/policy.json" --grant "$c/lowered/$g/grant.json" --probe-key "$c/lowered/$g/probe-key.json"
+  done
+  ```
+
+The controller's grants expire 24 h after `live-authority` runs; derive them
+again (into fresh directories) for a later campaign. Then run each selection
+into an empty directory and keep it under `runs/`:
+
+```sh
+$m reliability campaign --config selections/no-fault.json --out runs/no-fault
+```
 
 ## Sleep
 

@@ -1,0 +1,158 @@
+{
+  "aspen_rev": "1b4234753d8a2f02744b715bef7e1399ecfee7aa",
+  "build_ref": "/nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2",
+  "checker": {
+    "checker_ref": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "executable": "/nix/store/h1bfdpnhhz4cvr728qnc2mq1hfw5yxba-semantic-history-contract-0.1.0-ec8aa799/bin/semantic-history-contract",
+    "executable_blake3": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "max_bytes": 8388608,
+    "timeout_ms": 120000
+  },
+  "checker_id": "semantic-history-contract",
+  "client_key": "/run/user/1555/molten-controller/client.key",
+  "cohort_run_id": "molten-raft-cohort-onix-home-lan-3vm-v1",
+  "controller_address": "192.168.1.252",
+  "environment": "onix-home-lan-3vm-v1",
+  "hosts": [
+    {
+      "authority_root": "/run/user/1555/molten-controller/authority/molten-vm-bd1",
+      "endpoint": "172.16.0.21:7500",
+      "node": "node:molten-vm-bd1",
+      "peer_address": "172.16.0.21",
+      "readiness_admission": "/run/molten-artifacts/molten-coordination-authority/readiness-admission.json",
+      "service_user": "molten",
+      "ssh": "root@172.16.0.21",
+      "state_root": "/var/lib/molten",
+      "unit": "molten-coordination.service",
+      "vm": {
+        "host": "britton-desktop",
+        "ssh": "root@192.168.1.252",
+        "unit": "cloud-hypervisor-molten-vm-bd1.service"
+      }
+    },
+    {
+      "authority_root": "/run/user/1555/molten-controller/authority/molten-vm-a1-1",
+      "endpoint": "172.16.1.21:7500",
+      "node": "node:molten-vm-a1-1",
+      "peer_address": "172.16.1.21",
+      "readiness_admission": "/run/molten-artifacts/molten-coordination-authority/readiness-admission.json",
+      "service_user": "molten",
+      "ssh": "root@172.16.1.21",
+      "state_root": "/var/lib/molten",
+      "unit": "molten-coordination.service",
+      "vm": {
+        "host": "aspen1",
+        "ssh": "root@aspen1.local",
+        "unit": "cloud-hypervisor-molten-vm-a1-1.service"
+      }
+    },
+    {
+      "authority_root": "/run/user/1555/molten-controller/authority/molten-vm-a3-1",
+      "endpoint": "172.16.2.21:7500",
+      "node": "node:molten-vm-a3-1",
+      "peer_address": "172.16.2.21",
+      "readiness_admission": "/run/molten-artifacts/molten-coordination-authority/readiness-admission.json",
+      "service_user": "molten",
+      "ssh": "root@172.16.2.21",
+      "state_root": "/var/lib/molten",
+      "unit": "molten-coordination.service",
+      "vm": {
+        "host": "aspen3",
+        "ssh": "root@192.168.1.132",
+        "unit": "cloud-hypervisor-molten-vm-a3-1.service"
+      }
+    }
+  ],
+  "identities": {
+    "artifact": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "deployment": "blake3:47889f3981f7bcb898ad58587a9e92b668f5fb6c6e1aa46be3ee9ec14f3820f1",
+    "molten-build": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+    "onixos-native-service": "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
+    "service-profile": "blake3:4e440b479332643dfa3fbe0254b8edd78e27429e179419d64aa91b52c5d4df1a"
+  },
+  "molten": "/nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2/bin/molten",
+  "peer_ports": [
+    7400,
+    7600
+  ],
+  "product_executable": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+  "production_admission": "denied",
+  "profile": {
+    "adapter_ref": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "clients": [
+      "client-a",
+      "client-b"
+    ],
+    "concurrency": 2,
+    "consistency_model": "register",
+    "control_operations": 8,
+    "endpoints": [
+      "172.16.0.21:7500",
+      "172.16.1.21:7500",
+      "172.16.2.21:7500"
+    ],
+    "evidence": {
+      "checker_branches": 100000,
+      "checker_memo_bytes": 8388608,
+      "checker_reductions": 256,
+      "checker_states": 50000,
+      "max_attempts_per_operation": 3,
+      "max_bytes": 8388608,
+      "max_events": 256,
+      "max_uncertain": 16
+    },
+    "generator_ref": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "group": "live-register-group",
+    "initial_value": null,
+    "keys": [
+      "live-register"
+    ],
+    "model_ref": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "operations": 32,
+    "outcome_ref": "blake3:5d9a342c18f4de26ab58da68a2d44341478eb58c9e151e92e8a1e4db2473e874",
+    "read_weight": 1,
+    "recovery": {
+      "require_all_endpoint_reads": true,
+      "stable_membership_observations": 3,
+      "timeout_ms": 30000
+    },
+    "schema": "molten.live-register-profile.v1",
+    "seed": 29,
+    "service": "service-registry",
+    "values": [
+      1,
+      2,
+      3
+    ],
+    "write_weight": 1
+  },
+  "run_id": "r2-20261130-temporary-partition",
+  "scenario": {
+    "fault": {
+      "fault": {
+        "duration_ms": 5000,
+        "kind": "temporary-partition",
+        "left": [
+          "172.16.0.21:7500"
+        ],
+        "right": [
+          "172.16.1.21:7500",
+          "172.16.2.21:7500"
+        ]
+      },
+      "final_read_deadline_ms": 30000,
+      "heal_deadline_ms": 120000,
+      "recovery_deadline_ms": 60000,
+      "stable_membership_ms": 500
+    },
+    "kind": "workload",
+    "snapshot_catch_up": false
+  },
+  "schema": "molten.live-cohort-campaign.v1",
+  "source_binding_ref": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+  "timing": {
+    "probe_interval_ms": 250,
+    "reboot_return_ms": 600000,
+    "request_deadline_ms": 10000
+  }
+}
