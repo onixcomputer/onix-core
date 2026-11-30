@@ -330,11 +330,31 @@ guests' kernel, initrd and toplevel.
 
    On britton-desktop, run the last line locally with `sudo` (the system is
    already in the store). aspen3 runs Nix with `min-free = 100 GiB`, so root
-   `$tl` there (`nix-store --add-root`) until the bootstrap finishes.
+   `$tl` there (`nix-store --add-root`) until the bootstrap finishes. The image
+   must hold the guest's whole closure, including the Molten binding's runtime
+   closure: on 2026-11-30 the 40 GiB default ran out of space with Aspen's
+   full-provenance binding (78.5 GiB), which `molten-vm-bd1` needed a 128 GiB
+   image for (third argument to `cloud-hypervisor-bootstrap`).
 
-7. **Deploy each guest:** `clan machines update <guest> --host-key-check tofu`
-   the first time (the guest's host key is new). This uploads the guest's sops
-   key and secrets; the freshly installed image has neither.
+7. **Deploy each guest** the first time with
+   `clan machines update <guest> --host-key-check none`. Strict checking and
+   `tofu` both fail here: the fleet's known hosts already hold the guest's
+   real host key, while the freshly installed image serves a key sshd
+   generated at boot. The exposure is the host-local guest bridge only. The
+   deploy uploads the guest's sops key and secrets; then restart sshd in the
+   guest (`systemctl restart sshd`) so it serves the deployed key, and use
+   strict checking from then on.
+
+   `nixos-install` copies store paths without their signatures, so the Molten
+   binding arrives unsigned and the node's source gate refuses to start
+   ("source output has no signature by the independently selected key").
+   Re-add the operator's signature in the guest's store once per guest:
+
+   ```sh
+   binding=$(nix eval --raw .#nixosConfigurations.<guest>.config.services.molten.package)
+   nix store sign --store "ssh-ng://root@<guest address>" \
+     --key-file <(clan secrets get molten-source-signer-key) "$binding"
+   ```
 
 8. **Verify:**
 
