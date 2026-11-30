@@ -230,9 +230,11 @@ ls "$d"                                       # secret users (no machines, no gr
 Generation, signing and deploys belong to the integration owner; agents do not
 run them. Run everything as brittonr on britton-desktop from one onix-core
 checkout, and deploy hosts and guests from the same revision: a host pins its
-guests' kernel, initrd and toplevel. Every system embeds the onix-core
-revision (`system.configurationRevision`), so any commit, even a docs-only
-one, changes every guest toplevel.
+guests' kernel, initrd and toplevel. Hosts embed the onix-core revision
+(`system.configurationRevision`); guests do not (`cloud-hypervisor-guest`
+forces it to null), because `clan machines update <guest>` evaluates without
+the revision and the host must pin the same toplevel clan deploys. A docs-only
+commit therefore changes the hosts but no guest.
 
 1. **Router and forwarding preflight.** Reserve 192.168.1.252, .239 and .132
    for the three hosts. On each host, confirm that docker's and Tailscale's
@@ -362,6 +364,12 @@ one, changes every guest toplevel.
    enough (a fresh guest uses about 2.4 GiB). R1's full-provenance binding
    (78.5 GiB) needed a 128 GiB image, which `molten-vm-bd1` still has.
 
+   On 2026-11-30 the bootstrap on aspen3 twice failed at `mount` ("wrong fs
+   type", with I/O errors on `loop0p1`) after `sgdisk` warned that the kernel
+   still used the old partition table, and a stale `/dev/loop0p1` outlived the
+   run. The third run, after removing the image, succeeded. Check `losetup -a`
+   and remove the image before rerunning.
+
 7. **Deploy each guest** the first time with
    `clan machines update <guest> --host-key-check none`. Strict checking and
    `tofu` both fail here: the fleet's known hosts already hold the guest's
@@ -399,7 +407,8 @@ first. Host switches never restart a running guest, but they start a stopped
 guest whose unit changed. A guest whose image lacks the toplevel its host pins
 stops in initrd emergency mode ("Failed to start Find NixOS closure"); deploy
 the host and the guest from one revision, or re-bootstrap the image from the
-host's pinned toplevel.
+host's pinned toplevel. On a guest, `readlink -f /run/current-system` should
+equal the `init=` path in its host's `systemctl cat cloud-hypervisor-<guest>`.
 
 ### Approvals
 

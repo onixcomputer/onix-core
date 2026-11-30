@@ -68,6 +68,16 @@
   # to stall indefinitely in VMs.
   systemd.services.systemd-networkd-wait-online.enable = lib.mkForce false;
 
+  # --- Revision ---
+
+  # The host pins this guest's toplevel (modules/cloud-hypervisor-vm) from a
+  # git+file evaluation that carries the flake revision, while
+  # `clan machines update <guest>` evaluates without one. With the revision in
+  # the system they are two store paths: a VM restart then boots the host's
+  # copy, which the guest lacks after the bootstrap generation is collected.
+  # Without it both are one path, and a docs-only commit changes no guest.
+  system.configurationRevision = lib.mkForce null;
+
   # --- Services ---
 
   # envfs FUSE is broken under cloud-hypervisor / QEMU guests.
