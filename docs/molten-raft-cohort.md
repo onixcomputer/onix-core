@@ -99,9 +99,13 @@ deploy mid-campaign: an nftables reload replaces the NixOS tables.
   exact Aspen commit the evidence campaigns run. To repin, edit the `rev` in
   `flake.nix` and run `nix flake lock`.
 - Guests run `inputs.molten.packages.<system>.molten-startup-source-binding`,
-  the binary with build provenance, and import
+  the runtime binding (`molten-node-source-binding-v2`: the node binary and
+  its runtime closure, 356 MiB at R2), and import
   `inputs.molten.nixosModules.molten`. They import
   `nixosModules.molten-coordination` only when the pinned revision exports it.
+  The build attestation (`molten-startup-source-attestation`, whose closure is
+  the whole 84 GB build) never reaches a guest or a host; it stays on the
+  build host.
 - `inputs.molten-checker` pins OnixOS at the revision Aspen's
   `scripts/live-reliability-campaign.sh` pins (NAR hash
   `sha256-IOMusYC4xnBCtePYR6ybLiT0BWnAfUKsKL7+eSeeAnM=`). Its
@@ -226,7 +230,9 @@ ls "$d"                                       # secret users (no machines, no gr
 Generation, signing and deploys belong to the integration owner; agents do not
 run them. Run everything as brittonr on britton-desktop from one onix-core
 checkout, and deploy hosts and guests from the same revision: a host pins its
-guests' kernel, initrd and toplevel.
+guests' kernel, initrd and toplevel. Every system embeds the onix-core
+revision (`system.configurationRevision`), so any commit, even a docs-only
+one, changes every guest toplevel.
 
 1. **Router and forwarding preflight.** Reserve 192.168.1.252, .239 and .132
    for the three hosts. On each host, confirm that docker's and Tailscale's
@@ -294,13 +300,27 @@ guests' kernel, initrd and toplevel.
    recipients as shown above, and commit `vars/`, `sops/` and
    `modules/molten-cohort/keys/`. Clan commits each vars generator itself.
 
-3. **Sign the binding** with the source-signer key, once per pinned revision R:
+3. **Sign the binding and its attestation** with the source-signer key, once
+   per pinned revision R. Both are outputs of one derivation. Build the
+   attestation on a build host with room for its closure (leviathan at R2),
+   sign both outputs in that host's store, and verify it there: `--rebuild`
+   also rebuilds the derivation and requires bit-identical outputs. Keep the
+   verification record as cohort evidence.
 
    ```sh
-   binding=$(nix build --no-link --print-out-paths \
-     .#nixosConfigurations.molten-vm-bd1.config.services.molten.package)
-   nix store sign --key-file <(clan secrets get molten-source-signer-key) "$binding"
+   key() { clan secrets get molten-source-signer-key; }
+   binding=$(nix eval --raw .#nixosConfigurations.molten-vm-bd1.config.services.molten.package)
+   attestation=$(nix build --eval-store auto --store ssh-ng://leviathan --no-link --print-out-paths \
+     "git+ssh://git@github.com/brittonr/aspen.git?rev=<R>#molten-startup-source-attestation")
+   nix store sign --store ssh-ng://leviathan --key-file <(key) "$binding" "$attestation"
+   ssh leviathan "$binding/bin/molten source-binding verify-attestation --rebuild \
+     --nix \$(readlink -f \$(command -v nix)) \
+     --public-key '$(cat modules/molten-cohort/keys/molten-source-signer.pub)' \
+     --runtime $binding --attestation $attestation --out verification.preserves"
    ```
+
+   Once the runtime binding is in britton-desktop's store (step 4), sign it
+   there too: `nix store sign --key-file <(key) "$binding"`.
 
 4. **Build all eight systems at once.** This builds the shared derivations once,
    instead of inside each host deploy. Guest builds inside britton-desktop
@@ -316,6 +336,12 @@ guests' kernel, initrd and toplevel.
    does not exist yet is skipped (`ConditionPathExists`), so host activation
    never fails on it.
 
+   britton-desktop and aspen3 run kernel 6.18 with stock EEVDF scheduling
+   (`services.scx-loader.enable = false`). On 2026-11-30 aspen3 under
+   `scx_bpfland` hit `kernel BUG at kernel/sched/core.c:6962` about 1.5 min
+   after `molten-vm-a3-1` started, and rebooted. aspen1 (kernel 7.3) runs its
+   guest under `scx_bpfland`.
+
 6. **Bootstrap each guest** as root on its host. The host's
    `cloud-hypervisor-bootstrap` (`modules/cloud-hypervisor-vm/bootstrap.sh`)
    installs a prebuilt system, because root on aspen1 and aspen3 cannot fetch
@@ -329,12 +355,12 @@ guests' kernel, initrd and toplevel.
    ```
 
    On britton-desktop, run the last line locally with `sudo` (the system is
-   already in the store). aspen3 runs Nix with `min-free = 100 GiB`, so root
-   `$tl` there (`nix-store --add-root`) until the bootstrap finishes. The image
-   must hold the guest's whole closure, including the Molten binding's runtime
-   closure: on 2026-11-30 the 40 GiB default ran out of space with Aspen's
-   full-provenance binding (78.5 GiB), which `molten-vm-bd1` needed a 128 GiB
-   image for (third argument to `cloud-hypervisor-bootstrap`).
+   already in the store). After step 5 each host already holds its guests'
+   toplevels, because every `cloud-hypervisor-<guest>` unit pins one, so the
+   copy is a no-op and the host's current system keeps `$tl` alive. Since R2 a
+   guest carries only the runtime binding, so the 40 GiB default image is
+   enough (a fresh guest uses about 2.4 GiB). R1's full-provenance binding
+   (78.5 GiB) needed a 128 GiB image, which `molten-vm-bd1` still has.
 
 7. **Deploy each guest** the first time with
    `clan machines update <guest> --host-key-check none`. Strict checking and
@@ -369,7 +395,11 @@ guests' kernel, initrd and toplevel.
 Later guest changes take effect with `clan machines update <guest>`. A VM
 restart (`systemctl restart cloud-hypervisor-<guest>`) boots the kernel,
 initrd and toplevel its host pins, so redeploy the host from the same revision
-first. Host switches never restart a running guest.
+first. Host switches never restart a running guest, but they start a stopped
+guest whose unit changed. A guest whose image lacks the toplevel its host pins
+stops in initrd emergency mode ("Failed to start Find NixOS closure"); deploy
+the host and the guest from one revision, or re-bootstrap the image from the
+host's pinned toplevel.
 
 ### Approvals
 
