@@ -1,0 +1,6 @@
+{
+  "schema": "onix.molten-cohort-facts.v1",
+  "label": "2026-11-30-r2-paced",
+  "collected_at": "2026-11-30T21:36:25Z",
+  "non_claim": "operator-observed facts over root ssh; not produced or admitted by Aspen"
+}

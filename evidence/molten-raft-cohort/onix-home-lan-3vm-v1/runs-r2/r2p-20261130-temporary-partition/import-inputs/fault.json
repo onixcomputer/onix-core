@@ -1,0 +1,17 @@
+{
+  "fault": {
+    "kind": "temporary-partition",
+    "left": [
+      "172.16.0.21:7500"
+    ],
+    "right": [
+      "172.16.1.21:7500",
+      "172.16.2.21:7500"
+    ],
+    "duration_ms": 5000
+  },
+  "heal_deadline_ms": 120000,
+  "recovery_deadline_ms": 60000,
+  "stable_membership_ms": 500,
+  "final_read_deadline_ms": 30000
+}

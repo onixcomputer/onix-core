@@ -1,0 +1,5 @@
+{"at":"2026-11-30T21:55:17.310087499Z","step":"observe","detail":"units=activating,inactive,inactive boot=8d9217de;error: invalid harness artifact: node daemon restart denied: previous startup has no clean shutdown receipt;"}
+{"at":"2026-11-30T21:55:17.565939100Z","step":"classify","detail":"node control-history deliveries=0 pending=0 processed=0;"}
+{"at":"2026-11-30T21:55:17.804002738Z","step":"node-stop","detail":"node stop shutdown=blake3:85bc9ac33daec7c8cb1fdf6fb2d2b641f4c99ecf30581cbb3adaf8b6dd52cfae control_receipt=blake3:f38ed563c2a0ac7bc7205b4e60399bdc2e98c5c6ea29c22ab3ff1468c467e80f;"}
+{"at":"2026-11-30T21:55:38.810526103Z","step":"restart","detail":"units=active,active,active;"}
+{"at":"2026-11-30T21:55:43.443307821Z","step":"post","detail":"{\"ready\":true} {\"ready\":true} {\"ready\":true}"}

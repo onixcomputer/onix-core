@@ -1,0 +1,15 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r2p-20261130-operator-recovery-2",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "1b4234753d8a2f02744b715bef7e1399ecfee7aa",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "operator-recovery",
+  "classification": "bounded-live-valid",
+  "checker_verdict": "not-applicable",
+  "exit": {},
+  "issues": [],
+  "effects_ref": "blake3:8a1e48c1f2f870d2d0433c9babd6936e90e6534bb75d4ba00995d714f1c94603",
+  "source_binding_ref": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe"
+}

@@ -1,0 +1,9 @@
+{
+  "fault": {
+    "kind": "no-fault"
+  },
+  "heal_deadline_ms": 120000,
+  "recovery_deadline_ms": 60000,
+  "stable_membership_ms": 500,
+  "final_read_deadline_ms": 30000
+}

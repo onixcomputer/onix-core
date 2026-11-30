@@ -1,0 +1,20 @@
+{
+  "guest": "molten-vm-a3-1",
+  "host": "aspen3",
+  "image": "/var/lib/cloud-hypervisor/molten-vm-a3-1.img",
+  "image_bytes_allocated": "1014456832",
+  "dataset": "zroot/root",
+  "zfs": [
+    "sync\tstandard",
+    "compression\tzstd",
+    "guid\t3422554933904934704"
+  ],
+  "vm_unit": "active Mon 2026-11-30 15:56:58 EST 390711 ",
+  "sched_ext": "disabled",
+  "kernel": "6.18.60",
+  "routes": [
+    "172.16.0.0/24 via 192.168.1.252 dev eth0 ",
+    "172.16.1.0/24 via 192.168.1.239 dev eth0 ",
+    "172.16.2.0/24 dev br-chv proto kernel scope link src 172.16.2.1 "
+  ]
+}

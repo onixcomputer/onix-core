@@ -1,0 +1,7 @@
+{
+  "artifact": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+  "deployment": "blake3:47889f3981f7bcb898ad58587a9e92b668f5fb6c6e1aa46be3ee9ec14f3820f1",
+  "molten-build": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+  "onixos-native-service": "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
+  "service-profile": "blake3:4e440b479332643dfa3fbe0254b8edd78e27429e179419d64aa91b52c5d4df1a"
+}

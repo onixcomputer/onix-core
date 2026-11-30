@@ -1,0 +1,815 @@
+{
+  "profile": {
+    "schema": "molten.live-register-profile.v1",
+    "group": "live-register-group",
+    "service": "service-registry",
+    "keys": [
+      "live-register"
+    ],
+    "initial_value": null,
+    "values": [
+      1,
+      2,
+      3
+    ],
+    "generator_ref": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "adapter_ref": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "model_ref": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "outcome_ref": "blake3:5d9a342c18f4de26ab58da68a2d44341478eb58c9e151e92e8a1e4db2473e874",
+    "seed": 29,
+    "read_weight": 1,
+    "write_weight": 1,
+    "clients": [
+      "client-a",
+      "client-b"
+    ],
+    "endpoints": [
+      "172.16.0.21:7500",
+      "172.16.1.21:7500",
+      "172.16.2.21:7500"
+    ],
+    "concurrency": 2,
+    "operations": 32,
+    "control_operations": 8,
+    "consistency_model": "register",
+    "recovery": {
+      "timeout_ms": 30000,
+      "stable_membership_observations": 3,
+      "require_all_endpoint_reads": true
+    },
+    "evidence": {
+      "max_attempts_per_operation": 3,
+      "max_events": 256,
+      "max_uncertain": 16,
+      "max_bytes": 8388608,
+      "checker_states": 50000,
+      "checker_branches": 100000,
+      "checker_memo_bytes": 8388608,
+      "checker_reductions": 256
+    }
+  },
+  "plan": {
+    "schema": "onixos.live-operation-plan.v1",
+    "generator_ref": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "adapter_ref": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "model_ref": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "outcome_ref": "blake3:5d9a342c18f4de26ab58da68a2d44341478eb58c9e151e92e8a1e4db2473e874",
+    "seed": 29,
+    "choices": [
+      {
+        "operation": 0,
+        "function_draw": 13509472508297990000,
+        "value_draw": 13427402966873120026,
+        "endpoint_draw": 16265223287273912455
+      },
+      {
+        "operation": 1,
+        "function_draw": 5994361799526217112,
+        "value_draw": 1464369721504355977,
+        "endpoint_draw": 9695258214496524287
+      },
+      {
+        "operation": 2,
+        "function_draw": 14319529646979778054,
+        "value_draw": 5909885516337814820,
+        "endpoint_draw": 16868412124242382200
+      },
+      {
+        "operation": 3,
+        "function_draw": 3676982329492299246,
+        "value_draw": 15626394260411824908,
+        "endpoint_draw": 13873326434436636732
+      },
+      {
+        "operation": 4,
+        "function_draw": 13943840162819802970,
+        "value_draw": 10740663001292649878,
+        "endpoint_draw": 2920012364885670399
+      },
+      {
+        "operation": 5,
+        "function_draw": 1572200626972231621,
+        "value_draw": 10706181007524790972,
+        "endpoint_draw": 18437781628272365943
+      },
+      {
+        "operation": 6,
+        "function_draw": 7633447861678613928,
+        "value_draw": 9840987840614371458,
+        "endpoint_draw": 16858951917051110881
+      },
+      {
+        "operation": 7,
+        "function_draw": 1199457215926847789,
+        "value_draw": 5336795665754684198,
+        "endpoint_draw": 9537699735636775580
+      },
+      {
+        "operation": 8,
+        "function_draw": 12307846866837348405,
+        "value_draw": 5745771305663409967,
+        "endpoint_draw": 12061632497554558254
+      },
+      {
+        "operation": 9,
+        "function_draw": 14654210150996522836,
+        "value_draw": 11216061801345026654,
+        "endpoint_draw": 6734680172314710256
+      },
+      {
+        "operation": 10,
+        "function_draw": 2090486144338966556,
+        "value_draw": 12374517347084713459,
+        "endpoint_draw": 921672037936494662
+      },
+      {
+        "operation": 11,
+        "function_draw": 12450299919879936878,
+        "value_draw": 14044159564743950985,
+        "endpoint_draw": 10157293580361607112
+      },
+      {
+        "operation": 12,
+        "function_draw": 8857519337387669210,
+        "value_draw": 5975917280019259399,
+        "endpoint_draw": 12689003933927396252
+      },
+      {
+        "operation": 13,
+        "function_draw": 6999426187578635923,
+        "value_draw": 10694069157747670589,
+        "endpoint_draw": 17065307544656445418
+      },
+      {
+        "operation": 14,
+        "function_draw": 10221721829122150416,
+        "value_draw": 1906095516907036443,
+        "endpoint_draw": 1261720952681338187
+      },
+      {
+        "operation": 15,
+        "function_draw": 895022111055057592,
+        "value_draw": 4239639904817853460,
+        "endpoint_draw": 17135391626497399877
+      },
+      {
+        "operation": 16,
+        "function_draw": 6517889605028201907,
+        "value_draw": 13409183094014514042,
+        "endpoint_draw": 1455506446758308095
+      },
+      {
+        "operation": 17,
+        "function_draw": 54650634744100856,
+        "value_draw": 6879534080007922256,
+        "endpoint_draw": 11255259597355466364
+      },
+      {
+        "operation": 18,
+        "function_draw": 3777639845621574071,
+        "value_draw": 14013885393942643716,
+        "endpoint_draw": 2656287085850281616
+      },
+      {
+        "operation": 19,
+        "function_draw": 16563887914543889687,
+        "value_draw": 12911980190335071986,
+        "endpoint_draw": 342202828352169531
+      },
+      {
+        "operation": 20,
+        "function_draw": 17194377001555343878,
+        "value_draw": 7019384268666518138,
+        "endpoint_draw": 15100327784816827914
+      },
+      {
+        "operation": 21,
+        "function_draw": 4011730744764044238,
+        "value_draw": 17876693354318580728,
+        "endpoint_draw": 5231211645748637202
+      },
+      {
+        "operation": 22,
+        "function_draw": 10084597668625487866,
+        "value_draw": 12497500006687375704,
+        "endpoint_draw": 12018202230863792175
+      },
+      {
+        "operation": 23,
+        "function_draw": 2054174546778913785,
+        "value_draw": 5001531169982923407,
+        "endpoint_draw": 7611627468726320353
+      },
+      {
+        "operation": 24,
+        "function_draw": 6688068789878505275,
+        "value_draw": 1279080557624013770,
+        "endpoint_draw": 5829016918181797130
+      },
+      {
+        "operation": 25,
+        "function_draw": 17614599829006044168,
+        "value_draw": 17757373372436255637,
+        "endpoint_draw": 8204464238310788502
+      },
+      {
+        "operation": 26,
+        "function_draw": 658095172016234637,
+        "value_draw": 12461494583767325054,
+        "endpoint_draw": 14414800241310994192
+      },
+      {
+        "operation": 27,
+        "function_draw": 72495825664212296,
+        "value_draw": 17760403526578986374,
+        "endpoint_draw": 6641383879175737508
+      },
+      {
+        "operation": 28,
+        "function_draw": 4918222878678352782,
+        "value_draw": 11166543310267437681,
+        "endpoint_draw": 2785367442570717518
+      },
+      {
+        "operation": 29,
+        "function_draw": 3278880412546444386,
+        "value_draw": 15722837062275634171,
+        "endpoint_draw": 4266843815722651274
+      },
+      {
+        "operation": 30,
+        "function_draw": 13983517220623158844,
+        "value_draw": 14326583885183365299,
+        "endpoint_draw": 13768598267856581515
+      },
+      {
+        "operation": 31,
+        "function_draw": 16010348305207428161,
+        "value_draw": 15971080607548193561,
+        "endpoint_draw": 15465079985696867586
+      }
+    ],
+    "operations": [
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:0",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:1",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:2",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:3",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:4",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:5",
+        "process": "client-b",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 2
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:6",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:7",
+        "process": "client-a",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 3
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "control",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:8",
+        "process": "client-a",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 2
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:9",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:10",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:11",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:12",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:13",
+        "process": "client-b",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 3
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:14",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:15",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:16",
+        "process": "client-a",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 1
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:17",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:18",
+        "process": "client-b",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 1
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:19",
+        "process": "client-a",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 3
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:20",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:21",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:22",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:23",
+        "process": "client-a",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 1
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:24",
+        "process": "client-a",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 3
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:25",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:26",
+        "process": "client-b",
+        "function": "write",
+        "value": {
+          "type": "integer",
+          "value": 3
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:27",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:28",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:29",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.0.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:30",
+        "process": "client-b",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.1.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      },
+      {
+        "id": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b:operation:31",
+        "process": "client-a",
+        "function": "read",
+        "value": {
+          "type": "null"
+        },
+        "endpoint": "172.16.2.21:7500",
+        "phase": "fault",
+        "object_key": "live-register"
+      }
+    ]
+  },
+  "fault": {
+    "profile": {
+      "fault": {
+        "kind": "no-fault"
+      },
+      "heal_deadline_ms": 120000,
+      "recovery_deadline_ms": 60000,
+      "stable_membership_ms": 500,
+      "final_read_deadline_ms": 30000
+    },
+    "effect_ref": null
+  },
+  "identities": {
+    "adapter": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "artifact": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "checker": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "cluster": "blake3:7beab25459c6513e0bd7f329b8c704c77485040b0ee9cbf92b17cd16ed0f778a",
+    "deployment": "blake3:47889f3981f7bcb898ad58587a9e92b668f5fb6c6e1aa46be3ee9ec14f3820f1",
+    "generator": "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1",
+    "model": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "molten-build": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+    "onixos-live-reliability": "blake3:f6965e3b6ee2ab992a36f5200d58dd5e8bd017c20b711c44def92de132e7e720",
+    "onixos-native-service": "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
+    "plan": "blake3:0408fb978bc91f9dac79c77a084f4b7ecced4d6b12da6ff2685d7972f16a4925",
+    "profile": "blake3:3533ca86332beb638f5a272615c32c8cdbbbe05d170eb46d261a8b693a00011b",
+    "semantic-history": "blake3:028255aeeeed1f716e9419be182267ce32a8c58c85b47187b9fdf63f0651cde3",
+    "service-profile": "blake3:4e440b479332643dfa3fbe0254b8edd78e27429e179419d64aa91b52c5d4df1a",
+    "source": "blake3:2845536a8e4cf724bf4a56e326668f7c42ad4fe44f453b4831970a6c468a2e01"
+  },
+  "endpoints": [
+    "172.16.0.21:7500",
+    "172.16.1.21:7500",
+    "172.16.2.21:7500"
+  ],
+  "max_events": 256,
+  "max_witness_bytes": 8388608,
+  "max_recovery_ms": 30000,
+  "readiness": {
+    "172.16.0.21:7500": {
+      "probe_public_key": "70826b97c6458d92f81b99128ff7f2415b1368f12903843df25c65bd9ee1b510",
+      "challenge": {
+        "nonce": [
+          105,
+          23,
+          30,
+          20,
+          131,
+          179,
+          77,
+          8,
+          2,
+          201,
+          188,
+          167,
+          34,
+          62,
+          247,
+          233,
+          189,
+          117,
+          1,
+          178,
+          98,
+          87,
+          244,
+          87,
+          15,
+          13,
+          34,
+          142,
+          0,
+          60,
+          213,
+          158
+        ],
+        "node_id": "node:molten-vm-bd1",
+        "endpoint": "172.16.0.21:7500",
+        "source_binding_ref": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+        "startup_ref": "blake3:4e2bb4f13f549a4551eb918529b9fccd462fe10e3091283d5c34f50761e36b87",
+        "health_ref": "blake3:b1449e3fcd6a610dbc3abf9609db88e2e3c6abf5c8b3a0d44c9f95facb891331"
+      },
+      "state": {
+        "grant_ref": "blake3:c09a9d0bc396f80e2884b77fa09a96042296ffc354aac6a00577804f6d3b5182",
+        "generation": 1,
+        "group_ref": "blake3:956473eaeb2eed1362d4eab1524b657bd9f9364b4a22e9d380b414e13d391866",
+        "membership_ref": "blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce",
+        "transport_session_ref": "blake3:f81d6d8f2a1d69022536110d790a9bce35b48072ecc6abfef97e84270307b4c9",
+        "bootstrap_ref": "blake3:e4629924ca66b3f73e7866bd3cc4a69ef63d4d8268f1f6383d2997cb48593d28",
+        "ready": true
+      }
+    },
+    "172.16.1.21:7500": {
+      "probe_public_key": "59a9de212c6026170b7ad87662a8159c40d1b7da7ffde89f761ba857b56f272d",
+      "challenge": {
+        "nonce": [
+          14,
+          146,
+          132,
+          152,
+          2,
+          156,
+          134,
+          255,
+          176,
+          186,
+          45,
+          136,
+          229,
+          171,
+          154,
+          244,
+          116,
+          179,
+          151,
+          47,
+          35,
+          38,
+          43,
+          73,
+          91,
+          90,
+          7,
+          37,
+          23,
+          22,
+          113,
+          75
+        ],
+        "node_id": "node:molten-vm-a1-1",
+        "endpoint": "172.16.1.21:7500",
+        "source_binding_ref": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+        "startup_ref": "blake3:8dce4252f27785fdd4ae7319d2f230da1f4650268ba56432d12e4ac71ca37ee0",
+        "health_ref": "blake3:94ff76be0505894d8eb812351712b5ec1c60b39136613b6aa0ec260417a21aeb"
+      },
+      "state": {
+        "grant_ref": "blake3:a043d2e5d7b403978c3d6fcfb3fd57b6c7055b155808904c14f5fda70ee8aadb",
+        "generation": 1,
+        "group_ref": "blake3:956473eaeb2eed1362d4eab1524b657bd9f9364b4a22e9d380b414e13d391866",
+        "membership_ref": "blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce",
+        "transport_session_ref": "blake3:a5e67d77c39ad332034069951ad3738894b90f9ecd62c22983f3b59b8ef2dbd5",
+        "bootstrap_ref": "blake3:592465d5a03f75b0dcd4103ec8d561ebe3a586f2b811a1fa01be9f3fe40df0a5",
+        "ready": true
+      }
+    },
+    "172.16.2.21:7500": {
+      "probe_public_key": "83388bbd31f543ed220002cb2b32cc70105e6ee18b3f77f3bf2bf07ea79fa65f",
+      "challenge": {
+        "nonce": [
+          252,
+          122,
+          130,
+          99,
+          193,
+          250,
+          157,
+          243,
+          115,
+          165,
+          44,
+          172,
+          189,
+          209,
+          76,
+          52,
+          32,
+          34,
+          226,
+          211,
+          168,
+          104,
+          187,
+          233,
+          99,
+          63,
+          24,
+          70,
+          167,
+          123,
+          228,
+          80
+        ],
+        "node_id": "node:molten-vm-a3-1",
+        "endpoint": "172.16.2.21:7500",
+        "source_binding_ref": "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+        "startup_ref": "blake3:010771918f26e93eac3a048f4b8d64ec1040ba84d7b5cdf7198ca972bd3d79eb",
+        "health_ref": "blake3:805ec5ab5920ec7167bdede2f4e3fce0916bb839cfd58522ac5aaee864cc2de4"
+      },
+      "state": {
+        "grant_ref": "blake3:567b53130ec4990caa69a9db7d74084619907f09376be9cead2c6841555acf01",
+        "generation": 1,
+        "group_ref": "blake3:956473eaeb2eed1362d4eab1524b657bd9f9364b4a22e9d380b414e13d391866",
+        "membership_ref": "blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce",
+        "transport_session_ref": "blake3:f26aa627a517dd923df8dacfec7b8a00161bff7ae5097c07f66cf1ae59ae0d9a",
+        "bootstrap_ref": "blake3:050eeb088d31e9da70ffc062fb5508135bf72f643d0bb5fef1aa355ba49f9b07",
+        "ready": true
+      }
+    }
+  }
+}

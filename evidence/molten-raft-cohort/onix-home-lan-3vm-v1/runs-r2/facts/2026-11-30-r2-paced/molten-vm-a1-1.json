@@ -1,0 +1,74 @@
+{
+  "guest": "molten-vm-a1-1",
+  "hostname": "molten-vm-a1-1",
+  "machine_id_b3": "blake3:dec3229d8c3ad8ae825f9545726e8dfff9bb141a996d4aded31422af4ec8cc74",
+  "boot_id": "53f94648-a4bb-4a1f-8808-875049778c30",
+  "system": "/nix/store/0dq8a226kwxgibcp34mvw8y2sb55r2ff-nixos-system-molten-vm-a1-1-26.11.20261106.4fe25e1",
+  "units": [
+    {
+      "unit": "molten",
+      "main_pid": "active",
+      "active": "Mon 2026-11-30 21:32:05 UTC",
+      "since": "16722",
+      "restarts": "0",
+      "user": "molten"
+    },
+    {
+      "unit": "molten-coordination",
+      "main_pid": "active",
+      "active": "Mon 2026-11-30 21:32:06 UTC",
+      "since": "16772",
+      "restarts": "0",
+      "user": "molten"
+    }
+  ],
+  "coordination_active": {
+    "schema": "molten.coordination-active.v1",
+    "instance_ref": "blake3:69f072213d7bc6274407528ee7fbddfd01ad9dd97a3e25a96a896249e911eca2",
+    "grant_ref": "blake3:a043d2e5d7b403978c3d6fcfb3fd57b6c7055b155808904c14f5fda70ee8aadb",
+    "node_id": "node:molten-vm-a1-1",
+    "endpoint": "172.16.1.21:7500",
+    "state": "running"
+  },
+  "status_state": {
+    "grant_ref": "blake3:a043d2e5d7b403978c3d6fcfb3fd57b6c7055b155808904c14f5fda70ee8aadb",
+    "generation": 1,
+    "group_ref": "blake3:956473eaeb2eed1362d4eab1524b657bd9f9364b4a22e9d380b414e13d391866",
+    "membership_ref": "blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce",
+    "transport_session_ref": "blake3:a5e67d77c39ad332034069951ad3738894b90f9ecd62c22983f3b59b8ef2dbd5",
+    "bootstrap_ref": "blake3:592465d5a03f75b0dcd4103ec8d561ebe3a586f2b811a1fa01be9f3fe40df0a5",
+    "ready": true
+  },
+  "state_root_mount": {
+    "filesystems": [
+      {
+        "target": "/",
+        "source": "/dev/vda1",
+        "fstype": "ext4",
+        "options": "rw,relatime"
+      }
+    ]
+  },
+  "state_root_device": "64769",
+  "redb_bytes": "753664",
+  "sockets": [
+    "UNCONN 0      0      172.16.1.21:7400 0.0.0.0:* users:((\"molten\",pid=16772,fd=9))",
+    "UNCONN 0      0      172.16.1.21:7600 0.0.0.0:* users:((\"molten\",pid=16772,fd=11))",
+    "LISTEN 0      128    172.16.1.21:7500 0.0.0.0:* users:((\"molten\",pid=16772,fd=10))"
+  ],
+  "timesync": [
+    "       Server: 162.159.200.1 (162.159.200.1)",
+    "Poll interval: 34min 8s (min: 32s; max 34min 8s)",
+    "         Leap: normal",
+    "      Version: 4",
+    "      Stratum: 3",
+    "    Reference: A8E0804",
+    "    Precision: 1us (-26)",
+    "Root distance: 5.111ms (max: 5s)",
+    "       Offset: +3.512ms",
+    "        Delay: 7.430ms",
+    "       Jitter: 3.115ms",
+    " Packet count: 7",
+    "    Frequency: +6.561ppm"
+  ]
+}

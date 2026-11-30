@@ -1,0 +1,6 @@
+{"pair":"molten-vm-a1-1-molten-vm-a3-1","sent":600,"received":600,"min_ms":0.211,"avg_ms":0.383,"p99_ms":0.725,"max_ms":0.952}
+{"pair":"molten-vm-a1-1-molten-vm-bd1","sent":600,"received":600,"min_ms":0.294,"avg_ms":1.883,"p99_ms":6.890,"max_ms":54.900}
+{"pair":"molten-vm-a3-1-molten-vm-a1-1","sent":600,"received":600,"min_ms":0.201,"avg_ms":0.425,"p99_ms":0.912,"max_ms":3.700}
+{"pair":"molten-vm-a3-1-molten-vm-bd1","sent":600,"received":600,"min_ms":0.289,"avg_ms":1.967,"p99_ms":7.150,"max_ms":60.300}
+{"pair":"molten-vm-bd1-molten-vm-a1-1","sent":600,"received":600,"min_ms":0.299,"avg_ms":1.712,"p99_ms":6.830,"max_ms":8.360}
+{"pair":"molten-vm-bd1-molten-vm-a3-1","sent":600,"received":600,"min_ms":0.275,"avg_ms":1.400,"p99_ms":7.200,"max_ms":16.100}
