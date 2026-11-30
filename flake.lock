@@ -11329,16 +11329,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796069442,
-        "narHash": "sha256-Qq5upo3WnTBETXJrfm+/emxKOvrEeqc8779AfJC09bI=",
+        "lastModified": 1796072009,
+        "narHash": "sha256-YZZobiAT9hvzGWGD5cPU9Xwz+AJQHRjc8PtgIaqZnBY=",
         "ref": "refs/heads/main",
-        "rev": "2bac6abab76b2148eedd4b3f8fc21d7ae3553500",
-        "revCount": 12,
+        "rev": "0f7fcad5ea929f0df0f37ae0929f02cbe7b0b069",
+        "revCount": 13,
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln-cockpit-gui.git"
       },
       "original": {
-        "rev": "2bac6abab76b2148eedd4b3f8fc21d7ae3553500",
+        "rev": "0f7fcad5ea929f0df0f37ae0929f02cbe7b0b069",
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln-cockpit-gui.git"
       }
