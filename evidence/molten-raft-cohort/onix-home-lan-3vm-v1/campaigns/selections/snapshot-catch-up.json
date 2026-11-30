@@ -133,7 +133,7 @@
     ],
     "write_weight": 15
   },
-  "run_id": "r2-20261130-snapshot-catch-up",
+  "run_id": "r2p-20261130-snapshot-catch-up",
   "scenario": {
     "fault": {
       "fault": {

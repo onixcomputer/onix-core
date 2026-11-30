@@ -28,7 +28,9 @@ in
 let public_endpoints = std.array.map (fun guest => "%{guest.address}:7500") guests in
 let workloads = mk_campaign { identities = product_identities, endpoints = public_endpoints } in
 let deployment = {
-  run_prefix = "r2-20261130",
+  # `r2p`: runs against the paced node loop (onix-core 18ea2404). The two earlier `r2-20261130`
+  # no-fault runs predate it and are kept as notes, not evidence (`runs/NOTES.md`).
+  run_prefix = "r2p-20261130",
   environment = "onix-home-lan-3vm-v1",
   aspen_rev = "1b4234753d8a2f02744b715bef7e1399ecfee7aa",
   cohort_run_id = "molten-raft-cohort-onix-home-lan-3vm-v1",

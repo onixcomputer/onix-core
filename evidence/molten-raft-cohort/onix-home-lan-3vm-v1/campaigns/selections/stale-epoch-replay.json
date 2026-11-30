@@ -126,7 +126,7 @@
     ],
     "write_weight": 1
   },
-  "run_id": "r2-20261130-stale-epoch-replay",
+  "run_id": "r2p-20261130-stale-epoch-replay",
   "scenario": {
     "kind": "stale-epoch-replay",
     "member": "node:molten-vm-bd1"
