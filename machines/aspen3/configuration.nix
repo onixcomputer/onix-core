@@ -191,6 +191,13 @@ in
 
     asusd.enable = true;
 
+    # Stock EEVDF scheduling, as on britton-desktop. On 2026-11-30 this
+    # kernel (6.18.60) under scx_bpfland warned in pick_task_scx, starved
+    # softirqs and hit "kernel BUG at kernel/sched/core.c:6962" about 1.5 min
+    # after the molten-vm-a3-1 KVM guest started, and the host rebooted
+    # (pstore Oops records). aspen1 runs the same guest under bpfland on 7.3.
+    scx-loader.enable = false;
+
     # r[impl onix.aspen3.earwig.session]
     # r[impl onix.aspen3.earwig.super_alt]
     earwig = {
