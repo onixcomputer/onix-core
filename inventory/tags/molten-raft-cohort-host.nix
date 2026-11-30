@@ -134,6 +134,7 @@ in
         ip saddr ${subnets} ip daddr ${subnets} udp dport { ${toString ports.peer}, ${toString ports.client} } accept comment "molten raft cohort: member peer and client UDP"
         ip saddr ${subnets} ip daddr ${subnets} tcp dport ${toString ports.public} accept comment "molten raft cohort: member public endpoint"
         ip saddr ${cohort.controllerAddress} ip daddr ${subnets} tcp dport { 22, ${toString ports.public} } accept comment "molten raft cohort: controller SSH and public endpoint"
+        ip saddr ${subnets} ip daddr ${subnets} icmp type echo-request accept comment "molten raft cohort: member RTT measurement (declared ping method)"
       '';
 
       # Static routes to the other hosts' VM subnets over the LAN. NetworkManager

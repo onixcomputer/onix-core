@@ -105,4 +105,10 @@ let author = import "config/live-reliability/cohort-campaign.ncl" in
 # `cohort_file` and `identities.deployment`, so re-export it with those values before its live run.
 let deployed = author (deployment & { profile = workloads.register }) in
 let catch_up = author (deployment & { profile = workloads.snapshot_catch_up }) in
-std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed
+# The soak judges one unchanged coordination PID for its whole span (Aspen
+# `src/reliability/campaign/soaking/soak.rs`), and the cohort's grant renewal at 00:00 and 12:00
+# UTC restarts coordination, so the measured span is 11 h 30 min, started right after a renewal,
+# not the 24 h `cohort-campaign.ncl` authors. The bounded-resources claim states this span.
+let soak_span_ms = 41400000 in
+let soaked = deployed.resource_soak & { scenario = { declared = { duration_ms | force = soak_span_ms } } } in
+std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)

@@ -78,6 +78,7 @@ The `molten-raft-cohort-host` tag adds:
   ip saddr { 172.16.0.0/24, 172.16.1.0/24, 172.16.2.0/24 } ip daddr { … } udp dport { 7400, 7600 } accept
   ip saddr { … } ip daddr { … } tcp dport 7500 accept
   ip saddr 192.168.1.252 ip daddr { … } tcp dport { 22, 7500 } accept
+  ip saddr { … } ip daddr { … } icmp type echo-request accept
   ```
 
 Nothing is exposed on the tailnet or WAN. There is no DNS egress, so guests
@@ -125,6 +126,18 @@ the desktop has no GitHub key for the private inputs.
 Until a prerequisite exists, its services stay off and evaluation prints a
 warning naming what is missing. Nothing runs on partial key material or an
 unsigned trust selection.
+
+The deployment paces the node daemon. Aspen's `molten-bounded-loop` reruns
+`node serve --max-ticks 3600` back to back, about 1,400 ticks a second with a
+heartbeat receipt per tick: 19-34 MB/s of disk writes per guest, measured on
+2026-11-30. Nothing in the cohort reads those heartbeats, so the guest tag
+replaces only `ExecStart` with the same serve command, stop file and trap,
+60 ticks per run (`services.molten.maxTicks`) and a 60 s interruptible pause
+between runs. It also orders `molten.service` after `nix-daemon.service`, so
+the serve run's source verifier never loses the daemon at shutdown; that loss
+left a guest without a shutdown receipt and its next `node run` refused to
+start. Both are deployment deviations from Aspen's reviewed module, and the
+cohort evidence says so.
 
 ### `cohort.json`
 
@@ -478,6 +491,11 @@ into an empty directory and keep it under `runs/`:
 ```sh
 $m reliability campaign --config selections/no-fault.json --out runs/no-fault
 ```
+
+The `resource-soak` selection measures 11 h 30 min, not the 24 h Aspen's
+`cohort-campaign.ncl` authors: the soak requires one unchanged coordination
+PID for its whole span, and the grant renewal at 00:00 and 12:00 UTC restarts
+the coordination service. Start it just after a renewal.
 
 ## Sleep
 
