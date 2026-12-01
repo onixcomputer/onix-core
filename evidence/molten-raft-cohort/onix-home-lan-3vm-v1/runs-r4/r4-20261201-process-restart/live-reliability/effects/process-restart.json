@@ -1,0 +1,28 @@
+{
+  "schema": "onixos.live-fault-effect.v1",
+  "run_id": "r4-20261201-process-restart",
+  "fault_id": "process-restart",
+  "class": "process_restart",
+  "mechanism": "process-restart",
+  "target_node": "node:molten-vm-bd1",
+  "hold_ms": 5000,
+  "nodes": [
+    {
+      "node": "node:molten-vm-bd1",
+      "peer_address": "172.16.0.21",
+      "rule": null,
+      "dropped_packets": 0,
+      "dropped_bytes": 0,
+      "control_probe_ok": true,
+      "before_pid": 31006,
+      "process_vanished": true,
+      "restarted_pid": 31534,
+      "before_boot_id": null,
+      "after_boot_id": null,
+      "residual_removed": true
+    }
+  ],
+  "applied": true,
+  "observed": true,
+  "healed": true
+}

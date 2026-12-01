@@ -1,0 +1,18 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r4-20261201-no-fault",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "fa29cc29c6428e94bdf85681360a2698592b8e13",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "workload",
+  "classification": "bounded-live-valid",
+  "checker_verdict": "valid",
+  "exit": {
+    "intake": 0,
+    "import": 0
+  },
+  "issues": [],
+  "effects_ref": "blake3:2ddba47895f0f95609e87e0e3e60e40c0b40be145890d6c323639b6c8106810d",
+  "source_binding_ref": "blake3:500526409f03809a675d51b5018cd04441fec4830929a832eb92351f22a2df96"
+}
