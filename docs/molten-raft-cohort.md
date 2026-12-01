@@ -127,17 +127,17 @@ Until a prerequisite exists, its services stay off and evaluation prints a
 warning naming what is missing. Nothing runs on partial key material or an
 unsigned trust selection.
 
-The deployment paces the node daemon. Aspen's `molten-bounded-loop` reruns
+Aspen R3 paces the node daemon itself. At R2 its `molten-bounded-loop` reran
 `node serve --max-ticks 3600` back to back, about 1,400 ticks a second with a
-heartbeat receipt per tick: 19-34 MB/s of disk writes per guest, measured on
-2026-11-30. Nothing in the cohort reads those heartbeats, so the guest tag
-replaces only `ExecStart` with the same serve command, stop file and trap,
-60 ticks per run (`services.molten.maxTicks`) and a 60 s interruptible pause
-between runs. It also orders `molten.service` after `nix-daemon.service`, so
-the serve run's source verifier never loses the daemon at shutdown; that loss
-left a guest without a shutdown receipt and its next `node run` refused to
-start. Both are deployment deviations from Aspen's reviewed module, and the
-cohort evidence says so.
+heartbeat receipt per tick (19-34 MB/s of disk writes per guest, measured on
+2026-11-30), and the guest tag replaced `ExecStart` with a paced copy. From R3
+the module waits `tickIntervalMs` (default 5 s) between idle ticks, orders
+`molten.service` after `nix-daemon`, and ends the loop at its stop marker, so
+the tag keeps Aspen's unit unchanged. It sets `uncleanRestart = "classify"`: a
+run interrupted by power loss or SIGKILL is classified at the next start and
+restarts on its own only when no control request is pending, no job is open
+and every started adapter has an established crash class; otherwise the start
+is denied with a receipt and recovery stays an operator step.
 
 ### `cohort.json`
 

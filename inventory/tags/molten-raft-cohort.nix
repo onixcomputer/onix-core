@@ -70,34 +70,6 @@ let
   subnets = "{ ${lib.concatStringsSep ", " cohort.vmSubnets} }";
   inherit (policy) ports;
 
-  # Aspen's bounded loop (nix/modules/molten.nix) reruns `node serve` back to
-  # back with no wait: about 1,400 ticks a second, each writing a heartbeat
-  # receipt, measured at 19-34 MB/s of disk writes per guest on 2026-11-30.
-  # The cohort reads none of those heartbeats (coordination readiness reads
-  # the node's startup and health receipts and its lock), so the deployment
-  # paces the loop: Aspen's serve command, stop file and trap, with an
-  # interruptible pause between bounded runs. This is a deployment deviation
-  # from Aspen's reviewed loop, and the cohort evidence states it.
-  nodeLoop = {
-    maxTicks = 60;
-    pauseSeconds = 60;
-  };
-  moltenCfg = config.services.molten;
-  nodeEvidence = "${moltenCfg.stateDir}/evidence";
-  pacedNodeLoop = pkgs.writeShellScript "molten-paced-loop" ''
-    set -euo pipefail
-    rm -f ${lib.escapeShellArg "${moltenCfg.stateDir}/stop"}
-    trap 'touch ${lib.escapeShellArg "${moltenCfg.stateDir}/stop"}; exit 0' TERM INT
-    while [ ! -e ${lib.escapeShellArg "${moltenCfg.stateDir}/stop"} ]; do
-      ${lib.escapeShellArg "${moltenCfg.package}"}/bin/molten node serve \
-        --state-root ${lib.escapeShellArg moltenCfg.stateDir} \
-        --max-ticks ${toString moltenCfg.maxTicks} \
-        --max-requests-per-tick ${toString moltenCfg.maxRequestsPerTick} \
-        --receipt-out ${lib.escapeShellArg "${nodeEvidence}/service.preserves"}
-      sleep ${toString nodeLoop.pauseSeconds} &
-      wait $! || true
-    done
-  '';
 in
 {
   imports = [
@@ -154,18 +126,12 @@ in
         package = binding;
         nodeId = cohort.nodeIdOf hostname;
         sourceTrustFile = "${sourceTrust}";
-        inherit (nodeLoop) maxTicks;
-      };
-      systemd.services.molten = {
-        # Stop before nix-daemon at shutdown: each serve run's source verifier
-        # runs `nix store verify` through the daemon. On 2026-11-30 a guest's
-        # loop failed when the daemon stopped first, no shutdown receipt was
-        # written, and the next boot's `node run` refused to start.
-        after = [
-          "nix-daemon.service"
-          "nix-daemon.socket"
-        ];
-        serviceConfig.ExecStart = lib.mkForce pacedNodeLoop;
+        # Aspen R3 paces the serve loop itself (`tickIntervalMs`, default 5 s between idle ticks)
+        # and orders the unit after nix-daemon. A run interrupted by power loss or SIGKILL is
+        # classified at the next start: it restarts on its own only when no control request is
+        # pending, no job is open and every started adapter has an established crash class;
+        # otherwise the start is denied with a receipt and recovery stays an operator step.
+        uncleanRestart = "classify";
       };
     })
 
