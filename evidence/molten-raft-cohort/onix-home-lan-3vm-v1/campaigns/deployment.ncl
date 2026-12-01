@@ -103,10 +103,21 @@ in
 let author = import "config/live-reliability/cohort-campaign.ncl" in
 # Every selection runs against the deployed signed workload, `campaign.ncl` `register`. The
 # snapshot catch-up selection needs the `snapshot_catch_up` workload, which nodes admit only after
-# the cohort is redeployed with `"workload": "snapshot_catch_up"`; that redeploy changes
-# `cohort_file` and `identities.deployment`, so re-export it with those values before its live run.
+# the cohort is redeployed with `"workload": "snapshot_catch_up"` (onix-core inventory); that
+# redeploy builds another cohort document, so the catch-up selection names it and its digest.
+let snapshot_cohort_file = "/nix/store/q3z1lakzvpjfpm125vws2nvzdpm6kg7g-molten-raft-cohort.json" in
+let snapshot_deployment_ref = "blake3:a5ac75ed47a441a0c4e01019e91885d74f3858bef9beb03e364ddc447f76d993" in
 let deployed = author (deployment & { profile = workloads.register }) in
-let catch_up = author (deployment & { profile = workloads.snapshot_catch_up }) in
+let catch_up =
+  author (
+    deployment
+    & {
+      profile = workloads.snapshot_catch_up,
+      cohort_file | force = snapshot_cohort_file,
+      identities = { deployment | force = snapshot_deployment_ref },
+    }
+  )
+in
 # The soak judges one unchanged coordination PID for its whole span (Aspen
 # `src/reliability/campaign/soaking/soak.rs`), and the cohort's grant renewal at 00:00 and 12:00
 # UTC restarts coordination, so the measured span is 11 h 30 min, started right after a renewal,
