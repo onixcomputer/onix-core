@@ -1,0 +1,54 @@
+Subject: net: atlantic: Correct AQC113 L2 filter allocation
+
+Backport the filter bounds from Asahi asahi-7.3.6-1. The base
+already has the multicast-limit interface, so preserve that API.
+
+Based-on: 1c4795144f8e7e6549ceffb11b6c18a801af8e13
+Based-on: 8f3ee383b92b090fc98541601f3879fd7af88c90
+
+--- a/drivers/net/ethernet/aquantia/atlantic/hw_atl2/hw_atl2.c
++++ b/drivers/net/ethernet/aquantia/atlantic/hw_atl2/hw_atl2.c
+@@ -762,6 +762,9 @@ static int hw_atl2_hw_packet_filter_set(struct aq_hw_s *self,
+ 	struct aq_nic_cfg_s *cfg = self->aq_nic_cfg;
+ 	struct hw_atl2_priv *priv = self->priv;
+ 	u32 base_location = priv->l2_filters_base_index + 1;
++	unsigned int num_l2_filters = min_t(unsigned int,
++					    HW_ATL2_MAC_MAX - base_location,
++					    priv->l2_filter_count - 1);
+ 	unsigned int i = 0U;
+ 	u32 vlan_promisc;
+ 	u32 l2_promisc;
+@@ -787,11 +790,9 @@ static int hw_atl2_hw_packet_filter_set(struct aq_hw_s *self,
+ 	hw_atl_rpfl2broadcast_en_set(self, IS_FILTER_ENABLED(IFF_BROADCAST));
+ 
+-	for (i = HW_ATL2_MAC_MIN;
+-	     i < min_t(unsigned int, HW_ATL2_MAC_MAX, priv->l2_filter_count);
+-	     ++i)
++	for (i = 0; i < num_l2_filters; ++i)
+ 		hw_atl_rpfl2_uc_flr_en_set(self,
+ 					   (cfg->is_mc_list_enabled &&
+-					    (i <= cfg->mc_list_count)) ?
++					    (i < cfg->mc_list_count)) ?
+ 					   1U : 0U, base_location + i);
+ 
+ 	return aq_hw_err_from_flags(self);
+--- a/drivers/net/ethernet/aquantia/atlantic/hw_atl2/hw_atl2_utils_fw.c
++++ b/drivers/net/ethernet/aquantia/atlantic/hw_atl2/hw_atl2_utils_fw.c
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include <linux/iopoll.h>
++#include <linux/minmax.h>
+ 
+ #include "aq_hw.h"
+ #include "aq_hw_utils.h"
+@@ -628,7 +629,8 @@ int hw_atl2_utils_get_filter_caps(struct aq_hw_s *self)
+ 	priv->l2_filters_base_index = filter_caps.l2_filters_base_index;
+ 	if (priv->l2_filters_base_index >= HW_ATL2_MAC_MAX)
+ 		priv->l2_filters_base_index = HW_ATL2_MAC_UC;
+-	priv->l2_filter_count = filter_caps.l2_filter_count;
++	priv->l2_filter_count = clamp(filter_caps.l2_filter_count, 1U,
++				      HW_ATL2_MAC_MAX - priv->l2_filters_base_index);
+ 	priv->etype_filter_base_index = filter_caps.ethertype_filter_base_index;
+ 	priv->etype_filter_count = filter_caps.ethertype_filter_count;
+ 	priv->etype_filter_tag_top =

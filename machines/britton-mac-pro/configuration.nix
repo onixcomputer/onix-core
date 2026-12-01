@@ -1,0 +1,169 @@
+{
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  asahi = inputs.nixos-apple-silicon;
+  rootPartuuid = "4e583a4c-4e39-43a7-ae98-0cc848ab3f84";
+  espPartuuid = "bf543ab3-cba7-40a6-bde2-15ac314e94d4";
+  backupWifiProfile = "/var/lib/mac-pro-backup-wifi/wpa_supplicant.conf";
+  installBoot = pkgs.writeShellApplication {
+    name = "britton-mac-pro-install-boot";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.diffutils
+      pkgs.gnugrep
+      pkgs.util-linux
+    ];
+    text = ''
+      rootPartuuid=${rootPartuuid}
+      espPartuuid=${espPartuuid}
+      ${builtins.readFile ./install-boot.sh}
+    '';
+  };
+in
+{
+  imports = [
+    asahi.nixosModules.default
+    ../../inventory/tags/common/shared-nix.nix
+    inputs.multiverse.nixosModules.default
+  ];
+  multiverse.lock = ../../multiverse.lock;
+
+  # r[impl onix.britton-mac-pro.clan-update]
+  nixpkgs.hostPlatform = "aarch64-linux";
+  hardware = {
+    asahi = {
+      enable = true;
+      # r[impl onix.britton-mac-pro.avd]
+      avd.vaapi-support = true;
+      pkgs = lib.mkForce (
+        import asahi.inputs.nixpkgs {
+          system = "aarch64-linux";
+          overlays = [ asahi.overlays.default ];
+        }
+      );
+    };
+
+    bluetooth = {
+      enable = true;
+      powerOnBoot = false;
+    };
+
+    # r[impl onix.britton-mac-pro.hardware-gpu]
+    graphics.enable = true;
+
+    # r[impl onix.britton-mac-pro.peripheral-firmware]
+    firmware = [
+      pkgs.wireless-regdb
+      # The live USB management adapter requests this 1.8 KiB blob, not the full firmware set.
+      (pkgs.runCommand "britton-mac-pro-r8152-firmware" { } ''
+        install -Dm644 ${pkgs.linux-firmware}/lib/firmware/rtl_nic/rtl8153b-2.fw \
+          "$out/lib/firmware/rtl_nic/rtl8153b-2.fw"
+      '')
+    ];
+  };
+
+  boot = {
+    initrd.availableKernelModules = [ "nvme-apple" ];
+    kernelPatches = [
+      # r[impl onix.britton-mac-pro.dart-invalidation]
+      {
+        name = "j180d-dart-invalidate-all-selected-streams";
+        patch = ./patches/dart-invalidate-all-selected-streams.patch;
+      }
+      # r[impl onix.britton-mac-pro.aqc113-filters]
+      {
+        name = "j180d-aqc113-filter-allocation";
+        patch = ./patches/aqc113-filter-allocation.patch;
+      }
+      # r[impl onix.britton-mac-pro.bluetooth-board]
+      {
+        name = "j180d-broadcom-pci-ids";
+        patch = ./patches/j180d-broadcom-pci-ids.patch;
+      }
+    ];
+    loader = {
+      systemd-boot.enable = false;
+      grub.enable = false;
+      external = {
+        enable = true;
+        installHook = lib.getExe installBoot;
+      };
+    };
+  };
+
+  # r[impl onix.britton-mac-pro.hardware-swap]
+  zramSwap = {
+    enable = true;
+    algorithm = "lz4";
+    memoryMax = 32 * 1024 * 1024 * 1024;
+  };
+
+  fileSystems = {
+    "/" = {
+      device = "/dev/disk/by-partuuid/${rootPartuuid}";
+      fsType = "ext4";
+    };
+    "/boot" = {
+      device = "/dev/disk/by-partuuid/${espPartuuid}";
+      fsType = "vfat";
+      options = [ "umask=0077" ];
+    };
+  };
+  networking = {
+    hostName = "britton-mac-pro";
+    useDHCP = true;
+  };
+
+  # r[impl onix.britton-mac-pro.backup-wifi]
+  # Networkd already gives WLAN a higher route metric than Ethernet.
+  networking.supplicant.wld0 = {
+    configFile.path = backupWifiProfile;
+    driver = "nl80211";
+  };
+  systemd.services.supplicant-wld0.unitConfig.ConditionPathExists = backupWifiProfile;
+
+  # r[impl onix.britton-mac-pro.tailnet]
+  # Enroll this peer once with the operator's account, not a shared fleet key.
+  services.tailscale.enable = true;
+
+  # r[impl onix.britton-mac-pro.access]
+  services.openssh = {
+    enable = true;
+    hostKeys = [
+      {
+        path = "/etc/ssh/ssh_host_ed25519_key";
+        type = "ed25519";
+      }
+    ];
+    settings = {
+      PermitRootLogin = "prohibit-password";
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+    };
+  };
+  # Maintenance sessions do not need a logind seat or user manager.
+  systemd.services.sshd.environment.XDG_SESSION_CLASS = "none";
+  users.users.root.openssh.authorizedKeys.keys = [
+    "restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework"
+  ];
+  clan.core.deployment.requireExplicitUpdate = true;
+  # Match the existing install rather than generating a new Clan state version.
+  clan.core.settings.state-version.enable = lib.mkForce false;
+  # Clan evaluates on the WASM-enabled controller; the Mac can run stock Nix.
+  nix.package = asahi.inputs.nixpkgs.legacyPackages.aarch64-linux.nix;
+  nix.settings = {
+    experimental-features = lib.mkForce [
+      "nix-command"
+      "flakes"
+    ];
+    # r[impl onix.britton-mac-pro.hardware-builds]
+    # Budget 18 of 24 cores for builds that honor NIX_BUILD_CORES.
+    max-jobs = 6;
+    cores = 3;
+  };
+  system.stateVersion = "26.11";
+}

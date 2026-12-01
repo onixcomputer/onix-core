@@ -1,0 +1,20 @@
+Subject: iommu: apple-dart: Restore per-stream TLB invalidation on J180d
+
+The Mac Pro reports translation faults on devices behind its PCIe switch.
+Asahi #663 describes the same failure on J180d and confirms recovery
+when the first-stream-only break from 1143d0263e3a is removed.
+This backout is applied only to the Mac Pro's kernel package.
+
+Link: https://github.com/AsahiLinux/linux/issues/663
+
+--- a/drivers/iommu/apple-dart.c
++++ b/drivers/iommu/apple-dart.c
+@@ -557,8 +557,6 @@ apple_dart_t8110_hw_tlb_command(struct apple_dart_stream_map *stream_map,
+ 
+ 		if (ret)
+ 			break;
+-		/* Since remap is used only the first sid needs to be invalidated. */
+-		break;
+ 	}
+ 
+ 	spin_unlock_irqrestore(&dart->lock, flags);

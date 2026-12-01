@@ -1,0 +1,25 @@
+Subject: arm64: dts: apple: Describe the BCM4388 PCI functions on J180d
+
+The Mac Pro enumerates 14e4:4434 for Wi-Fi and 14e4:5f72 for
+Bluetooth. Keep the existing apple,sumatra board type and PCI
+addresses so m1n1 can supply per-machine MAC and calibration data.
+
+--- a/arch/arm64/boot/dts/apple/t6022-j180d.dts
++++ b/arch/arm64/boot/dts/apple/t6022-j180d.dts
+@@ -1000,14 +1000,14 @@
+ 			wifi0: wifi@0,0 {
+ 				reg = <0x80000 0x0 0x0 0x0 0x0>;
+-				compatible = "pci14e4,4433";
++				compatible = "pci14e4,4434";
+ 				brcm,board-type = "apple,sumatra";
+ 				apple,antenna-sku = "XX";
+ 				/* To be filled by the loader */
+ 				local-mac-address = [00 10 18 00 00 10];
+ 			};
+ 
+ 			bluetooth0: network@0,1 {
+-				compatible = "pci14e4,5f71";
++				compatible = "pci14e4,5f72";
+ 				brcm,board-type = "apple,sumatra";
+ 				reg = <0x80100 0x0 0x0 0x0 0x0>;
+ 				/* To be filled by the loader */

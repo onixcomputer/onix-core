@@ -2068,7 +2068,7 @@
         "artifact": "artifact_13",
         "nickel-1-17-0": "nickel-1-17-0_11",
         "nickel-export": "nickel-export_20",
-        "nixpkgs": "nixpkgs_135",
+        "nixpkgs": "nixpkgs_136",
         "slotcar": "slotcar_59"
       },
       "locked": {
@@ -4227,7 +4227,7 @@
         "artifact": "artifact_16",
         "nickel-1-17-0": "nickel-1-17-0_13",
         "nickel-export": "nickel-export_27",
-        "nixpkgs": "nixpkgs_198",
+        "nixpkgs": "nixpkgs_199",
         "slotcar": "slotcar_89"
       },
       "locked": {
@@ -4701,7 +4701,7 @@
         "crane": "crane_111",
         "dylint-src": "dylint-src_74",
         "flake-utils": "flake-utils_119",
-        "nixpkgs": "nixpkgs_141",
+        "nixpkgs": "nixpkgs_142",
         "rust-overlay": "rust-overlay_136"
       },
       "locked": {
@@ -4775,7 +4775,7 @@
       "inputs": {
         "crane": "crane_112",
         "flake-utils": "flake-utils_120",
-        "nixpkgs": "nixpkgs_142",
+        "nixpkgs": "nixpkgs_143",
         "octet": "octet_10",
         "rust-overlay": "rust-overlay_140"
       },
@@ -4856,9 +4856,9 @@
     "charon_10": {
       "inputs": {
         "crane": "crane_145",
-        "flake-compat": "flake-compat_38",
+        "flake-compat": "flake-compat_39",
         "flake-utils": "flake-utils_157",
-        "nixpkgs": "nixpkgs_181",
+        "nixpkgs": "nixpkgs_182",
         "rust-overlay": "rust-overlay_174"
       },
       "locked": {
@@ -4878,9 +4878,9 @@
     "charon_11": {
       "inputs": {
         "crane": "crane_163",
-        "flake-compat": "flake-compat_45",
+        "flake-compat": "flake-compat_46",
         "flake-utils": "flake-utils_173",
-        "nixpkgs": "nixpkgs_201",
+        "nixpkgs": "nixpkgs_202",
         "rust-overlay": "rust-overlay_194"
       },
       "locked": {
@@ -5032,9 +5032,9 @@
     "charon_8": {
       "inputs": {
         "crane": "crane_122",
-        "flake-compat": "flake-compat_33",
+        "flake-compat": "flake-compat_34",
         "flake-utils": "flake-utils_131",
-        "nixpkgs": "nixpkgs_153",
+        "nixpkgs": "nixpkgs_154",
         "rust-overlay": "rust-overlay_147"
       },
       "locked": {
@@ -5054,9 +5054,9 @@
     "charon_9": {
       "inputs": {
         "crane": "crane_129",
-        "flake-compat": "flake-compat_34",
+        "flake-compat": "flake-compat_35",
         "flake-utils": "flake-utils_139",
-        "nixpkgs": "nixpkgs_161",
+        "nixpkgs": "nixpkgs_162",
         "rust-overlay": "rust-overlay_155"
       },
       "locked": {
@@ -5236,7 +5236,7 @@
       "inputs": {
         "crane": "crane_116",
         "flake-utils": "flake-utils_124",
-        "nixpkgs": "nixpkgs_146",
+        "nixpkgs": "nixpkgs_147",
         "pre-commit-hooks": "pre-commit-hooks_15",
         "rust-overlay": "rust-overlay_141"
       },
@@ -5282,7 +5282,7 @@
       "inputs": {
         "crane": "crane_117",
         "flake-utils": "flake-utils_125",
-        "nixpkgs": "nixpkgs_147",
+        "nixpkgs": "nixpkgs_148",
         "octet": "octet_11",
         "rust-overlay": "rust-overlay_145"
       },
@@ -5385,7 +5385,7 @@
         "crane": "crane_128",
         "flake-utils": "flake-utils_138",
         "nickel-eval": "nickel-eval_7",
-        "nixpkgs": "nixpkgs_160",
+        "nixpkgs": "nixpkgs_161",
         "octet": "octet_13",
         "rust-overlay": "rust-overlay_162"
       },
@@ -5415,7 +5415,7 @@
         "flake-utils": "flake-utils_129",
         "nickel-1-17-0": "nickel-1-17-0_12",
         "nickel-eval": "nickel-eval_6",
-        "nixpkgs": "nixpkgs_152",
+        "nixpkgs": "nixpkgs_153",
         "octet": "octet_12",
         "rust-overlay": "rust-overlay_154",
         "transactional-reconciliation-core": "transactional-reconciliation-core_4"
@@ -11044,17 +11044,16 @@
       }
     },
     "flake-compat_30": {
-      "flake": false,
       "locked": {
-        "lastModified": 1767039857,
-        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
-        "owner": "NixOS",
+        "lastModified": 1761640442,
+        "narHash": "sha256-AtrEP6Jmdvrqiv4x2xa5mrtaIp3OEe8uBYCDZDS+hu8=",
+        "owner": "nix-community",
         "repo": "flake-compat",
-        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
+        "rev": "4a56054d8ffc173222d09dad23adf4ba946c8884",
         "type": "github"
       },
       "original": {
-        "owner": "NixOS",
+        "owner": "nix-community",
         "repo": "flake-compat",
         "type": "github"
       }
@@ -11092,16 +11091,17 @@
       }
     },
     "flake-compat_33": {
+      "flake": false,
       "locked": {
-        "lastModified": 1733328505,
-        "narHash": "sha256-NeCCThCEP3eCl2l/+27kNNK7QrwZB1IJCrXfrbv5oqU=",
-        "owner": "edolstra",
+        "lastModified": 1767039857,
+        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
+        "owner": "NixOS",
         "repo": "flake-compat",
-        "rev": "ff81ac966bb2cae68946d5ed5fc4994f96d0ffec",
+        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
         "type": "github"
       },
       "original": {
-        "owner": "edolstra",
+        "owner": "NixOS",
         "repo": "flake-compat",
         "type": "github"
       }
@@ -11122,17 +11122,16 @@
       }
     },
     "flake-compat_35": {
-      "flake": false,
       "locked": {
-        "lastModified": 1767039857,
-        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
-        "owner": "NixOS",
+        "lastModified": 1733328505,
+        "narHash": "sha256-NeCCThCEP3eCl2l/+27kNNK7QrwZB1IJCrXfrbv5oqU=",
+        "owner": "edolstra",
         "repo": "flake-compat",
-        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
+        "rev": "ff81ac966bb2cae68946d5ed5fc4994f96d0ffec",
         "type": "github"
       },
       "original": {
-        "owner": "NixOS",
+        "owner": "edolstra",
         "repo": "flake-compat",
         "type": "github"
       }
@@ -11170,21 +11169,6 @@
       }
     },
     "flake-compat_38": {
-      "locked": {
-        "lastModified": 1733328505,
-        "narHash": "sha256-NeCCThCEP3eCl2l/+27kNNK7QrwZB1IJCrXfrbv5oqU=",
-        "owner": "edolstra",
-        "repo": "flake-compat",
-        "rev": "ff81ac966bb2cae68946d5ed5fc4994f96d0ffec",
-        "type": "github"
-      },
-      "original": {
-        "owner": "edolstra",
-        "repo": "flake-compat",
-        "type": "github"
-      }
-    },
-    "flake-compat_39": {
       "flake": false,
       "locked": {
         "lastModified": 1767039857,
@@ -11196,6 +11180,21 @@
       },
       "original": {
         "owner": "NixOS",
+        "repo": "flake-compat",
+        "type": "github"
+      }
+    },
+    "flake-compat_39": {
+      "locked": {
+        "lastModified": 1733328505,
+        "narHash": "sha256-NeCCThCEP3eCl2l/+27kNNK7QrwZB1IJCrXfrbv5oqU=",
+        "owner": "edolstra",
+        "repo": "flake-compat",
+        "rev": "ff81ac966bb2cae68946d5ed5fc4994f96d0ffec",
+        "type": "github"
+      },
+      "original": {
+        "owner": "edolstra",
         "repo": "flake-compat",
         "type": "github"
       }
@@ -11297,6 +11296,22 @@
       }
     },
     "flake-compat_45": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1767039857,
+        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
+        "owner": "NixOS",
+        "repo": "flake-compat",
+        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "flake-compat",
+        "type": "github"
+      }
+    },
+    "flake-compat_46": {
       "locked": {
         "lastModified": 1733328505,
         "narHash": "sha256-NeCCThCEP3eCl2l/+27kNNK7QrwZB1IJCrXfrbv5oqU=",
@@ -11311,7 +11326,7 @@
         "type": "github"
       }
     },
-    "flake-compat_46": {
+    "flake-compat_47": {
       "flake": false,
       "locked": {
         "lastModified": 1767039857,
@@ -15418,7 +15433,7 @@
     "fstar_10": {
       "inputs": {
         "flake-utils": "flake-utils_158",
-        "nixpkgs": "nixpkgs_182"
+        "nixpkgs": "nixpkgs_183"
       },
       "locked": {
         "lastModified": 1773420322,
@@ -15437,7 +15452,7 @@
     "fstar_11": {
       "inputs": {
         "flake-utils": "flake-utils_174",
-        "nixpkgs": "nixpkgs_202"
+        "nixpkgs": "nixpkgs_203"
       },
       "locked": {
         "lastModified": 1773420322,
@@ -15570,7 +15585,7 @@
     "fstar_8": {
       "inputs": {
         "flake-utils": "flake-utils_132",
-        "nixpkgs": "nixpkgs_154"
+        "nixpkgs": "nixpkgs_155"
       },
       "locked": {
         "lastModified": 1773420322,
@@ -15589,7 +15604,7 @@
     "fstar_9": {
       "inputs": {
         "flake-utils": "flake-utils_140",
-        "nixpkgs": "nixpkgs_162"
+        "nixpkgs": "nixpkgs_163"
       },
       "locked": {
         "lastModified": 1773420322,
@@ -15958,7 +15973,7 @@
     },
     "git-hooks_5": {
       "inputs": {
-        "flake-compat": "flake-compat_40",
+        "flake-compat": "flake-compat_41",
         "gitignore": "gitignore_21",
         "nixpkgs": [
           "onix-modules",
@@ -17103,7 +17118,7 @@
     "kamacite_2": {
       "inputs": {
         "cairn": "cairn_76",
-        "nixpkgs": "nixpkgs_170"
+        "nixpkgs": "nixpkgs_171"
       },
       "locked": {
         "lastModified": 1785176269,
@@ -18058,7 +18073,7 @@
         ],
         "flake-utils": "flake-utils_116",
         "nickelExportCore": "nickelExportCore_2",
-        "nixpkgs": "nixpkgs_138",
+        "nixpkgs": "nixpkgs_139",
         "octet": [
           "onix-modules",
           "chaoscontrol",
@@ -18531,7 +18546,7 @@
         "hegel-src": "hegel-src_3",
         "kamacite-src": "kamacite-src_5",
         "nickel-cli": "nickel-cli_3",
-        "nixpkgs": "nixpkgs_172",
+        "nixpkgs": "nixpkgs_173",
         "octet-cutover-src": "octet-cutover-src_2",
         "octet-toolchain": "octet-toolchain_3",
         "onix-core-src": "onix-core-src_2",
@@ -18678,7 +18693,7 @@
       "inputs": {
         "crane": "crane_103",
         "flake-utils": "flake-utils_111",
-        "nixpkgs": "nixpkgs_132",
+        "nixpkgs": "nixpkgs_133",
         "pre-commit-hooks": "pre-commit-hooks_14",
         "rust-overlay": "rust-overlay_126"
       },
@@ -18701,7 +18716,7 @@
       "inputs": {
         "crane": "crane_121",
         "flake-utils": "flake-utils_130",
-        "nixpkgs": "nixpkgs_151",
+        "nixpkgs": "nixpkgs_152",
         "pre-commit-hooks": "pre-commit-hooks_16",
         "rust-overlay": "rust-overlay_146"
       },
@@ -18724,7 +18739,7 @@
       "inputs": {
         "crane": "crane_158",
         "flake-utils": "flake-utils_168",
-        "nixpkgs": "nixpkgs_195",
+        "nixpkgs": "nixpkgs_196",
         "pre-commit-hooks": "pre-commit-hooks_19",
         "rust-overlay": "rust-overlay_187"
       },
@@ -18747,7 +18762,7 @@
       "inputs": {
         "crane": "crane_169",
         "flake-utils": "flake-utils_180",
-        "nixpkgs": "nixpkgs_207",
+        "nixpkgs": "nixpkgs_208",
         "pre-commit-hooks": "pre-commit-hooks_20",
         "rust-overlay": "rust-overlay_200"
       },
@@ -18971,7 +18986,7 @@
       "inputs": {
         "crane": "crane_141",
         "flake-utils": "flake-utils_153",
-        "nixpkgs": "nixpkgs_176",
+        "nixpkgs": "nixpkgs_177",
         "pre-commit-hooks": "pre-commit-hooks_18",
         "rust-overlay": "rust-overlay_170"
       },
@@ -19040,7 +19055,7 @@
       "inputs": {
         "crane": "crane_137",
         "flake-utils": "flake-utils_149",
-        "nixpkgs": "nixpkgs_171",
+        "nixpkgs": "nixpkgs_172",
         "pre-commit-hooks": "pre-commit-hooks_17",
         "rust-overlay": "rust-overlay_165"
       },
@@ -20306,7 +20321,7 @@
     },
     "nix-onix_2": {
       "inputs": {
-        "flake-compat": "flake-compat_37",
+        "flake-compat": "flake-compat_38",
         "flake-parts": "flake-parts_26",
         "git-hooks-nix": "git-hooks-nix_4",
         "nixpkgs": [
@@ -20332,10 +20347,10 @@
     },
     "nix-onix_3": {
       "inputs": {
-        "flake-compat": "flake-compat_42",
+        "flake-compat": "flake-compat_43",
         "flake-parts": "flake-parts_31",
         "git-hooks-nix": "git-hooks-nix_7",
-        "nixpkgs": "nixpkgs_193",
+        "nixpkgs": "nixpkgs_194",
         "nixpkgs-23-11": "nixpkgs-23-11_7",
         "nixpkgs-regression": "nixpkgs-regression_7"
       },
@@ -20492,10 +20507,10 @@
     },
     "nix-wasm-host_2": {
       "inputs": {
-        "flake-compat": "flake-compat_39",
+        "flake-compat": "flake-compat_40",
         "flake-parts": "flake-parts_28",
         "git-hooks-nix": "git-hooks-nix_5",
-        "nixpkgs": "nixpkgs_191",
+        "nixpkgs": "nixpkgs_192",
         "nixpkgs-23-11": "nixpkgs-23-11_5",
         "nixpkgs-regression": "nixpkgs-regression_5"
       },
@@ -20516,10 +20531,10 @@
     },
     "nix-wasm-host_3": {
       "inputs": {
-        "flake-compat": "flake-compat_41",
+        "flake-compat": "flake-compat_42",
         "flake-parts": "flake-parts_30",
         "git-hooks-nix": "git-hooks-nix_6",
-        "nixpkgs": "nixpkgs_192",
+        "nixpkgs": "nixpkgs_193",
         "nixpkgs-23-11": "nixpkgs-23-11_6",
         "nixpkgs-regression": "nixpkgs-regression_6"
       },
@@ -20814,6 +20829,26 @@
         "type": "github"
       }
     },
+    "nixos-apple-silicon": {
+      "inputs": {
+        "flake-compat": "flake-compat_30",
+        "nixpkgs": "nixpkgs_125"
+      },
+      "locked": {
+        "lastModified": 1795866965,
+        "narHash": "sha256-TlfW0BMwxYUNCibCXT3f2r31aRWTALzFxdU+K8JTbho=",
+        "owner": "nix-community",
+        "repo": "nixos-apple-silicon",
+        "rev": "b170a074d766c8d0b670c7df763af5b93d0ede09",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "nixos-apple-silicon",
+        "rev": "b170a074d766c8d0b670c7df763af5b93d0ede09",
+        "type": "github"
+      }
+    },
     "nixos-artifacts": {
       "inputs": {
         "flake-parts": "flake-parts_17",
@@ -20896,7 +20931,7 @@
     },
     "nixos-hardware": {
       "inputs": {
-        "nixpkgs": "nixpkgs_125"
+        "nixpkgs": "nixpkgs_126"
       },
       "locked": {
         "lastModified": 1794222723,
@@ -21703,6 +21738,22 @@
     },
     "nixpkgs_125": {
       "locked": {
+        "lastModified": 1795546490,
+        "narHash": "sha256-fD1nLSQM8tFob51/thCOr49JIAIjoqybAY27/+hwZQI=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "58d0d3e9d527ca7263be6a45d1f86eacdc700dab",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_126": {
+      "locked": {
         "lastModified": 1789546076,
         "narHash": "sha256-vWkSk5bbfTqdtMoSgD9FshACO8JCvXTFi+3cqEp0mH0=",
         "rev": "b1b875982b17dabde9b4a37f3e229e74913e6db3",
@@ -21714,7 +21765,7 @@
         "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz"
       }
     },
-    "nixpkgs_126": {
+    "nixpkgs_127": {
       "locked": {
         "lastModified": 1793977579,
         "narHash": "sha256-WrSODdZFVIs/Hh2NzC0bY+ROByi0bATg8WfePX8dPj8=",
@@ -21730,7 +21781,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_127": {
+    "nixpkgs_128": {
       "locked": {
         "lastModified": 1786384358,
         "narHash": "sha256-RzPPiWeUtuvymnpuEWsdtzli5w4kjZs49FqEs3/1u+I=",
@@ -21742,22 +21793,6 @@
       "original": {
         "owner": "NixOS",
         "ref": "nixos-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_128": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -21825,22 +21860,6 @@
     },
     "nixpkgs_132": {
       "locked": {
-        "lastModified": 1765472234,
-        "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nixos",
-        "ref": "nixos-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_133": {
-      "locked": {
         "lastModified": 1773840656,
         "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
         "owner": "NixOS",
@@ -21851,6 +21870,22 @@
       "original": {
         "owner": "NixOS",
         "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_133": {
+      "locked": {
+        "lastModified": 1765472234,
+        "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -21873,22 +21908,6 @@
     },
     "nixpkgs_135": {
       "locked": {
-        "lastModified": 1778869304,
-        "narHash": "sha256-30sZNZoA1cqF5JNO9fVX+wgiQYjB7HJqqJ4ztCDeBZE=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "d233902339c02a9c334e7e593de68855ad26c4cb",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_136": {
-      "locked": {
         "lastModified": 1773840656,
         "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
         "owner": "NixOS",
@@ -21899,6 +21918,22 @@
       "original": {
         "owner": "NixOS",
         "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_136": {
+      "locked": {
+        "lastModified": 1778869304,
+        "narHash": "sha256-30sZNZoA1cqF5JNO9fVX+wgiQYjB7HJqqJ4ztCDeBZE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "d233902339c02a9c334e7e593de68855ad26c4cb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -21921,11 +21956,11 @@
     },
     "nixpkgs_138": {
       "locked": {
-        "lastModified": 1775579569,
-        "narHash": "sha256-/m3yyS/EnXqoPGBJYVy4jTOsirdgsEZ3JdN2gGkBr14=",
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "dfd9566f82a6e1d55c30f861879186440614696e",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
         "type": "github"
       },
       "original": {
@@ -21937,11 +21972,11 @@
     },
     "nixpkgs_139": {
       "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "lastModified": 1775579569,
+        "narHash": "sha256-/m3yyS/EnXqoPGBJYVy4jTOsirdgsEZ3JdN2gGkBr14=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "rev": "dfd9566f82a6e1d55c30f861879186440614696e",
         "type": "github"
       },
       "original": {
@@ -22065,6 +22100,22 @@
     },
     "nixpkgs_146": {
       "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_147": {
+      "locked": {
         "lastModified": 1765472234,
         "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
         "owner": "nixos",
@@ -22079,7 +22130,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_147": {
+    "nixpkgs_148": {
       "locked": {
         "lastModified": 1784364478,
         "narHash": "sha256-CdItYNdYUlm7NxqMVyQKqT2IxTwvapiPuRLWOyHTrbY=",
@@ -22092,22 +22143,6 @@
         "owner": "NixOS",
         "repo": "nixpkgs",
         "rev": "20535e48e12c86043b577b8518234ff5dbb26957",
-        "type": "github"
-      }
-    },
-    "nixpkgs_148": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
         "type": "github"
       }
     },
@@ -22158,6 +22193,22 @@
     },
     "nixpkgs_151": {
       "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_152": {
+      "locked": {
         "lastModified": 1765472234,
         "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
         "owner": "nixos",
@@ -22172,7 +22223,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_152": {
+    "nixpkgs_153": {
       "locked": {
         "lastModified": 1774701658,
         "narHash": "sha256-CIS/4AMUSwUyC8X5g+5JsMRvIUL3YUfewe8K4VrbsSQ=",
@@ -22188,7 +22239,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_153": {
+    "nixpkgs_154": {
       "locked": {
         "lastModified": 1762111121,
         "narHash": "sha256-4vhDuZ7OZaZmKKrnDpxLZZpGIJvAeMtK6FKLJYUtAdw=",
@@ -22203,7 +22254,7 @@
         "type": "indirect"
       }
     },
-    "nixpkgs_154": {
+    "nixpkgs_155": {
       "locked": {
         "lastModified": 1759381078,
         "narHash": "sha256-gTrEEp5gEspIcCOx9PD8kMaF1iEmfBcTbO0Jag2QhQs=",
@@ -22216,22 +22267,6 @@
         "id": "nixpkgs",
         "ref": "nixos-unstable",
         "type": "indirect"
-      }
-    },
-    "nixpkgs_155": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
       }
     },
     "nixpkgs_156": {
@@ -22316,6 +22351,22 @@
     },
     "nixpkgs_160": {
       "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_161": {
+      "locked": {
         "lastModified": 1774701658,
         "narHash": "sha256-CIS/4AMUSwUyC8X5g+5JsMRvIUL3YUfewe8K4VrbsSQ=",
         "owner": "NixOS",
@@ -22330,7 +22381,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_161": {
+    "nixpkgs_162": {
       "locked": {
         "lastModified": 1762111121,
         "narHash": "sha256-4vhDuZ7OZaZmKKrnDpxLZZpGIJvAeMtK6FKLJYUtAdw=",
@@ -22345,7 +22396,7 @@
         "type": "indirect"
       }
     },
-    "nixpkgs_162": {
+    "nixpkgs_163": {
       "locked": {
         "lastModified": 1759381078,
         "narHash": "sha256-gTrEEp5gEspIcCOx9PD8kMaF1iEmfBcTbO0Jag2QhQs=",
@@ -22358,22 +22409,6 @@
         "id": "nixpkgs",
         "ref": "nixos-unstable",
         "type": "indirect"
-      }
-    },
-    "nixpkgs_163": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
       }
     },
     "nixpkgs_164": {
@@ -22490,6 +22525,22 @@
     },
     "nixpkgs_170": {
       "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_171": {
+      "locked": {
         "lastModified": 1783224372,
         "narHash": "sha256-8i/87eeoqiGE4yOTjwSA3Eh/ziJRQEmd/unYU+K27sk=",
         "owner": "NixOS",
@@ -22504,7 +22555,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_171": {
+    "nixpkgs_172": {
       "locked": {
         "lastModified": 1765472234,
         "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
@@ -22520,7 +22571,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_172": {
+    "nixpkgs_173": {
       "locked": {
         "lastModified": 1779694939,
         "narHash": "sha256-Ly4j75O8ICaSQx3uxPnwk2x7PMF0XQvn5r0c3yBA7FI=",
@@ -22533,22 +22584,6 @@
         "owner": "NixOS",
         "repo": "nixpkgs",
         "rev": "f9d8b65950353691ab56561e7c73d2e1063d810b",
-        "type": "github"
-      }
-    },
-    "nixpkgs_173": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
         "type": "github"
       }
     },
@@ -22586,6 +22621,22 @@
     },
     "nixpkgs_176": {
       "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_177": {
+      "locked": {
         "lastModified": 1765472234,
         "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
         "owner": "nixos",
@@ -22600,7 +22651,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_177": {
+    "nixpkgs_178": {
       "locked": {
         "lastModified": 1775036866,
         "narHash": "sha256-ZojAnPuCdy657PbTq5V0Y+AHKhZAIwSIT2cb8UgAz/U=",
@@ -22613,22 +22664,6 @@
         "owner": "NixOS",
         "repo": "nixpkgs",
         "rev": "6201e203d09599479a3b3450ed24fa81537ebc4e",
-        "type": "github"
-      }
-    },
-    "nixpkgs_178": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
         "type": "github"
       }
     },
@@ -22682,6 +22717,22 @@
     },
     "nixpkgs_181": {
       "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_182": {
+      "locked": {
         "lastModified": 1762111121,
         "narHash": "sha256-4vhDuZ7OZaZmKKrnDpxLZZpGIJvAeMtK6FKLJYUtAdw=",
         "owner": "NixOS",
@@ -22695,7 +22746,7 @@
         "type": "indirect"
       }
     },
-    "nixpkgs_182": {
+    "nixpkgs_183": {
       "locked": {
         "lastModified": 1759381078,
         "narHash": "sha256-gTrEEp5gEspIcCOx9PD8kMaF1iEmfBcTbO0Jag2QhQs=",
@@ -22708,22 +22759,6 @@
         "id": "nixpkgs",
         "ref": "nixos-unstable",
         "type": "indirect"
-      }
-    },
-    "nixpkgs_183": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
       }
     },
     "nixpkgs_184": {
@@ -22856,15 +22891,18 @@
     },
     "nixpkgs_191": {
       "locked": {
-        "lastModified": 1783148766,
-        "narHash": "sha256-H9+N+GFtsbVC8ZniHliChM7ndizxtqVZs6bnGOLM3WQ=",
-        "rev": "a50de1b7d8a586adc18d2395c19de7d6058e6030",
-        "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/26.05/nixos-26.05.4193.a50de1b7d8a5/nixexprs.tar.xz"
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
       },
       "original": {
-        "type": "tarball",
-        "url": "https://channels.nixos.org/nixos-26.05/nixexprs.tar.xz"
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
       }
     },
     "nixpkgs_192": {
@@ -22895,6 +22933,19 @@
     },
     "nixpkgs_194": {
       "locked": {
+        "lastModified": 1783148766,
+        "narHash": "sha256-H9+N+GFtsbVC8ZniHliChM7ndizxtqVZs6bnGOLM3WQ=",
+        "rev": "a50de1b7d8a586adc18d2395c19de7d6058e6030",
+        "type": "tarball",
+        "url": "https://releases.nixos.org/nixos/26.05/nixos-26.05.4193.a50de1b7d8a5/nixexprs.tar.xz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://channels.nixos.org/nixos-26.05/nixexprs.tar.xz"
+      }
+    },
+    "nixpkgs_195": {
+      "locked": {
         "lastModified": 1792502884,
         "narHash": "sha256-IoNisKcGbUjdd45qCqywGMCYmZ5EnkxezvLII0FWwNA=",
         "owner": "NixOS",
@@ -22909,7 +22960,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_195": {
+    "nixpkgs_196": {
       "locked": {
         "lastModified": 1765472234,
         "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
@@ -22921,22 +22972,6 @@
       "original": {
         "owner": "nixos",
         "ref": "nixos-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_196": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -22959,22 +22994,6 @@
     },
     "nixpkgs_198": {
       "locked": {
-        "lastModified": 1778869304,
-        "narHash": "sha256-30sZNZoA1cqF5JNO9fVX+wgiQYjB7HJqqJ4ztCDeBZE=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "d233902339c02a9c334e7e593de68855ad26c4cb",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_199": {
-      "locked": {
         "lastModified": 1773840656,
         "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
         "owner": "NixOS",
@@ -22985,6 +23004,22 @@
       "original": {
         "owner": "NixOS",
         "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_199": {
+      "locked": {
+        "lastModified": 1778869304,
+        "narHash": "sha256-30sZNZoA1cqF5JNO9fVX+wgiQYjB7HJqqJ4ztCDeBZE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "d233902339c02a9c334e7e593de68855ad26c4cb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -23039,6 +23074,22 @@
     },
     "nixpkgs_201": {
       "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_202": {
+      "locked": {
         "lastModified": 1762111121,
         "narHash": "sha256-4vhDuZ7OZaZmKKrnDpxLZZpGIJvAeMtK6FKLJYUtAdw=",
         "owner": "NixOS",
@@ -23052,7 +23103,7 @@
         "type": "indirect"
       }
     },
-    "nixpkgs_202": {
+    "nixpkgs_203": {
       "locked": {
         "lastModified": 1759381078,
         "narHash": "sha256-gTrEEp5gEspIcCOx9PD8kMaF1iEmfBcTbO0Jag2QhQs=",
@@ -23065,22 +23116,6 @@
         "id": "nixpkgs",
         "ref": "nixos-unstable",
         "type": "indirect"
-      }
-    },
-    "nixpkgs_203": {
-      "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
       }
     },
     "nixpkgs_204": {
@@ -23132,6 +23167,22 @@
       }
     },
     "nixpkgs_207": {
+      "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_208": {
       "locked": {
         "lastModified": 1765472234,
         "narHash": "sha256-9VvC20PJPsleGMewwcWYKGzDIyjckEz8uWmT0vCDYK0=",
@@ -24664,7 +24715,7 @@
         "lean4-src": "lean4-src_9",
         "mathlib-src": "mathlib-src_9",
         "nickel-export": "nickel-export_26",
-        "nixpkgs": "nixpkgs_187",
+        "nixpkgs": "nixpkgs_188",
         "rust-overlay": "rust-overlay_180",
         "valence": "valence_9"
       },
@@ -24771,7 +24822,7 @@
         "crane": "crane_153",
         "dylint-src": "dylint-src_106",
         "flake-utils": "flake-utils_166",
-        "nixpkgs": "nixpkgs_190",
+        "nixpkgs": "nixpkgs_191",
         "rust-overlay": "rust-overlay_183"
       },
       "locked": {
@@ -24853,7 +24904,7 @@
         "crane": "crane_140",
         "dylint-src": "dylint-src_95",
         "flake-utils": "flake-utils_152",
-        "nixpkgs": "nixpkgs_175",
+        "nixpkgs": "nixpkgs_176",
         "rust-overlay": "rust-overlay_168"
       },
       "locked": {
@@ -24877,7 +24928,7 @@
         "crane": "crane_115",
         "dylint-src": "dylint-src_77",
         "flake-utils": "flake-utils_123",
-        "nixpkgs": "nixpkgs_145",
+        "nixpkgs": "nixpkgs_146",
         "rust-overlay": "rust-overlay_139"
       },
       "locked": {
@@ -24904,7 +24955,7 @@
         ],
         "dylint-src": "dylint-src_80",
         "flake-utils": "flake-utils_128",
-        "nixpkgs": "nixpkgs_150",
+        "nixpkgs": "nixpkgs_151",
         "rust-overlay": "rust-overlay_144"
       },
       "locked": {
@@ -24933,7 +24984,7 @@
         "lean4-src": "lean4-src_7",
         "mathlib-src": "mathlib-src_7",
         "nickel-export": "nickel-export_22",
-        "nixpkgs": "nixpkgs_159",
+        "nixpkgs": "nixpkgs_160",
         "rust-overlay": "rust-overlay_153",
         "valence": "valence_7"
       },
@@ -24963,7 +25014,7 @@
         "lean4-src": "lean4-src_8",
         "mathlib-src": "mathlib-src_8",
         "nickel-export": "nickel-export_24",
-        "nixpkgs": "nixpkgs_167",
+        "nixpkgs": "nixpkgs_168",
         "rust-overlay": "rust-overlay_161",
         "valence": "valence_8"
       },
@@ -24988,7 +25039,7 @@
         "crane": "crane_144",
         "dylint-src": "dylint-src_98",
         "flake-utils": "flake-utils_156",
-        "nixpkgs": "nixpkgs_180",
+        "nixpkgs": "nixpkgs_181",
         "rust-overlay": "rust-overlay_173"
       },
       "locked": {
@@ -25252,7 +25303,7 @@
         "bun2nix-darwin-x64": "bun2nix-darwin-x64",
         "crane": "crane_98",
         "nix-bun": "nix-bun",
-        "nixpkgs": "nixpkgs_127",
+        "nixpkgs": "nixpkgs_128",
         "nixpkgs-darwin-x64": "nixpkgs-darwin-x64",
         "rust-overlay": "rust-overlay_120"
       },
@@ -25378,7 +25429,7 @@
         "nickel-1-17-src": "nickel-1-17-src_2",
         "nix-onix": "nix-onix_2",
         "nixos-artifacts": "nixos-artifacts_3",
-        "nixpkgs": "nixpkgs_177",
+        "nixpkgs": "nixpkgs_178",
         "octet": "octet_14",
         "octet-assurance": "octet-assurance_2",
         "octet-may17": "octet-may17_2",
@@ -25906,7 +25957,7 @@
     },
     "pre-commit-hooks-nix": {
       "inputs": {
-        "flake-compat": "flake-compat_43",
+        "flake-compat": "flake-compat_44",
         "nixpkgs": [
           "nixpkgs"
         ]
@@ -26026,7 +26077,7 @@
     },
     "pre-commit-hooks_14": {
       "inputs": {
-        "flake-compat": "flake-compat_30",
+        "flake-compat": "flake-compat_31",
         "gitignore": "gitignore_16",
         "nixpkgs": [
           "onix-modules",
@@ -26051,7 +26102,7 @@
     },
     "pre-commit-hooks_15": {
       "inputs": {
-        "flake-compat": "flake-compat_31",
+        "flake-compat": "flake-compat_32",
         "gitignore": "gitignore_17",
         "nixpkgs": [
           "onix-modules",
@@ -26075,7 +26126,7 @@
     },
     "pre-commit-hooks_16": {
       "inputs": {
-        "flake-compat": "flake-compat_32",
+        "flake-compat": "flake-compat_33",
         "gitignore": "gitignore_18",
         "nixpkgs": [
           "onix-modules",
@@ -26100,7 +26151,7 @@
     },
     "pre-commit-hooks_17": {
       "inputs": {
-        "flake-compat": "flake-compat_35",
+        "flake-compat": "flake-compat_36",
         "gitignore": "gitignore_19",
         "nixpkgs": [
           "onix-modules",
@@ -26125,7 +26176,7 @@
     },
     "pre-commit-hooks_18": {
       "inputs": {
-        "flake-compat": "flake-compat_36",
+        "flake-compat": "flake-compat_37",
         "gitignore": "gitignore_20",
         "nixpkgs": [
           "onix-modules",
@@ -26149,7 +26200,7 @@
     },
     "pre-commit-hooks_19": {
       "inputs": {
-        "flake-compat": "flake-compat_44",
+        "flake-compat": "flake-compat_45",
         "gitignore": "gitignore_22",
         "nixpkgs": [
           "tenstorrent-nix",
@@ -26198,7 +26249,7 @@
     },
     "pre-commit-hooks_20": {
       "inputs": {
-        "flake-compat": "flake-compat_46",
+        "flake-compat": "flake-compat_47",
         "gitignore": "gitignore_23",
         "nixpkgs": [
           "tigerstyle",
@@ -26753,10 +26804,11 @@
         "nix-index-database": "nix-index-database",
         "nixdelta": "nixdelta",
         "nixfmt-rs": "nixfmt-rs",
+        "nixos-apple-silicon": "nixos-apple-silicon",
         "nixos-artifacts": "nixos-artifacts_2",
         "nixos-facter-modules": "nixos-facter-modules",
         "nixos-hardware": "nixos-hardware",
-        "nixpkgs": "nixpkgs_126",
+        "nixpkgs": "nixpkgs_127",
         "nixpkgs-octet": "nixpkgs-octet",
         "nixpkgs-qwen38-admitted": "nixpkgs-qwen38-admitted",
         "noctalia": "noctalia",
@@ -32858,7 +32910,7 @@
         "crane": "crane_100",
         "dylint-src": "dylint-src_65",
         "flake-utils": "flake-utils_108",
-        "nixpkgs": "nixpkgs_129",
+        "nixpkgs": "nixpkgs_130",
         "rust-overlay": "rust-overlay_122"
       },
       "locked": {
@@ -32880,7 +32932,7 @@
         "crane": "crane_99",
         "dylint-src": "dylint-src_64",
         "flake-utils": "flake-utils_107",
-        "nixpkgs": "nixpkgs_128",
+        "nixpkgs": "nixpkgs_129",
         "rust-overlay": "rust-overlay_121"
       },
       "locked": {
@@ -32903,7 +32955,7 @@
         "crane": "crane_102",
         "dylint-src": "dylint-src_67",
         "flake-utils": "flake-utils_110",
-        "nixpkgs": "nixpkgs_131",
+        "nixpkgs": "nixpkgs_132",
         "rust-overlay": "rust-overlay_125"
       },
       "locked": {
@@ -32925,7 +32977,7 @@
         "crane": "crane_101",
         "dylint-src": "dylint-src_66",
         "flake-utils": "flake-utils_109",
-        "nixpkgs": "nixpkgs_130",
+        "nixpkgs": "nixpkgs_131",
         "rust-overlay": "rust-overlay_124"
       },
       "locked": {
@@ -32948,7 +33000,7 @@
         "crane": "crane_105",
         "dylint-src": "dylint-src_69",
         "flake-utils": "flake-utils_113",
-        "nixpkgs": "nixpkgs_134",
+        "nixpkgs": "nixpkgs_135",
         "rust-overlay": "rust-overlay_128"
       },
       "locked": {
@@ -32970,7 +33022,7 @@
         "crane": "crane_104",
         "dylint-src": "dylint-src_68",
         "flake-utils": "flake-utils_112",
-        "nixpkgs": "nixpkgs_133",
+        "nixpkgs": "nixpkgs_134",
         "rust-overlay": "rust-overlay_127"
       },
       "locked": {
@@ -32993,7 +33045,7 @@
         "crane": "crane_107",
         "dylint-src": "dylint-src_71",
         "flake-utils": "flake-utils_115",
-        "nixpkgs": "nixpkgs_137",
+        "nixpkgs": "nixpkgs_138",
         "rust-overlay": "rust-overlay_131"
       },
       "locked": {
@@ -33038,7 +33090,7 @@
         "crane": "crane_106",
         "dylint-src": "dylint-src_70",
         "flake-utils": "flake-utils_114",
-        "nixpkgs": "nixpkgs_136",
+        "nixpkgs": "nixpkgs_137",
         "rust-overlay": "rust-overlay_130"
       },
       "locked": {
@@ -33061,7 +33113,7 @@
         "crane": "crane_110",
         "dylint-src": "dylint-src_73",
         "flake-utils": "flake-utils_118",
-        "nixpkgs": "nixpkgs_140",
+        "nixpkgs": "nixpkgs_141",
         "rust-overlay": "rust-overlay_135"
       },
       "locked": {
@@ -33083,7 +33135,7 @@
         "crane": "crane_109",
         "dylint-src": "dylint-src_72",
         "flake-utils": "flake-utils_117",
-        "nixpkgs": "nixpkgs_139",
+        "nixpkgs": "nixpkgs_140",
         "rust-overlay": "rust-overlay_134"
       },
       "locked": {
@@ -33106,7 +33158,7 @@
         "crane": "crane_114",
         "dylint-src": "dylint-src_76",
         "flake-utils": "flake-utils_122",
-        "nixpkgs": "nixpkgs_144",
+        "nixpkgs": "nixpkgs_145",
         "rust-overlay": "rust-overlay_138"
       },
       "locked": {
@@ -33128,7 +33180,7 @@
         "crane": "crane_113",
         "dylint-src": "dylint-src_75",
         "flake-utils": "flake-utils_121",
-        "nixpkgs": "nixpkgs_143",
+        "nixpkgs": "nixpkgs_144",
         "rust-overlay": "rust-overlay_137"
       },
       "locked": {
@@ -33151,7 +33203,7 @@
         "crane": "crane_119",
         "dylint-src": "dylint-src_79",
         "flake-utils": "flake-utils_127",
-        "nixpkgs": "nixpkgs_149",
+        "nixpkgs": "nixpkgs_150",
         "rust-overlay": "rust-overlay_143"
       },
       "locked": {
@@ -33173,7 +33225,7 @@
         "crane": "crane_118",
         "dylint-src": "dylint-src_78",
         "flake-utils": "flake-utils_126",
-        "nixpkgs": "nixpkgs_148",
+        "nixpkgs": "nixpkgs_149",
         "rust-overlay": "rust-overlay_142"
       },
       "locked": {
@@ -33196,7 +33248,7 @@
         "crane": "crane_124",
         "dylint-src": "dylint-src_82",
         "flake-utils": "flake-utils_134",
-        "nixpkgs": "nixpkgs_156",
+        "nixpkgs": "nixpkgs_157",
         "rust-overlay": "rust-overlay_149"
       },
       "locked": {
@@ -33218,7 +33270,7 @@
         "crane": "crane_123",
         "dylint-src": "dylint-src_81",
         "flake-utils": "flake-utils_133",
-        "nixpkgs": "nixpkgs_155",
+        "nixpkgs": "nixpkgs_156",
         "rust-overlay": "rust-overlay_148"
       },
       "locked": {
@@ -33241,7 +33293,7 @@
         "crane": "crane_126",
         "dylint-src": "dylint-src_84",
         "flake-utils": "flake-utils_136",
-        "nixpkgs": "nixpkgs_158",
+        "nixpkgs": "nixpkgs_159",
         "rust-overlay": "rust-overlay_152"
       },
       "locked": {
@@ -33285,7 +33337,7 @@
         "crane": "crane_125",
         "dylint-src": "dylint-src_83",
         "flake-utils": "flake-utils_135",
-        "nixpkgs": "nixpkgs_157",
+        "nixpkgs": "nixpkgs_158",
         "rust-overlay": "rust-overlay_151"
       },
       "locked": {
@@ -33308,7 +33360,7 @@
         "crane": "crane_131",
         "dylint-src": "dylint-src_87",
         "flake-utils": "flake-utils_142",
-        "nixpkgs": "nixpkgs_164",
+        "nixpkgs": "nixpkgs_165",
         "rust-overlay": "rust-overlay_157"
       },
       "locked": {
@@ -33330,7 +33382,7 @@
         "crane": "crane_130",
         "dylint-src": "dylint-src_86",
         "flake-utils": "flake-utils_141",
-        "nixpkgs": "nixpkgs_163",
+        "nixpkgs": "nixpkgs_164",
         "rust-overlay": "rust-overlay_156"
       },
       "locked": {
@@ -33353,7 +33405,7 @@
         "crane": "crane_133",
         "dylint-src": "dylint-src_89",
         "flake-utils": "flake-utils_144",
-        "nixpkgs": "nixpkgs_166",
+        "nixpkgs": "nixpkgs_167",
         "rust-overlay": "rust-overlay_160"
       },
       "locked": {
@@ -33375,7 +33427,7 @@
         "crane": "crane_132",
         "dylint-src": "dylint-src_88",
         "flake-utils": "flake-utils_143",
-        "nixpkgs": "nixpkgs_165",
+        "nixpkgs": "nixpkgs_166",
         "rust-overlay": "rust-overlay_159"
       },
       "locked": {
@@ -33398,7 +33450,7 @@
         "crane": "crane_136",
         "dylint-src": "dylint-src_92",
         "flake-utils": "flake-utils_147",
-        "nixpkgs": "nixpkgs_169",
+        "nixpkgs": "nixpkgs_170",
         "rust-overlay": "rust-overlay_164"
       },
       "locked": {
@@ -33420,7 +33472,7 @@
         "crane": "crane_135",
         "dylint-src": "dylint-src_91",
         "flake-utils": "flake-utils_146",
-        "nixpkgs": "nixpkgs_168",
+        "nixpkgs": "nixpkgs_169",
         "rust-overlay": "rust-overlay_163"
       },
       "locked": {
@@ -33443,7 +33495,7 @@
         "crane": "crane_139",
         "dylint-src": "dylint-src_94",
         "flake-utils": "flake-utils_151",
-        "nixpkgs": "nixpkgs_174",
+        "nixpkgs": "nixpkgs_175",
         "rust-overlay": "rust-overlay_167"
       },
       "locked": {
@@ -33465,7 +33517,7 @@
         "crane": "crane_138",
         "dylint-src": "dylint-src_93",
         "flake-utils": "flake-utils_150",
-        "nixpkgs": "nixpkgs_173",
+        "nixpkgs": "nixpkgs_174",
         "rust-overlay": "rust-overlay_166"
       },
       "locked": {
@@ -33488,7 +33540,7 @@
         "crane": "crane_143",
         "dylint-src": "dylint-src_97",
         "flake-utils": "flake-utils_155",
-        "nixpkgs": "nixpkgs_179",
+        "nixpkgs": "nixpkgs_180",
         "rust-overlay": "rust-overlay_172"
       },
       "locked": {
@@ -33533,7 +33585,7 @@
         "crane": "crane_142",
         "dylint-src": "dylint-src_96",
         "flake-utils": "flake-utils_154",
-        "nixpkgs": "nixpkgs_178",
+        "nixpkgs": "nixpkgs_179",
         "rust-overlay": "rust-overlay_171"
       },
       "locked": {
@@ -33556,7 +33608,7 @@
         "crane": "crane_147",
         "dylint-src": "dylint-src_100",
         "flake-utils": "flake-utils_160",
-        "nixpkgs": "nixpkgs_184",
+        "nixpkgs": "nixpkgs_185",
         "rust-overlay": "rust-overlay_176"
       },
       "locked": {
@@ -33578,7 +33630,7 @@
         "crane": "crane_146",
         "dylint-src": "dylint-src_99",
         "flake-utils": "flake-utils_159",
-        "nixpkgs": "nixpkgs_183",
+        "nixpkgs": "nixpkgs_184",
         "rust-overlay": "rust-overlay_175"
       },
       "locked": {
@@ -33601,7 +33653,7 @@
         "crane": "crane_149",
         "dylint-src": "dylint-src_102",
         "flake-utils": "flake-utils_162",
-        "nixpkgs": "nixpkgs_186",
+        "nixpkgs": "nixpkgs_187",
         "rust-overlay": "rust-overlay_179"
       },
       "locked": {
@@ -33623,7 +33675,7 @@
         "crane": "crane_148",
         "dylint-src": "dylint-src_101",
         "flake-utils": "flake-utils_161",
-        "nixpkgs": "nixpkgs_185",
+        "nixpkgs": "nixpkgs_186",
         "rust-overlay": "rust-overlay_178"
       },
       "locked": {
@@ -33646,7 +33698,7 @@
         "crane": "crane_152",
         "dylint-src": "dylint-src_105",
         "flake-utils": "flake-utils_165",
-        "nixpkgs": "nixpkgs_189",
+        "nixpkgs": "nixpkgs_190",
         "rust-overlay": "rust-overlay_182"
       },
       "locked": {
@@ -33668,7 +33720,7 @@
         "crane": "crane_151",
         "dylint-src": "dylint-src_104",
         "flake-utils": "flake-utils_164",
-        "nixpkgs": "nixpkgs_188",
+        "nixpkgs": "nixpkgs_189",
         "rust-overlay": "rust-overlay_181"
       },
       "locked": {
@@ -33691,7 +33743,7 @@
         "crane": "crane_160",
         "dylint-src": "dylint-src_108",
         "flake-utils": "flake-utils_170",
-        "nixpkgs": "nixpkgs_197",
+        "nixpkgs": "nixpkgs_198",
         "rust-overlay": "rust-overlay_189"
       },
       "locked": {
@@ -33713,7 +33765,7 @@
         "crane": "crane_159",
         "dylint-src": "dylint-src_107",
         "flake-utils": "flake-utils_169",
-        "nixpkgs": "nixpkgs_196",
+        "nixpkgs": "nixpkgs_197",
         "rust-overlay": "rust-overlay_188"
       },
       "locked": {
@@ -33736,7 +33788,7 @@
         "crane": "crane_162",
         "dylint-src": "dylint-src_110",
         "flake-utils": "flake-utils_172",
-        "nixpkgs": "nixpkgs_200",
+        "nixpkgs": "nixpkgs_201",
         "rust-overlay": "rust-overlay_192"
       },
       "locked": {
@@ -33780,7 +33832,7 @@
         "crane": "crane_161",
         "dylint-src": "dylint-src_109",
         "flake-utils": "flake-utils_171",
-        "nixpkgs": "nixpkgs_199",
+        "nixpkgs": "nixpkgs_200",
         "rust-overlay": "rust-overlay_191"
       },
       "locked": {
@@ -33803,7 +33855,7 @@
         "crane": "crane_165",
         "dylint-src": "dylint-src_112",
         "flake-utils": "flake-utils_176",
-        "nixpkgs": "nixpkgs_204",
+        "nixpkgs": "nixpkgs_205",
         "rust-overlay": "rust-overlay_196"
       },
       "locked": {
@@ -33825,7 +33877,7 @@
         "crane": "crane_164",
         "dylint-src": "dylint-src_111",
         "flake-utils": "flake-utils_175",
-        "nixpkgs": "nixpkgs_203",
+        "nixpkgs": "nixpkgs_204",
         "rust-overlay": "rust-overlay_195"
       },
       "locked": {
@@ -33848,7 +33900,7 @@
         "crane": "crane_167",
         "dylint-src": "dylint-src_114",
         "flake-utils": "flake-utils_178",
-        "nixpkgs": "nixpkgs_206",
+        "nixpkgs": "nixpkgs_207",
         "rust-overlay": "rust-overlay_199"
       },
       "locked": {
@@ -33870,7 +33922,7 @@
         "crane": "crane_166",
         "dylint-src": "dylint-src_113",
         "flake-utils": "flake-utils_177",
-        "nixpkgs": "nixpkgs_205",
+        "nixpkgs": "nixpkgs_206",
         "rust-overlay": "rust-overlay_198"
       },
       "locked": {
@@ -34004,7 +34056,7 @@
     },
     "spark-nixos": {
       "inputs": {
-        "nixpkgs": "nixpkgs_194"
+        "nixpkgs": "nixpkgs_195"
       },
       "locked": {
         "lastModified": 1792789123,

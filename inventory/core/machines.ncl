@@ -434,5 +434,20 @@ let { Machines, .. } = import "contracts.ncl" in
       tags = [],
       deploy.targetHost = "root@192.168.1.60",
     },
+
+    # ========== Native Apple Silicon NixOS ==========
+
+    britton-mac-pro = {
+      name = "britton-mac-pro",
+      system = "aarch64-linux",
+      addresses.lan = "192.168.86.43",
+      tags = [],
+      deploy = {
+        # r[impl onix.britton-mac-pro.tailnet-management]
+        # Use the tailnet peer; addresses.lan remains the explicit USB fallback.
+        targetHost = "root@100.106.23.67",
+        buildHost = "localhost",
+      },
+    },
   },
 } | Machines
