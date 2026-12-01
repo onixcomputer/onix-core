@@ -1,0 +1,13 @@
+{
+  "schema": "onixos.live-source-artifact.v1",
+  "run_id": "r5-20261201-temporary-partition",
+  "build_ref": "/nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2",
+  "inventory_ref": "molten-raft-cohort:onix-home-lan-3vm-v1",
+  "profile": "blake3:3d06e41cb5384b64cdf3ecb059f7a357b65d7ac6277352cb778f0e463104d04d",
+  "product_profile": "blake3:ca1c368023274001e61b3d091e0ae305191c94e61a15031a47f6ca1711e25c3e",
+  "product_executable": "blake3:ebb240265496ccde8093deb63117c6b1a1aedff16a03ac808cf10ceb0384a506",
+  "plan": "blake3:0bd2976abb1137e77e34acd5447c9deed489aca2b964e5b19a5bc6d96a103c7a",
+  "checkers": [
+    "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e"
+  ]
+}

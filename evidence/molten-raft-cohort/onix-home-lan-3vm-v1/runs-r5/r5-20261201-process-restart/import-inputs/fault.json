@@ -1,0 +1,11 @@
+{
+  "fault": {
+    "kind": "process-restart",
+    "endpoint": "172.16.0.21:7500",
+    "down_ms": 5000
+  },
+  "heal_deadline_ms": 120000,
+  "recovery_deadline_ms": 60000,
+  "stable_membership_ms": 500,
+  "final_read_deadline_ms": 30000
+}

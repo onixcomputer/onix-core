@@ -1,0 +1,25 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r5-20261201-majority-stop",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "b79168877b515d3ebd559a5c7f76bb30aef6c83b",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "workload",
+  "classification": "bounded-live-incomplete",
+  "checker_verdict": "valid",
+  "exit": {
+    "intake": 1
+  },
+  "issues": [
+    "recovery-not-ready",
+    "final-read-not-ok",
+    "final-read-not-ok",
+    "final-read-not-ok",
+    "readiness-incomplete",
+    "history:bounds",
+    "intake:invalid harness artifact: intake-denied:RailViolations"
+  ],
+  "effects_ref": "blake3:6255c37fc5c49ecebf766dbb3c3d5c2d52294d9e71517dae293e125c24e8803c",
+  "source_binding_ref": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5"
+}

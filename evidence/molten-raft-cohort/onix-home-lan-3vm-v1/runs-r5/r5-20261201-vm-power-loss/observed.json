@@ -1,0 +1,1785 @@
+{
+  "identities": {
+    "adapter": "blake3:ebb240265496ccde8093deb63117c6b1a1aedff16a03ac808cf10ceb0384a506",
+    "artifact": "blake3:ebb240265496ccde8093deb63117c6b1a1aedff16a03ac808cf10ceb0384a506",
+    "checker": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "cluster": "blake3:7beab25459c6513e0bd7f329b8c704c77485040b0ee9cbf92b17cd16ed0f778a",
+    "deployment": "blake3:4272c42c3e78e8f247c8ccadc5a8cf08c2600d9759216c8d82bea7eeb6aca73b",
+    "generator": "blake3:ebb240265496ccde8093deb63117c6b1a1aedff16a03ac808cf10ceb0384a506",
+    "model": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+    "molten-build": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+    "onixos-live-reliability": "blake3:22af93b67227be9161d04d976ad5f8ce4e540729598d4d11064f10fbea9d88e4",
+    "onixos-native-service": "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
+    "plan": "blake3:b4a4287f6c23a9e1b0c06b6433de5c19bcb15f553d494b2492e3350e27d0bb3a",
+    "profile": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8",
+    "semantic-history": "blake3:6b47480abfe56f86eda7d5f52bf1793e491ee16497e52a87fb28c3997e62bf06",
+    "service-profile": "blake3:4e440b479332643dfa3fbe0254b8edd78e27429e179419d64aa91b52c5d4df1a",
+    "source": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+  },
+  "profile_ref": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8",
+  "plan_ref": "blake3:b4a4287f6c23a9e1b0c06b6433de5c19bcb15f553d494b2492e3350e27d0bb3a",
+  "history": {
+    "schema_version": 2,
+    "workload_profile": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8",
+    "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640",
+    "profile": {
+      "profile_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8",
+      "model": "register",
+      "independent_key_decomposition": false,
+      "bounds": {
+        "max_operations": 96,
+        "max_states": 50000,
+        "max_branches": 100000,
+        "max_depth": 96,
+        "max_memo_bytes": 8388608,
+        "max_reductions": 256
+      }
+    },
+    "completeness": {
+      "invocations": 36,
+      "completions": 36,
+      "pending": 0,
+      "applied_faults": 1,
+      "observed_faults": 1
+    },
+    "events": [
+      {
+        "kind": "lifecycle",
+        "event_index": 0,
+        "phase": "setup",
+        "controller_time_ns": 597333917
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 1,
+        "phase": "control",
+        "controller_time_ns": 884132385
+      },
+      {
+        "kind": "invoke",
+        "event_index": 2,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:0",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:0:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 884212025,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 3,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:1",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:1:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 884231271,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 4,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:1:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "null"
+        },
+        "controller_time_ns": 903865658,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 5,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:0:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "null"
+        },
+        "controller_time_ns": 919615430,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 6,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:2",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:2:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 919738461,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 7,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:3",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:3:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 919782324,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 8,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:3:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "null"
+        },
+        "controller_time_ns": 948496088,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 9,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:2:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "null"
+        },
+        "controller_time_ns": 975128675,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 10,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:4",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:4:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 975273798,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 11,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:5",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:5:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 2
+          }
+        },
+        "controller_time_ns": 975280520,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 12,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:5:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 1191474057,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 13,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:4:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 2
+        },
+        "controller_time_ns": 1219960304,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 14,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:6",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:6:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 1220064761,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 15,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:7",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:7:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 3
+          }
+        },
+        "controller_time_ns": 1220100427,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 16,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:6:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 2
+        },
+        "controller_time_ns": 1393860379,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 17,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:7:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 1420674977,
+        "finalization": null
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 18,
+        "phase": "fault",
+        "controller_time_ns": 1420762361
+      },
+      {
+        "kind": "fault",
+        "event_index": 19,
+        "fault_attempt_id": "vm-power-loss",
+        "phase": "selected",
+        "effect_record_ref": null,
+        "controller_time_ns": 1420762532
+      },
+      {
+        "kind": "fault",
+        "event_index": 20,
+        "fault_attempt_id": "vm-power-loss",
+        "phase": "applied",
+        "effect_record_ref": "blake3:acef8f49e11d23d94faef0236e840094c2c4e0cf21242058c414f751bc6b4971",
+        "controller_time_ns": 2037936752
+      },
+      {
+        "kind": "fault",
+        "event_index": 21,
+        "fault_attempt_id": "vm-power-loss",
+        "phase": "observed",
+        "effect_record_ref": "blake3:acef8f49e11d23d94faef0236e840094c2c4e0cf21242058c414f751bc6b4971",
+        "controller_time_ns": 5291041900
+      },
+      {
+        "kind": "invoke",
+        "event_index": 22,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 2
+          }
+        },
+        "controller_time_ns": 5291107283,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 23,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:9",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:9:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 5291107303,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 24,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:9:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 5329118845,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 25,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:0",
+        "outcome": "fail",
+        "output": null,
+        "controller_time_ns": 8353652516,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 26,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:1",
+        "retry_of_attempt": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:0",
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 2
+          }
+        },
+        "controller_time_ns": 8603715668,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 27,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:1",
+        "outcome": "fail",
+        "output": null,
+        "controller_time_ns": 11681737871,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 28,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:2",
+        "retry_of_attempt": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:1",
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 2
+          }
+        },
+        "controller_time_ns": 11931806223,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 29,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:8:attempt:2",
+        "outcome": "fail",
+        "output": null,
+        "controller_time_ns": 14752669380,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 30,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:10",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:10:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 14752817338,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 31,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:11",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:11:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 14752819091,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 32,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:11:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 14773467041,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 33,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:10:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 14786514590,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 34,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:12",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:12:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 14786630267,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 35,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:13",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:13:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 3
+          }
+        },
+        "controller_time_ns": 14786636358,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 36,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:12:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 14962816063,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 37,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:13:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 15015488884,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 38,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:14",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:14:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 15015601726,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 39,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:15",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:15:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 15015607267,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 40,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:14:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 15031476243,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 41,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:15:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 15044259996,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 42,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:16",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:16:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 1
+          }
+        },
+        "controller_time_ns": 15044386183,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 43,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:17",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:17:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 15044414316,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 44,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:16:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 15249015376,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 45,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:17:attempt:0",
+        "outcome": "info",
+        "output": null,
+        "controller_time_ns": 18144651922,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 46,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:18",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:18:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 1
+          }
+        },
+        "controller_time_ns": 21344818731,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 47,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 3
+          }
+        },
+        "controller_time_ns": 21344837766,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 48,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:18:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 21568598682,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 49,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:0",
+        "outcome": "fail",
+        "output": null,
+        "controller_time_ns": 24417789499,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 50,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:1",
+        "retry_of_attempt": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:0",
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 3
+          }
+        },
+        "controller_time_ns": 24667853883,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 51,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:1",
+        "outcome": "fail",
+        "output": null,
+        "controller_time_ns": 27617648349,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 52,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:2",
+        "retry_of_attempt": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:1",
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 3
+          }
+        },
+        "controller_time_ns": 27867713014,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 53,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:19:attempt:2",
+        "outcome": "fail",
+        "output": null,
+        "controller_time_ns": 30945655147,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 54,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:20",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:20:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 30945849702,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 55,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:21",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:21:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 30945859982,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 56,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:20:attempt:0",
+        "outcome": "info",
+        "output": null,
+        "controller_time_ns": 34016668870,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 57,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:21:attempt:0",
+        "outcome": "info",
+        "output": null,
+        "controller_time_ns": 34016668971,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 58,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:22",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:22:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 37345874419,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 59,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:23",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:23:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 1
+          }
+        },
+        "controller_time_ns": 37345876012,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 60,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:23:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 37573102465,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 61,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:22:attempt:0",
+        "outcome": "info",
+        "output": null,
+        "controller_time_ns": 40417647509,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 62,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:24",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:24:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 3
+          }
+        },
+        "controller_time_ns": 43745808616,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 63,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:25",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:25:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 43745808716,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 64,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:24:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 43952888050,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 65,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:25:attempt:0",
+        "outcome": "info",
+        "output": null,
+        "controller_time_ns": 46817614948,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 66,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:26",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:26:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "write",
+          "value": {
+            "type": "integer",
+            "value": 3
+          }
+        },
+        "controller_time_ns": 50144822235,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "invoke",
+        "event_index": 67,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:27",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:27:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 50144822235,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 68,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:27:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 50310475845,
+        "finalization": null
+      },
+      {
+        "kind": "complete",
+        "event_index": 69,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:26:attempt:0",
+        "outcome": "ok",
+        "output": null,
+        "controller_time_ns": 50361962960,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 70,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:28",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:28:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 50362112380,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 71,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:28:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 50378028014,
+        "finalization": null
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 72,
+        "phase": "heal",
+        "controller_time_ns": 60006439798
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 73,
+        "phase": "recovery",
+        "controller_time_ns": 62940171593
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 74,
+        "phase": "stable-membership",
+        "controller_time_ns": 69432896589
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 75,
+        "phase": "stable-membership",
+        "controller_time_ns": 70204343330
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 76,
+        "phase": "stable-membership",
+        "controller_time_ns": 70990593807
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 77,
+        "phase": "stable-membership",
+        "controller_time_ns": 71805099097
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 78,
+        "phase": "stable-membership",
+        "controller_time_ns": 72631839530
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 79,
+        "phase": "stable-membership",
+        "controller_time_ns": 73451576152
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 80,
+        "phase": "ready",
+        "controller_time_ns": 73451577114
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 81,
+        "phase": "final-observation",
+        "controller_time_ns": 73451577755
+      },
+      {
+        "kind": "invoke",
+        "event_index": 82,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:29",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:29:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 73451667915,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 83,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:29:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 73485771449,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 84,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:30",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:30:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-b",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 73485956657,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 85,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:30:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 73521640138,
+        "finalization": null
+      },
+      {
+        "kind": "invoke",
+        "event_index": 86,
+        "logical_operation_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:31",
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:31:attempt:0",
+        "retry_of_attempt": null,
+        "process": "client-a",
+        "object_key": "live-register",
+        "input": {
+          "function": "read"
+        },
+        "controller_time_ns": 73521779860,
+        "source_artifact": "blake3:5be89c3344f9f7a3e75b965326cddd30ce1497f7d09a3a95327991f2ae877640"
+      },
+      {
+        "kind": "complete",
+        "event_index": 87,
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:31:attempt:0",
+        "outcome": "ok",
+        "output": {
+          "type": "integer",
+          "value": 3
+        },
+        "controller_time_ns": 73542489777,
+        "finalization": null
+      },
+      {
+        "kind": "lifecycle",
+        "event_index": 88,
+        "phase": "teardown",
+        "controller_time_ns": 77680427375
+      }
+    ]
+  },
+  "report": {
+    "schema_version": 1,
+    "history_id": "blake3:95239729eba684f2af975981070bb48d7c38e95a08190d7e1ffc0652551c4e0d",
+    "checker_id": "chaoscontrol-semantic-checker.v1",
+    "model": "register",
+    "profile_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8",
+    "bounds": {
+      "max_operations": 96,
+      "max_states": 50000,
+      "max_branches": 100000,
+      "max_depth": 96,
+      "max_memo_bytes": 8388608,
+      "max_reductions": 256
+    },
+    "completeness": {
+      "invocations": 36,
+      "completions": 36,
+      "pending": 0,
+      "applied_faults": 1,
+      "observed_faults": 1
+    },
+    "verdict": "valid",
+    "witness": [
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:0:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+        "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:1:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+        "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:2:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+        "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:3:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+        "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:5:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+        "state_after": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:4:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b",
+        "state_after": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:6:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b",
+        "state_after": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:7:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:9:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:10:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:11:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:12:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:13:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:14:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:15:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:16:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:17:attempt:0",
+        "took_effect": false,
+        "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+        "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:18:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+        "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:20:attempt:0",
+        "took_effect": false,
+        "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+        "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:21:attempt:0",
+        "took_effect": false,
+        "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+        "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:22:attempt:0",
+        "took_effect": false,
+        "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+        "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:23:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+        "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:24:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:25:attempt:0",
+        "took_effect": false,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:26:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:27:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:28:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:29:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:30:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      },
+      {
+        "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:31:attempt:0",
+        "took_effect": true,
+        "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+        "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+      }
+    ],
+    "invalid": null,
+    "unknown": null,
+    "reduction": {
+      "status": "not_applicable",
+      "retained_attempt_ids": [],
+      "attempts": 0
+    },
+    "reference_status": "not_run",
+    "scope": "finite admitted history within declared bounds",
+    "non_claims": [
+      "does not prove system correctness",
+      "does not prove checker soundness",
+      "does not prove exhaustive schedule coverage",
+      "does not prove deterministic replay",
+      "does not prove fault effect from selection",
+      "does not prove durability or transactions",
+      "does not prove security",
+      "does not prove release readiness",
+      "does not infer causation from temporal overlap"
+    ]
+  },
+  "reference_report": null,
+  "faults": [
+    {
+      "id": "vm-power-loss",
+      "mechanism": "vm-power-loss",
+      "selected": 19,
+      "applied": 20,
+      "observed": 21,
+      "healed": 72,
+      "recovered": 73,
+      "effect_ref": "blake3:acef8f49e11d23d94faef0236e840094c2c4e0cf21242058c414f751bc6b4971"
+    }
+  ],
+  "recovery": [
+    {
+      "endpoint": "172.16.0.21:7500",
+      "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:29:attempt:0",
+      "value": {
+        "type": "integer",
+        "value": 3
+      },
+      "ready": true,
+      "ready_event": 80,
+      "stable_membership_event": 79,
+      "stable_membership_observations": 6,
+      "stable_membership": true,
+      "elapsed_ms": 34
+    },
+    {
+      "endpoint": "172.16.1.21:7500",
+      "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:30:attempt:0",
+      "value": {
+        "type": "integer",
+        "value": 3
+      },
+      "ready": true,
+      "ready_event": 80,
+      "stable_membership_event": 79,
+      "stable_membership_observations": 6,
+      "stable_membership": true,
+      "elapsed_ms": 70
+    },
+    {
+      "endpoint": "172.16.2.21:7500",
+      "attempt_id": "blake3:c786b71e1f7535d1275dcef7cb7318e049c34f20613387c0cee2e37828bbdbc8:operation:31:attempt:0",
+      "value": {
+        "type": "integer",
+        "value": 3
+      },
+      "ready": true,
+      "ready_event": 80,
+      "stable_membership_event": 79,
+      "stable_membership_observations": 6,
+      "stable_membership": true,
+      "elapsed_ms": 90
+    }
+  ],
+  "readiness": {
+    "172.16.0.21:7500": {
+      "schema": "molten.experimental-readiness.v1",
+      "node_id": "node:molten-vm-bd1",
+      "endpoint": "172.16.0.21:7500",
+      "grant_ref": "blake3:a1a3899979a24b8f5b5cab9d6f90d5d6c1bda01cb09d158f97a74603a73c732a",
+      "generation": 1,
+      "source_binding_ref": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+      "startup_ref": "blake3:bf8c40920c2cb237b0ad1d5bb0b07c35166e192f6ec03d01c387ede6f3a90fb0",
+      "health_ref": "blake3:0c84b3b4397d7876a4b2cfbf068e185a40f4372c25d8dddf729603b1def9916c",
+      "probe_ref": "blake3:c981f68d7143f941f3b2a42564c480aaf354f0f0ac5e3c124e9ba851056e5864",
+      "signed_probe": {
+        "challenge": {
+          "nonce": [
+            86,
+            187,
+            93,
+            195,
+            191,
+            17,
+            227,
+            71,
+            153,
+            227,
+            241,
+            221,
+            107,
+            242,
+            101,
+            68,
+            24,
+            3,
+            22,
+            152,
+            165,
+            126,
+            16,
+            12,
+            211,
+            206,
+            205,
+            228,
+            71,
+            189,
+            92,
+            210
+          ],
+          "node_id": "node:molten-vm-bd1",
+          "endpoint": "172.16.0.21:7500",
+          "source_binding_ref": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+          "startup_ref": "blake3:bf8c40920c2cb237b0ad1d5bb0b07c35166e192f6ec03d01c387ede6f3a90fb0",
+          "health_ref": "blake3:0c84b3b4397d7876a4b2cfbf068e185a40f4372c25d8dddf729603b1def9916c"
+        },
+        "state": {
+          "grant_ref": "blake3:a1a3899979a24b8f5b5cab9d6f90d5d6c1bda01cb09d158f97a74603a73c732a",
+          "generation": 1,
+          "group_ref": "blake3:956473eaeb2eed1362d4eab1524b657bd9f9364b4a22e9d380b414e13d391866",
+          "membership_ref": "blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce",
+          "transport_session_ref": "blake3:f81d6d8f2a1d69022536110d790a9bce35b48072ecc6abfef97e84270307b4c9",
+          "bootstrap_ref": "blake3:f262a40f18f0a11a3f7409c3e3c835ecc9b1b86a286aeb36527e15be9207fca2",
+          "ready": true
+        },
+        "signature": [
+          156,
+          154,
+          97,
+          73,
+          209,
+          180,
+          168,
+          100,
+          185,
+          154,
+          247,
+          201,
+          179,
+          242,
+          63,
+          181,
+          148,
+          73,
+          186,
+          239,
+          135,
+          119,
+          130,
+          53,
+          41,
+          237,
+          92,
+          232,
+          100,
+          139,
+          82,
+          246,
+          5,
+          108,
+          200,
+          121,
+          77,
+          37,
+          202,
+          140,
+          234,
+          206,
+          38,
+          75,
+          253,
+          111,
+          234,
+          117,
+          26,
+          221,
+          49,
+          76,
+          232,
+          233,
+          21,
+          236,
+          53,
+          94,
+          30,
+          77,
+          110,
+          221,
+          163,
+          0
+        ]
+      },
+      "experimental_ready": true,
+      "production_admitted": false,
+      "production_admission_ref": "blake3:2efe8feb437ed0fb8f517a8c66dd8d3c100351be06f5ef1bb4a541aa62d3935f"
+    },
+    "172.16.1.21:7500": {
+      "schema": "molten.experimental-readiness.v1",
+      "node_id": "node:molten-vm-a1-1",
+      "endpoint": "172.16.1.21:7500",
+      "grant_ref": "blake3:105868ba913916ea88ddbb9dad2de6b8f6fa5b010ad38e0839d69c9853308ea0",
+      "generation": 1,
+      "source_binding_ref": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+      "startup_ref": "blake3:a4d5d220355a67525f54feb33697f6ec4327e7e1271d284f633093714cbaf202",
+      "health_ref": "blake3:b997d601ac6308e66454283fa6010a9ebf258801f428fad5cd764a7fa7e2f234",
+      "probe_ref": "blake3:648b11f0520b38230195b598ebe94b5db86a7a6f5b57607ea7c40eefe28c6506",
+      "signed_probe": {
+        "challenge": {
+          "nonce": [
+            147,
+            238,
+            38,
+            126,
+            246,
+            220,
+            9,
+            227,
+            202,
+            16,
+            25,
+            51,
+            91,
+            203,
+            162,
+            7,
+            63,
+            212,
+            98,
+            75,
+            1,
+            26,
+            69,
+            47,
+            77,
+            13,
+            9,
+            79,
+            170,
+            140,
+            131,
+            190
+          ],
+          "node_id": "node:molten-vm-a1-1",
+          "endpoint": "172.16.1.21:7500",
+          "source_binding_ref": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+          "startup_ref": "blake3:a4d5d220355a67525f54feb33697f6ec4327e7e1271d284f633093714cbaf202",
+          "health_ref": "blake3:b997d601ac6308e66454283fa6010a9ebf258801f428fad5cd764a7fa7e2f234"
+        },
+        "state": {
+          "grant_ref": "blake3:105868ba913916ea88ddbb9dad2de6b8f6fa5b010ad38e0839d69c9853308ea0",
+          "generation": 1,
+          "group_ref": "blake3:956473eaeb2eed1362d4eab1524b657bd9f9364b4a22e9d380b414e13d391866",
+          "membership_ref": "blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce",
+          "transport_session_ref": "blake3:a5e67d77c39ad332034069951ad3738894b90f9ecd62c22983f3b59b8ef2dbd5",
+          "bootstrap_ref": "blake3:e240319fa691253662c2dfc6b14f21bb60b58ea1b5d1079575f2f0cae409b505",
+          "ready": true
+        },
+        "signature": [
+          73,
+          178,
+          205,
+          196,
+          120,
+          151,
+          123,
+          51,
+          14,
+          231,
+          234,
+          197,
+          132,
+          172,
+          1,
+          217,
+          23,
+          4,
+          211,
+          60,
+          13,
+          220,
+          74,
+          138,
+          185,
+          57,
+          168,
+          60,
+          201,
+          205,
+          47,
+          127,
+          90,
+          183,
+          216,
+          78,
+          164,
+          164,
+          217,
+          140,
+          133,
+          6,
+          193,
+          43,
+          241,
+          115,
+          227,
+          250,
+          142,
+          8,
+          94,
+          123,
+          39,
+          19,
+          247,
+          105,
+          248,
+          145,
+          218,
+          142,
+          29,
+          133,
+          84,
+          2
+        ]
+      },
+      "experimental_ready": true,
+      "production_admitted": false,
+      "production_admission_ref": "blake3:2efe8feb437ed0fb8f517a8c66dd8d3c100351be06f5ef1bb4a541aa62d3935f"
+    },
+    "172.16.2.21:7500": {
+      "schema": "molten.experimental-readiness.v1",
+      "node_id": "node:molten-vm-a3-1",
+      "endpoint": "172.16.2.21:7500",
+      "grant_ref": "blake3:cf93fd72b896cd210c6596e040c724e1ef9bab14c158500664723374345c0e0f",
+      "generation": 1,
+      "source_binding_ref": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+      "startup_ref": "blake3:0c18420fbc97decf1d576c2138f62e38b7d950a09370d2e6e55f17b1850cacc4",
+      "health_ref": "blake3:409980f865ad65819fc2c5934d0cb9aaa331c91949f1c0eb2bc99a2396050fee",
+      "probe_ref": "blake3:116d6b63ea3e0a2207df2755e3c9a741697a897d4b6b6e2ad1faaf89a685221b",
+      "signed_probe": {
+        "challenge": {
+          "nonce": [
+            216,
+            63,
+            183,
+            231,
+            12,
+            109,
+            4,
+            193,
+            110,
+            33,
+            213,
+            1,
+            59,
+            214,
+            201,
+            131,
+            95,
+            73,
+            17,
+            251,
+            177,
+            145,
+            130,
+            227,
+            96,
+            27,
+            130,
+            129,
+            225,
+            216,
+            38,
+            10
+          ],
+          "node_id": "node:molten-vm-a3-1",
+          "endpoint": "172.16.2.21:7500",
+          "source_binding_ref": "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+          "startup_ref": "blake3:0c18420fbc97decf1d576c2138f62e38b7d950a09370d2e6e55f17b1850cacc4",
+          "health_ref": "blake3:409980f865ad65819fc2c5934d0cb9aaa331c91949f1c0eb2bc99a2396050fee"
+        },
+        "state": {
+          "grant_ref": "blake3:cf93fd72b896cd210c6596e040c724e1ef9bab14c158500664723374345c0e0f",
+          "generation": 1,
+          "group_ref": "blake3:956473eaeb2eed1362d4eab1524b657bd9f9364b4a22e9d380b414e13d391866",
+          "membership_ref": "blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce",
+          "transport_session_ref": "blake3:f26aa627a517dd923df8dacfec7b8a00161bff7ae5097c07f66cf1ae59ae0d9a",
+          "bootstrap_ref": "blake3:6065ee4707167c445a44d72be180ff2e6a0ada6275f9e5be521e3b748eda83e7",
+          "ready": true
+        },
+        "signature": [
+          179,
+          144,
+          75,
+          222,
+          213,
+          17,
+          162,
+          186,
+          47,
+          50,
+          9,
+          197,
+          234,
+          126,
+          136,
+          127,
+          205,
+          183,
+          12,
+          31,
+          160,
+          251,
+          117,
+          112,
+          219,
+          219,
+          226,
+          155,
+          147,
+          144,
+          182,
+          27,
+          148,
+          142,
+          69,
+          79,
+          133,
+          219,
+          148,
+          38,
+          63,
+          56,
+          175,
+          48,
+          175,
+          97,
+          181,
+          99,
+          141,
+          191,
+          191,
+          22,
+          61,
+          218,
+          140,
+          100,
+          139,
+          147,
+          186,
+          213,
+          126,
+          23,
+          12,
+          13
+        ]
+      },
+      "experimental_ready": true,
+      "production_admitted": false,
+      "production_admission_ref": "blake3:2efe8feb437ed0fb8f517a8c66dd8d3c100351be06f5ef1bb4a541aa62d3935f"
+    }
+  },
+  "teardown": true,
+  "non_claims": [
+    "authority",
+    "deployment",
+    "deterministic-replay",
+    "key-and-source-trust-custody",
+    "multi-host",
+    "persistent-cluster",
+    "policy",
+    "production-admission",
+    "provenance",
+    "release",
+    "resources",
+    "retention",
+    "transport",
+    "universal-correctness",
+    "wide-area-network"
+  ]
+}

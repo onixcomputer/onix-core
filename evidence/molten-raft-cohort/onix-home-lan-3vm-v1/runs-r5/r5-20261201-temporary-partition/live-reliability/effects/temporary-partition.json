@@ -1,0 +1,87 @@
+{
+  "schema": "onixos.live-fault-effect.v1",
+  "run_id": "r5-20261201-temporary-partition",
+  "fault_id": "temporary-partition",
+  "class": "network_partition",
+  "mechanism": "temporary-partition",
+  "target_node": "node:molten-vm-bd1",
+  "hold_ms": 5000,
+  "nodes": [
+    {
+      "node": "node:molten-vm-bd1",
+      "peer_address": "172.16.0.21",
+      "rule": {
+        "node": "node:molten-vm-bd1",
+        "table": "molten-fault",
+        "drop_addresses": [
+          "172.16.1.21",
+          "172.16.2.21"
+        ],
+        "ruleset": "table inet molten-fault {\n\tchain in {\n\t\ttype filter hook input priority filter - 10; policy accept;\n\t\tip saddr { 172.16.1.21, 172.16.2.21 } udp dport { 7400, 7600 } counter packets 0 bytes 0 drop\n\t}\n\n\tchain out {\n\t\ttype filter hook output priority filter - 10; policy accept;\n\t\tip daddr { 172.16.1.21, 172.16.2.21 } udp dport { 7400, 7600 } counter packets 4 bytes 4912 drop\n\t}\n}"
+      },
+      "dropped_packets": 4,
+      "dropped_bytes": 4912,
+      "control_probe_ok": true,
+      "before_pid": null,
+      "process_vanished": null,
+      "restarted_pid": null,
+      "before_boot_id": null,
+      "after_boot_id": null,
+      "residual_removed": true
+    },
+    {
+      "node": "node:molten-vm-a1-1",
+      "peer_address": "172.16.1.21",
+      "rule": {
+        "node": "node:molten-vm-a1-1",
+        "table": "molten-fault",
+        "drop_addresses": [
+          "172.16.0.21"
+        ],
+        "ruleset": "table inet molten-fault {\n\tchain in {\n\t\ttype filter hook input priority filter - 10; policy accept;\n\t\tip saddr 172.16.0.21 udp dport { 7400, 7600 } counter packets 0 bytes 0 drop\n\t}\n\n\tchain out {\n\t\ttype filter hook output priority filter - 10; policy accept;\n\t\tip daddr 172.16.0.21 udp dport { 7400, 7600 } counter packets 10 bytes 12280 drop\n\t}\n}"
+      },
+      "dropped_packets": 10,
+      "dropped_bytes": 12280,
+      "control_probe_ok": true,
+      "before_pid": null,
+      "process_vanished": null,
+      "restarted_pid": null,
+      "before_boot_id": null,
+      "after_boot_id": null,
+      "residual_removed": true
+    },
+    {
+      "node": "node:molten-vm-a3-1",
+      "peer_address": "172.16.2.21",
+      "rule": {
+        "node": "node:molten-vm-a3-1",
+        "table": "molten-fault",
+        "drop_addresses": [
+          "172.16.0.21"
+        ],
+        "ruleset": "table inet molten-fault {\n\tchain in {\n\t\ttype filter hook input priority filter - 10; policy accept;\n\t\tip saddr 172.16.0.21 udp dport { 7400, 7600 } counter packets 0 bytes 0 drop\n\t}\n\n\tchain out {\n\t\ttype filter hook output priority filter - 10; policy accept;\n\t\tip daddr 172.16.0.21 udp dport { 7400, 7600 } counter packets 0 bytes 0 drop\n\t}\n}"
+      },
+      "dropped_packets": 0,
+      "dropped_bytes": 0,
+      "control_probe_ok": true,
+      "before_pid": null,
+      "process_vanished": null,
+      "restarted_pid": null,
+      "before_boot_id": null,
+      "after_boot_id": null,
+      "residual_removed": true
+    }
+  ],
+  "applied": true,
+  "observed": true,
+  "healed": true,
+  "sides": {
+    "left": [
+      "node:molten-vm-bd1"
+    ],
+    "right": [
+      "node:molten-vm-a1-1",
+      "node:molten-vm-a3-1"
+    ]
+  }
+}

@@ -1,0 +1,329 @@
+{
+  "schema": "molten.live-cohort-runbook-transcript.v1",
+  "run_id": "r5-20261201-operator-recovery",
+  "steps": [
+    {
+      "id": "cold-restart",
+      "kind": "cold-restart",
+      "started_ns": 693902729,
+      "executed": [
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "systemctl stop molten-coordination.service",
+          "at_ns": 693909763,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "systemctl stop molten-coordination.service",
+          "at_ns": 1096321273,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "systemctl stop molten-coordination.service",
+          "at_ns": 1554296879,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "systemctl start molten-coordination.service",
+          "at_ns": 1962550199,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "systemctl start molten-coordination.service",
+          "at_ns": 2058626546,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "systemctl start molten-coordination.service",
+          "at_ns": 2183899629,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 2310562090,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 6276597052,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 7599020469,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        }
+      ],
+      "after": {
+        "at_ns": 9853325903,
+        "units_active": true,
+        "agreed_term": 2,
+        "reads": [
+          {
+            "endpoint": "172.16.0.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          },
+          {
+            "endpoint": "172.16.1.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          },
+          {
+            "endpoint": "172.16.2.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "grant-renewal",
+      "kind": "grant-renewal",
+      "started_ns": 9853326724,
+      "executed": [
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "systemctl start molten-coordination-renew.service",
+          "at_ns": 9853327476,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "systemctl start molten-coordination-renew.service",
+          "at_ns": 10551450560,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "systemctl start molten-coordination-renew.service",
+          "at_ns": 11371339210,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 12016631050,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 15830402569,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 17301157947,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        }
+      ],
+      "after": {
+        "at_ns": 19572298593,
+        "units_active": true,
+        "agreed_term": 3,
+        "reads": [
+          {
+            "endpoint": "172.16.0.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          },
+          {
+            "endpoint": "172.16.1.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          },
+          {
+            "endpoint": "172.16.2.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rollback",
+      "kind": "rollback",
+      "started_ns": 19572299174,
+      "executed": [
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "p=/nix/var/nix/profiles/system && g=$(readlink $p) && g=${g#system-} && g=${g%-link} && echo \"$g\" > /run/molten-campaign-forward-generation && nix-env -p $p --rollback && if grep -q /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten $p/etc/systemd/system/molten-coordination.service; then $p/bin/switch-to-configuration switch; else nix-env -p $p --switch-generation \"$g\"; echo 'previous generation runs another binding' >&2; exit 1; fi",
+          "at_ns": 19572299805,
+          "exit": 0,
+          "stdout_b3": "blake3:93772aa87d49d68819a8a1a39851c89adf7c3ddcd4501c77b5450dd3eac48125"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "p=/nix/var/nix/profiles/system && g=$(readlink $p) && g=${g#system-} && g=${g%-link} && echo \"$g\" > /run/molten-campaign-forward-generation && nix-env -p $p --rollback && if grep -q /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten $p/etc/systemd/system/molten-coordination.service; then $p/bin/switch-to-configuration switch; else nix-env -p $p --switch-generation \"$g\"; echo 'previous generation runs another binding' >&2; exit 1; fi",
+          "at_ns": 21081281173,
+          "exit": 0,
+          "stdout_b3": "blake3:93772aa87d49d68819a8a1a39851c89adf7c3ddcd4501c77b5450dd3eac48125"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "p=/nix/var/nix/profiles/system && g=$(readlink $p) && g=${g#system-} && g=${g%-link} && echo \"$g\" > /run/molten-campaign-forward-generation && nix-env -p $p --rollback && if grep -q /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten $p/etc/systemd/system/molten-coordination.service; then $p/bin/switch-to-configuration switch; else nix-env -p $p --switch-generation \"$g\"; echo 'previous generation runs another binding' >&2; exit 1; fi",
+          "at_ns": 22935350781,
+          "exit": 0,
+          "stdout_b3": "blake3:93772aa87d49d68819a8a1a39851c89adf7c3ddcd4501c77b5450dd3eac48125"
+        },
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 24362817223,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 26954260289,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 28392410412,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        }
+      ],
+      "after": {
+        "at_ns": 60167562635,
+        "units_active": true,
+        "agreed_term": null,
+        "reads": [
+          {
+            "endpoint": "172.16.0.21:7500",
+            "outcome": "fail",
+            "value": null
+          },
+          {
+            "endpoint": "172.16.1.21:7500",
+            "outcome": "fail",
+            "value": null
+          },
+          {
+            "endpoint": "172.16.2.21:7500",
+            "outcome": "fail",
+            "value": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "roll-forward",
+      "kind": "roll-forward",
+      "started_ns": 60167562986,
+      "executed": [
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "p=/nix/var/nix/profiles/system && nix-env -p $p --switch-generation \"$(cat /run/molten-campaign-forward-generation)\" && $p/bin/switch-to-configuration switch && rm -f /run/molten-campaign-forward-generation",
+          "at_ns": 60167563727,
+          "exit": 0,
+          "stdout_b3": "blake3:93772aa87d49d68819a8a1a39851c89adf7c3ddcd4501c77b5450dd3eac48125"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "p=/nix/var/nix/profiles/system && nix-env -p $p --switch-generation \"$(cat /run/molten-campaign-forward-generation)\" && $p/bin/switch-to-configuration switch && rm -f /run/molten-campaign-forward-generation",
+          "at_ns": 61722661540,
+          "exit": 0,
+          "stdout_b3": "blake3:93772aa87d49d68819a8a1a39851c89adf7c3ddcd4501c77b5450dd3eac48125"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "p=/nix/var/nix/profiles/system && nix-env -p $p --switch-generation \"$(cat /run/molten-campaign-forward-generation)\" && $p/bin/switch-to-configuration switch && rm -f /run/molten-campaign-forward-generation",
+          "at_ns": 63550700710,
+          "exit": 0,
+          "stdout_b3": "blake3:93772aa87d49d68819a8a1a39851c89adf7c3ddcd4501c77b5450dd3eac48125"
+        },
+        {
+          "host": "node:molten-vm-bd1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 65041901991,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a1-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 67863303682,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        },
+        {
+          "host": "node:molten-vm-a3-1",
+          "command": "timeout 60 sh -c 'until sudo -u molten /nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2/bin/molten reliability service status --state-root /var/lib/molten 2>/dev/null | grep -q ready.:true; do sleep 1; done'",
+          "at_ns": 69289420009,
+          "exit": 0,
+          "stdout_b3": "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        }
+      ],
+      "after": {
+        "at_ns": 71543155001,
+        "units_active": true,
+        "agreed_term": 7,
+        "reads": [
+          {
+            "endpoint": "172.16.0.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          },
+          {
+            "endpoint": "172.16.1.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          },
+          {
+            "endpoint": "172.16.2.21:7500",
+            "outcome": "ok",
+            "value": {
+              "type": "null"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
