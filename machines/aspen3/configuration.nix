@@ -94,6 +94,7 @@ in
   imports = [
     ../../inventory/tags/common/herdr-iroh.nix
     ../../modules/kiln-fleet/agent-host.nix
+    ../../modules/slurm
     ./disko.nix
     ./optional-usb-nvme.nix
     ./storage.nix

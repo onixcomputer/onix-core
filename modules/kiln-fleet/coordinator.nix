@@ -25,6 +25,7 @@ let
     inherit lib;
     inherit (inputs) self;
   };
+  slurm = import ../slurm/lib.nix { inherit lib; };
   swarmClient = config.onix.swarmNews;
   generators = config.clan.core.vars.generators;
   json = pkgs.formats.json { };
@@ -309,6 +310,23 @@ EOF
       enabled = true;
       kinds = [ "omp" ];
     };
+    slurm = {
+      enabled = true;
+      cluster = slurm.clusterName;
+      default_partition = slurm.defaultPartition;
+      allowed_partitions = slurm.allowedPartitions;
+      sbatch = "${pkgs.slurm}/bin/sbatch";
+      squeue = "${pkgs.slurm}/bin/squeue";
+      scancel = "${pkgs.slurm}/bin/scancel";
+      sacct = "${pkgs.slurm}/bin/sacct";
+      sinfo = "${pkgs.slurm}/bin/sinfo";
+      work_dir = "${stateDir}/slurm-work";
+      max_cpus = slurm.fleetMaxCpus;
+      max_memory_mb = slurm.fleetMaxMemoryMb;
+      max_gpus = slurm.fleetMaxGpus;
+      max_time_limit_minutes = slurm.fleetMaxTimeLimitMinutes;
+      max_in_flight = slurm.fleetMaxInFlight;
+    };
   };
 
   # Validate fleet.json, inventory.json, and enrollment.json at Nix build time
@@ -434,10 +452,14 @@ in
       "network-online.target"
       "tailscaled.service"
       "herdr-kiln.service"
+      "munged.service"
+      "slurmctld.service"
     ];
     wants = [
       "network-online.target"
       "herdr-kiln.service"
+      "munged.service"
+      "slurmctld.service"
     ];
     # Tailscale may finish assigning coordinatorAddress several seconds after
     # boot; never give up permanently on transient bind races.
@@ -448,6 +470,7 @@ in
     ];
     environment = {
       KILN_FLEET_PRESSURE_HELPER = "${pressureProbeWrapper}";
+      SLURM_CONF = "${config.services.slurm.etcSlurm}/slurm.conf";
     };
     serviceConfig = {
       User = fleet.serviceUser;
@@ -458,7 +481,7 @@ in
       ExecStartPre = pkgs.writeShellScript "kiln-fleet-prepare" ''
         set -eu
         cd ${stateDir}
-        mkdir -p exports verification-profiles repositories swarm ${
+        mkdir -p exports verification-profiles repositories swarm slurm-work ${
           lib.concatMapStringsSep " " (slug: "scratch/${slug}") repositorySlugs
         }
         for slug in ${lib.concatStringsSep " " repositorySlugs}; do
