@@ -278,6 +278,10 @@ EOF
       enrollment = "${enrollment}";
     };
     inventory = "${inventory}";
+    cairn_roots = lib.mapAttrs' (
+      name: spec: lib.nameValuePair (lib.toLower name) spec.checkout
+    ) fleet.observedRepositories;
+    cairn_executable = "${kilnCairn}/bin/cairn";
     swarm = {
       enabled = true;
       executable = lib.getExe swarmClient.irohNewsPackage;
