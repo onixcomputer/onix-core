@@ -1,0 +1,2 @@
+r6-20261201-operator-recovery exit=0 started=2026-12-01T19:49:44Z finished=2026-12-01T19:50:38Z
+{"run_id":"r6-20261201-operator-recovery","mode":"live","classification":"bounded-live-valid","checker_verdict":"not-applicable","issues":[]}

@@ -1,0 +1,10 @@
+{
+  "schema": "onixos.live-reliability-receipt.v2",
+  "run_id": "r6-20261201-majority-stop",
+  "facts": {
+    "teardown_complete": true,
+    "recovery_ready": true,
+    "protocol_violations": [],
+    "history_issues": []
+  }
+}

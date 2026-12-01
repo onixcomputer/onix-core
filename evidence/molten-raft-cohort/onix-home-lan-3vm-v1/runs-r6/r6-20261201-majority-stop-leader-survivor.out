@@ -1,0 +1,2 @@
+r6-20261201-majority-stop-leader-survivor exit=0 started=2026-12-01T19:14:00Z finished=2026-12-01T19:14:29Z
+{"run_id":"r6-20261201-majority-stop-leader-survivor","mode":"live","classification":"bounded-live-valid","checker_verdict":"valid","issues":[]}

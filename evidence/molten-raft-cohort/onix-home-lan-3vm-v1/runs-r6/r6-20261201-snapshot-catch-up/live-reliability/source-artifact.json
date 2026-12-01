@@ -1,0 +1,13 @@
+{
+  "schema": "onixos.live-source-artifact.v1",
+  "run_id": "r6-20261201-snapshot-catch-up",
+  "build_ref": "/nix/store/h8388c8hi394zhbqial1dyyylnyp82ww-molten-node-source-binding-v2",
+  "inventory_ref": "molten-raft-cohort:onix-home-lan-3vm-v1",
+  "profile": "blake3:33bb62241ae15e855a389717fed7491274d784a206c1afbbe56cd93a725fe61d",
+  "product_profile": "blake3:ef162b20daf28bbc33b7672733ed79b3d9e1bdcfabc5a500ec840807af2555fa",
+  "product_executable": "blake3:3a2e18400de2ad7888288ff3430c4b9bcc4ac24f99112d4f84890938f32bfb79",
+  "plan": "blake3:70094eb19bdd18c36cc20459d073fe754027d5c1f789738f9fe277a31cda9a68",
+  "checkers": [
+    "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e"
+  ]
+}

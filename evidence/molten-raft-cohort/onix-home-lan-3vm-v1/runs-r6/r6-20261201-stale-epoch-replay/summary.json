@@ -1,0 +1,15 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r6-20261201-stale-epoch-replay",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "249e20febb7ef4939056360160034898c62fc8e8",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "stale-epoch-replay",
+  "classification": "bounded-live-valid",
+  "checker_verdict": "not-applicable",
+  "exit": {},
+  "issues": [],
+  "effects_ref": "blake3:df9b91ef10adf99ff8a11c45ea23ddde5c758b919ff3fedd79b86bae8729fe22",
+  "source_binding_ref": "blake3:21de9e4b8f6db75bc94a928304980903173f29d33e2d78444cc9f9643591c409"
+}

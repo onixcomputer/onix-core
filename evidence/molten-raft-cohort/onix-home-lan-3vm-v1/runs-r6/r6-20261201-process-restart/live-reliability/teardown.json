@@ -1,0 +1,5 @@
+{
+  "complete": true,
+  "plan": "real-host-fault-state-cleanup",
+  "residual_fault_tables_removed": true
+}

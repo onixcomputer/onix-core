@@ -1,0 +1,3 @@
+molten-vm-bd1 ok	6	node:molten-vm-a3-1	
+molten-vm-a1-1 ok	6	node:molten-vm-a3-1	
+molten-vm-a3-1 ok	6	node:molten-vm-a3-1	

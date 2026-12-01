@@ -1,0 +1,28 @@
+{
+  "schema": "onixos.live-fault-effect.v1",
+  "run_id": "r6-20261201-vm-power-loss",
+  "fault_id": "vm-power-loss",
+  "class": "vm_power_loss",
+  "mechanism": "vm-power-loss",
+  "target_node": "node:molten-vm-bd1",
+  "hold_ms": 5000,
+  "nodes": [
+    {
+      "node": "node:molten-vm-bd1",
+      "peer_address": "172.16.0.21",
+      "rule": null,
+      "dropped_packets": 0,
+      "dropped_bytes": 0,
+      "control_probe_ok": true,
+      "before_pid": 966,
+      "process_vanished": true,
+      "restarted_pid": 633,
+      "before_boot_id": "dffcb989-2e67-4e89-943c-f7816dce9292",
+      "after_boot_id": "afdf64ce-ad08-47b0-a610-570384f8e56a",
+      "residual_removed": true
+    }
+  ],
+  "applied": true,
+  "observed": true,
+  "healed": true
+}

@@ -1,0 +1,18 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r6-20261201-snapshot-catch-up",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "249e20febb7ef4939056360160034898c62fc8e8",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "workload",
+  "classification": "bounded-live-valid",
+  "checker_verdict": "valid",
+  "exit": {
+    "intake": 0,
+    "import": 0
+  },
+  "issues": [],
+  "effects_ref": "blake3:0741da337ac3a91e43d7e3a6dc31257390998e30658dcf2bb1977b19c890317f",
+  "source_binding_ref": "blake3:21de9e4b8f6db75bc94a928304980903173f29d33e2d78444cc9f9643591c409"
+}

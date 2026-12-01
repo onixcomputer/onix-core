@@ -1,0 +1,13 @@
+{
+  "schema": "onixos.live-source-artifact.v1",
+  "run_id": "r6-20261201-vm-power-loss",
+  "build_ref": "/nix/store/h8388c8hi394zhbqial1dyyylnyp82ww-molten-node-source-binding-v2",
+  "inventory_ref": "molten-raft-cohort:onix-home-lan-3vm-v1",
+  "profile": "blake3:0f781d3d87243cf11f5cc6d0f0a62a6227dcbde31ccdab18c3e2a88a9ba22566",
+  "product_profile": "blake3:22ca0deb31b5a95eec50e9b68e4f0eba2fc185b3984fbbbc64176063639a5884",
+  "product_executable": "blake3:3a2e18400de2ad7888288ff3430c4b9bcc4ac24f99112d4f84890938f32bfb79",
+  "plan": "blake3:1490323a1722cae0456e14a48087c8d68d10ad052069bad3880a645c824a0885",
+  "checkers": [
+    "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e"
+  ]
+}

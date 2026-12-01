@@ -1,0 +1,38 @@
+{
+  "schema": "onixos.live-reliability-profile.v2",
+  "profile_id": "molten-live-cohort",
+  "authority": {
+    "grant_ref": "operator-root-ssh",
+    "run_scope_id": "r6-20261201-vm-power-loss",
+    "environment": "onix-home-lan-3vm-v1"
+  },
+  "checkers": [
+    {
+      "checker_id": "semantic-history-contract",
+      "executable_blake3": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
+      "executable_ref": "/nix/store/h1bfdpnhhz4cvr728qnc2mq1hfw5yxba-semantic-history-contract-0.1.0-ec8aa799/bin/semantic-history-contract",
+      "lane": "chaos_control_native",
+      "model_ref": "register",
+      "outcome_semantics": "ok-fail-info-pending"
+    }
+  ],
+  "faults": [
+    {
+      "capability": "ssh_vm_host",
+      "class": "vm_power_loss",
+      "fault_id": "vm-power-loss",
+      "hold_ms": 5000,
+      "target_node": "node:molten-vm-bd1"
+    }
+  ],
+  "non_claims": [
+    "no-deterministic-replay-proof",
+    "no-exhaustive-fault-coverage",
+    "no-physical-power-loss-proof",
+    "no-checker-soundness-proof",
+    "no-system-correctness-proof",
+    "no-production-availability-proof",
+    "no-release-eligibility",
+    "no-multi-host-or-production-cluster-proof"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r6-20261201-vm-power-loss",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "249e20febb7ef4939056360160034898c62fc8e8",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "workload",
+  "classification": "bounded-live-valid",
+  "checker_verdict": "valid",
+  "exit": {
+    "intake": 0,
+    "import": 0
+  },
+  "issues": [],
+  "effects_ref": "blake3:b74b6029d66ba402c0f4f2c2aa895df01d16ae80ecbca681b33731aef6eba1aa",
+  "source_binding_ref": "blake3:21de9e4b8f6db75bc94a928304980903173f29d33e2d78444cc9f9643591c409"
+}

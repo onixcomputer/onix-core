@@ -1,0 +1,2 @@
+r6-20261201-snapshot-catch-up exit=0 started=2026-12-01T19:21:08Z finished=2026-12-01T19:35:57Z
+{"run_id":"r6-20261201-snapshot-catch-up","mode":"live","classification":"bounded-live-valid","checker_verdict":"valid","issues":[]}
