@@ -139,10 +139,12 @@ restarts on its own only when no control request is pending, no job is open
 and every started adapter has an established crash class; otherwise the start
 is denied with a receipt and recovery stays an operator step.
 
-The cohort runs Aspen R5 (`b7916887`). R4 fixed the defects that R3's campaigns
-exposed on these guests (`evidence/…/runs-r3/NOTES.md`), and R5 fixes the one
-that R4's power-loss run exposed (`evidence/…/runs-r4/NOTES.md`). None of the
-fixes changes the module's options, so the tag is unchanged from R3:
+The cohort runs Aspen R6 (`249e20fe`). R4 fixed the defects that R3's campaigns
+exposed on these guests (`evidence/…/runs-r3/NOTES.md`), R5 the one that R4's
+power-loss run exposed (`evidence/…/runs-r4/NOTES.md`), and R6 the two that
+R5's majority-stop and snapshot catch-up runs exposed
+(`evidence/…/runs-r5/NOTES.md`). None of the fixes changes the module's
+options, so the tag is unchanged from R3:
 
 - A serve run denied before its first tick now waits one tick interval before
   the loop reruns it.
@@ -159,6 +161,15 @@ fixes changes the module's options, so the tag is unchanged from R3:
   through a synchronized stage and rename. At R4, a power cut 35 s after
   molten-vm-bd1's node start left its lock records empty, and every later start
   was denied until an operator moved the node root aside.
+- (R6) A leader that no quorum has answered for an election timeout refuses
+  client writes and reads at once, as a retryable failure, and keeps its term,
+  so returning members rejoin it. At R5 the leader survived the majority stop,
+  each write waited out the 10 s request deadline, and the pending reads kept
+  every member from becoming ready after the others returned.
+- (R6) The snapshot catch-up campaign's restart declares a heal deadline that
+  covers its outage (up to one hour), so its evidence can import. The selection
+  now carries the catch-up mark on the restart fault, so re-export the
+  selections whenever the pin moves past R5.
 
 ### `cohort.json`
 
