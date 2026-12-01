@@ -92,9 +92,13 @@ let deployment = {
   keys_dir = "/run/molten-cohort/keys",
   member_name = "molten-vm-bd1",
   renew_unit = "molten-coordination-renew.service",
-  # Rolls back only to a generation that runs this binding: bd1's earlier generations run R1, so
-  # there the step restores the current generation and fails instead of downgrading the node.
-  rollback_script = "p=/nix/var/nix/profiles/system && g=$(readlink $p) && g=${g#system-} && g=${g%-link} && echo \"$g\" > /run/molten-campaign-forward-generation && nix-env -p $p --rollback && if grep -q %{binding}/bin/molten $p/etc/systemd/system/molten-coordination.service; then $p/bin/switch-to-configuration switch; else nix-env -p $p --switch-generation \"$g\"; echo 'previous generation runs another binding' >&2; exit 1; fi",
+  # Rolls back only to a generation that runs this binding and the same cohort document, so the
+  # rollback never downgrades a node or switches its workload. The authority unit names the cohort
+  # document. A previous generation that runs another binding (bd1's R1 generations) or another
+  # workload (the catch-up deployment, run `r5-20261201-operator-recovery`) restores the current
+  # generation and fails the step. Before this campaign, a `deployLabel` bump in the onix-core
+  # inventory gives the guests such a previous generation.
+  rollback_script = "p=/nix/var/nix/profiles/system && g=$(readlink $p) && g=${g#system-} && g=${g%-link} && echo \"$g\" > /run/molten-campaign-forward-generation && nix-env -p $p --rollback && u=etc/systemd/system/molten-coordination-authority.service && if ! grep -q %{binding}/bin/molten $p/etc/systemd/system/molten-coordination.service; then nix-env -p $p --switch-generation \"$g\"; echo 'previous generation runs another binding' >&2; exit 1; elif [ \"$(cat $p/$u)\" != \"$(cat /nix/var/nix/profiles/system-$g-link/$u)\" ]; then nix-env -p $p --switch-generation \"$g\"; echo 'previous generation runs another cohort document' >&2; exit 1; else $p/bin/switch-to-configuration switch; fi",
   forward_script = "p=/nix/var/nix/profiles/system && nix-env -p $p --switch-generation \"$(cat /run/molten-campaign-forward-generation)\" && $p/bin/switch-to-configuration switch && rm -f /run/molten-campaign-forward-generation",
   redb_path = "/var/lib/molten/ledger/coordination/fabric-durability.redb",
   # The live recipe's coordination namespace quota (`max_namespace_bytes` = `quota_bytes`).

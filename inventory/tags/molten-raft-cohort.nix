@@ -97,6 +97,12 @@ in
     }
 
     (lib.mkIf (guest != null) {
+      # `deployLabel` (inventory policy, optional) names the system generation and changes no unit
+      # or cohort document. Operator recovery rolls back one generation, and that generation must
+      # run the same binding and cohort document. A label bump creates such a generation after a
+      # workload switch (docs/molten-raft-cohort.md).
+      system.nixos.tags = lib.optional (policy ? deployLabel) policy.deployLabel;
+
       # Root SSH for clan deploys and the campaign controller; the hosts'
       # forward filter admits it only from the controller host.
       services.openssh = {
