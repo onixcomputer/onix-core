@@ -2,7 +2,7 @@
   "environment": "onix-home-lan-3vm-v1",
   "runId": "molten-raft-cohort-onix-home-lan-3vm-v1",
   "extensionId": "registry-extension",
-  "workload": "snapshot_catch_up",
+  "workload": "register",
   "tickMs": 100,
   "grantLifetimeMs": 86400000,
   "renewOnCalendar": "*-*-* 00,12:00:00",
