@@ -424,7 +424,7 @@
     # docs/molten-raft-cohort.md). Pinned to the exact Aspen commit whose
     # startup source binding the cohort evidence measures. No follows: a
     # nixpkgs override would rebuild the binding into another store path.
-    molten.url = "git+ssh://git@github.com/brittonr/aspen.git?rev=9b6747e17b91aba8b34f56e9608726449cb37344";
+    molten.url = "git+ssh://git@github.com/brittonr/aspen.git?rev=fa29cc29c6428e94bdf85681360a2698592b8e13";
     # The register-model checker the cohort workload names (`model_ref`):
     # OnixOS semantic-history-contract at the revision Aspen's
     # scripts/live-reliability-campaign.sh pins. Private, so it stays a

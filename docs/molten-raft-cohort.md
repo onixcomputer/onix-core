@@ -139,6 +139,22 @@ restarts on its own only when no control request is pending, no job is open
 and every started adapter has an established crash class; otherwise the start
 is denied with a receipt and recovery stays an operator step.
 
+The cohort runs Aspen R4 (`fa29cc29`), which fixes the defects R3's campaigns
+exposed on these guests (`evidence/…/runs-r3/NOTES.md`). None of the fixes
+changes the module's options, so the tag is unchanged from R3:
+
+- A serve run denied before its first tick now waits one tick interval before
+  the loop reruns it.
+- `reliability service stop` publishes its request atomically, and the host
+  tolerates a torn read.
+- The node repairs a ledger member that a power cut left zero-length or
+  truncated. At R3 every serve run exited when it reached such a member, and
+  that loop restarted molten-vm-bd1's coordination every two minutes after the
+  power-loss run.
+- The live evidence importer accepts every profile that admission accepts.
+- A stopped peer costs a live Raft send round at most a quarter of the
+  transport timeout.
+
 ### `cohort.json`
 
 `modules/molten-cohort/cohort.nix` builds the `molten.live-cohort.v1` document
