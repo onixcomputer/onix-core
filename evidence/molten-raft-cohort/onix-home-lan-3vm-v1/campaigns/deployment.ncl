@@ -105,11 +105,10 @@ let author = import "config/live-reliability/cohort-campaign.ncl" in
 # Every selection runs against the deployed signed workload, `campaign.ncl` `register`. The
 # snapshot catch-up selection needs the `snapshot_catch_up` workload, which nodes admit only after
 # the cohort is redeployed with `"workload": "snapshot_catch_up"` (onix-core inventory); that
-# redeploy builds another cohort document, so the catch-up selection names it and its digest. The
-# two values below are still R3's: they change when the R5 catch-up workload is deployed, and until
-# then the exported catch-up selection does not match the deployed cohort and must not be run.
-let snapshot_cohort_file = "/nix/store/q3z1lakzvpjfpm125vws2nvzdpm6kg7g-molten-raft-cohort.json" in
-let snapshot_deployment_ref = "blake3:a5ac75ed47a441a0c4e01019e91885d74f3858bef9beb03e364ddc447f76d993" in
+# redeploy builds another cohort document, so the catch-up selection names it and its digest: the
+# R5 cohort document with `"workload": "snapshot_catch_up"` (onix-core inventory).
+let snapshot_cohort_file = "/nix/store/axayczkk845h2rw5mldg08yqqwxam71c-molten-raft-cohort.json" in
+let snapshot_deployment_ref = "blake3:24c37a9e85f2e15fb979d9a475d2813c7ed473db90e730f7a55d2c45b4ca01ab" in
 let deployed = author (deployment & { profile = workloads.register }) in
 let catch_up =
   author (
