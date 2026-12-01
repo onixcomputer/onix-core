@@ -262,7 +262,7 @@ EOF
       EOF
     '';
 
-  fleetConfig = json.generate "kiln-fleet.json" {
+  fleetConfigUnchecked = json.generate "kiln-fleet-unchecked.json" {
     schema = "kiln.fleet.v1";
     machine = fleet.coordinator;
     console_url = fleet.consoleUrl;
@@ -310,6 +310,17 @@ EOF
       kinds = [ "omp" ];
     };
   };
+
+  # Validate fleet.json, inventory.json, and enrollment.json at Nix build time
+  # before any host can switch to a broken coordinator configuration.
+  fleetConfig = pkgs.runCommand "kiln-fleet.json" { } ''
+    ${lib.getExe kilnFleet} check-config \
+      --config ${fleetConfigUnchecked} \
+      --inventory ${inventory} \
+      --enrollment ${enrollment} \
+      --skip-path-existence
+    cp ${fleetConfigUnchecked} "$out"
+  '';
 
   repositorySlugs = map (lib.replaceStrings [ "/" ] [ "__" ]) (lib.attrNames fleet.repositories);
 
