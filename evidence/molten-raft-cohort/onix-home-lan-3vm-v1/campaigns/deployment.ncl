@@ -128,6 +128,11 @@ in
 # The replay runs from a reset that brings `molten-vm-bd1`, the replay's member, up first so that it
 # leads when the write is captured (`LEADER_FIRST=1`).
 let recovered = deployed.operator_recovery & { scenario = { steps | force = settled } } in
-std.record.update "operator_recovery" recovered (
-  std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
+# Reruns take a new run id; the first attempt stays on record (`runs-r3/NOTES.md`). The first
+# vm-reboot run met molten-vm-bd1's R2-era control-service lock, which denied its node restart.
+let rebooted = deployed.vm_reboot & { run_id | force = "%{deployment.run_prefix}-vm-reboot-2" } in
+std.record.update "vm_reboot" rebooted (
+  std.record.update "operator_recovery" recovered (
+    std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
+  )
 )
