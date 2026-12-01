@@ -1,12 +1,12 @@
-# The deployed three-guest Molten Raft cohort `onix-home-lan-3vm-v1` at Aspen R2, as the
+# The deployed three-guest Molten Raft cohort `onix-home-lan-3vm-v1` at Aspen R3, as the
 # `deployment` record Aspen's `config/live-reliability/cohort-campaign.ncl` takes. Every value is
 # the deployed one (this repository's cohort configuration, guests read over root ssh on
 # 2026-11-30); `export.sh` recomputes each digest from its store path and refuses a mismatch.
 # The Aspen imports resolve through `nickel -I <the locked molten input's source>` (`export.sh`).
 let mk_campaign = import "config/live-reliability/campaign.ncl" in
-let binding = "/nix/store/yb2s719j9444dkj6789f3b5a28b6kav6-molten-node-source-binding-v2" in
+let binding = "/nix/store/8qkwsls0q17lbbchbq9hhvfrb7bla81j-molten-node-source-binding-v2" in
 # BLAKE3 of `${binding}/bin/molten`, which `binding.json` also names as `executable_ref`.
-let executable = "blake3:e6444edb741dbdc303687efde1bf82610c0b2d30aa5ef07b3b113051b588c7a1" in
+let executable = "blake3:52eb6c21292f1751134c7439aba659c8d77849b8302384906f9ac5e1483bab95" in
 # onix-core `inputs.molten-checker` (OnixOS 05fe8ac8) `semantic-history-contract`.
 let checker_executable = "/nix/store/h1bfdpnhhz4cvr728qnc2mq1hfw5yxba-semantic-history-contract-0.1.0-ec8aa799/bin/semantic-history-contract" in
 let checker_digest = "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e" in
@@ -28,14 +28,14 @@ in
 let public_endpoints = std.array.map (fun guest => "%{guest.address}:7500") guests in
 let workloads = mk_campaign { identities = product_identities, endpoints = public_endpoints } in
 let deployment = {
-  # `r2p`: runs against the paced node loop (onix-core 18ea2404). The two earlier `r2-20261130`
-  # no-fault runs predate it and are kept as notes, not evidence (`runs/NOTES.md`).
-  run_prefix = "r2p-20261130",
+  # `r3`: runs against Aspen R3 (paced node daemon, hardened campaign recovery, pending-read
+  # re-probes). The R2 runs are kept as a record, not evidence (`runs-r2/NOTES.md`).
+  run_prefix = "r3-20261201",
   environment = "onix-home-lan-3vm-v1",
-  aspen_rev = "1b4234753d8a2f02744b715bef7e1399ecfee7aa",
+  aspen_rev = "9b6747e17b91aba8b34f56e9608726449cb37344",
   cohort_run_id = "molten-raft-cohort-onix-home-lan-3vm-v1",
   controller_address = "192.168.1.252",
-  source_binding_ref = "blake3:7b6c85bbb5ad32ff5c0d95ad28cdfde8fdd8bdc0ad5ea3ee8671a6411c2dcdfe",
+  source_binding_ref = "blake3:3666423cd88750301fe3be0119f00d4829912f3de92734f6aa6b0d448d2978f2",
   build_ref = binding,
   product_executable = executable,
   molten = "%{binding}/bin/molten",
@@ -78,7 +78,7 @@ let deployment = {
   identities = {
     molten-build = source_binding_ref,
     # BLAKE3 of the deployed cohort document (`cohort_file`).
-    deployment = "blake3:47889f3981f7bcb898ad58587a9e92b668f5fb6c6e1aa46be3ee9ec14f3820f1",
+    deployment = "blake3:45841cc8beb6d5a032058c7ddc0057f01a24a84a17353801beb2dd1edcb6333d",
     # BLAKE3 of OnixOS 05fe8ac8 `modules/molten-node.ncl`.
     onixos-native-service = "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
     # BLAKE3 of the per-member coordination settings (`nix/live-reliability/campaign.nix` shape)
@@ -87,7 +87,7 @@ let deployment = {
     artifact = executable,
   },
   timing = { request_deadline_ms = 10000, probe_interval_ms = 250, reboot_return_ms = 600000 },
-  cohort_file = "/nix/store/b1yylk3ynwri7n3sw0vasm9sjisd8j8p-molten-raft-cohort.json",
+  cohort_file = "/nix/store/g3sqdvrqmy2g40brzs1c7788nnfyrrfv-molten-raft-cohort.json",
   keys_dir = "/run/molten-cohort/keys",
   member_name = "molten-vm-bd1",
   renew_unit = "molten-coordination-renew.service",
@@ -125,16 +125,9 @@ let settled =
     (fun step => std.record.update "actions" (step.actions @ [{ host = "all", script = wait_ready }]) step)
     deployed.operator_recovery.scenario.steps
 in
-# Reruns take a new run id: a bundle needs distinct run ids, and the first attempts stay on record
-# (`runs/NOTES.md`). The replay rerun starts from a reset that brings `molten-vm-bd1`, the replay's
-# member, up first so that it leads when the write is captured.
-let recovered =
-  deployed.operator_recovery
-  & { run_id | force = "%{deployment.run_prefix}-operator-recovery-2", scenario = { steps | force = settled } }
-in
-let replayed = deployed.stale_epoch_replay & { run_id | force = "%{deployment.run_prefix}-stale-epoch-replay-2" } in
+# The replay runs from a reset that brings `molten-vm-bd1`, the replay's member, up first so that it
+# leads when the write is captured (`LEADER_FIRST=1`).
+let recovered = deployed.operator_recovery & { scenario = { steps | force = settled } } in
 std.record.update "operator_recovery" recovered (
-  std.record.update "stale_epoch_replay" replayed (
-    std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
-  )
+  std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
 )
