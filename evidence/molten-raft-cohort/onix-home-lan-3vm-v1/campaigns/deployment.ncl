@@ -145,6 +145,14 @@ in
 # The replay runs from a reset that brings `molten-vm-bd1`, the replay's member, up first so that it
 # leads when the write is captured (`LEADER_FIRST=1`).
 let recovered = deployed.operator_recovery & { scenario = { steps | force = settled } } in
-std.record.update "operator_recovery" recovered (
-  std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
+# The majority stop stops molten-vm-bd1 and molten-vm-a1-1. Its leader-survivor run starts from a
+# reset that brings molten-vm-a3-1 up first (`LEADER_FIRST=3`), so that the surviving member leads
+# when the majority stops: the case Aspen R6 `fail-fast-leader-without-quorum` fixes.
+let leader_survivor =
+  deployed.majority_stop & { run_id | force = "%{deployment.run_prefix}-majority-stop-leader-survivor" }
+in
+std.record.update "majority_stop_leader_survivor" leader_survivor (
+  std.record.update "operator_recovery" recovered (
+    std.record.update "resource_soak" soaked (std.record.update "snapshot_catch_up" catch_up.snapshot_catch_up deployed)
+  )
 )
