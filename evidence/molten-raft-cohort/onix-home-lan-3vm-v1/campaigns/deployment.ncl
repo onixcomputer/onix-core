@@ -1,12 +1,12 @@
-# The deployed three-guest Molten Raft cohort `onix-home-lan-3vm-v1` at Aspen R5, as the
+# The deployed three-guest Molten Raft cohort `onix-home-lan-3vm-v1` at Aspen R6, as the
 # `deployment` record Aspen's `config/live-reliability/cohort-campaign.ncl` takes. Every value is
 # the deployed one (this repository's cohort configuration, guests read over root ssh on
 # 2026-12-01); `export.sh` recomputes each digest from its store path and refuses a mismatch.
 # The Aspen imports resolve through `nickel -I <the locked molten input's source>` (`export.sh`).
 let mk_campaign = import "config/live-reliability/campaign.ncl" in
-let binding = "/nix/store/maig27zj3hdsnrbp9fhq7m2i9iq25cay-molten-node-source-binding-v2" in
+let binding = "/nix/store/h8388c8hi394zhbqial1dyyylnyp82ww-molten-node-source-binding-v2" in
 # BLAKE3 of `${binding}/bin/molten`, which `binding.json` also names as `executable_ref`.
-let executable = "blake3:ebb240265496ccde8093deb63117c6b1a1aedff16a03ac808cf10ceb0384a506" in
+let executable = "blake3:3a2e18400de2ad7888288ff3430c4b9bcc4ac24f99112d4f84890938f32bfb79" in
 # onix-core `inputs.molten-checker` (OnixOS 05fe8ac8) `semantic-history-contract`.
 let checker_executable = "/nix/store/h1bfdpnhhz4cvr728qnc2mq1hfw5yxba-semantic-history-contract-0.1.0-ec8aa799/bin/semantic-history-contract" in
 let checker_digest = "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e" in
@@ -28,15 +28,15 @@ in
 let public_endpoints = std.array.map (fun guest => "%{guest.address}:7500") guests in
 let workloads = mk_campaign { identities = product_identities, endpoints = public_endpoints } in
 let deployment = {
-  # `r5`: runs against Aspen R5 (R4's cohort fixes plus durable node-state records). The R2, R3
-  # and R4 runs are kept as a record, not evidence (`runs-r2/NOTES.md`, `runs-r3/NOTES.md`,
-  # `runs-r4/NOTES.md`).
-  run_prefix = "r5-20261201",
+  # `r6`: runs against Aspen R6 (R5 plus a leader that refuses work once no quorum answers it, and
+  # a catch-up heal deadline that covers the catch-up outage). The R2 to R5 runs are kept as a
+  # record, not evidence (`runs-r2/NOTES.md` to `runs-r5/NOTES.md`).
+  run_prefix = "r6-20261201",
   environment = "onix-home-lan-3vm-v1",
-  aspen_rev = "b79168877b515d3ebd559a5c7f76bb30aef6c83b",
+  aspen_rev = "249e20febb7ef4939056360160034898c62fc8e8",
   cohort_run_id = "molten-raft-cohort-onix-home-lan-3vm-v1",
   controller_address = "192.168.1.252",
-  source_binding_ref = "blake3:19e48a0ee871633b0861c56d7f42cd79aa5bb6a9248cb21858775616486ef2d5",
+  source_binding_ref = "blake3:21de9e4b8f6db75bc94a928304980903173f29d33e2d78444cc9f9643591c409",
   build_ref = binding,
   product_executable = executable,
   molten = "%{binding}/bin/molten",
@@ -79,7 +79,7 @@ let deployment = {
   identities = {
     molten-build = source_binding_ref,
     # BLAKE3 of the deployed cohort document (`cohort_file`).
-    deployment = "blake3:4272c42c3e78e8f247c8ccadc5a8cf08c2600d9759216c8d82bea7eeb6aca73b",
+    deployment = "blake3:c806361646d9dca02463cf32488e1fe23aebbcdb3d523c27583ca34aaec0182d",
     # BLAKE3 of OnixOS 05fe8ac8 `modules/molten-node.ncl`.
     onixos-native-service = "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
     # BLAKE3 of the per-member coordination settings (`nix/live-reliability/campaign.nix` shape)
@@ -88,7 +88,7 @@ let deployment = {
     artifact = executable,
   },
   timing = { request_deadline_ms = 10000, probe_interval_ms = 250, reboot_return_ms = 600000 },
-  cohort_file = "/nix/store/b7xc3fzgb4msdhyfc6ldv4dxxis5xlvi-molten-raft-cohort.json",
+  cohort_file = "/nix/store/0gr06id33pbcvxn8bysl5vn6n72yl3az-molten-raft-cohort.json",
   keys_dir = "/run/molten-cohort/keys",
   member_name = "molten-vm-bd1",
   renew_unit = "molten-coordination-renew.service",
@@ -110,9 +110,9 @@ let author = import "config/live-reliability/cohort-campaign.ncl" in
 # snapshot catch-up selection needs the `snapshot_catch_up` workload, which nodes admit only after
 # the cohort is redeployed with `"workload": "snapshot_catch_up"` (onix-core inventory); that
 # redeploy builds another cohort document, so the catch-up selection names it and its digest: the
-# R5 cohort document with `"workload": "snapshot_catch_up"` (onix-core inventory).
-let snapshot_cohort_file = "/nix/store/axayczkk845h2rw5mldg08yqqwxam71c-molten-raft-cohort.json" in
-let snapshot_deployment_ref = "blake3:24c37a9e85f2e15fb979d9a475d2813c7ed473db90e730f7a55d2c45b4ca01ab" in
+# R6 cohort document with `"workload": "snapshot_catch_up"` (onix-core inventory).
+let snapshot_cohort_file = "/nix/store/56jq293a20nrp2zvl24c5mhyr39v1f66-molten-raft-cohort.json" in
+let snapshot_deployment_ref = "blake3:599ee2f098283f336b3f871de823c00f9874a00ee406be3bbd1924a6358c48c3" in
 let deployed = author (deployment & { profile = workloads.register }) in
 let catch_up =
   author (
