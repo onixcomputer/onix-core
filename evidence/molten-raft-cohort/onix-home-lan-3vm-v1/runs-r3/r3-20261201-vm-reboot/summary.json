@@ -1,0 +1,23 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r3-20261201-vm-reboot",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "9b6747e17b91aba8b34f56e9608726449cb37344",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "workload",
+  "classification": "bounded-live-incomplete",
+  "checker_verdict": "valid",
+  "exit": {
+    "intake": 1
+  },
+  "issues": [
+    "fault-not-recovered",
+    "recovery-not-ready",
+    "final-read-not-ok",
+    "readiness-incomplete",
+    "intake:invalid harness artifact: intake-denied:EffectRecord"
+  ],
+  "effects_ref": "blake3:803b3422a65f77fe1906c2c6aeff0214524021968cd0ac77c53aa76aaa08e463",
+  "source_binding_ref": "blake3:3666423cd88750301fe3be0119f00d4829912f3de92734f6aa6b0d448d2978f2"
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "onixos.live-fault-effect.v1",
+  "run_id": "r3-20261201-majority-stop",
+  "fault_id": "majority-stop",
+  "class": "majority_stop",
+  "mechanism": "majority-stop",
+  "target_node": "node:molten-vm-bd1",
+  "hold_ms": 5000,
+  "nodes": [
+    {
+      "node": "node:molten-vm-bd1",
+      "peer_address": "172.16.0.21",
+      "rule": null,
+      "dropped_packets": 0,
+      "dropped_bytes": 0,
+      "control_probe_ok": true,
+      "before_pid": 55170,
+      "process_vanished": true,
+      "restarted_pid": 58322,
+      "before_boot_id": null,
+      "after_boot_id": null,
+      "residual_removed": true
+    },
+    {
+      "node": "node:molten-vm-a1-1",
+      "peer_address": "172.16.1.21",
+      "rule": null,
+      "dropped_packets": 0,
+      "dropped_bytes": 0,
+      "control_probe_ok": true,
+      "before_pid": 36552,
+      "process_vanished": true,
+      "restarted_pid": 37085,
+      "before_boot_id": null,
+      "after_boot_id": null,
+      "residual_removed": true
+    }
+  ],
+  "applied": true,
+  "observed": true,
+  "healed": true
+}

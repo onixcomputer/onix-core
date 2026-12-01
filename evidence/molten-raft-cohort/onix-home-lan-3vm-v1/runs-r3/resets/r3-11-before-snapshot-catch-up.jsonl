@@ -1,0 +1,9 @@
+{"at":"2026-12-01T05:07:28.982Z","step":"pre","detail":"172.16.0.21: units=active,active,active,active redb_bytes=172032;172.16.1.21: units=active,active,active,active redb_bytes=139264;172.16.2.21: units=active,active,active,active redb_bytes=294912;"}
+{"at":"2026-12-01T05:07:29.352Z","step":"stop-timer","detail":"172.16.0.21: stopped;172.16.1.21: stopped;172.16.2.21: stopped;"}
+{"at":"2026-12-01T05:07:31.311Z","step":"stop-coordination","detail":"172.16.0.21: stopped;172.16.1.21: stopped;172.16.2.21: stopped;"}
+{"at":"2026-12-01T05:07:32.045Z","step":"clear-failed","detail":"172.16.0.21: state=inactive;172.16.0.21: cleared;172.16.1.21: state=inactive;172.16.1.21: cleared;172.16.2.21: state=inactive;172.16.2.21: cleared;"}
+{"at":"2026-12-01T05:07:32.419Z","step":"wipe","detail":"172.16.0.21: removed;172.16.1.21: removed;172.16.2.21: removed;"}
+{"at":"2026-12-01T05:07:33.735Z","step":"restart-authority","detail":"172.16.0.21: restarted;172.16.1.21: restarted;172.16.2.21: restarted;"}
+{"at":"2026-12-01T05:07:34.114Z","step":"start-coordination","detail":"172.16.0.21: started;172.16.1.21: started;172.16.2.21: started;"}
+{"at":"2026-12-01T05:07:34.193Z","step":"controller-grants","detail":"re-derived for molten-vm-bd1 molten-vm-a1-1 molten-vm-a3-1"}
+{"at":"2026-12-01T05:07:48.236Z","step":"post","detail":"172.16.0.21: ready={\"ready\":true,\"generation\":1,\"membership\":\"blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce\"} redb_bytes=548864;172.16.1.21: ready={\"ready\":true,\"generation\":1,\"membership\":\"blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce\"} redb_bytes=548864;172.16.2.21: ready={\"ready\":true,\"generation\":1,\"membership\":\"blake3:dad5f39e9f073e6f8c4a8cc2a64d955ed28082dd510dd9af8b091b5a9eef91ce\"} redb_bytes=548864;"}

@@ -1,0 +1,4 @@
+{"at":"2026-12-01T04:53:33.495Z","step":"pre","detail":"172.16.0.21: units=active,active,active,active redb_bytes=98304;172.16.1.21: units=active,active,active,active redb_bytes=151552;172.16.2.21: units=active,active,active,active redb_bytes=151552;"}
+{"at":"2026-12-01T04:53:33.937Z","step":"stop-timer","detail":"172.16.0.21: stopped;172.16.1.21: stopped;172.16.2.21: stopped;"}
+{"at":"2026-12-01T04:53:45.414Z","step":"stop-coordination","detail":"172.16.0.21: stopped;172.16.1.21: stopped;172.16.2.21: stopped;"}
+{"at":"2026-12-01T04:53:45.901Z","step":"abort","detail":"coordination not inactive on all three (2/3); nothing deleted"}

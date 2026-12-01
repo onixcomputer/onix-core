@@ -1,0 +1,28 @@
+{
+  "schema": "onixos.live-fault-effect.v1",
+  "run_id": "r3-20261201-vm-reboot",
+  "fault_id": "vm-reboot",
+  "class": "vm_reboot",
+  "mechanism": "vm-reboot",
+  "target_node": "node:molten-vm-bd1",
+  "hold_ms": 5000,
+  "nodes": [
+    {
+      "node": "node:molten-vm-bd1",
+      "peer_address": "172.16.0.21",
+      "rule": null,
+      "dropped_packets": 0,
+      "dropped_bytes": 0,
+      "control_probe_ok": false,
+      "before_pid": 61139,
+      "process_vanished": true,
+      "restarted_pid": null,
+      "before_boot_id": "8d9217de-dd93-4eb7-b040-db3be83a22fb",
+      "after_boot_id": "f9cb2250-8ec7-43bb-97fb-7f4e74c705cf",
+      "residual_removed": false
+    }
+  ],
+  "applied": true,
+  "observed": true,
+  "healed": false
+}

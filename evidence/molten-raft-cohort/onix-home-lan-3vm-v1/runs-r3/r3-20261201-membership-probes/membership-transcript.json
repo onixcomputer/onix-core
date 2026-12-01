@@ -1,0 +1,87 @@
+{
+  "schema": "molten.live-cohort-membership-transcript.v1",
+  "run_id": "r3-20261201-membership-probes",
+  "probes": [
+    {
+      "probe": {
+        "id": "non-member-grant",
+        "kind": "non-member-grant",
+        "host": "node:molten-vm-bd1",
+        "target": null,
+        "script": "d=$(mktemp -d) && /nix/store/8qkwsls0q17lbbchbq9hhvfrb7bla81j-molten-node-source-binding-v2/bin/molten reliability live-authority --cohort /nix/store/g3sqdvrqmy2g40brzs1c7788nnfyrrfv-molten-raft-cohort.json --keys /run/molten-cohort/keys --node campaign-non-member --out \"$d/authority\"; s=$?; rm -rf \"$d\"; exit $s",
+        "expect": "cohort has no such member"
+      },
+      "at_ns": 709558989,
+      "exit": 1,
+      "output": "error: invalid harness artifact: cohort has no such member\n",
+      "response": null
+    },
+    {
+      "probe": {
+        "id": "substituted-membership",
+        "kind": "substituted-membership",
+        "host": "node:molten-vm-bd1",
+        "target": null,
+        "script": "d=$(mktemp -d) && sed 's/\"name\"[[:space:]]*:[[:space:]]*\"molten-vm-bd1\"/\"name\": \"campaign-substitute\"/' /nix/store/g3sqdvrqmy2g40brzs1c7788nnfyrrfv-molten-raft-cohort.json > \"$d/cohort.json\" && { grep -q '\"name\": \"campaign-substitute\"' \"$d/cohort.json\" || { echo 'membership substitution not applied' >&2; false; }; } && /nix/store/8qkwsls0q17lbbchbq9hhvfrb7bla81j-molten-node-source-binding-v2/bin/molten reliability live-authority --cohort \"$d/cohort.json\" --keys /run/molten-cohort/keys --node campaign-substitute --out \"$d/authority\"; s=$?; rm -rf \"$d\"; exit $s",
+        "expect": "live cohort names, keys or grant lifetime are not admitted"
+      },
+      "at_ns": 827011763,
+      "exit": 1,
+      "output": "error: invalid harness artifact: live cohort names, keys or grant lifetime are not admitted\n",
+      "response": null
+    },
+    {
+      "probe": {
+        "id": "foreign-teardown",
+        "kind": "foreign-teardown",
+        "host": "node:molten-vm-bd1",
+        "target": "node:molten-vm-a1-1",
+        "script": null,
+        "expect": "teardown-outside-local-endpoint"
+      },
+      "at_ns": 937228278,
+      "exit": null,
+      "output": "",
+      "response": {
+        "schema": "onixos.live-client.v1",
+        "run_id": "molten-raft-cohort-onix-home-lan-3vm-v1",
+        "endpoint": "172.16.0.21:7500",
+        "outcome": "fail",
+        "value": null,
+        "diagnostic": "teardown-outside-local-endpoint",
+        "pre_effect_denial": true
+      }
+    }
+  ],
+  "after": {
+    "at_ns": 2001689827,
+    "units_active": true,
+    "agreed_term": 6,
+    "reads": [
+      {
+        "endpoint": "172.16.0.21:7500",
+        "outcome": "ok",
+        "value": {
+          "type": "integer",
+          "value": 1
+        }
+      },
+      {
+        "endpoint": "172.16.1.21:7500",
+        "outcome": "ok",
+        "value": {
+          "type": "integer",
+          "value": 1
+        }
+      },
+      {
+        "endpoint": "172.16.2.21:7500",
+        "outcome": "ok",
+        "value": {
+          "type": "integer",
+          "value": 1
+        }
+      }
+    ]
+  }
+}

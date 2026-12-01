@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "history_id": "blake3:56c16007a0a30a8a67420350165103971d0e7b91f968f6cef5745efb959d9e44",
+  "checker_id": "chaoscontrol-semantic-checker.v1",
+  "model": "register",
+  "profile_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d",
+  "bounds": {
+    "max_operations": 96,
+    "max_states": 50000,
+    "max_branches": 100000,
+    "max_depth": 96,
+    "max_memo_bytes": 8388608,
+    "max_reductions": 256
+  },
+  "completeness": {
+    "invocations": 46,
+    "completions": 46,
+    "pending": 0,
+    "applied_faults": 1,
+    "observed_faults": 1
+  },
+  "verdict": "valid",
+  "witness": [
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:1:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+      "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:0:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+      "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:2:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+      "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:3:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+      "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:4:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+      "state_after": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:5:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:71fefb619834e7ca8ccfae7a69889190dffca36cd3f8c346ef8fcb6ec005efdf",
+      "state_after": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:6:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b",
+      "state_after": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:7:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:a9788291f9467fe65cb1d75e962b0b4dd6547e8e1d7f75130fb8918647c8410b",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:14:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:15:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:16:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:17:attempt:0",
+      "took_effect": false,
+      "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+      "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:18:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+      "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:21:attempt:0",
+      "took_effect": false,
+      "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+      "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:20:attempt:0",
+      "took_effect": false,
+      "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+      "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:22:attempt:0",
+      "took_effect": false,
+      "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+      "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:23:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+      "state_after": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:24:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:9b2e9b73fd2da4e61d9bb7dff8f7483f4f682c28cdefe033933c6ee282d0cd80",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:25:attempt:0",
+      "took_effect": false,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:26:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:27:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:28:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:29:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:30:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    },
+    {
+      "attempt_id": "blake3:e7e2b970d1f896c5c4f75ca6b425466d3c91f385256a105ac133c885f792491d:operation:31:attempt:0",
+      "took_effect": true,
+      "state_before": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a",
+      "state_after": "blake3:6e49adb402f546e5b01e8526a6d54ae0dc17fac4c42c62f2560913ebeeff208a"
+    }
+  ],
+  "invalid": null,
+  "unknown": null,
+  "reduction": {
+    "status": "not_applicable",
+    "retained_attempt_ids": [],
+    "attempts": 0
+  },
+  "reference_status": "not_run",
+  "scope": "finite admitted history within declared bounds",
+  "non_claims": [
+    "does not prove system correctness",
+    "does not prove checker soundness",
+    "does not prove exhaustive schedule coverage",
+    "does not prove deterministic replay",
+    "does not prove fault effect from selection",
+    "does not prove durability or transactions",
+    "does not prove security",
+    "does not prove release readiness",
+    "does not infer causation from temporal overlap"
+  ]
+}

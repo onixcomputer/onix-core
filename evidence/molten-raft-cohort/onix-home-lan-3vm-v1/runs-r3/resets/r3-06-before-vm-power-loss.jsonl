@@ -1,0 +1,7 @@
+{"at":"2026-12-01T04:43:46.502Z","step":"pre","detail":"172.16.0.21: units=activating,inactive,inactive,active redb_bytes=540672;172.16.1.21: units=active,active,active,active redb_bytes=151552;172.16.2.21: units=active,active,active,active redb_bytes=151552;"}
+{"at":"2026-12-01T04:43:46.831Z","step":"stop-timer","detail":"172.16.0.21: stopped;172.16.1.21: stopped;172.16.2.21: stopped;"}
+{"at":"2026-12-01T04:43:48.513Z","step":"stop-coordination","detail":"172.16.0.21: stopped;172.16.1.21: stopped;172.16.2.21: stopped;"}
+{"at":"2026-12-01T04:43:49.175Z","step":"wipe","detail":"172.16.0.21: removed;172.16.1.21: removed;172.16.2.21: removed;"}
+{"at":"2026-12-01T04:43:50.258Z","step":"restart-authority","detail":"172.16.0.21: A dependency job for molten-coordination-authority.service failed. See 'journalctl -xe' for details.;172.16.1.21: restarted;172.16.2.21: restarted;"}
+{"at":"2026-12-01T04:43:50.604Z","step":"start-coordination","detail":"172.16.0.21: A dependency job for molten-coordination.service failed. See 'journalctl -xe' for details.;172.16.1.21: started;172.16.2.21: started;"}
+{"at":"2026-12-01T04:43:50.666Z","step":"controller-grants","detail":"re-derived for molten-vm-bd1 molten-vm-a1-1 molten-vm-a3-1"}

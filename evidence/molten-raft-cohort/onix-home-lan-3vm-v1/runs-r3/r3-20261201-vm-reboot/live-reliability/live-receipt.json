@@ -1,0 +1,10 @@
+{
+  "schema": "onixos.live-reliability-receipt.v2",
+  "run_id": "r3-20261201-vm-reboot",
+  "facts": {
+    "teardown_complete": true,
+    "recovery_ready": false,
+    "protocol_violations": [],
+    "history_issues": []
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "controller_address": "192.168.1.252",
+  "targets": [
+    {
+      "facts": {
+        "node_id": "node:molten-vm-bd1",
+        "marker": "real_host",
+        "capabilities": [
+          "ssh_process",
+          "ssh_network",
+          "ssh_host"
+        ]
+      },
+      "ssh_target": "root@172.16.0.21",
+      "service_unit": "molten-coordination.service",
+      "peer_address": "172.16.0.21",
+      "endpoints": [
+        "172.16.0.21:7500"
+      ]
+    },
+    {
+      "facts": {
+        "node_id": "node:molten-vm-a1-1",
+        "marker": "real_host",
+        "capabilities": [
+          "ssh_process",
+          "ssh_network",
+          "ssh_host"
+        ]
+      },
+      "ssh_target": "root@172.16.1.21",
+      "service_unit": "molten-coordination.service",
+      "peer_address": "172.16.1.21",
+      "endpoints": [
+        "172.16.1.21:7500"
+      ]
+    },
+    {
+      "facts": {
+        "node_id": "node:molten-vm-a3-1",
+        "marker": "real_host",
+        "capabilities": [
+          "ssh_process",
+          "ssh_network",
+          "ssh_host"
+        ]
+      },
+      "ssh_target": "root@172.16.2.21",
+      "service_unit": "molten-coordination.service",
+      "peer_address": "172.16.2.21",
+      "endpoints": [
+        "172.16.2.21:7500"
+      ]
+    }
+  ]
+}
