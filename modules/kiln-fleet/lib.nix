@@ -35,12 +35,11 @@ rec {
   ];
   herdrSession = "kiln";
 
-  # Saved herdr machines on the coordinator that target each remote host's
-  # `kiln` session (`herdr machine add <target> --label <label>
-  # --remote-session kiln`), the ssh targets Kiln fetches agent commits
-  # from, and the account home on each host.
+  # Saved hc (herdr-core) peer machine names on the coordinator (`hc machine add
+  # <target> --name <name>`), the ssh targets Kiln fetches agent commits from,
+  # and the account home on each host.
   herdrMachines = {
-    aspen3 = "aspen3-kiln";
+    aspen3 = "aspen3";
   };
   sshTargets = {
     britton-desktop = "${user}@localhost";

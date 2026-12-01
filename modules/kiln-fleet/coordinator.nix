@@ -35,24 +35,25 @@ let
   kilnCairn = kilnPackages.cairn;
   kilnCairnIntake = kilnPackages.kiln-cairn-intake;
   kilnImplementer = kilnPackages.kiln;
+  herdrCore = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.herdr-core;
   agentAccount = config.users.users.${fleet.user};
   agentRuntimeDir = "/run/user/${toString agentAccount.uid}";
   stateDir = "/var/lib/${fleet.serviceUser}";
   stockSopsPlaceholder = "Welcome to SOPS! Edit this file as you please!";
 
-  # herdr as the agents' account, with the environment their sessions use.
+  # hc (herdr-core) as the agents' account, with the environment their sessions use.
   # Kiln runs it from its own state directory, which that account cannot
   # enter, so start from the account's home.
-  herdrAsAgents = pkgs.writeShellScript "kiln-fleet-herdr-as-${fleet.user}" ''
+  herdrAsAgents = pkgs.writeShellScript "kiln-fleet-hc-as-${fleet.user}" ''
     cd ${agentAccount.home}
     export HOME=${agentAccount.home}
     export XDG_RUNTIME_DIR=${agentRuntimeDir}
     export SSH_AUTH_SOCK=${agentRuntimeDir}/yubikey-agent/yubikey-agent.sock
     export SHELL=/run/current-system/sw/bin/fish
-    export PATH=/etc/profiles/per-user/${fleet.user}/bin:/run/current-system/sw/bin
-    exec ${lib.getExe pkgs.herdr} "$@"
+    export PATH=${agentAccount.home}/.local/bin:/etc/profiles/per-user/${fleet.user}/bin:/run/current-system/sw/bin
+    exec ${herdrCore}/bin/hc "$@"
   '';
-  herdrWrapper = pkgs.writeShellScript "kiln-fleet-herdr" ''
+  herdrWrapper = pkgs.writeShellScript "kiln-fleet-hc" ''
     exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${herdrAsAgents} "$@"
   '';
 
@@ -209,6 +210,7 @@ EOF
 
   inventory = json.generate "kiln-fleet-inventory.json" {
     schema = "kiln.fleet-inventory.v1";
+    backend = "hc";
     executable = "${herdrWrapper}";
     session = fleet.herdrSession;
     environment = {
