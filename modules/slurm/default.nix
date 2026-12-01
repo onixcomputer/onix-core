@@ -11,6 +11,7 @@ let
   slurm = import ./lib.nix { inherit lib; };
   hostName = config.networking.hostName;
   isController = hostName == slurm.controlMachine;
+  jobAccount = config.users.users.${slurm.jobUser};
   mungeKeyPath = config.clan.core.vars.generators.${slurm.mungeKeyGenerator}.files."munge.key".path;
 in
 {
@@ -18,6 +19,10 @@ in
     {
       assertion = builtins.hasAttr hostName slurm.nodes;
       message = "modules/slurm: host '${hostName}' is not declared in modules/slurm/lib.nix";
+    }
+    {
+      assertion = builtins.hasAttr slurm.jobUser config.users.users;
+      message = "modules/slurm: jobUser '${slurm.jobUser}' is not declared in users.users";
     }
   ];
 
@@ -85,6 +90,16 @@ in
   };
 
   environment.etc."slurm".source = config.services.slurm.etcSlurm;
+
+  # Ensure the shared Slurm job work_dir exists with uniform ownership across
+  # all cluster nodes (britton-desktop, aspen3, aspen1) so sbatch --chdir and
+  # --output/--error paths resolve identically regardless of placement.
+  systemd.tmpfiles.rules = [
+    "d ${jobAccount.home}/.local 0755 ${slurm.jobUser} ${jobAccount.group} -"
+    "d ${jobAccount.home}/.local/state 0755 ${slurm.jobUser} ${jobAccount.group} -"
+    "d ${builtins.dirOf slurm.workDir} 0700 ${slurm.jobUser} ${jobAccount.group} -"
+    "d ${slurm.workDir} 0750 ${slurm.jobUser} ${jobAccount.group} -"
+  ];
 
   # Expose Slurm ports ONLY on Tailscale, never on LAN or public interfaces.
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = slurm.firewallPorts;

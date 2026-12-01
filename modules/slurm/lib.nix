@@ -69,6 +69,11 @@ rec {
     "compute Nodes=aspen3,aspen1 Default=NO MaxTime=INFINITE State=UP"
   ];
 
+  # Shared account and work directory used by kiln-fleet Slurm jobs across all
+  # cluster nodes (uniform UID across britton-desktop, aspen3, and aspen1).
+  jobUser = "brittonr";
+  workDir = "/home/${jobUser}/.local/state/kiln-fleet/slurm-work";
+
   # Per-job submission caps for kiln-fleet (bounded to fit worker capacity).
   fleetMaxCpus = 32;
   fleetMaxMemoryMb = 98304;

@@ -99,6 +99,39 @@ EOF
     exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${pressureProbeAsAgents} "$@"
   '';
 
+  # Slurm job submission and cancellation run as the agents' account (`brittonr`,
+  # uniform static UID across britton-desktop, aspen3, and aspen1) rather than
+  # the local dynamic `kiln-fleet` UID, so slurmd on every node resolves the job
+  # user, work_dir, agent binaries, and repository checkouts identically.
+  slurmWorkDir = slurm.workDir;
+  slurmSbatchAsAgents = pkgs.writeShellScript "kiln-fleet-sbatch-as-${fleet.user}" ''
+    set -eu
+    umask 0022
+    ${pkgs.coreutils}/bin/mkdir -p ${slurmWorkDir}
+    cd ${slurmWorkDir}
+    export HOME=${agentAccount.home}
+    export USER=${fleet.user}
+    export LOGNAME=${fleet.user}
+    export SHELL=/run/current-system/sw/bin/fish
+    export PATH=${agentAccount.home}/.local/bin:/etc/profiles/per-user/${fleet.user}/bin:/run/current-system/sw/bin
+    export SLURM_CONF=${config.services.slurm.etcSlurm}/slurm.conf
+    exec ${pkgs.slurm}/bin/sbatch "$@"
+  '';
+  slurmSbatchWrapper = pkgs.writeShellScript "kiln-fleet-sbatch" ''
+    exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${slurmSbatchAsAgents} "$@"
+  '';
+
+  slurmScancelAsAgents = pkgs.writeShellScript "kiln-fleet-scancel-as-${fleet.user}" ''
+    set -eu
+    export HOME=${agentAccount.home}
+    export USER=${fleet.user}
+    export SLURM_CONF=${config.services.slurm.etcSlurm}/slurm.conf
+    exec ${pkgs.slurm}/bin/scancel "$@"
+  '';
+  slurmScancelWrapper = pkgs.writeShellScript "kiln-fleet-scancel" ''
+    exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${slurmScancelAsAgents} "$@"
+  '';
+
   # git for capture: fetches agent commits with Kiln's own key.
   kilnGit = pkgs.writeShellScript "kiln-fleet-git" ''
     export GIT_SSH_COMMAND="${lib.getExe pkgs.openssh} -i ${generators.kiln-fleet-ssh.files.id_ed25519.path} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${stateDir}/known_hosts"
@@ -315,12 +348,12 @@ EOF
       cluster = slurm.clusterName;
       default_partition = slurm.defaultPartition;
       allowed_partitions = slurm.allowedPartitions;
-      sbatch = "${pkgs.slurm}/bin/sbatch";
+      sbatch = "${slurmSbatchWrapper}";
       squeue = "${pkgs.slurm}/bin/squeue";
-      scancel = "${pkgs.slurm}/bin/scancel";
+      scancel = "${slurmScancelWrapper}";
       sacct = "${pkgs.slurm}/bin/sacct";
       sinfo = "${pkgs.slurm}/bin/sinfo";
-      work_dir = "${stateDir}/slurm-work";
+      work_dir = slurmWorkDir;
       max_cpus = slurm.fleetMaxCpus;
       max_memory_mb = slurm.fleetMaxMemoryMb;
       max_gpus = slurm.fleetMaxGpus;
@@ -367,6 +400,21 @@ in
       assertion = swarm.serviceAccounts.kiln.machine == fleet.coordinator;
       message = "kiln-fleet: the swarm `kiln` account must live on the coordinator ${fleet.coordinator}";
     }
+    {
+      assertion = slurm.jobUser == fleet.user;
+      message = "kiln-fleet: Slurm jobUser (${slurm.jobUser}) must match fleet.user (${fleet.user})";
+    }
+  ];
+
+  # Allow kiln-fleet read-only traversal into slurmWorkDir on the coordinator so
+  # `GET /v1/slurm/jobs/:id` can tail local job stdout/stderr logs without
+  # widening mode bits on brittonr's home directory or granting write access.
+  systemd.tmpfiles.rules = [
+    "a+ ${agentAccount.home} - - - - u:${fleet.serviceUser}:--x"
+    "a+ ${agentAccount.home}/.local - - - - u:${fleet.serviceUser}:--x"
+    "a+ ${agentAccount.home}/.local/state - - - - u:${fleet.serviceUser}:--x"
+    "a+ ${builtins.dirOf slurmWorkDir} - - - - u:${fleet.serviceUser}:--x"
+    "a+ ${slurmWorkDir} - - - - u:${fleet.serviceUser}:r-x,d:u:${fleet.serviceUser}:r-x"
   ];
 
   users.users.${fleet.serviceUser} = {
@@ -393,6 +441,14 @@ in
         }
         {
           command = "${pressureProbeAsAgents}";
+          options = [ "NOPASSWD" ];
+        }
+        {
+          command = "${slurmSbatchAsAgents}";
+          options = [ "NOPASSWD" ];
+        }
+        {
+          command = "${slurmScancelAsAgents}";
           options = [ "NOPASSWD" ];
         }
       ];
@@ -481,7 +537,7 @@ in
       ExecStartPre = pkgs.writeShellScript "kiln-fleet-prepare" ''
         set -eu
         cd ${stateDir}
-        mkdir -p exports verification-profiles repositories swarm slurm-work ${
+        mkdir -p exports verification-profiles repositories swarm ${
           lib.concatMapStringsSep " " (slug: "scratch/${slug}") repositorySlugs
         }
         for slug in ${lib.concatStringsSep " " repositorySlugs}; do
