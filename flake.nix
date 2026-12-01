@@ -396,11 +396,11 @@
     # Kiln's fleet orchestration (docs/kiln-fleet.md): `kiln-fleet` on the
     # coordinator, the agent hosts and every swarm member.
     kiln-fleet = {
-      url = "git+https://github.com/OnixResearch/kiln.git?rev=e26a46fd5e09c71d5e4b2ed00e082a58dda71e45";
+      url = "git+https://github.com/OnixResearch/kiln.git?rev=84cf33a902649da16c984cfd2d086d2ed88fd828";
     };
     # Minimal 60 FPS native iced desktop Steering Cockpit for Kiln Factory.
     kiln-cockpit-gui = {
-      url = "git+https://github.com/OnixResearch/kiln-cockpit-gui.git?rev=24a29bbd4c2441ea81f57d0802649d561c4befde";
+      url = "git+https://github.com/OnixResearch/kiln-cockpit-gui.git?rev=9a7466bd7daa066b8a1490cf8acf3e739a039b73";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     musnix = {
