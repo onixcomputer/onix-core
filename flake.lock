@@ -17277,16 +17277,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796172583,
-        "narHash": "sha256-vQTsaUBIPLbf0ruICBItpqcUNWrxnFGn1H79wLMmr3M=",
+        "lastModified": 1796176753,
+        "narHash": "sha256-89lBurcID3PjmRHrqtcvUuG5VXpmkqF+wiy02tRPAbw=",
         "ref": "refs/heads/main",
-        "rev": "ca86ae5e5ea2c6b82018f2b17a3e7082602d170f",
-        "revCount": 34,
+        "rev": "69bda5900cdc977166cee1b030cad873b2b2419c",
+        "revCount": 35,
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln-cockpit-gui.git"
       },
       "original": {
-        "rev": "ca86ae5e5ea2c6b82018f2b17a3e7082602d170f",
+        "rev": "69bda5900cdc977166cee1b030cad873b2b2419c",
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln-cockpit-gui.git"
       }
@@ -17355,16 +17355,16 @@
         "unikraft": "unikraft"
       },
       "locked": {
-        "lastModified": 1796170873,
-        "narHash": "sha256-7hGr/gOjjm2g5b/VH21rbZ3DV6lUthqzxXf3AkLeiiA=",
+        "lastModified": 1796176882,
+        "narHash": "sha256-ZQjI6ZV2Z3NGLfucg7dcGldJTkPtn1ShqH79Q9ZAx/Q=",
         "ref": "refs/heads/main",
-        "rev": "4389f3bef109205cec7f0b3332d21e6c999bb5e7",
-        "revCount": 1129,
+        "rev": "66ccb5ba65ebbbe30f764c894c84301025cbcc57",
+        "revCount": 1130,
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln.git"
       },
       "original": {
-        "rev": "4389f3bef109205cec7f0b3332d21e6c999bb5e7",
+        "rev": "66ccb5ba65ebbbe30f764c894c84301025cbcc57",
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln.git"
       }

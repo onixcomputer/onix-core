@@ -406,16 +406,24 @@ in
     }
   ];
 
-  # Allow kiln-fleet read-only traversal into slurmWorkDir on the coordinator so
-  # `GET /v1/slurm/jobs/:id` can tail local job stdout/stderr logs without
-  # widening mode bits on brittonr's home directory or granting write access.
+  # Allow kiln-fleet read-only traversal into slurmWorkDir and enrolled project
+  # `.cairn/` directories on the coordinator without widening mode bits on
+  # brittonr's home directory or granting write access. Also restore the ACL
+  # mask after `users` activation so `chmod 0700` on home cannot silently mask
+  # `u:kiln-fleet:--x` to `#effective:---`.
   systemd.tmpfiles.rules = [
-    "a+ ${agentAccount.home} - - - - u:${fleet.serviceUser}:--x"
+    "a+ ${agentAccount.home} - - - - u:${fleet.serviceUser}:--x,m::--x"
     "a+ ${agentAccount.home}/.local - - - - u:${fleet.serviceUser}:--x"
     "a+ ${agentAccount.home}/.local/state - - - - u:${fleet.serviceUser}:--x"
     "a+ ${builtins.dirOf slurmWorkDir} - - - - u:${fleet.serviceUser}:--x"
     "a+ ${slurmWorkDir} - - - - u:${fleet.serviceUser}:r-x,d:u:${fleet.serviceUser}:r-x"
   ];
+
+  system.activationScripts.kiln-fleet-home-acl = lib.stringAfter [ "users" ] ''
+    if [ -d ${lib.escapeShellArg agentAccount.home} ]; then
+      ${pkgs.acl}/bin/setfacl -m u:${fleet.serviceUser}:--x,m::--x ${lib.escapeShellArg agentAccount.home} || true
+    fi
+  '';
 
   users.users.${fleet.serviceUser} = {
     isSystemUser = true;
