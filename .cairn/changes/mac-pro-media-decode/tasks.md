@@ -11,4 +11,6 @@
 
 - [x] [serial] Prebuild the exact Mac-only profile and compare boot and management inputs. r[onix.britton-mac-pro.media-decode]
   - The AArch64 profile resolves FFmpeg and `vainfo` to the same binaries used for qualification. Kernel, initrd, OpenSSH configuration, authorized keys, and the graphics-driver tmpfiles rule match the active generation. `nixfmt` and Cairn validation plus proposal, design, and tasks gates passed.
-- [ ] [serial] Activate through Clan from main, repeat the live 4K gate and verify management and rollback. r[onix.britton-mac-pro.media-decode]
+- [x] [serial] Activate through Clan from main, repeat the live 4K gate and verify management and rollback. r[onix.britton-mac-pro.media-decode]
+  - `onix-deploy --backend clan` activated generation 13 from `a9daedcf69` in boot slot 2 without a reboot or new failed units. Generation 12's slot 1 payload, recovery files, firmware, USB and Wi-Fi routes, Tailscale, SSH policy, NVMe read-ahead, and media-device permissions all matched the baseline.
+  - The live system-profile binaries proved 90 byte-identical 4K VP9 Profile 0 frames. Decode-only throughput was 110.7 fps in software and 59.1 fps with AVD; process CPU time was 35.76 and 1.37 ms/frame, respectively (96.2% lower). The job ran unprivileged, its scratch was removed, and no matching AVD/IOMMU faults appeared.
