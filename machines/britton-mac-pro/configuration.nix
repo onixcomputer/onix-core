@@ -9,6 +9,20 @@ let
   rootPartuuid = "4e583a4c-4e39-43a7-ae98-0cc848ab3f84";
   espPartuuid = "bf543ab3-cba7-40a6-bde2-15ac314e94d4";
   backupWifiProfile = "/var/lib/mac-pro-backup-wifi/wpa_supplicant.conf";
+  operatorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework";
+  reviewLogin = pkgs.writeShellApplication {
+    name = "mlx-review-login";
+    text = ''
+      case "''${SSH_ORIGINAL_COMMAND:-}" in
+        'mlx-review') set -- ;;
+        'mlx-review --metrics') set -- --metrics ;;
+        'mlx-review --no-cache') set -- --no-cache ;;
+        'mlx-review --no-cache --metrics') set -- --no-cache --metrics ;;
+        *) printf '%s\n' 'Only mlx-review with optional --no-cache and --metrics is allowed.' >&2; exit 126 ;;
+      esac
+      exec ${lib.getExe' pkgs.coreutils "timeout"} --kill-after=5s 20m ${lib.getExe pkgs.mlx-review} "$@"
+    '';
+  };
   installBoot = pkgs.writeShellApplication {
     name = "britton-mac-pro-install-boot";
     runtimeInputs = [
@@ -144,12 +158,30 @@ in
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
     };
+    # r[impl onix.britton-mac-pro.review-login]
+    extraConfig = ''
+      Match User mlx-review
+        AuthenticationMethods publickey
+        ForceCommand ${lib.getExe reviewLogin}
+        DisableForwarding yes
+        PermitTTY no
+        PermitUserRC no
+      Match all
+    '';
   };
   # Maintenance sessions do not need a logind seat or user manager.
   systemd.services.sshd.environment.XDG_SESSION_CLASS = "none";
-  users.users.root.openssh.authorizedKeys.keys = [
-    "restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework"
-  ];
+  users.groups.mlx-review = { };
+  users.users = {
+    root.openssh.authorizedKeys.keys = [ "restrict ${operatorKey}" ];
+    mlx-review = {
+      isSystemUser = true;
+      group = "mlx-review";
+      extraGroups = [ "render" ];
+      shell = lib.getExe reviewLogin;
+      openssh.authorizedKeys.keys = [ "restrict ${operatorKey}" ];
+    };
+  };
   clan.core.deployment.requireExplicitUpdate = true;
   # Match the existing install rather than generating a new Clan state version.
   clan.core.settings.state-version.enable = lib.mkForce false;
