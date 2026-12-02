@@ -23,6 +23,7 @@ in
     inputs.renews.nixosModules.renews-iroh
     # The private swarm news network, a second renews instance beside slime.
     ../../modules/swarm-news/server.nix
+    ../../modules/kiln-fleet/agent-host.nix
     ../../modules/slurm
   ];
 

@@ -27,11 +27,12 @@ rec {
     user
   ];
 
-  # Machines whose herdr `kiln` session runs dispatched agents. Each needs the
-  # agent kinds below and a checkout of every repository it may take work for.
+  # Machines whose herdr `kiln` session runs dispatched agents or participates
+  # in Kiln fleet observation, pressure probes, and status reporting.
   agentHosts = [
     "britton-desktop"
     "aspen3"
+    "aspen1"
   ];
   herdrSession = "kiln";
 
@@ -40,10 +41,12 @@ rec {
   # and the account home on each host.
   herdrMachines = {
     aspen3 = "aspen3";
+    aspen1 = "aspen1";
   };
   sshTargets = {
     britton-desktop = "${user}@localhost";
     aspen3 = "${user}@aspen3-1";
+    aspen1 = "${user}@aspen1.local";
   };
   homes = lib.genAttrs agentHosts (_: "/home/${user}");
   worktreeRoot = machine: "${homes.${machine}}/.local/state/kiln-fleet/worktrees";
@@ -53,18 +56,30 @@ rec {
   sshPublicKey = publicVar coordinator "kiln-fleet-ssh" "id_ed25519.pub";
 
   # Agent kinds and slots each host offers to dispatched work.
-  agents = lib.genAttrs agentHosts (_: [
-    {
-      kind = "omp";
-      slots = 2;
-      args = [ ];
-    }
-  ]);
+  # aspen1 participates in observation, pressure probes, and Slurm compute
+  # without local `omp` slots until omp is installed there.
+  agents = {
+    britton-desktop = [
+      {
+        kind = "omp";
+        slots = 2;
+        args = [ ];
+      }
+    ];
+    aspen3 = [
+      {
+        kind = "omp";
+        slots = 2;
+        args = [ ];
+      }
+    ];
+    aspen1 = [ ];
+  };
 
   # Repositories enrolled for dispatched work, with each host's checkout.
   # A host without a checkout is never chosen for that repository.
   repositories = {
-    "brittonr/kiln-fleet-sandbox".checkouts = lib.genAttrs agentHosts (
+    "brittonr/kiln-fleet-sandbox".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
       host: "${homes.${host}}/git/kiln-fleet-sandbox"
     );
   };

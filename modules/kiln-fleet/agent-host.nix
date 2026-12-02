@@ -21,7 +21,93 @@ let
   };
   account = config.users.users.${fleet.user};
   uid = toString account.uid;
-  worktreeRoot = fleet.worktreeRoot config.networking.hostName;
+  hostName = config.networking.hostName;
+  worktreeRoot = fleet.worktreeRoot hostName;
+  fleetApiUrl =
+    if hostName == fleet.coordinator then
+      "http://127.0.0.1:${toString fleet.port}"
+    else
+      fleet.serverUrl;
+  requiredUnits = [
+    "herdr-kiln.service"
+    "slurmd.service"
+    "munged.service"
+  ]
+  ++ lib.optionals (hostName == fleet.coordinator) [
+    "kiln-fleet.service"
+  ];
+
+  statusReporter = pkgs.writeShellScript "kiln-fleet-status-reporter" ''
+    set -euo pipefail
+    host=${lib.escapeShellArg hostName}
+    api=${lib.escapeShellArg fleetApiUrl}
+    system_path="$(${pkgs.coreutils}/bin/readlink -f /run/current-system)"
+    raw_rev="$(/run/current-system/sw/bin/nixos-version --json 2>/dev/null | ${pkgs.jq}/bin/jq -r '.configurationRevision // empty' || true)"
+    observed_rev="''${raw_rev%-dirty}"
+    now_ms="$(${pkgs.coreutils}/bin/date +%s%3N)"
+
+    drift_json="$(${pkgs.curl}/bin/curl -fsS --max-time 5 "$api/v1/machines/drift" 2>/dev/null || echo '{}')"
+    target_rev="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_rev // empty' <<<"$drift_json" 2>/dev/null || true)"
+    spec_gen="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.spec_generation // 0' <<<"$drift_json" 2>/dev/null || echo 0)"
+    observed_gen=0
+    if [ -n "$observed_rev" ] && [ -n "$target_rev" ] && [ "$observed_rev" = "$target_rev" ]; then
+      observed_gen="$spec_gen"
+    fi
+
+    unhealthy=()
+    for unit in ${lib.concatMapStringsSep " " lib.escapeShellArg requiredUnits}; do
+      if ! /run/current-system/sw/bin/systemctl is-active --quiet "$unit"; then
+        unhealthy+=("$unit")
+      fi
+    done
+
+    if [ "''${#unhealthy[@]}" -eq 0 ]; then
+      ready_status="true"
+      ready_reason="host units active"
+      smoke_status="true"
+      smoke_reason="host services active"
+      degraded_reason=""
+    else
+      ready_status="false"
+      ready_reason="inactive units: ''${unhealthy[*]}"
+      smoke_status="false"
+      smoke_reason="inactive units: ''${unhealthy[*]}"
+      degraded_reason="inactive units: ''${unhealthy[*]}"
+    fi
+
+    payload="$(${pkgs.jq}/bin/jq -n \
+      --arg rev "$observed_rev" \
+      --argjson gen "$observed_gen" \
+      --arg sys "$system_path" \
+      --argjson now "$now_ms" \
+      --arg ready_status "$ready_status" \
+      --arg ready_reason "$ready_reason" \
+      --arg smoke_status "$smoke_status" \
+      --arg smoke_reason "$smoke_reason" \
+      --arg degraded_reason "$degraded_reason" \
+      '{
+        observed_rev: (if $rev == "" then null else $rev end),
+        observed_generation: $gen,
+        system_path: $sys,
+        conditions: (
+          [
+            { kind: "ready", status: $ready_status, observed_generation: $gen, reason: $ready_reason, updated_ms: $now },
+            { kind: "smoke_passed", status: $smoke_status, observed_generation: $gen, reason: $smoke_reason, updated_ms: $now }
+          ] + (
+            if $degraded_reason != "" then
+              [{ kind: "degraded", status: "true", observed_generation: $gen, reason: $degraded_reason, updated_ms: $now }]
+            else
+              []
+            end
+          )
+        )
+      }')"
+
+    ${pkgs.curl}/bin/curl -fsS --max-time 5 \
+      -X POST "$api/v1/machines/$host/status" \
+      -H "content-type: application/json" \
+      --data-binary "$payload" >/dev/null
+  '';
 
   uploadPackOnly = pkgs.writeShellScript "kiln-fleet-upload-pack" ''
     set -eu
@@ -84,6 +170,33 @@ in
       ExecStop = "${lib.getExe pkgs.herdr} --session ${fleet.herdrSession} server stop";
       Restart = "on-failure";
       RestartSec = 5;
+    };
+  };
+
+  # Periodically report observed NixOS revision, system path, and core service
+  # health to the Kiln fleet coordinator (inside the 120s status freshness bound).
+  systemd.services.kiln-fleet-status-reporter = {
+    description = "Report observed host generation and health to Kiln Fleet";
+    after = [
+      "network-online.target"
+      "tailscaled.service"
+      "herdr-kiln.service"
+    ];
+    wants = [ "network-online.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      DynamicUser = true;
+      ExecStart = "${statusReporter}";
+    };
+  };
+
+  systemd.timers.kiln-fleet-status-reporter = {
+    description = "Periodic host status heartbeat to Kiln Fleet";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "30s";
+      OnUnitActiveSec = "60s";
+      AccuracySec = "5s";
     };
   };
 }

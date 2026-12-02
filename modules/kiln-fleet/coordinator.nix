@@ -61,39 +61,37 @@ let
   # Read-only remote host resource pressure probe run as the agents' account
   # over a static allowlist of declared agent-host SSH targets.
   pressureProbeCases = lib.concatStringsSep "\n" (
-    lib.mapAttrsToList (
-      _: target: ''
-        ${lib.escapeShellArg target}) ;;
-      ''
-    ) fleet.sshTargets
+    lib.mapAttrsToList (_: target: ''
+      ${lib.escapeShellArg target}) ;;
+    '') fleet.sshTargets
   );
   pressureProbeAsAgents = pkgs.writeShellScript "kiln-fleet-pressure-as-${fleet.user}" ''
-    set -euo pipefail
-    target="''${1:-}"
-    case "$target" in
-    ${pressureProbeCases}
-      *)
-        echo "kiln-fleet-pressure: target not allowlisted: $target" >&2
-        exit 64
-        ;;
-    esac
-    export HOME=${agentAccount.home}
-    export XDG_RUNTIME_DIR=${agentRuntimeDir}
-    export SSH_AUTH_SOCK=${agentRuntimeDir}/yubikey-agent/yubikey-agent.sock
-    exec ${lib.getExe pkgs.openssh} \
-      -o BatchMode=yes \
-      -o ConnectTimeout=2 \
-      "$target" \
-      sh -s <<'EOF'
-printf 'CPUS:%s\n' "$(nproc 2>/dev/null || echo 0)"
-printf 'LOADAVG:%s\n' "$(head -n 1 /proc/loadavg 2>/dev/null)"
-printf 'MEMINFO\n'
-grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null || true
-printf 'GPU\n'
-if command -v nvidia-smi >/dev/null 2>&1; then
-  nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | grep -E '^[0-9]+,' || true
-fi
-EOF
+        set -euo pipefail
+        target="''${1:-}"
+        case "$target" in
+        ${pressureProbeCases}
+          *)
+            echo "kiln-fleet-pressure: target not allowlisted: $target" >&2
+            exit 64
+            ;;
+        esac
+        export HOME=${agentAccount.home}
+        export XDG_RUNTIME_DIR=${agentRuntimeDir}
+        export SSH_AUTH_SOCK=${agentRuntimeDir}/yubikey-agent/yubikey-agent.sock
+        exec ${lib.getExe pkgs.openssh} \
+          -o BatchMode=yes \
+          -o ConnectTimeout=2 \
+          "$target" \
+          sh -s <<'EOF'
+    printf 'CPUS:%s\n' "$(nproc 2>/dev/null || echo 0)"
+    printf 'LOADAVG:%s\n' "$(head -n 1 /proc/loadavg 2>/dev/null)"
+    printf 'MEMINFO\n'
+    grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null || true
+    printf 'GPU\n'
+    if command -v nvidia-smi >/dev/null 2>&1; then
+      nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | grep -E '^[0-9]+,' || true
+    fi
+    EOF
   '';
   pressureProbeWrapper = pkgs.writeShellScript "kiln-fleet-pressure" ''
     exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${pressureProbeAsAgents} "$@"
@@ -146,7 +144,7 @@ EOF
       let
         policyArg =
           if (spec.cairnPolicy or null) != null then
-            ''if [ -f ${lib.escapeShellArg "${spec.checkout}/${spec.cairnPolicy}"} ]; then policy_args=(--policy ${lib.escapeShellArg "${spec.checkout}/${spec.cairnPolicy}"}); fi''
+            "if [ -f ${lib.escapeShellArg "${spec.checkout}/${spec.cairnPolicy}"} ]; then policy_args=(--policy ${lib.escapeShellArg "${spec.checkout}/${spec.cairnPolicy}"}); fi"
           else
             "";
       in
@@ -191,7 +189,7 @@ EOF
     name: spec:
     json.generate "kiln-cairn-policy-${slugFor name}.json" {
       repository = lib.toLower name;
-      project = spec.project;
+      inherit (spec) project;
       actor = "operator";
       requested_outcome = "Observe and track Cairn changes for ${name}";
       acceptance = [
@@ -222,7 +220,7 @@ EOF
         repository = builtins.elemAt parts 1;
         repository_id = spec.githubId;
       };
-      project = spec.project;
+      inherit (spec) project;
       requested_outcome = "Observe and track GitHub issues for ${name}";
       acceptance = [
         {
@@ -701,6 +699,73 @@ in
       OnBootSec = "3min";
       OnUnitActiveSec = "5min";
       Persistent = true;
+    };
+  };
+
+  # Sync desired NixOS MachineSpec (target_rev + target_flake_ref) for each
+  # fleet host so drift classification tracks real convergence instead of
+  # remaining `unknown: missing machine spec`.
+  systemd.services.kiln-fleet-spec-sync = {
+    description = "Sync desired NixOS MachineSpec revisions into Kiln Fleet";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "kiln-fleet.service" ];
+    wants = [ "kiln-fleet.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = fleet.serviceUser;
+      Group = fleet.serviceUser;
+      ExecStart = pkgs.writeShellScript "kiln-fleet-spec-sync" ''
+        set -euo pipefail
+        api="http://127.0.0.1:${toString fleet.port}"
+        repo=${lib.escapeShellArg "${agentAccount.home}/git/onix-core"}
+
+        for _ in $(${pkgs.coreutils}/bin/seq 1 15); do
+          if ${pkgs.curl}/bin/curl -fsS --max-time 2 "$api/v1/health" >/dev/null 2>&1; then
+            break
+          fi
+          ${pkgs.coreutils}/bin/sleep 1
+        done
+
+        target_rev="$(${lib.getExe pkgs.git} -c safe.directory="$repo" -C "$repo" rev-parse HEAD 2>/dev/null || true)"
+        if [ -z "$target_rev" ]; then
+          raw_rev="$(/run/current-system/sw/bin/nixos-version --json 2>/dev/null | ${pkgs.jq}/bin/jq -r '.configurationRevision // empty' || true)"
+          target_rev="''${raw_rev%-dirty}"
+        fi
+        if [ -z "$target_rev" ]; then
+          echo "kiln-fleet-spec-sync: unable to determine target_rev; skipping" >&2
+          exit 0
+        fi
+
+        drift_json="$(${pkgs.curl}/bin/curl -fsS --max-time 5 "$api/v1/machines/drift")"
+        for host in ${lib.concatMapStringsSep " " lib.escapeShellArg fleet.agentHosts}; do
+          target_ref="git+file://$repo#$host"
+          cur_rev="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_rev // empty' <<<"$drift_json")"
+          cur_ref="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_flake_ref // empty' <<<"$drift_json")"
+          cur_gen="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.spec_generation // 0' <<<"$drift_json")"
+          if [ "$cur_rev" = "$target_rev" ] && [ "$cur_ref" = "$target_ref" ]; then
+            continue
+          fi
+          payload="$(${pkgs.jq}/bin/jq -n \
+            --arg rev "$target_rev" \
+            --arg ref "$target_ref" \
+            --argjson gen "$cur_gen" \
+            '{ target_rev: $rev, target_flake_ref: $ref, expected_generation: $gen }')"
+          ${pkgs.curl}/bin/curl -fsS --max-time 5 \
+            -X POST "$api/v1/machines/$host/spec" \
+            -H "content-type: application/json" \
+            --data-binary "$payload" >/dev/null
+        done
+      '';
+    };
+  };
+
+  systemd.timers.kiln-fleet-spec-sync = {
+    description = "Periodically sync desired MachineSpec revisions into Kiln Fleet";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "25s";
+      OnUnitActiveSec = "5min";
+      AccuracySec = "10s";
     };
   };
 }
