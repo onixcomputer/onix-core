@@ -1,0 +1,7 @@
+## Startup ordering
+
+Keep the physical GPU check first. Start one worker to verify the complete checkpoint file set and every pinned SHA-256 digest. The weight mapping is read-only and scoped to the single native hash call, avoiding per-chunk Python reacquisition of the GIL during imports. Keep the existing streaming hash for other files. The main thread verifies the vendor manifest, file set, and file digests before importing MLX-LM, checks its version and origin, then requires the worker result before loading any checkpoint. The worker and mapping both close before model load. Nothing is persisted or shared between callers.
+
+## Qualification and rollout
+
+Alternate stock and candidate in both orders with warm asset pages and two related synthetic requests. Require at least 10% and 150 ms lower median process-to-first-response latency, no more than 5% regression in either request's first-token and completion medians, matching greedy IDs and cache state, and physical Vulkan dispatch. Check that a checkpoint mismatch denies model load and that vendor mismatches deny import. Prebuild the exact AArch64 generation and compare kernel, initrd, authorization, and sshd policy (only the forced command store path may change). Switch from main with `onix-deploy britton-mac-pro --backend clan`; repeat the comparison on the built executables and verify fresh restricted SSH, pinned management, active storage policy, and the prior boot slot. Revert the pin and switch through Clan if the live gates fail.
