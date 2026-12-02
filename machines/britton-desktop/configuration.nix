@@ -394,8 +394,17 @@ in
     ];
   };
 
-  systemd.slices.${personalRadicleUserSliceName}.sliceConfig.SocketBindDeny =
-    managedRadicleNodeBindRule;
+  # MemoryLow lets brittonr's session claim protected memory. cgroup v2 caps a
+  # scope's memory.low at its ancestors' protection, so without these a VM
+  # runner's `systemd-run --user --scope -p MemoryLow=…` protects nothing; with
+  # them (and memory_recursiveprot) the Redox proof guests keep their working
+  # set when other projects push this host into swap.
+  systemd.slices.${personalRadicleUserSliceName}.sliceConfig = {
+    SocketBindDeny = managedRadicleNodeBindRule;
+    MemoryLow = "6G";
+  };
+  systemd.slices.user.sliceConfig.MemoryLow = "6G";
+  systemd.services."user@".serviceConfig.MemoryLow = "6G";
 
   nix.settings = {
     # Enable experimental features for uid-range support and Nix build cgroups.
