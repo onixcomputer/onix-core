@@ -25657,11 +25657,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796221902,
-        "narHash": "sha256-gLrOex6SNo8NyHuM3pRq9O4CgoFZ0GfgD4UhCZ8IT+A=",
+        "lastModified": 1796232951,
+        "narHash": "sha256-75KAkCNIJUa142jqRJpGC58mzdktTWTQycTrhE4dp88=",
         "ref": "refs/heads/main",
-        "rev": "41d94e1083da67bd8c62d20f11fe6d84a5c43b03",
-        "revCount": 15,
+        "rev": "2047170875230081afa3fa47e736337dcbfc7760",
+        "revCount": 16,
         "type": "git",
         "url": "ssh://git@github.com/OnixResearch/onixpkgs.git"
       },
