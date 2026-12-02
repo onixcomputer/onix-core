@@ -9,6 +9,19 @@ let
   rootPartuuid = "4e583a4c-4e39-43a7-ae98-0cc848ab3f84";
   espPartuuid = "bf543ab3-cba7-40a6-bde2-15ac314e94d4";
   backupWifiProfile = "/var/lib/mac-pro-backup-wifi/wpa_supplicant.conf";
+  rootNvmeReadAhead = ''
+    expected=$(readlink -e /dev/disk/by-partuuid/${rootPartuuid})
+    source=$(readlink -e "$(findmnt -nro SOURCE --mountpoint /)")
+    [[ "$source" == "$expected" ]] || { echo 'Unexpected root partition' >&2; exit 1; }
+    disk=$(lsblk -dnro PKNAME -- "$source")
+    [[ "$disk" =~ ^nvme[0-9]+n1$ ]] || { echo 'Unexpected root block device' >&2; exit 1; }
+    block=/sys/class/block/$disk
+    [[ $(readlink -e "$block/device/device/driver") == /sys/bus/platform/drivers/nvme-apple ]] || {
+      echo 'Root device is not the internal Apple NVMe' >&2
+      exit 1
+    }
+    queue="$block/queue/read_ahead_kb"
+  '';
   operatorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework";
   reviewLogin = pkgs.writeShellApplication {
     name = "mlx-review-login";
@@ -127,6 +140,32 @@ in
       options = [ "umask=0077" ];
     };
   };
+
+  # r[impl onix.britton-mac-pro.nvme-read-ahead]
+  systemd.services.mac-pro-nvme-read-ahead = {
+    description = "Apply the qualified read-ahead to the internal Apple NVMe";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" ];
+    path = [
+      pkgs.coreutils
+      pkgs.util-linux
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = rootNvmeReadAhead + ''
+      printf '1024\n' > "$queue"
+      [[ $(<"$queue") == 1024 ]]
+    '';
+    preStop = rootNvmeReadAhead + ''
+      if [[ $(<"$queue") == 1024 ]]; then
+        printf '128\n' > "$queue"
+        [[ $(<"$queue") == 128 ]]
+      fi
+    '';
+  };
+
   networking = {
     hostName = "britton-mac-pro";
     useDHCP = true;
