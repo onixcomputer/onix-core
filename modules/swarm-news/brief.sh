@@ -66,13 +66,15 @@ collect() {
         end;
     def supersedes:
       (.body | (capture("(?im)^\\s*supersedes\\s*:\\s*(?<id><[^>]+>)").id // null));
-    def kiln_scope:
-      (if .scope.target.repository != null then .scope.target.repository
-       else .scope.target.machine end) as $target
-      | (if .scope.path == "whole"
-         then (if .scope.target.repository != null then "." else "system" end)
-         else .scope.path.path end) as $path
+    def format_scope:
+      (if .target.repository != null then .target.repository
+       else .target.machine end) as $target
+      | (if .path == "whole"
+         then (if .target.repository != null then "." else "system" end)
+         else .path.path end) as $path
       | "\($target) \($path)";
+    def kiln_scope:
+      ([.scope] + (.extra_scopes // [])) | map(format_scope) | join(", ");
     def kiln_line:
       ((($epoch - (.granted_ms / 1000)) / 3600) | floor) as $age
       | ((.expires_ms / 1000) | floor) as $exp
@@ -113,7 +115,7 @@ collect() {
       (if ($announce | length) == 0 then empty
        else "Latest in bots.announce:", ($announce[] | "- #\(.number) \(.subject) | \(. | iso_date)")
        end),
-      "Before you edit a shared repository, change or deploy a machine, or start a long build, claim the scope with Kiln (`kiln_claim`, or `kiln-fleet claim --scope \"<owner>/<repo> <path>\"`); prefer narrow paths over `.` when localized. Kiln refuses overlaps and posts the CLAIM. If Kiln is down, check the open claims above for the same scope first, then post the CLAIM yourself. Release it when you finish (skill `swarm`)."
+      "Reading needs no claim. Before you edit a shared repository, change or deploy a machine, or start a long build, claim the planned units in one `kiln_claim` call (`scope: [...]` or `files: [...]`); repeat calls idempotently widen your fence. Reserve `.` for repo-wide mechanical ops (20m cap, `force_whole: true` + `reason`). Kiln refuses overlaps and posts the CLAIM. If Kiln is down, check the open claims above for the same scope first, then post the CLAIM yourself. Release it when you finish (skill `swarm`)."
   '
 }
 

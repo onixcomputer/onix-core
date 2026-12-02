@@ -103,6 +103,18 @@ let
     text = builtins.readFile ./audit.sh;
   };
 
+  # Fail-open harness hook helper for pre-edit guard, post-edit touched
+  # reporting, and session-end claim release; see claim-guard-hook.sh.
+  claimGuardHook = pkgs.writeShellApplication {
+    name = "swarm-news-claim-guard";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.jq
+    ];
+    text = builtins.readFile ./claim-guard-hook.sh;
+  };
+
   agentSetup = pkgs.writeShellApplication {
     name = "swarm-news-agent-setup";
     runtimeInputs = [
@@ -134,6 +146,50 @@ let
       ];
     }
   ];
+
+  # Claude Code managed hooks for narrow claim enforcement:
+  # - PreToolUse on Edit|Write|MultiEdit runs fail-open `kiln-fleet guard`
+  #   (propagates exit 2 on real 409 conflicts).
+  # - PostToolUse on Edit|Write|MultiEdit reports debounced touched files.
+  # - SessionEnd releases claims held by the ended session.
+  claudeCodeHooks = {
+    SessionStart = sessionStartHooks;
+    PreToolUse = [
+      {
+        matcher = "Edit|Write|MultiEdit";
+        hooks = [
+          {
+            type = "command";
+            command = "${bin}/swarm-news-claim-guard pre-edit";
+            timeout = 10;
+          }
+        ];
+      }
+    ];
+    PostToolUse = [
+      {
+        matcher = "Edit|Write|MultiEdit";
+        hooks = [
+          {
+            type = "command";
+            command = "${bin}/swarm-news-claim-guard post-edit";
+            timeout = 10;
+          }
+        ];
+      }
+    ];
+    SessionEnd = [
+      {
+        hooks = [
+          {
+            type = "command";
+            command = "${bin}/swarm-news-claim-guard stop";
+            timeout = 10;
+          }
+        ];
+      }
+    ];
+  };
 
   # Every MCP server the agents get: swarm-news plus those other modules add
   # (Kiln's fleet API).
@@ -253,6 +309,7 @@ in
         swarmNews
         brief
         audit
+        claimGuardHook
       ];
 
       # Codex runs /etc/codex hooks as managed, without asking the user to
@@ -267,7 +324,7 @@ in
       }
       // lib.optionalAttrs pkgs.stdenv.isLinux {
         "claude-code/managed-settings.d/50-swarm-news.json".text = builtins.toJSON {
-          hooks.SessionStart = sessionStartHooks;
+          hooks = claudeCodeHooks;
         };
       };
     }
