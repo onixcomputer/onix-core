@@ -11,4 +11,6 @@
 
 - [x] [serial] Prebuild the Mac Pro closure with the qualified package and check the kernel, initrd and SSH policy. r[onix.britton-mac-pro.review-kv]
   - The only package delta is `onixpkgs` `2047170875`. The native AArch64 build kept identical kernel and initrd paths, root and reviewer authorized keys, and an identical sshd configuration except for the forced command's executable path.
-- [ ] [serial] Switch from main via Clan and prove the live reviewer, management paths and previous boot slot. r[onix.britton-mac-pro.review-kv]
+- [x] [serial] Switch from main via Clan and prove the live reviewer, management paths and previous boot slot. r[onix.britton-mac-pro.review-kv]
+  - `onix-deploy --backend clan` activated generation 9 from `393a1df99b` without reboot or new failed units. Slot 2 matches the active kernel and initrd; generation 8's slot 1, the separate recovery loaders and vendor firmware are unchanged. Pinned root SSH, Tailscale, USB Ethernet preference, Wi-Fi fallback and 1024 KiB NVMe read-ahead match the baseline.
+  - A fresh restricted SSH login verified physical Vulkan dispatch and `miss` → `hit` on both document pairs. Live repeat TTFT was 504.3 ms and 673.1 ms, reusing 2961 and 5944 tokens respectively. An uncached medium replay produced the same answer and token count without retaining KV; an unrelated command was denied. No matching GPU fault records.
