@@ -14,3 +14,18 @@
 - [x] [serial] Switch from main with the Clan backend and verify the active setting, matched I/O and management/recovery paths. r[onix.britton-mac-pro.nvme-read-ahead]
   - Generation 8 at `920024c702` started the unit without a reboot or failed units. The root disk reports 1024 KiB; the other Apple namespaces stay at 128 KiB and the scheduler stays `mq-deadline`. The boot ID, kernel, initrd, pinned SSH, USB route, and Tailscale match the baseline. Slot 1 contains the active payload; prior slot 2 and the recovery and firmware hashes match.
   - Initial post-switch cold read: 2040.9 ms; the bulk reader's 5.614 GB/s was below the pre-switch median margin. A same-generation counterbalanced rerun (1024, 128, 128, 1024 KiB) used the real unit stop/start actions and proved the readback in both states. Loaded cold medians were 5457.5 ms at 128 KiB and 2216.8 ms at 1024 KiB; paired bulk medians were 5.713 and 6.349 GB/s respectively. The live setting was left at 1024 KiB, scratch was removed, and no matching storage faults appeared.
+
+## Deeper read-ahead window
+
+- [x] [serial] Compare larger read-ahead windows against the deployed generation 9 policy. r[onix.britton-mac-pro.nvme-read-ahead]
+  - Three rotated blocks stayed on `mq-deadline` and read all 2,263,023,616 bytes from storage on each cold arm, with the pinned model digest. The 4096 KiB arm won every loaded block and cleared all margins. Restored 1024 KiB, removed scratch, and found no matching storage faults.
+
+  | Read-ahead (KiB) | Idle cold median (ms) | Loaded cold median (ms) | Bulk median (GB/s) | Direct random p95 median (µs) |
+  | ---: | ---: | ---: | ---: | ---: |
+  | 1024 | 1123.7 | 2167.8 | 6.753 | 136.2 |
+  | 2048 | 1170.8 | 1606.0 | 6.760 | 132.1 |
+  | 4096 | 1154.9 | 1212.1 | 6.765 | 132.1 |
+
+- [x] [serial] Prebuild the Mac-only window and verify its apply and stop scripts while preserving the kernel, initrd and management settings. r[onix.britton-mac-pro.nvme-read-ahead]
+  - The native candidate has identical kernel, initrd, OpenSSH config and authorized keys. Its exact built scripts and generation 9's start script read back 1024 → 4096 → 128 → 1024 KiB without switching. Formatting, native Cairn validation and proposal, design and tasks gates passed.
+- [ ] [serial] Switch from main via Clan, rerun the loaded cold-read gate and verify the previous boot slot. r[onix.britton-mac-pro.nvme-read-ahead]

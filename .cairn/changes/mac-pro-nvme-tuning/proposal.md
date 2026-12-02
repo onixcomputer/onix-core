@@ -4,7 +4,7 @@ Cold model verification on the Mac Pro competes with queued bulk reads on its on
 
 ## What changes
 
-Set 1024 KiB of read-ahead only on the internal Apple NVMe disk backing the configured ext4 root. Apply on a Clan switch without rebooting, and restore the 128 KiB baseline when the unit is stopped or removed.
+Set 4096 KiB of read-ahead only on the internal Apple NVMe disk backing the configured ext4 root. This replaces the previously qualified 1024 KiB window. Apply on a Clan switch without rebooting, and restore the kernel's 128 KiB default when the unit is stopped or removed.
 
 ## Impact
 

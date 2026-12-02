@@ -9,6 +9,7 @@ let
   rootPartuuid = "4e583a4c-4e39-43a7-ae98-0cc848ab3f84";
   espPartuuid = "bf543ab3-cba7-40a6-bde2-15ac314e94d4";
   backupWifiProfile = "/var/lib/mac-pro-backup-wifi/wpa_supplicant.conf";
+  rootNvmeReadAheadKiB = "4096";
   rootNvmeReadAhead = ''
     expected=$(readlink -e /dev/disk/by-partuuid/${rootPartuuid})
     source=$(readlink -e "$(findmnt -nro SOURCE --mountpoint /)")
@@ -155,11 +156,11 @@ in
       RemainAfterExit = true;
     };
     script = rootNvmeReadAhead + ''
-      printf '1024\n' > "$queue"
-      [[ $(<"$queue") == 1024 ]]
+      printf '%s\n' '${rootNvmeReadAheadKiB}' > "$queue"
+      [[ $(<"$queue") == ${rootNvmeReadAheadKiB} ]]
     '';
     preStop = rootNvmeReadAhead + ''
-      if [[ $(<"$queue") == 1024 ]]; then
+      if [[ $(<"$queue") == ${rootNvmeReadAheadKiB} ]]; then
         printf '128\n' > "$queue"
         [[ $(<"$queue") == 128 ]]
       fi
