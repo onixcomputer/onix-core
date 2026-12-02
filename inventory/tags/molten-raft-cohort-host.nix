@@ -7,6 +7,8 @@
 #   - admits, across br-chv, only member-to-member UDP 7400/7600 and TCP 7500
 #     between VM subnets, and SSH and TCP 7500 from the controller host;
 #   - keeps the host from sleeping (a sleeping host pauses its voters);
+#   - keeps its guests' memory resident and puts their CPU share ahead of
+#     other work on the host;
 #   - declares the controller's client key, and guards the operator's two
 #     never-deployed clan secrets (modules/molten-cohort/host-generators.nix).
 # Policy: inventory/tags/molten-raft-cohort.json and
@@ -162,6 +164,26 @@ in
           '';
         }
       ];
+    })
+
+    (lib.mkIf ready {
+      # Swapped guest memory stalls a voter for as long as the host's disk takes
+      # to fault it back in. On 2026-12-02 molten-vm-bd1 had 3.9 GB of its 4 GiB
+      # swapped out on a memory-starved britton-desktop (60 GiB RAM, 43 GiB swap
+      # in use), and its RTT under load reached p99 240 ms and max 946 ms against
+      # the declared 10 ms and 100 ms; aspen1's and aspen3's guests had 2.2 GB and
+      # 0.9 GB swapped from earlier pressure. A cohort guest never swaps
+      # (memory.swap.max 0), is exempt from reclaim (memory.min infinity, bounded
+      # by the VM's own memory size) and wins CPU contention on its host. The VM
+      # units keep restartIfChanged = false, so this applies from each VM's next
+      # start.
+      systemd.services = lib.genAttrs (map (guest: "cloud-hypervisor-${guest}") localGuests) (_: {
+        serviceConfig = {
+          MemorySwapMax = 0;
+          MemoryMin = "infinity";
+          CPUWeight = 10000;
+        };
+      });
     })
 
     (lib.mkIf (hostPolicy.inhibitSleep or false) {
