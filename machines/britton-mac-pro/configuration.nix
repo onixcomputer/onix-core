@@ -94,6 +94,12 @@ in
     ];
   };
 
+  # r[impl onix.britton-mac-pro.media-decode]
+  environment.systemPackages = [
+    (lib.getBin pkgs.ffmpeg)
+    pkgs.libva-utils
+  ];
+
   boot = {
     initrd.availableKernelModules = [ "nvme-apple" ];
     kernelPatches = [
