@@ -1,0 +1,17 @@
+{
+  "schema": "molten.live-cohort-campaign-summary.v1",
+  "run_id": "r6-20261201-resource-soak",
+  "environment": "onix-home-lan-3vm-v1",
+  "aspen_rev": "249e20febb7ef4939056360160034898c62fc8e8",
+  "mode": "live",
+  "production_admission": "denied",
+  "scenario": "resource-soak",
+  "classification": "bounded-live-incomplete",
+  "checker_verdict": "not-applicable",
+  "exit": {},
+  "issues": [
+    "soak:gap"
+  ],
+  "effects_ref": "blake3:4a069f98636d0e6c67457852a6804d64f5c0c00650dbf39b92039a0cd90a7a0a",
+  "source_binding_ref": "blake3:21de9e4b8f6db75bc94a928304980903173f29d33e2d78444cc9f9643591c409"
+}
