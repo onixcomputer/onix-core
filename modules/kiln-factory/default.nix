@@ -25,6 +25,7 @@ let
   kilnCli = kilnPackages.kiln;
   kilnWebService = kilnPackages.web-service;
   kilnExploration = kilnPackages.website-exploration;
+  cockpitWebPkg = inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.web;
 
   ownerUser = fleet.user;
   ownerGroup = config.users.users.${ownerUser}.group;
@@ -164,6 +165,96 @@ let
     }
   '';
 
+  mkConsoleUpstreamProxy =
+    {
+      upstreamOrigin,
+      upstreamPath ? "",
+    }:
+    ''
+      proxy_set_header Authorization "";
+      proxy_set_header X-Kiln-Principal $kiln_principal;
+      proxy_set_header X-Kiln-Peer "";
+      proxy_pass https://${loopback}:${toString consolePort}${upstreamPath};
+      proxy_http_version 1.1;
+      proxy_set_header Host "localhost:${toString consolePort}";
+      proxy_set_header Origin ${upstreamOrigin};
+      proxy_set_header Connection "";
+      include "${proxyRuntimeDir}/authorization.conf";
+      proxy_ssl_server_name on;
+      proxy_ssl_name localhost;
+      proxy_ssl_trusted_certificate "${credentialsDir}/ca.pem";
+      proxy_ssl_verify on;
+      proxy_ssl_protocols TLSv1.3;
+      proxy_buffering off;
+      proxy_request_buffering off;
+      proxy_next_upstream off;
+      proxy_redirect off;
+      proxy_connect_timeout ${proxyConnectTimeout};
+      proxy_read_timeout ${proxyIoTimeout};
+      proxy_send_timeout ${proxyIoTimeout};
+    '';
+
+  mkConsoleLocations =
+    {
+      suffix,
+      verifyLocation,
+      upstreamOrigin,
+    }:
+    ''
+      location = /cockpit {
+          auth_request ${verifyLocation};
+          root ${pkgs.emptyDirectory};
+          try_files /__kiln_cockpit_redirect @kiln_cockpit_redirect_${suffix};
+      }
+
+      location @kiln_cockpit_redirect_${suffix} {
+          return 301 /cockpit/;
+      }
+
+      location = /cockpit/ssr {
+          auth_request ${verifyLocation};
+          auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
+          ${mkConsoleUpstreamProxy {
+            inherit upstreamOrigin;
+            upstreamPath = "/cockpit";
+          }}
+      }
+
+      location = /cockpit/action {
+          auth_request ${verifyLocation};
+          auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
+          ${mkConsoleUpstreamProxy { inherit upstreamOrigin; }}
+      }
+
+      location ^~ /cockpit/ {
+          auth_request ${verifyLocation};
+          alias ${cockpitWebPkg}/;
+          index index.html;
+          try_files $uri /cockpit/index.html;
+          add_header Cache-Control "no-cache";
+      }
+
+      location = / {
+          auth_request ${verifyLocation};
+          auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
+          root ${pkgs.emptyDirectory};
+          try_files /__kiln_root_dispatch @kiln_root_dispatch_${suffix};
+      }
+
+      location @kiln_root_dispatch_${suffix} {
+          if ($arg_page = "") {
+              return 302 /cockpit/;
+          }
+          ${mkConsoleUpstreamProxy { inherit upstreamOrigin; }}
+      }
+
+      location / {
+          auth_request ${verifyLocation};
+          auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
+          ${mkConsoleUpstreamProxy { inherit upstreamOrigin; }}
+      }
+    '';
+
   tailnetProxyConf = pkgs.writeText "kiln-tailscale-proxy.conf" ''
     worker_processes 1;
     daemon off;
@@ -173,6 +264,17 @@ let
     http {
         map_hash_bucket_size 128;
         access_log off;
+        absolute_redirect off;
+        default_type application/octet-stream;
+        types {
+            application/wasm wasm;
+            application/javascript js mjs;
+            text/html html;
+            text/css css;
+            application/json json;
+            image/svg+xml svg;
+            image/png png;
+        }
         client_max_body_size ${consoleClientMaxBodySize};
         client_body_temp_path ${proxyWorkDir}/client-body;
         proxy_temp_path ${proxyWorkDir}/proxy-temp;
@@ -230,31 +332,11 @@ let
                 include "${proxyRuntimeDir}/authorization.conf";
             }
 
-            location / {
-                auth_request /_kiln_verify_pp;
-                auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
-                proxy_set_header Authorization "";
-                proxy_set_header X-Kiln-Principal $kiln_principal;
-                proxy_set_header X-Kiln-Peer "";
-                proxy_pass https://${loopback}:${toString consolePort};
-                proxy_http_version 1.1;
-                proxy_set_header Host "localhost:${toString consolePort}";
-                proxy_set_header Origin $kiln_public_upstream_origin;
-                proxy_set_header Connection "";
-                include "${proxyRuntimeDir}/authorization.conf";
-                proxy_ssl_server_name on;
-                proxy_ssl_name localhost;
-                proxy_ssl_trusted_certificate "${credentialsDir}/ca.pem";
-                proxy_ssl_verify on;
-                proxy_ssl_protocols TLSv1.3;
-                proxy_buffering off;
-                proxy_request_buffering off;
-                proxy_next_upstream off;
-                proxy_redirect off;
-                proxy_connect_timeout ${proxyConnectTimeout};
-                proxy_read_timeout ${proxyIoTimeout};
-                proxy_send_timeout ${proxyIoTimeout};
-            }
+            ${mkConsoleLocations {
+              suffix = "pp";
+              verifyLocation = "/_kiln_verify_pp";
+              upstreamOrigin = "$kiln_public_upstream_origin";
+            }}
         }
 
         server {
@@ -280,31 +362,11 @@ let
                 include "${proxyRuntimeDir}/authorization.conf";
             }
 
-            location / {
-                auth_request /_kiln_verify;
-                auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
-                proxy_set_header Authorization "";
-                proxy_set_header X-Kiln-Principal $kiln_principal;
-                proxy_set_header X-Kiln-Peer "";
-                proxy_pass https://${loopback}:${toString consolePort};
-                proxy_http_version 1.1;
-                proxy_set_header Host "localhost:${toString consolePort}";
-                proxy_set_header Origin $kiln_upstream_origin;
-                proxy_set_header Connection "";
-                include "${proxyRuntimeDir}/authorization.conf";
-                proxy_ssl_server_name on;
-                proxy_ssl_name localhost;
-                proxy_ssl_trusted_certificate "${credentialsDir}/ca.pem";
-                proxy_ssl_verify on;
-                proxy_ssl_protocols TLSv1.3;
-                proxy_buffering off;
-                proxy_request_buffering off;
-                proxy_next_upstream off;
-                proxy_redirect off;
-                proxy_connect_timeout ${proxyConnectTimeout};
-                proxy_read_timeout ${proxyIoTimeout};
-                proxy_send_timeout ${proxyIoTimeout};
-            }
+            ${mkConsoleLocations {
+              suffix = "ts";
+              verifyLocation = "/_kiln_verify";
+              upstreamOrigin = "$kiln_upstream_origin";
+            }}
         }
     }
   '';
@@ -408,7 +470,7 @@ let
         if [ "$use_local_ca" = "yes" ] && [ -r ${lib.escapeShellArg "${credentialsDir}/ca.pem"} ]; then
           tls_args=(--cacert ${lib.escapeShellArg "${credentialsDir}/ca.pem"})
         fi
-        code="$(curl "''${tls_args[@]}" --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time ${toString smokeCurlTimeoutSeconds} "$url")"
+        code="$(curl "''${tls_args[@]}" --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time ${toString smokeCurlTimeoutSeconds} "$url")"
         if [ "$code" != "200" ]; then
           echo "FAIL $label ($url) -> HTTP $code" >&2
           exit 1
@@ -418,6 +480,8 @@ let
 
       check_http "fleet-claims" "${fleet.serverUrl}/v1/claims"
       check_http "factory-console-domain" "https://${publicDomain}/"
+      check_http "factory-cockpit-ssr" "https://${publicDomain}/cockpit/ssr"
+      check_http "factory-console-legacy" "https://${publicDomain}/?page=runs"
       check_http "factory-console-ts" "https://${hostName}:${toString consolePort}/" yes
       check_http "website-exploration" "https://${hostName}:${toString explorationPort}/examples" yes
       echo "ALL KILN FACTORY CHECKS PASSED"
