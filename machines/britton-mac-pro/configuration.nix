@@ -171,6 +171,13 @@ in
     {
       macproavd0 = decoderSlice "287080000";
       macproavd1 = decoderSlice "2287080000";
+
+      # r[impl onix.britton-mac-pro.efficiency-slice]
+      macprobackground = {
+        description = "Mac Pro efficiency-core background work";
+        # The two Blizzard clusters on J180d; recheck numbering on kernel updates.
+        sliceConfig.AllowedCPUs = "0-3 12-15";
+      };
     };
 
   boot = {
