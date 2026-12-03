@@ -174,6 +174,19 @@ let
     exec ${kilnCairn}/bin/cairn implementation-ready --root "$repo_root" "''${policy_args[@]}"
   '';
 
+  # Cairn lifecycle validation & scaffolding run as the agents' account (`brittonr`)
+  # so walking `.cairn/` trees with user-owned evidence directories never fails with
+  # `Permission denied (os error 13)` under the unprivileged `kiln-fleet` UID.
+  cairnCliAsAgents = pkgs.writeShellScript "kiln-fleet-cairn-as-${fleet.user}" ''
+    set -eu
+    export HOME=${agentAccount.home}
+    export USER=${fleet.user}
+    exec ${kilnCairn}/bin/cairn "$@"
+  '';
+  cairnCliWrapper = pkgs.writeShellScript "kiln-fleet-cairn" ''
+    exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${cairnCliAsAgents} "$@"
+  '';
+
   allEnrolledRepositories = lib.unique (
     lib.attrNames fleet.repositories ++ lib.attrNames fleet.observedRepositories
   );
@@ -313,7 +326,7 @@ let
     cairn_roots = lib.mapAttrs' (
       name: spec: lib.nameValuePair (lib.toLower name) spec.checkout
     ) fleet.observedRepositories;
-    cairn_executable = "${kilnCairn}/bin/cairn";
+    cairn_executable = "${cairnCliWrapper}";
     swarm = {
       enabled = true;
       executable = lib.getExe swarmClient.irohNewsPackage;
@@ -443,6 +456,10 @@ in
         }
         {
           command = "${cairnReadyAsAgents}";
+          options = [ "NOPASSWD" ];
+        }
+        {
+          command = "${cairnCliAsAgents}";
           options = [ "NOPASSWD" ];
         }
         {
