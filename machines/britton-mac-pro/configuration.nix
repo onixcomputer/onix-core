@@ -356,6 +356,8 @@ in
     openblasRun
     # r[impl onix.britton-mac-pro.zstd-streams]
     zstdStream
+    # r[impl onix.britton-mac-pro.bounded-squashfs]
+    (lib.getBin pkgs.squashfsTools)
     # r[impl onix.britton-mac-pro.jpeg-thumbnails]
     jpegThumbnail
     # r[impl onix.britton-mac-pro.parallel-flac]
