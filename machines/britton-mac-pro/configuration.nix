@@ -464,6 +464,9 @@ in
   environment.etc."mac-pro-clfft".source = pkgs.clfft;
   # r[impl onix.britton-mac-pro.parallel-png]
   environment.etc."mac-pro-oxipng".source = lib.getBin pkgs.oxipng;
+  # r[impl onix.britton-mac-pro.parallel-parquet]
+  environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
+  environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
