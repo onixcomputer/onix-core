@@ -38,6 +38,7 @@ in
     ../../inventory/tags/common/shared-dev.nix
     ../../inventory/tags/common/herdr-iroh.nix
     ../../modules/swarm-news/client.nix
+    ../../modules/rex/darwin.nix
 
     # nix-index + comma
     inputs.nix-index-database.darwinModules.nix-index

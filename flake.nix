@@ -38,6 +38,11 @@
       };
     };
 
+    rex = {
+      url = "https://pkgs.superlogical.com/rex/nix/stable/1.0.1.tar.gz";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     devenv = {
       url = "github:cachix/devenv";
       inputs.nixpkgs.follows = "nixpkgs";
