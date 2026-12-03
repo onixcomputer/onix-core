@@ -80,6 +80,11 @@ let
       ${builtins.readFile ./install-boot.sh}
     '';
   };
+  # The four Avalanche clusters on J180d; recheck numbering on kernel updates.
+  performanceBanks = [
+    "4-11"
+    "16-23"
+  ];
   ffmpegAsahi = lib.getExe' (pkgs.ffmpeg.override { withPlacebo = true; }) "ffmpeg";
   avdRun = pkgs.writeShellApplication {
     name = "mac-pro-avd-run";
@@ -89,6 +94,7 @@ let
     ];
     text = ''
       ffmpegAsahi=${ffmpegAsahi}
+      avdBankCpus=(${lib.escapeShellArgs performanceBanks})
       ${builtins.readFile ./avd-run.sh}
     '';
   };
@@ -115,8 +121,8 @@ let
         if (( $# < 3 )); then usage; fi
         # Split macproperformance.slice into its two eight-core groups.
         case $2 in
-          0) cpus=4-11 ;;
-          1) cpus=16-23 ;;
+          0) cpus=${builtins.elemAt performanceBanks 0} ;;
+          1) cpus=${builtins.elemAt performanceBanks 1} ;;
           *) usage ;;
         esac
         shift 2
@@ -277,8 +283,7 @@ in
       # r[impl onix.britton-mac-pro.performance-slice]
       macproperformance = {
         description = "Mac Pro performance-core work";
-        # The four Avalanche clusters on J180d; recheck numbering on kernel updates.
-        sliceConfig.AllowedCPUs = "4-11 16-23";
+        sliceConfig.AllowedCPUs = lib.concatStringsSep " " performanceBanks;
       };
 
       # r[impl onix.britton-mac-pro.nvme-bulk-slice]

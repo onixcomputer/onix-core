@@ -9,10 +9,19 @@ usage() {
     'Usage: mac-pro-avd-run <ffmpeg-asahi arguments ending in pipe:1>' \
     '       mac-pro-avd-run --h264-preview <input and filter arguments> > preview.mp4' \
     '       mac-pro-avd-run --av1-preview <input and filter arguments> > preview.mkv' \
-    '       Prefix a mode with --shader-cache LIBPLACEBO_FILTER instead of passing -vf.' >&2
+    '       Prefix H.264 mode with --cpu-bank for eight performance cores per decoder.' \
+    '       Use --shader-cache LIBPLACEBO_FILTER before the mode instead of passing -vf.' >&2
   exit 64
 }
 if (( $# == 0 )); then usage; fi
+
+# r[impl onix.britton-mac-pro.avd-cpu-banks]
+cpuBank=0
+if [[ $1 == --cpu-bank ]]; then
+  cpuBank=1
+  shift
+  if (( $# == 0 )); then usage; fi
+fi
 
 # r[impl onix.britton-mac-pro.avd-shader-cache]
 shaderFilter=
@@ -21,6 +30,7 @@ if [[ $1 == --shader-cache ]]; then
   shaderFilter=${2#libplacebo=}
   shift 2
 fi
+if (( cpuBank )) && [[ $1 != --h264-preview ]]; then usage; fi
 
 # r[impl onix.britton-mac-pro.h264-preview-budget]
 if [[ $1 == --h264-preview ]]; then
@@ -45,11 +55,14 @@ for engine in 0 1; do
     # The unit name still protects the engine if its waiting caller exits.
     state=$(systemctl show --property=LoadState --value "$unit")
     if [[ $state == not-found ]]; then
-      cacheOptions=()
+      serviceOptions=()
+      if (( cpuBank )); then
+        serviceOptions+=(-p "AllowedCPUs=${avdBankCpus[engine]}")
+      fi
       if [[ -n $shaderFilter ]]; then
         cacheName="mac-pro-avd-shaders$engine"
         cacheDir="/var/cache/$cacheName"
-        cacheOptions=(-p "CacheDirectory=$cacheName" -p CacheDirectoryMode=0700
+        serviceOptions+=(-p "CacheDirectory=$cacheName" -p CacheDirectoryMode=0700
           -E "MESA_SHADER_CACHE_DIR=$cacheDir" -E MESA_SHADER_CACHE_MAX_SIZE=32M)
         set -- "${@:1:$#-1}" -vf "libplacebo=shader_cache=$cacheDir/libplacebo-:$shaderFilter" pipe:1
       fi
@@ -58,7 +71,7 @@ for engine in 0 1; do
         -p DynamicUser=yes -p 'SupplementaryGroups=video render' \
         -p NoNewPrivileges=yes -p PrivateNetwork=yes -p ProtectSystem=strict -p ProtectHome=yes \
         -E VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/asahi_icd.aarch64.json \
-        "${cacheOptions[@]}" \
+        "${serviceOptions[@]}" \
         -- "$ffmpegAsahi" -nostdin -xerror -n \
         -hwaccel vaapi -hwaccel_device /dev/dri/renderD128 -hwaccel_output_format vaapi "$@"
       exit 0
