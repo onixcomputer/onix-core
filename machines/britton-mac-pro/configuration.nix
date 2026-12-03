@@ -472,6 +472,8 @@ in
   environment.etc."mac-pro-jpegtran".source = lib.getExe' (lib.getBin pkgs.libjpeg_turbo) "jpegtran";
   # r[impl onix.britton-mac-pro.parallel-webp]
   environment.etc."mac-pro-cwebp".source = lib.getExe' (lib.getBin pkgs.libwebp) "cwebp";
+  # r[impl onix.britton-mac-pro.native-webp-decode]
+  environment.etc."mac-pro-dwebp".source = lib.getExe' (lib.getBin pkgs.libwebp) "dwebp";
   # r[impl onix.britton-mac-pro.parallel-parquet]
   environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
