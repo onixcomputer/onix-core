@@ -384,6 +384,21 @@ in
         "huge=never"
       ];
     };
+    # r[impl onix.britton-mac-pro.mmap-scratch]
+    "/run/mac-pro-mmap-scratch" = {
+      device = "tmpfs";
+      fsType = "tmpfs";
+      options = [
+        "noauto"
+        "nosuid"
+        "nodev"
+        "noexec"
+        "size=8G"
+        "nr_inodes=4096"
+        "mode=0711"
+        "huge=within_size"
+      ];
+    };
   };
 
   # r[impl onix.britton-mac-pro.nvme-read-ahead]
