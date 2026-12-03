@@ -377,5 +377,10 @@ in
     max-jobs = 6;
     cores = 3;
   };
+
+  # r[impl onix.britton-mac-pro.nix-build-weight]
+  # Leave idle CPU capacity available to builds, but prefer competing services.
+  systemd.services.nix-daemon.serviceConfig.CPUWeight = 50;
+
   system.stateVersion = "26.11";
 }
