@@ -80,6 +80,18 @@ let
       ${builtins.readFile ./install-boot.sh}
     '';
   };
+  ffmpegAsahi = lib.getExe' (pkgs.ffmpeg.override { withPlacebo = true; }) "ffmpeg";
+  avdRun = pkgs.writeShellApplication {
+    name = "mac-pro-avd-run";
+    runtimeInputs = [
+      pkgs.systemd
+      pkgs.util-linux
+    ];
+    text = ''
+      ffmpegAsahi=${ffmpegAsahi}
+      ${builtins.readFile ./avd-run.sh}
+    '';
+  };
 in
 {
   imports = [
@@ -144,8 +156,10 @@ in
     pkgs.libva-utils
     # r[impl onix.britton-mac-pro.avd-preview]
     (pkgs.linkFarm "mac-pro-ffmpeg-asahi" {
-      "bin/ffmpeg-asahi" = lib.getExe' (pkgs.ffmpeg.override { withPlacebo = true; }) "ffmpeg";
+      "bin/ffmpeg-asahi" = ffmpegAsahi;
     })
+    # r[impl onix.britton-mac-pro.avd-allocation]
+    avdRun
     # r[impl onix.britton-mac-pro.storage-health]
     storageHealth
     # r[impl onix.britton-mac-pro.cpu-pmu]
