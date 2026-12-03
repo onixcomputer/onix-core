@@ -100,6 +100,26 @@ in
     pkgs.libva-utils
   ];
 
+  # r[impl onix.britton-mac-pro.avd-parallel]
+  systemd.slices =
+    let
+      decoderSlice = engine: {
+        description = "Mac Pro Apple Video Decoder ${engine}";
+        sliceConfig = {
+          DevicePolicy = "closed";
+          DeviceAllow = [
+            "/dev/dri/by-path/platform-406400000.gpu-render rw"
+            "/dev/v4l/by-path/platform-${engine}.avd-video-index0 rw"
+            "/dev/media/by-path/platform-${engine}.avd-media-controller rw"
+          ];
+        };
+      };
+    in
+    {
+      macproavd0 = decoderSlice "287080000";
+      macproavd1 = decoderSlice "2287080000";
+    };
+
   boot = {
     initrd.availableKernelModules = [ "nvme-apple" ];
     kernelPatches = [
