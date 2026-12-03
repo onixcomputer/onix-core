@@ -349,6 +349,8 @@ in
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
   environment.etc."ffmpeg-asahi/pq-to-bt709.filter".source = ./pq-to-bt709.filter;
+  # r[impl onix.britton-mac-pro.vulkan-deband]
+  environment.etc."ffmpeg-asahi/sdr-deband.filter".source = ./sdr-deband.filter;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [

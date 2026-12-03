@@ -1,0 +1,1 @@
+libplacebo=deband=1:deband_iterations=2:deband_threshold=16:deband_radius=32:deband_grain=0:dithering=none:disable_linear=1:format=yuv420p:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv
