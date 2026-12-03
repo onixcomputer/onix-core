@@ -9,6 +9,8 @@ let
   rootPartuuid = "4e583a4c-4e39-43a7-ae98-0cc848ab3f84";
   espPartuuid = "bf543ab3-cba7-40a6-bde2-15ac314e94d4";
   backupWifiProfile = "/var/lib/mac-pro-backup-wifi/wpa_supplicant.conf";
+  # The whole Apple NVMe namespace backing root, not the root partition.
+  rootNvmeNamespace = "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1";
   rootNvmeReadAheadKiB = "4096";
   rootNvmeDevice = ''
     expected=$(readlink -e /dev/disk/by-partuuid/${rootPartuuid})
@@ -189,8 +191,18 @@ in
       # r[impl onix.britton-mac-pro.nvme-bulk-slice]
       macprobulkio = {
         description = "Mac Pro bulk reads on the internal NVMe";
-        # Use the whole namespace's stable PCI/platform path, not the partition.
-        sliceConfig.IOReadBandwidthMax = "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1 6000000000";
+        sliceConfig.IOReadBandwidthMax = "${rootNvmeNamespace} 6000000000";
+      };
+
+      # r[impl onix.britton-mac-pro.adaptive-nvme-latency]
+      macprostorage-latency = {
+        description = "Mac Pro foreground NVMe latency";
+        sliceConfig.IODeviceLatencyTargetSec = "${rootNvmeNamespace} 750us";
+      };
+
+      macprostorage-bulk = {
+        description = "Mac Pro adaptive bulk NVMe I/O";
+        sliceConfig.IODeviceLatencyTargetSec = "${rootNvmeNamespace} 25ms";
       };
     };
 
