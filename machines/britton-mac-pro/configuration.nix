@@ -178,6 +178,13 @@ in
         # The two Blizzard clusters on J180d; recheck numbering on kernel updates.
         sliceConfig.AllowedCPUs = "0-3 12-15";
       };
+
+      # r[impl onix.britton-mac-pro.nvme-bulk-slice]
+      macprobulkio = {
+        description = "Mac Pro bulk reads on the internal NVMe";
+        # Use the whole namespace's stable PCI/platform path, not the partition.
+        sliceConfig.IOReadBandwidthMax = "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1 6000000000";
+      };
     };
 
   boot = {
