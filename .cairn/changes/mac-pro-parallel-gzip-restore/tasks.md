@@ -1,0 +1,8 @@
+## Mac Pro parallel gzip restore
+
+- [x] [serial] Compare the pinned native decoder and worker counts on the physical Mac Pro. r[onix.britton-mac-pro.parallel-gzip-restore]
+  - Four rotated runs per arm used a 1,118,412,800-byte tar. Against libdeflate, four-worker medians were 1,174.624 → 859.620 ms for GNU gzip and 1,205.930 → 822.593 ms for pigz; maximum worker-process RSS was 282.2 MiB. Two workers missed the wall-time gate. Eight met it but used up to 465.2 MiB and twice the decoder workers. Four was the smallest passing budget. Digests, concatenation, CRC and truncation checks passed.
+- [x] [serial] Build the exact Mac-only generation and qualify the launcher against the resource and correctness gates. r[onix.britton-mac-pro.parallel-gzip-restore]
+  - The `nrg67s4y` closure adds only `mac-pro-gunzip-parallel` to the system profile. Existing profile links, media presets, kernel, initrd, firmware, EFI hook, mounts, resource controls, and management inputs matched generation 55. Targeted `nixfmt` and the package build passed.
+  - The digest-matched launcher ran unprivileged against the same AArch64 decoder. Four rotated pairs measured 1,189.947 → 828.873 ms for GNU gzip and 1,207.313 → 898.829 ms for pigz. Peak decoder RSS was 273.1 MiB and median CPU time stayed below 2.71× libdeflate. All digests matched; concatenated members, unusual paths, invalid input, CRC failure (including with discarded output), and truncation passed.
+- [ ] [serial] Activate through Clan from main; repeat the installed restore check and verify previous-generation EFI recovery. r[onix.britton-mac-pro.parallel-gzip-restore]

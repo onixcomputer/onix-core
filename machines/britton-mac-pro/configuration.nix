@@ -238,6 +238,23 @@ let
   pigzFast = pkgs.pigz.override {
     zlib = pkgs.zlib-ng.override { withZlibCompat = true; };
   };
+  parallelGunzip = pkgs.writeShellApplication {
+    name = "mac-pro-gunzip-parallel";
+    text = ''
+      if (( $# != 1 )); then
+        echo 'Usage: mac-pro-gunzip-parallel FILE.gz > decoded' >&2
+        exit 64
+      fi
+      if [[ ! -f $1 ]]; then
+        printf 'mac-pro-gunzip-parallel: expected a regular file: %q\n' "$1" >&2
+        exit 66
+      fi
+      case $1 in
+        -*) set -- "./$1" ;;
+      esac
+      exec ${lib.getExe pkgs.rapidgzip} -d -c --verify -P 4 -- "$1"
+    '';
+  };
 in
 {
   imports = [
@@ -324,6 +341,8 @@ in
     (pkgs.linkFarm "mac-pro-fast-gzip-restore" {
       "bin/libdeflate-gunzip" = lib.getExe' pkgs.libdeflate "libdeflate-gunzip";
     })
+    # r[impl onix.britton-mac-pro.parallel-gzip-restore]
+    parallelGunzip
     # r[impl onix.britton-mac-pro.parallel-linker]
     (pkgs.linkFarm "mac-pro-parallel-linker" {
       "bin/mold" = lib.getExe' pkgs.mold "mold";
