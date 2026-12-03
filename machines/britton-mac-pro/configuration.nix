@@ -150,6 +150,24 @@ let
         exit 64
       '';
     };
+  jpegThumbnail = pkgs.writeShellApplication {
+    name = "mac-pro-jpeg-thumbnail";
+    text = ''
+      if (( $# != 1 )); then
+        echo 'Usage: mac-pro-jpeg-thumbnail INPUT.jpg > preview.jpg' >&2
+        exit 64
+      fi
+      if [[ ! -f $1 ]]; then
+        printf 'mac-pro-jpeg-thumbnail: not a regular file: %q\n' "$1" >&2
+        exit 66
+      fi
+      exec ${lib.getExe' pkgs.ffmpeg "ffmpeg"} -hide_banner -nostdin -xerror -loglevel error \
+        -f image2pipe -c:v mjpeg -threads 4 -lowres 2 -i pipe:0 -filter_threads 4 \
+        -vf "scale=w='min(iw,1024)':h='min(ih,1024)':force_original_aspect_ratio=decrease:flags=lanczos" \
+        -frames:v 1 -map_metadata -1 -c:v mjpeg -q:v 3 -pix_fmt yuvj420p -threads:v 4 \
+        -f image2pipe pipe:1 < "$1"
+    '';
+  };
 in
 {
   imports = [
@@ -243,6 +261,8 @@ in
     openblasRun
     # r[impl onix.britton-mac-pro.zstd-streams]
     zstdStream
+    # r[impl onix.britton-mac-pro.jpeg-thumbnails]
+    jpegThumbnail
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
