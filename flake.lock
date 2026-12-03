@@ -19073,16 +19073,16 @@
         "wrpc-src": "wrpc-src"
       },
       "locked": {
-        "lastModified": 1796146893,
-        "narHash": "sha256-tAEDLK08nDksm1b38x6KAyQ+mdDPiaoObCEauhjAQhg=",
+        "lastModified": 1796255860,
+        "narHash": "sha256-qx7iIEUzDYuf2ydZ2BkDvDt+/2xuHXabad0/ZrihoCA=",
         "ref": "refs/heads/molten",
-        "rev": "249e20febb7ef4939056360160034898c62fc8e8",
-        "revCount": 2053,
+        "rev": "6549dea147465dae9bcd189a90f390d2450d3d46",
+        "revCount": 2077,
         "type": "git",
         "url": "ssh://git@github.com/brittonr/aspen.git"
       },
       "original": {
-        "rev": "249e20febb7ef4939056360160034898c62fc8e8",
+        "rev": "6549dea147465dae9bcd189a90f390d2450d3d46",
         "type": "git",
         "url": "ssh://git@github.com/brittonr/aspen.git"
       }
