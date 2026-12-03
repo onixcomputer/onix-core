@@ -474,6 +474,8 @@ in
   environment.etc."mac-pro-cwebp".source = lib.getExe' (lib.getBin pkgs.libwebp) "cwebp";
   # r[impl onix.britton-mac-pro.native-webp-decode]
   environment.etc."mac-pro-dwebp".source = lib.getExe' (lib.getBin pkgs.libwebp) "dwebp";
+  # r[impl onix.britton-mac-pro.neon-base64]
+  environment.etc."mac-pro-fastbase64".source = lib.getExe' pkgs.simdutf "fastbase64";
   # r[impl onix.britton-mac-pro.parallel-parquet]
   environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
