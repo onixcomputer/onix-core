@@ -221,6 +221,12 @@ let
       exec dd if="$1" iflag=direct bs=64M status=none
     '';
   };
+  sshAes = pkgs.writeShellApplication {
+    name = "mac-pro-ssh-aes";
+    text = ''
+      exec ${lib.getExe' pkgs.openssh "ssh"} -o Ciphers=aes256-gcm@openssh.com "$@"
+    '';
+  };
 in
 {
   imports = [
@@ -320,6 +326,8 @@ in
     sha256Batch
     # r[impl onix.britton-mac-pro.nvme-direct-stream]
     nvmeRead
+    # r[impl onix.britton-mac-pro.ssh-aes]
+    sshAes
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
