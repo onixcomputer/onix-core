@@ -4,13 +4,13 @@
 #                         client.key (deployed to the controller) and its
 #                         public entry
 #
-# The operator's two never-deployed keys are clan secrets, not vars, so that
-# their recipients can be narrowed without touching any machine's default sops
-# groups: `aspen-production-approval-operator-key` and `molten-source-signer-key`
-# under sops/secrets/, created by modules/molten-cohort/generate-operator-keys.sh
-# with `clan secrets set … --user brittonr`. Their public halves are committed
-# under modules/molten-cohort/keys/. On the approval host an eval-time guard
-# fails if either secret names any recipient but the operator's age keys.
+# The operator's never-deployed key is a clan secret, not a var, so that its
+# recipients can be narrowed without touching any machine's default sops
+# groups: `molten-source-signer-key` under sops/secrets/, created by
+# modules/molten-cohort/generate-operator-keys.sh with `clan secrets set …
+# --user brittonr`. Its public half is committed under
+# modules/molten-cohort/keys/. On the controller an eval-time guard fails if
+# the secret names any recipient but the operator's age keys.
 cohort:
 {
   config,
@@ -75,11 +75,8 @@ in
       };
     })
 
-    (lib.mkIf (hostname == cohort.approvalHost) {
-      assertions = map operatorOnly [
-        cohort.approvalSecret
-        cohort.sourceSignerSecret
-      ];
+    (lib.mkIf (hostname == cohort.controller) {
+      assertions = [ (operatorOnly cohort.sourceSignerSecret) ];
     })
   ];
 }

@@ -123,9 +123,8 @@ in
           message = "molten-raft-cohort: grantLifetimeMs must be in (0, 86400000].";
         }
         {
-          assertion =
-            lib.elem policy.controller cohort.hostNames && lib.elem policy.approvalHost cohort.hostNames;
-          message = "molten-raft-cohort: controller and approvalHost must be cohort hosts.";
+          assertion = lib.elem policy.controller cohort.hostNames;
+          message = "molten-raft-cohort: the controller must be a cohort host.";
         }
       ]
       ++ lib.optionals ready guestChecks;

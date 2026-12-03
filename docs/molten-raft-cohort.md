@@ -14,8 +14,9 @@ The onix-core side is:
   `molten-raft-cohort-host` tags on the three hosts;
 - the clan vars for every key.
 
-Production admission itself (policy, environment declaration, signed approval)
-is a later step. Until it lands, every Molten service runs in denial mode.
+Production admission itself (a committed environment policy and its environment
+declaration; the operator dropped the signed approval on 2026-12-02) is a later
+step. Until it lands, every Molten service runs in denial mode.
 
 ## Topology
 
@@ -219,46 +220,42 @@ Cohort keys are clan vars:
 | `molten-cohort-operator` | shared by the guests | `operator.key` (secret); `operator.entry.json` (public) | to every guest |
 | `molten-cohort-client` | britton-desktop | `client.key` (secret); `client.entry.json` (public) | to britton-desktop |
 
-The operator's two keys are clan **secrets**, never deployed:
+The operator's key is a clan **secret**, never deployed:
 
 | Secret | Contents | Public half (committed) |
 | --- | --- | --- |
-| `sops/secrets/aspen-production-approval-operator-key` | 32-byte Ed25519 seed, JSON byte array | `modules/molten-cohort/keys/aspen-production-approval-operator.public-key-hex` |
 | `sops/secrets/molten-source-signer-key` | Nix signing key | `modules/molten-cohort/keys/molten-source-signer.pub` |
 
 - **Key format:** cohort keys are raw 32-byte Ed25519 seeds stored as JSON byte
   arrays, the form `molten reliability live-authority` reads. Public entries are
   `{"bytes": [...], "hex": "..."}`. `modules/molten-cohort/ed25519-key.py`
-  generates both.
+  generates them.
 - **On the guest:** secrets stay root 0400. Aspen's `molten-cohort-keys.service`
   copies them into `/run/molten-cohort/keys` for the `molten` user.
 - **Operator key custody:** the coordination `operator.key` is on every guest,
   as in OnixOS, because each node signs its own grant. During a campaign the
   controller also holds a RAM copy, to sign its client grants (see
-  [Campaigns](#campaigns)). This is coordination authority, not production
-  approval.
-- **Approval key:** its public half (64 lowercase hex) is what Aspen pins as
-  `production_approval_operator.public_key_hex` in
-  `config/consensus-production-admission/operators.ncl`.
+  [Campaigns](#campaigns)). This is coordination authority; production
+  admission rests on the committed policy alone.
 - **Source signer:** distinct from britton-desktop's `nix-signing-key`, so
   nothing else the workstation builds can satisfy Molten's source trust.
 
-### Who can decrypt the operator's keys
+### Who can decrypt the operator's key
 
 A clan vars secret is always encrypted to its machine's
 `clan.core.sops.defaultGroups`. For britton-desktop that is `admins`, which
 also holds machine aspen1, a cohort host. Clan has no per-generator recipient
-option, so the two operator keys are not vars.
+option, so the operator's key is not a var.
 
-`modules/molten-cohort/generate-operator-keys.sh` creates them with
-`clan secrets set <name> --user brittonr`. That encrypts each secret to the
+`modules/molten-cohort/generate-operator-keys.sh` creates it with
+`clan secrets set <name> --user brittonr`. That encrypts the secret to the
 invoking admin and to `--user brittonr` only: no machine, and no group. No
-machine's default groups change. The script pipes each secret in, so it asks
+machine's default groups change. The script pipes the secret in, so it asks
 nothing, and it refuses to replace an existing key.
 
-An evaluation guard on britton-desktop (`modules/molten-cohort/host-generators.nix`)
-enforces the rule. Once either secret exists, britton-desktop fails to evaluate
-unless its sops file:
+An evaluation guard on the controller, britton-desktop
+(`modules/molten-cohort/host-generators.nix`), enforces the rule. Once the secret
+exists, britton-desktop fails to evaluate unless its sops file:
 
 - names only the operator's age keys (`sops/users/brittonr/key.json`);
 - uses no other sops backend;
@@ -267,7 +264,7 @@ unless its sops file:
 To inspect it by hand:
 
 ```sh
-d=sops/secrets/aspen-production-approval-operator-key
+d=sops/secrets/molten-source-signer-key
 jq -r '.sops.age[].recipient' "$d/secret"     # ⊆ jq -r '.[].publickey' sops/users/brittonr/key.json
 ls "$d"                                       # secret users (no machines, no groups)
 ```
@@ -338,8 +335,8 @@ commit therefore changes the hosts but no guest.
      to generate a random 6-word password. `berkeley-mono-font` would prompt
      for a tarball path, but it already exists, so it does not.
 
-   Then create the operator's two keys. This is not a prompt; the script runs
-   `clan secrets set … --user brittonr`:
+   Then create the operator's source-signer key. This is not a prompt; the
+   script runs `clan secrets set … --user brittonr`:
 
    ```sh
    nix develop --accept-flake-config .#minimal -c modules/molten-cohort/generate-operator-keys.sh
@@ -457,28 +454,18 @@ the host and the guest from one revision, or re-bootstrap the image from the
 host's pinned toplevel. On a guest, `readlink -f /run/current-system` should
 equal the `init=` path in its host's `systemctl cat cloud-hypervisor-<guest>`.
 
-### Approvals
+### Production admission
 
-The approval key signs production approvals offline, with raw Ed25519 (no
-prehash) over the approval's canonical packed Preserves bytes. The envelope is
-`approval.json`:
-
-```json
-{"schema": "molten.consensus.signed-operator-approval.v1",
- "operator_id": "aspen-production-approval-operator",
- "approval_hex": "...", "signature_hex": "..."}
-```
-
-`molten reliability verify-production-approval` checks it. The approval window
-is 30 days. The seed never leaves the operator's session:
-
-```sh
-clan secrets get aspen-production-approval-operator-key |
-  python3 -c 'import json,sys
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-key = Ed25519PrivateKey.from_private_bytes(bytes(json.load(sys.stdin)))
-print(key.sign(bytes.fromhex(open(sys.argv[1]).read().strip())).hex())' approval.hex
-```
+A committed environment policy alone admits the cohort, for its declared
+environment and only on nodes running the startup source binding it names
+(`source_binding_ref`). The operator dropped the signed approval, its key and its
+30-day window on 2026-12-02, accepting that anyone who can push to Aspen's
+`molten` and deploy (or write a node's state root) can admit production. Set
+`productionAdmission` in `inventory/tags/molten-raft-cohort.json` to the
+environment, with its exported `policy.preserves` and `environment.json` under
+`modules/molten-cohort/production-admission/<environment>/`. Aspen's
+`docs/live-raft-production-admission.md` gives the procedure: de-admit, upgrade,
+campaigns in denial mode, bundle, author and check the policy, re-admit.
 
 ### Grants
 

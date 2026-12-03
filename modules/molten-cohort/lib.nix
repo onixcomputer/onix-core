@@ -20,7 +20,7 @@ let
 in
 rec {
   inherit policy network;
-  inherit (policy) controller approvalHost;
+  inherit (policy) controller;
   hostNames = lib.attrNames policy.hosts;
   guestNames = lib.attrNames policy.guests;
   guestsOf = host: lib.filter (name: policy.guests.${name}.host == host) guestNames;
@@ -34,10 +34,9 @@ rec {
   nodeGenerator = "molten-cohort-node";
   operatorGenerator = "molten-cohort-operator";
   clientGenerator = "molten-cohort-client";
-  # The operator's never-deployed keys: clan secrets (sops/secrets/<name>)
-  # encrypted to the operator only, with public halves committed under
+  # The operator's never-deployed key: a clan secret (sops/secrets/<name>)
+  # encrypted to the operator only, with its public half committed under
   # modules/molten-cohort/keys/ (generate-operator-keys.sh).
-  approvalSecret = "aspen-production-approval-operator-key";
   sourceSignerSecret = "molten-source-signer-key";
   sourceSignerPublicKeyFile = "modules/molten-cohort/keys/molten-source-signer.pub";
   operatorUser = "brittonr";
@@ -109,8 +108,8 @@ rec {
   # Nix signing-key public half (`name:base64`) the source-trust file pins.
   sourceSignerPublicKey = readValue "${self}/${sourceSignerPublicKeyFile}";
 
-  # The operator's age keys: the only recipients the approval host's
-  # never-deployed secrets may have (host-generators.nix).
+  # The operator's age keys: the only recipients the controller's
+  # never-deployed secret may have (host-generators.nix).
   operatorAgeKeys = map (key: key.publickey) (
     lib.filter (key: key.type == "age") (
       builtins.fromJSON (builtins.readFile "${self}/sops/users/${operatorUser}/key.json")

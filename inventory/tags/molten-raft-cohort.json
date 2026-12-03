@@ -13,7 +13,6 @@
     "public": 7500
   },
   "controller": "britton-desktop",
-  "approvalHost": "britton-desktop",
   "activeCohort": "production",
   "cohorts": {
     "production": ["molten-vm-bd1", "molten-vm-a1-1", "molten-vm-a3-1"],

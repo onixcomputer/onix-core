@@ -152,6 +152,21 @@ in
           probeKeyFile = generators.${cohort.nodeGenerator}.files."probe.key".path;
           transportKeyFile = generators.${cohort.nodeGenerator}.files."transport.key".path;
           inherit (policy) renewOnCalendar;
+          # `productionAdmission` (inventory policy, optional) names the declared environment whose
+          # exported policy and environment declaration are in
+          # `modules/molten-cohort/production-admission/<environment>/`. A committed policy alone
+          # admits, and only on the startup source binding it names. Unset keeps the bound denial
+          # (docs/molten-raft-cohort.md).
+          productionAdmission = lib.mkIf (policy ? productionAdmission) (
+            let
+              dir = ../../modules/molten-cohort/production-admission + "/${policy.productionAdmission}";
+            in
+            {
+              environment = policy.productionAdmission;
+              policyFile = dir + "/policy.preserves";
+              environmentFile = dir + "/environment.json";
+            }
+          );
         };
       }
     ))
