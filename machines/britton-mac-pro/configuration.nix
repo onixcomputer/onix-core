@@ -180,6 +180,10 @@ in
     pkgs.b3sum
     # r[impl onix.britton-mac-pro.parallel-gzip]
     pkgs.pigz
+    # r[impl onix.britton-mac-pro.fast-gzip-restore]
+    (pkgs.linkFarm "mac-pro-fast-gzip-restore" {
+      "bin/libdeflate-gunzip" = lib.getExe' pkgs.libdeflate "libdeflate-gunzip";
+    })
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
