@@ -117,6 +117,9 @@ in
     })
   ];
 
+  # r[impl onix.britton-mac-pro.avd-hdr-preview]
+  environment.etc."ffmpeg-asahi/pq-to-bt709.filter".source = ./pq-to-bt709.filter;
+
   # r[impl onix.britton-mac-pro.avd-parallel]
   systemd.slices =
     let

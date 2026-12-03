@@ -1,0 +1,1 @@
+libplacebo=w=1920:h=1080:format=nv12:colorspace=bt709:range=tv:color_primaries=bt709:color_trc=bt709:tonemapping=mobius:peak_detect=0:dithering=ordered,format=nv12,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL
