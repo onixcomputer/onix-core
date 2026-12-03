@@ -1,0 +1,1 @@
+libplacebo=w=3840:h=2160:format=yuv420p:upscaler=spline36:disable_linear=1:sigmoid=0:apply_filmgrain=0:dithering=none
