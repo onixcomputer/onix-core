@@ -1,0 +1,9 @@
+## Mac Pro ARM gzip compression
+
+- [x] [serial] Screen memory tuning and native compression before changing host policy. r[onix.britton-mac-pro.arm-gzip]
+  - On generation 50, page-cluster values 3, 0 and 1 gave sparse medians of 6.121, 6.121 and 6.097 ms and sequential medians of 41.362, 41.412 and 41.428 ms. Each read only the requested 16 KiB zram pages. The temporary service restored 3 and was removed. No swap tuning qualified.
+  - Four workers compressed a 50,933,760-byte package/driver tar and a 71,404,581-byte synthetic log. Three rotated pairs at `-6` gave 326.754 → 131.161 ms and 171.652 → 118.423 ms. Worst size growth was 2.29% and 3.26%. At `-1` the worst growth was 21.49% and 32.02%. Optimized compressed lengths varied by a few bytes; restored digests always matched. Keep stock pigz and expose this as an opt-in.
+- [x] [serial] Build and qualify the exact Mac-only generation and verify the stock commands remain unchanged. r[onix.britton-mac-pro.arm-gzip]
+  - The `wyxszq4a` closure adds one profile command linked to the screened ARM zlib-ng compatibility build. The other command links, kernel, initrd, firmware, EFI hook, mounts, Nix settings, resource policies, and management configuration matched generation 50. Targeted `nixfmt` and the build passed.
+  - Four rotated exact-command pairs at `-6` gave 325.233 → 129.844 ms for the package tar and 172.091 → 114.570 ms for the log. Combined CPU time fell 60.1% and 32.8%, with at most 2.29% and 3.26% larger outputs. Both `-1` comparisons cleared their timing and size gates. Every decoded digest matched. The command decoded stock output and supported stdin streaming; the altered CRC was rejected.
+- [ ] [serial] Switch through Clan from main and repeat the gzip and EFI verification on the active generation. r[onix.britton-mac-pro.arm-gzip]

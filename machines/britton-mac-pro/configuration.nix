@@ -235,6 +235,9 @@ let
       exec ${lib.getExe' pkgs.openssh "ssh"} -o Ciphers=aes256-gcm@openssh.com "$@"
     '';
   };
+  pigzFast = pkgs.pigz.override {
+    zlib = pkgs.zlib-ng.override { withZlibCompat = true; };
+  };
 in
 {
   imports = [
@@ -313,6 +316,10 @@ in
     pkgs.b3sum
     # r[impl onix.britton-mac-pro.parallel-gzip]
     pkgs.pigz
+    # r[impl onix.britton-mac-pro.arm-gzip]
+    (pkgs.linkFarm "mac-pro-pigz-fast" {
+      "bin/mac-pro-pigz-fast" = lib.getExe' pigzFast "pigz";
+    })
     # r[impl onix.britton-mac-pro.fast-gzip-restore]
     (pkgs.linkFarm "mac-pro-fast-gzip-restore" {
       "bin/libdeflate-gunzip" = lib.getExe' pkgs.libdeflate "libdeflate-gunzip";
