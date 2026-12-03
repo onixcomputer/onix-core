@@ -15,3 +15,18 @@ The live tree has the `apple,sumatra` Wi-Fi node but not a node for PCI function
 3. Qualify the stage-2 bundle separately. It changes the device tree seen by the original boot entry as well, so keep a way to restore the exact previous bundle from macOS. Verify Bluetooth enumeration, scanning and pairing and retest USB, GPU/VA-API and recovery. Do not bypass the existing boot hook's stage-2 hash guard.
 
 No local sensor key map is qualified; do not add guessed SMC sensor keys or change fan controls. Thunderbolt PCIe/DisplayPort tunneling, HDMI audio, speakers, hardware encoding, ProRes and ANE are not enabled by these changes.
+
+## Onboard 10GbE: physical link test
+
+On generation 19 (Asahi kernel 7.3.4), both built-in `atlantic` ports were administratively up and advertised `10000baseT/Full` with autonegotiation on, but neither had carrier. The [Switchtec uplink](https://github.com/AsahiLinux/linux/commit/637f7d2c731f) to the host was PCIe Gen4 ×8. Linux's boot log and live link registers agreed on the downstream paths:
+
+| Interface | NIC | Switch downstream port | Negotiated PCIe | Target PCIe speed |
+|---|---|---|---|---|
+| `end0` | `0001:06:00.0` | `0001:02:03.0` | 2.5 GT/s ×1 | 16 GT/s |
+| `end1` | `0001:07:00.0` | `0001:02:04.0` | 2.5 GT/s ×1 | 16 GT/s |
+
+The slow links are at the NICs, not the host uplink. If they stay at Gen1 ×1 with carrier and traffic, the ceiling is 2.0 Gb/s per direction before PCIe packet overhead, regardless of what copper Ethernet negotiates. This no-carrier snapshot does not identify why higher rates were not negotiated.
+
+1. Leave the USB management NIC and cable connected. Use a second known-good Cat6a cable from one onboard port to a verified 10GBASE-T peer, directly or on an isolated test VLAN. Use test-only static addresses with no DHCP, router advertisements, or default gateway on that segment. Keep a local console available.
+2. Record `ethtool <port>` and `current_link_speed` and `current_link_width` for the NIC and its parent before traffic and during load. Verify carrier, full duplex, and the peer's negotiated rate. Check that a route lookup from the test address selects the test interface and that fresh pinned management SSH still works.
+3. Run finite `iperf3` forward and reverse tests with client and listener bound to the test addresses and inspect actual throughput. Also verify a checksummed transfer in each direction. Compare interface error counters and new `atlantic`, AER, and DART/IOMMU messages. A fast copper negotiation alone is not a pass; a link that stays Gen1 ×1 cannot deliver 10GbE throughput. Test the other port separately, then remove only the temporary test addresses and listener. Do not force PCIe retraining or switch the management route as part of this test.
