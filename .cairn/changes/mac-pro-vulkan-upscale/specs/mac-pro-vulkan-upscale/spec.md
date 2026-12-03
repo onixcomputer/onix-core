@@ -7,5 +7,6 @@ The Mac Pro MUST expose an opt-in physical Vulkan preset to upscale square-pixel
 
 #### Scenario: An operator upscales supported footage
 
-- **WHEN** an operator selects the Vulkan preset on tagged 1080p30 or 720p60 SDR material with the existing render access
+- **GIVEN** an operator with existing render access and tagged 1080p30 or 720p60 SDR material
+- **WHEN** the operator selects the Vulkan upscale preset
 - **THEN** the physical Apple GPU renders each output frame while meeting the recorded CPU, cadence, and fidelity bounds
