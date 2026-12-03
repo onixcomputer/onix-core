@@ -460,6 +460,8 @@ in
   environment.etc."mac-pro-clblast".source = pkgs.clblast;
   # r[impl onix.britton-mac-pro.clfft]
   environment.etc."mac-pro-clfft".source = pkgs.clfft;
+  # r[impl onix.britton-mac-pro.parallel-png]
+  environment.etc."mac-pro-oxipng".source = lib.getBin pkgs.oxipng;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
