@@ -12,10 +12,11 @@ let
     inherit lib;
     inherit (inputs) self;
   };
-  kilnFleet = inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln-fleet;
+  kilnPackages = inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system};
+  kilnFleet = kilnPackages.kiln-fleet;
 in
 {
-  environment.systemPackages = [ kilnFleet ];
+  environment.systemPackages = [ kilnFleet ] ++ lib.optionals pkgs.stdenv.isLinux [ kilnPackages.kiln-branchfs-fuse ];
   environment.variables.KILN_FLEET_SERVER = fleet.serverUrl;
 
   # A stable path, so the agents' own files survive generations.
