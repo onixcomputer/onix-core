@@ -9,7 +9,7 @@ Run the following in two privileged shells with distinct inputs and outputs. Use
 
 Slot 0 uses CPUs 4–11; slot 1 uses CPUs 16–23. The transient service's cpuset limits its entire process tree. It does not reserve those CPUs from other workloads. The bank definitions are shared with the Mac Pro's existing performance slice and OpenBLAS launcher. The allocation locks and sandbox are unchanged.
 
-For shader caching, use `--cpu-bank --shader-cache "$filter" --h264-preview -i "$input"` without an additional `-vf`. The flag is only for the H.264 preset. Without it, the existing launcher retains its ordinary placement; raw and AV1 modes do not receive a CPU mask.
+For shader caching, use `--cpu-bank --shader-cache "$filter" --h264-preview -i "$input"` without an additional `-vf`. The flag also supports [AV1 previews](../mac-pro-av1-cpu-banks/design.md). Without it, the launcher retains its ordinary placement; raw invocations do not receive a CPU mask.
 
 ## Qualification
 

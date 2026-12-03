@@ -9,7 +9,7 @@ usage() {
     'Usage: mac-pro-avd-run <ffmpeg-asahi arguments ending in pipe:1>' \
     '       mac-pro-avd-run --h264-preview <input and filter arguments> > preview.mp4' \
     '       mac-pro-avd-run --av1-preview <input and filter arguments> > preview.mkv' \
-    '       Prefix H.264 mode with --cpu-bank for eight performance cores per decoder.' \
+    '       Prefix H.264 or AV1 mode with --cpu-bank for eight performance cores per decoder.' \
     '       Use --shader-cache LIBPLACEBO_FILTER before the mode instead of passing -vf.' >&2
   exit 64
 }
@@ -30,7 +30,8 @@ if [[ $1 == --shader-cache ]]; then
   shaderFilter=${2#libplacebo=}
   shift 2
 fi
-if (( cpuBank )) && [[ $1 != --h264-preview ]]; then usage; fi
+# r[impl onix.britton-mac-pro.av1-cpu-banks]
+if (( cpuBank )) && [[ $1 != --h264-preview && $1 != --av1-preview ]]; then usage; fi
 
 # r[impl onix.britton-mac-pro.h264-preview-budget]
 if [[ $1 == --h264-preview ]]; then
