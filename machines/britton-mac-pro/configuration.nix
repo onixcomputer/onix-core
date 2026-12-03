@@ -343,6 +343,8 @@ in
     })
     # r[impl onix.britton-mac-pro.parallel-gzip-restore]
     parallelGunzip
+    # r[impl onix.britton-mac-pro.parallel-bzip2]
+    (lib.getBin pkgs.lbzip2)
     # r[impl onix.britton-mac-pro.parallel-linker]
     (pkgs.linkFarm "mac-pro-parallel-linker" {
       "bin/mold" = lib.getExe' pkgs.mold "mold";
