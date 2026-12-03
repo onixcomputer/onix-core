@@ -168,6 +168,40 @@ let
         -f image2pipe pipe:1 < "$1"
     '';
   };
+  sha256Batch = pkgs.writeShellApplication {
+    name = "mac-pro-sha256sum";
+    runtimeInputs = [
+      pkgs.coreutils-full
+      pkgs.findutils
+    ];
+    text = ''
+      if (( $# > 0 )) && [[ $1 == -- ]]; then shift; fi
+      if (( $# == 0 )); then
+        echo 'Usage: mac-pro-sha256sum [--] FILE...' >&2
+        exit 64
+      fi
+      for path; do
+        if [[ $path == - || ! -f $path ]]; then
+          printf 'mac-pro-sha256sum: expected a regular file: %q\n' "$path" >&2
+          exit 66
+        fi
+      done
+      export LC_ALL=C
+      scratch=$(mktemp -d)
+      trap 'rm -rf -- "$scratch"' EXIT
+      emit() {
+        local index=0 path
+        for path; do
+          printf '%08d\0%s\0' "$index" "$path"
+          index=$((index + 1))
+        done
+      }
+      # Keep worker output separate and publish only after every checksum succeeds.
+      emit "$@" | xargs -0 -r -n 2 -x -P 4 -- "$BASH" -c \
+        "exec sha256sum -- \"\$3\" > \"\$1/\$2\"" _ "$scratch"
+      printf '%s\0' "$scratch"/* | xargs -0 -r -- cat --
+    '';
+  };
 in
 {
   imports = [
@@ -263,6 +297,8 @@ in
     zstdStream
     # r[impl onix.britton-mac-pro.jpeg-thumbnails]
     jpegThumbnail
+    # r[impl onix.britton-mac-pro.sha256-batch]
+    sha256Batch
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
