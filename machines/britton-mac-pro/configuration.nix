@@ -92,6 +92,16 @@ let
       ${builtins.readFile ./avd-run.sh}
     '';
   };
+  burstRun = pkgs.writeShellApplication {
+    name = "mac-pro-burst-run";
+    text = ''
+      if (( $# == 0 )); then
+        echo 'Usage: mac-pro-burst-run COMMAND [ARG...]' >&2
+        exit 64
+      fi
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 768 -- "$@"
+    '';
+  };
 in
 {
   imports = [
@@ -164,6 +174,8 @@ in
     storageHealth
     # r[impl onix.britton-mac-pro.cpu-pmu]
     (lib.getBin pkgs.perf)
+    # r[impl onix.britton-mac-pro.burst-boost]
+    burstRun
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
