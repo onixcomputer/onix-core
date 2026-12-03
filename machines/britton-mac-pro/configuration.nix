@@ -184,6 +184,11 @@ in
     (pkgs.linkFarm "mac-pro-fast-gzip-restore" {
       "bin/libdeflate-gunzip" = lib.getExe' pkgs.libdeflate "libdeflate-gunzip";
     })
+    # r[impl onix.britton-mac-pro.parallel-linker]
+    (pkgs.linkFarm "mac-pro-parallel-linker" {
+      "bin/mold" = lib.getExe' pkgs.mold "mold";
+      "bin/ld.mold" = lib.getExe' pkgs.mold "ld.mold";
+    })
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
