@@ -231,6 +231,9 @@ let
           alias ${cockpitWebPkg}/;
           index index.html;
           try_files $uri /cockpit/index.html;
+          gzip_static on;
+          gzip_vary on;
+          gzip_proxied any;
           add_header Cache-Control "no-cache";
       }
 
