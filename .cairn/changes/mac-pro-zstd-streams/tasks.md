@@ -1,0 +1,8 @@
+## Mac Pro Zstandard streams
+
+- [x] [serial] Compare native level-3 stock Zstandard with four, eight and 24 pzstd workers on solo and paired jobs. r[onix.britton-mac-pro.zstd-streams]
+  - Three rotated samples per arm used 86,958,080-byte OS and 29,880,320-byte FFmpeg library archives. Eight workers had the lowest pack medians: 87.442 ms solo and 101.296 ms paired. Four-worker restores took 46.048 and 40.926 ms versus 117.921 and 97.250 ms with stock Zstandard. Summed paired peak restore RSS was 102.84 MiB with four workers and 159.41 MiB with 24. Stock Zstandard decoded every archive to the original bytes; the independent-frame outputs were at most 0.71% larger.
+- [x] [serial] Qualify the exact Mac-only launcher and compare the generation's host inputs. r[onix.britton-mac-pro.zstd-streams]
+  - The `r7b3bnqz` toplevel adds only `mac-pro-zstd` among profile commands. Kernel, initrd, firmware, boot hook, mounts, management and resource units, Nix settings, and tmpfiles rule contents matched generation 41. Targeted `nixfmt` and launcher build checks passed.
+  - The staged launcher restored both archives byte-for-byte with stock and bounded decoders, accepted an ordinary stock stream, and rejected invalid usage and truncation. Four rotated samples per arm gave restore speedups of 2.20× solo and 2.33× paired versus stock. Summed paired peak RSS was 98.46 versus 145.63 MiB for 24 workers, with 91.2% of that throughput. Both pack medians improved by more than 23%, and the larger archive size delta was 0.71%.
+- [ ] [serial] Activate through Clan from main and verify the installed command and rollback payload. r[onix.britton-mac-pro.zstd-streams]

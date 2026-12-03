@@ -127,6 +127,23 @@ let
       exec -- "$@"
     '';
   };
+  zstdStream =
+    let
+      pzstd = lib.getExe' pkgs.zstd "pzstd";
+    in
+    pkgs.writeShellApplication {
+      name = "mac-pro-zstd";
+      text = ''
+        if (( $# == 1 )); then
+          case $1 in
+            pack) exec ${pzstd} -p 8 -3 -c ;;
+            restore) exec ${pzstd} -p 4 -d -c ;;
+          esac
+        fi
+        echo 'Usage: mac-pro-zstd {pack|restore} < input > output' >&2
+        exit 64
+      '';
+    };
 in
 {
   imports = [
@@ -218,6 +235,8 @@ in
     pkgs.pixz
     # r[impl onix.britton-mac-pro.openblas-budget]
     openblasRun
+    # r[impl onix.britton-mac-pro.zstd-streams]
+    zstdStream
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
