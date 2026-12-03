@@ -111,6 +111,10 @@ in
   environment.systemPackages = [
     (lib.getBin pkgs.ffmpeg)
     pkgs.libva-utils
+    # r[impl onix.britton-mac-pro.avd-preview]
+    (pkgs.linkFarm "mac-pro-ffmpeg-asahi" {
+      "bin/ffmpeg-asahi" = lib.getExe' (pkgs.ffmpeg.override { withPlacebo = true; }) "ffmpeg";
+    })
   ];
 
   # r[impl onix.britton-mac-pro.avd-parallel]
