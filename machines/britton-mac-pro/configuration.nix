@@ -163,6 +163,30 @@ let
         exit 64
       '';
     };
+  lz4Threaded = pkgs.lz4.overrideAttrs (old: {
+    # The locked CMake recipe omits the CLI thread setup from programs/Makefile.
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace build/cmake/CMakeLists.txt \
+        --replace-fail 'set_target_properties(lz4cli PROPERTIES OUTPUT_NAME lz4)' \
+          'find_package(Threads REQUIRED)
+      target_compile_definitions(lz4cli PRIVATE LZ4IO_MULTITHREAD=1)
+      target_link_libraries(lz4cli PRIVATE Threads::Threads)
+      set_target_properties(lz4cli PROPERTIES OUTPUT_NAME lz4)'
+    '';
+  });
+  lz4Stream = pkgs.writeShellApplication {
+    name = "mac-pro-lz4";
+    text = ''
+      if (( $# == 1 )); then
+        case $1 in
+          pack) exec ${lib.getExe lz4Threaded} -q -1 -T2 -B7 -BI -c - ;;
+          restore) exec ${lib.getExe pkgs.lz4} -q -d -c - ;;
+        esac
+      fi
+      echo 'Usage: mac-pro-lz4 {pack|restore} < input > output' >&2
+      exit 64
+    '';
+  };
   jpegThumbnail = pkgs.writeShellApplication {
     name = "mac-pro-jpeg-thumbnail";
     text = ''
@@ -371,6 +395,8 @@ in
     openblasRun
     # r[impl onix.britton-mac-pro.zstd-streams]
     zstdStream
+    # r[impl onix.britton-mac-pro.lz4-streams]
+    lz4Stream
     # r[impl onix.britton-mac-pro.bounded-squashfs]
     (lib.getBin pkgs.squashfsTools)
     # r[impl onix.britton-mac-pro.jpeg-thumbnails]

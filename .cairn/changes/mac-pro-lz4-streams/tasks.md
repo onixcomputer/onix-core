@@ -1,0 +1,9 @@
+## Mac Pro LZ4 streams
+
+- [x] [serial] Confirm the locked native CLI's thread support and compare worker counts. r[onix.britton-mac-pro.lz4-streams]
+  - Stock LZ4 1.10.0 identifies itself as single-threaded. Enabling the CLI's existing pthread code kept the locked source and patch. The digest-matched threaded binary and stock tool operated on deterministic 104,519,680-byte OS and 135,280,640-byte media tarballs in private RAM.
+  - Two workers met every gate: solo OS and media medians were 155.3 → 91.6 and 237.9 → 129.4 ms; paired elapsed was 218.4 → 128.0 ms. Paired summed peak RSS was 56.0 MiB versus 97.1 and 147.5 MiB for four and eight workers. All arms emitted the same frame lengths, and stock restore matched both inputs. Select two as the smallest qualifying worker count.
+- [x] [serial] Build the Mac-only command and verify the exact launcher, frame parity, latency, and host inputs. r[onix.britton-mac-pro.lz4-streams]
+  - The `7c1xv3wx` generation adds only `mac-pro-lz4` among profile commands. Targeted `nixfmt` passed; kernel, initrd, firmware, EFI hook, mounts, SSH, Nix, specified resource units, and the existing GPU presets matched generation 61. Realizing the pinned derivation on the Mac reproduced the local encoder binary's SHA-256 without changing the store's trust policy.
+  - The exact digest-matched launcher passed four rotations: stock → bounded elapsed was 145.0 → 104.6 ms (OS), 227.9 → 127.6 ms (media), and 217.9 → 149.0 ms (paired), with paired summed peak RSS of 56.5 MiB. Both restore entry points reproduced both inputs; sizes and frame flags matched stock. Usage, truncation, checksum rejection, ordinary stock-frame restore, and cleanup passed.
+- [ ] [serial] Deploy through Clan and repeat the installed benchmark and recovery checks. r[onix.britton-mac-pro.lz4-streams]
