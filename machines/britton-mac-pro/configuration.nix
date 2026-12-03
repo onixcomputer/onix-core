@@ -472,6 +472,8 @@ in
   # r[impl onix.britton-mac-pro.qcow2-zstd]
   environment.etc."mac-pro-qemu-img".source = lib.getExe' pkgs.qemu-utils "qemu-img";
   environment.etc."mac-pro-qcow2-zstd.opts".source = ./qcow2-zstd.opts;
+  # r[impl onix.britton-mac-pro.parallel-zip-artifact]
+  environment.etc."mac-pro-zip-artifact.opts".source = ./zip-artifact.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
