@@ -178,6 +178,8 @@ in
     burstRun
     # r[impl onix.britton-mac-pro.parallel-hashing]
     pkgs.b3sum
+    # r[impl onix.britton-mac-pro.parallel-gzip]
+    pkgs.pigz
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
