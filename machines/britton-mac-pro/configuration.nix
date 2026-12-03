@@ -205,6 +205,37 @@ let
         -f image2pipe pipe:1 < "$1"
     '';
   };
+  jpegXL = pkgs.writeShellApplication {
+    name = "mac-pro-jpeg-xl";
+    text = ''
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-jpeg-xl pack BANK INPUT.jpg > archive.jxl' \
+          '       mac-pro-jpeg-xl restore < archive.jxl > original.jpg' >&2
+        exit 64
+      }
+      case "''${1:-}" in
+        pack)
+          (( $# == 3 )) || usage
+          case $2 in
+            0) cpus=${builtins.elemAt performanceBanks 0} ;;
+            1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            *) usage ;;
+          esac
+          if [[ ! -f $3 ]] || ! LC_ALL=C IFS= read -r -d "" -n 3 magic < "$3" || [[ $magic != $'\xff\xd8\xff' ]]; then
+            printf 'mac-pro-jpeg-xl: expected a regular JPEG file: %q\n' "$3" >&2
+            exit 66
+          fi
+          exec ${lib.getExe' pkgs.util-linux "taskset"} --cpu-list -- "$cpus" \
+            ${lib.getExe' (lib.getBin pkgs.libjxl) "cjxl"} --lossless_jpeg=1 --effort=4 --num_threads=8 - - < "$3"
+          ;;
+        restore)
+          (( $# == 1 )) || usage
+          exec ${lib.getExe' (lib.getBin pkgs.libjxl) "djxl"} --num_threads=2 --output_format=jpeg --reconstruct_jpeg - -
+          ;;
+        *) usage ;;
+      esac
+    '';
+  };
   sha256Batch = pkgs.writeShellApplication {
     name = "mac-pro-sha256sum";
     runtimeInputs = [
@@ -401,6 +432,8 @@ in
     (lib.getBin pkgs.squashfsTools)
     # r[impl onix.britton-mac-pro.jpeg-thumbnails]
     jpegThumbnail
+    # r[impl onix.britton-mac-pro.jpeg-xl]
+    jpegXL
     # r[impl onix.britton-mac-pro.parallel-flac]
     (lib.getBin pkgs.flac)
     # r[impl onix.britton-mac-pro.sha256-batch]
