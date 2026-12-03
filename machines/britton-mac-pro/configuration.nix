@@ -221,6 +221,14 @@ let
       exec dd if="$1" iflag=direct bs=64M status=none
     '';
   };
+  nvmeWrite = pkgs.writeShellApplication {
+    name = "mac-pro-nvme-write";
+    runtimeInputs = [
+      pkgs.coreutils-full
+      pkgs.util-linux
+    ];
+    text = builtins.readFile ./nvme-write.sh;
+  };
   sshAes = pkgs.writeShellApplication {
     name = "mac-pro-ssh-aes";
     text = ''
@@ -326,6 +334,8 @@ in
     sha256Batch
     # r[impl onix.britton-mac-pro.nvme-direct-stream]
     nvmeRead
+    # r[impl onix.britton-mac-pro.nvme-write]
+    nvmeWrite
     # r[impl onix.britton-mac-pro.ssh-aes]
     sshAes
   ];

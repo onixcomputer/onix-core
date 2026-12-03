@@ -1,0 +1,8 @@
+## Mac Pro direct NVMe writes
+
+- [x] [serial] Compare synchronized writes on the Apple NVMe and select the direct request size. r[onix.britton-mac-pro.nvme-write]
+  - Three rotated copies per arm used the same 1 GiB tmpfs fixture, with a file data sync in every arm. Median wall / CPU seconds were 0.565 / 0.451 buffered, 0.439 / 0.347 direct at 16 MiB, 0.397 / 0.306 direct at 64 MiB and 0.642 / 0.531 buffered then advised away. Every copy advanced the physical write counter and matched the digest. Buffered copies left 1 GiB resident; the other arms left zero. Select 64 MiB directs; the buffered eviction arm had a 2.112 s outlier.
+- [x] [serial] Build the exact Mac-only generation and qualify complete durable output, throughput and residency. r[onix.britton-mac-pro.nvme-write]
+  - `7m3d0sck` adds one profile command. The other profile commands, kernel, initrd, firmware, EFI hook, mounts, Nix settings, queue and resource units, and SSH inputs matched generation 49. Targeted `nixfmt`, Bash syntax, and the build's shell checks passed.
+  - Four rotated pairs with file and directory synchronization gave 585.630 → 378.904 ms median wall and 0.489 → 0.286 s median CPU. Every 1 GiB-plus-16-byte copy advanced the Apple NVMe write counter and reproduced the fixture digest. Buffered outputs left 1,073,758,208 bytes resident; the writer left zero. An empty copy and an unprivileged copy to a filename with spaces matched. Existing file and symlink, off-filesystem, non-regular and shifted input guards passed; a forced short write left no output or scratch file. No new storage faults matched.
+- [ ] [serial] Activate through Clan from main and repeat the proof with the installed command and retained EFI rollback. r[onix.britton-mac-pro.nvme-write]
