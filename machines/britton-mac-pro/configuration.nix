@@ -467,6 +467,9 @@ in
   # r[impl onix.britton-mac-pro.parallel-parquet]
   environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
+  # r[impl onix.britton-mac-pro.qcow2-zstd]
+  environment.etc."mac-pro-qemu-img".source = lib.getExe' pkgs.qemu-utils "qemu-img";
+  environment.etc."mac-pro-qcow2-zstd.opts".source = ./qcow2-zstd.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
