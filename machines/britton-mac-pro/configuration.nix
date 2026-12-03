@@ -458,6 +458,8 @@ in
   environment.etc."ffmpeg-asahi/opencl-gaussian.filter".source = ./opencl-gaussian.filter;
   # r[impl onix.britton-mac-pro.clblast]
   environment.etc."mac-pro-clblast".source = pkgs.clblast;
+  # r[impl onix.britton-mac-pro.clfft]
+  environment.etc."mac-pro-clfft".source = pkgs.clfft;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
