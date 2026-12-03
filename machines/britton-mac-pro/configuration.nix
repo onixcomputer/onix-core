@@ -86,6 +86,19 @@ let
     "16-23"
   ];
   ffmpegAsahi = lib.getExe' (pkgs.ffmpeg.override { withPlacebo = true; }) "ffmpeg";
+  openclRun = pkgs.writeShellApplication {
+    name = "mac-pro-opencl-run";
+    text = ''
+      if (( $# == 0 )); then
+        echo 'Usage: mac-pro-opencl-run COMMAND [ARG...]' >&2
+        exit 64
+      fi
+      unset OCL_ICD_FILENAMES
+      export OCL_ICD_VENDORS=${pkgs.mesa.opencl}/etc/OpenCL/vendors
+      export RUSTICL_ENABLE=asahi
+      exec -- "$@"
+    '';
+  };
   avdRun = pkgs.writeShellApplication {
     name = "mac-pro-avd-run";
     runtimeInputs = [
@@ -321,6 +334,8 @@ in
     (pkgs.linkFarm "mac-pro-ffmpeg-asahi" {
       "bin/ffmpeg-asahi" = ffmpegAsahi;
     })
+    # r[impl onix.britton-mac-pro.opencl-gaussian]
+    openclRun
     # r[impl onix.britton-mac-pro.avd-allocation]
     avdRun
     # r[impl onix.britton-mac-pro.storage-health]
@@ -378,6 +393,8 @@ in
   environment.etc."ffmpeg-asahi/sdr-deband.filter".source = ./sdr-deband.filter;
   # r[impl onix.britton-mac-pro.av1-tiled-preview]
   environment.etc."ffmpeg-asahi/av1-tiled-preview.params".source = ./av1-tiled-preview.params;
+  # r[impl onix.britton-mac-pro.opencl-gaussian]
+  environment.etc."ffmpeg-asahi/opencl-gaussian.filter".source = ./opencl-gaussian.filter;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
