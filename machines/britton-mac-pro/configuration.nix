@@ -373,9 +373,10 @@ in
       "flakes"
     ];
     # r[impl onix.britton-mac-pro.hardware-builds]
-    # Budget 18 of 24 cores for builds that honor NIX_BUILD_CORES.
+    # Six jobs can use up to 24 workers when they honor NIX_BUILD_CORES.
     max-jobs = 6;
-    cores = 3;
+    # r[impl onix.britton-mac-pro.native-build-fanout]
+    cores = 4;
   };
 
   # r[impl onix.britton-mac-pro.nix-build-weight]
