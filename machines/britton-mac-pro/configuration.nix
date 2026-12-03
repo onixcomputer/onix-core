@@ -144,6 +144,8 @@ in
     })
     # r[impl onix.britton-mac-pro.storage-health]
     storageHealth
+    # r[impl onix.britton-mac-pro.cpu-pmu]
+    (lib.getBin pkgs.perf)
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
