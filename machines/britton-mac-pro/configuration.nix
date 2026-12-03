@@ -10,7 +10,7 @@ let
   espPartuuid = "bf543ab3-cba7-40a6-bde2-15ac314e94d4";
   backupWifiProfile = "/var/lib/mac-pro-backup-wifi/wpa_supplicant.conf";
   rootNvmeReadAheadKiB = "4096";
-  rootNvmeReadAhead = ''
+  rootNvmeDevice = ''
     expected=$(readlink -e /dev/disk/by-partuuid/${rootPartuuid})
     source=$(readlink -e "$(findmnt -nro SOURCE --mountpoint /)")
     [[ "$source" == "$expected" ]] || { echo 'Unexpected root partition' >&2; exit 1; }
@@ -21,8 +21,35 @@ let
       echo 'Root device is not the internal Apple NVMe' >&2
       exit 1
     }
+  '';
+  rootNvmeReadAhead = rootNvmeDevice + ''
     queue="$block/queue/read_ahead_kb"
   '';
+  storageHealth = pkgs.writeShellApplication {
+    name = "mac-pro-storage-health";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+      pkgs.util-linux
+    ];
+    text = ''
+      (( $# == 0 && EUID == 0 )) || { echo 'Run mac-pro-storage-health as root with no arguments.' >&2; exit 1; }
+      [[ $(findmnt -nro FSTYPE --mountpoint /) == ext4 ]] || { echo 'Expected an ext4 root.' >&2; exit 1; }
+    ''
+    + rootNvmeDevice
+    + ''
+      controller=$(basename "$(readlink -e "$block/device")")
+      [[ "$controller" =~ ^nvme[0-9]+$ && -c "/dev/$controller" ]] || {
+        echo 'Unexpected Apple NVMe controller' >&2
+        exit 1
+      }
+      errors=$(<"/sys/fs/ext4/''${source##*/}/errors_count")
+      timeout --kill-after=2s 10s ${lib.getExe' pkgs.nvme-cli "nvme"} smart-log "/dev/$controller" --output-format=json |
+        jq -e --arg controller "/dev/$controller" --arg partition "$source" --argjson errors "$errors" '
+          select((.critical_warning | type) == "number") |
+          {controller: $controller, root_partition: $partition, ext4_errors: $errors, smart: .}'
+    '';
+  };
   operatorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework";
   reviewLogin = pkgs.writeShellApplication {
     name = "mlx-review-login";
@@ -115,6 +142,8 @@ in
     (pkgs.linkFarm "mac-pro-ffmpeg-asahi" {
       "bin/ffmpeg-asahi" = lib.getExe' (pkgs.ffmpeg.override { withPlacebo = true; }) "ffmpeg";
     })
+    # r[impl onix.britton-mac-pro.storage-health]
+    storageHealth
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
