@@ -105,9 +105,23 @@ let
   openblasRun = pkgs.writeShellApplication {
     name = "mac-pro-openblas-run";
     text = ''
-      if (( $# == 0 )); then
-        echo 'Usage: mac-pro-openblas-run COMMAND [ARG...]' >&2
+      usage() {
+        echo 'Usage: mac-pro-openblas-run [--bank 0|1] COMMAND [ARG...]' >&2
         exit 64
+      }
+      if (( $# == 0 )); then usage; fi
+      # r[impl onix.britton-mac-pro.openblas-banks]
+      if [[ $1 == --bank ]]; then
+        if (( $# < 3 )); then usage; fi
+        # Split macproperformance.slice into its two eight-core groups.
+        case $2 in
+          0) cpus=4-11 ;;
+          1) cpus=16-23 ;;
+          *) usage ;;
+        esac
+        shift 2
+        export OMP_NUM_THREADS=8
+        exec ${lib.getExe' pkgs.util-linux "taskset"} --cpu-list -- "$cpus" "$@"
       fi
       export OMP_NUM_THREADS=16
       exec -- "$@"
