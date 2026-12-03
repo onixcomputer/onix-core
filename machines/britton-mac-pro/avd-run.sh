@@ -7,7 +7,8 @@ fi
 usage() {
   printf '%s\n' \
     'Usage: mac-pro-avd-run <ffmpeg-asahi arguments ending in pipe:1>' \
-    '       mac-pro-avd-run --h264-preview <input and filter arguments> > preview.mp4' >&2
+    '       mac-pro-avd-run --h264-preview <input and filter arguments> > preview.mp4' \
+    '       mac-pro-avd-run --av1-preview <input and filter arguments> > preview.mkv' >&2
   exit 64
 }
 if (( $# == 0 )); then usage; fi
@@ -18,6 +19,12 @@ if [[ $1 == --h264-preview ]]; then
   if (( $# == 0 )); then usage; fi
   set -- "$@" -map 0:v:0 -an -c:v libx264 -preset veryfast -crf 23 -threads:v 12 \
     -movflags +frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1
+elif [[ $1 == --av1-preview ]]; then
+  # r[impl onix.britton-mac-pro.av1-preview]
+  shift
+  if (( $# == 0 )); then usage; fi
+  set -- "$@" -map 0:v:0 -an -c:v libsvtav1 -preset 6 -crf 37 -svtav1-params lp=4 \
+    -pix_fmt yuv420p -f matroska pipe:1
 fi
 
 umask 077
