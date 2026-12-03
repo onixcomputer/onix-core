@@ -189,6 +189,8 @@ in
       "bin/mold" = lib.getExe' pkgs.mold "mold";
       "bin/ld.mold" = lib.getExe' pkgs.mold "ld.mold";
     })
+    # r[impl onix.britton-mac-pro.indexed-xz]
+    pkgs.pixz
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
