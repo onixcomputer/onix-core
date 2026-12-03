@@ -176,6 +176,8 @@ in
     (lib.getBin pkgs.perf)
     # r[impl onix.britton-mac-pro.burst-boost]
     burstRun
+    # r[impl onix.britton-mac-pro.parallel-hashing]
+    pkgs.b3sum
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
