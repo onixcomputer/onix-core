@@ -25,6 +25,7 @@ let
   kilnCli = kilnPackages.kiln;
   kilnWebService = kilnPackages.web-service;
   kilnExploration = kilnPackages.website-exploration;
+  kilnBranchFsFuse = kilnPackages.kiln-branchfs-fuse;
   cockpitWebPkg = inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.web;
 
   ownerUser = fleet.user;
@@ -498,6 +499,7 @@ in
 
   environment.systemPackages = [
     kilnCliShim
+    kilnBranchFsFuse
     smokeCheck
   ];
 
