@@ -202,6 +202,25 @@ let
       printf '%s\0' "$scratch"/* | xargs -0 -r -- cat --
     '';
   };
+  nvmeRead = pkgs.writeShellApplication {
+    name = "mac-pro-nvme-read";
+    runtimeInputs = [ pkgs.coreutils-full ];
+    text = ''
+      if (( $# != 1 )); then
+        echo 'Usage: mac-pro-nvme-read FILE > stream' >&2
+        exit 64
+      fi
+      reject() {
+        printf 'mac-pro-nvme-read: expected a regular file on the root filesystem: %q\n' "$1" >&2
+        exit 66
+      }
+      [[ -f $1 ]] || reject "$1"
+      sourceDevice=$(stat -Lc %d -- "$1")
+      rootDevice=$(stat -c %d -- /)
+      [[ $sourceDevice == "$rootDevice" ]] || reject "$1"
+      exec dd if="$1" iflag=direct bs=64M status=none
+    '';
+  };
 in
 {
   imports = [
@@ -299,6 +318,8 @@ in
     jpegThumbnail
     # r[impl onix.britton-mac-pro.sha256-batch]
     sha256Batch
+    # r[impl onix.britton-mac-pro.nvme-direct-stream]
+    nvmeRead
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]
