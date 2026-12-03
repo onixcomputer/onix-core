@@ -65,8 +65,13 @@ fi
 
 entry=/EFI/onix-nixos/$slot
 mkdir -p -- "$esp$entry"
-cp -- "$system/kernel" "$esp$entry/kernel.efi"
-cp -- "$system/initrd" "$esp$entry/initrd.efi"
+# r[impl onix.britton-mac-pro.efi-payload-reuse]
+# Userspace-only generations can reuse images already staged in this slot.
+stage_payload() {
+  cmp -s -- "$1" "$2" || cp -- "$1" "$2"
+}
+stage_payload "$system/kernel" "$esp$entry/kernel.efi"
+stage_payload "$system/initrd" "$esp$entry/initrd.efi"
 cat >"$menu.new" <<EOF
 # onix-mac-pro-slot=$slot
 # onix-mac-pro-system=$system
