@@ -356,6 +356,8 @@ in
     zstdStream
     # r[impl onix.britton-mac-pro.jpeg-thumbnails]
     jpegThumbnail
+    # r[impl onix.britton-mac-pro.parallel-flac]
+    (lib.getBin pkgs.flac)
     # r[impl onix.britton-mac-pro.sha256-batch]
     sha256Batch
     # r[impl onix.britton-mac-pro.nvme-direct-stream]
