@@ -430,6 +430,8 @@ in
     lz4Stream
     # r[impl onix.britton-mac-pro.bounded-squashfs]
     (lib.getBin pkgs.squashfsTools)
+    # r[impl onix.britton-mac-pro.par2-turbo]
+    (lib.getBin pkgs.par2cmdline-turbo)
     # r[impl onix.britton-mac-pro.jpeg-thumbnails]
     jpegThumbnail
     # r[impl onix.britton-mac-pro.jpeg-xl]
