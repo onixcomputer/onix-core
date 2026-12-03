@@ -80,8 +80,21 @@ in
       powerOnBoot = false;
     };
 
-    # r[impl onix.britton-mac-pro.hardware-gpu]
-    graphics.enable = true;
+    graphics = {
+      # r[impl onix.britton-mac-pro.hardware-gpu]
+      enable = true;
+
+      # Drop this backport when the pinned Mesa includes !46959.
+      # r[impl onix.britton-mac-pro.avd-vulkan-import]
+      package = pkgs.mesa.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          (pkgs.fetchurl {
+            url = "https://gitlab.freedesktop.org/mesa/mesa/-/commit/c7904864d41c66254cb25a0612c5b6ba4537619b.patch";
+            hash = "sha256-+QV62pYPgjR8WI9JWAv71B7ZBmpdpYPJa3+MFJs2ANI=";
+          })
+        ];
+      });
+    };
 
     # r[impl onix.britton-mac-pro.peripheral-firmware]
     firmware = [

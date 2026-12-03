@@ -1,0 +1,8 @@
+## Mac Pro Vulkan video import
+
+- [x] [serial] Compare the built Honeykrisp backport with the live driver, prove direct mapping and NV12 byte parity on both decoder slices, and check existing decode and GPU compute. r[onix.britton-mac-pro.avd-vulkan-import]
+  - Staged the exact native Mesa build behind a per-process ICD. Each pair imported 120 4K VP9 Profile 0 frames over DRM PRIME into the M2 Ultra. All 240 NV12 hashes matched software decode and VA-API download; neither pair matched any frame through the unpatched Vulkan path. The existing MLX Vulkan runtime returned the expected FP32 matrix result. No matching AVD, GPU or IOMMU faults appeared.
+  - With the cached full FFmpeg binary, 4K-to-1080p libplacebo output matched all 120 frames from the same GPU filter with explicitly uploaded input. CPU scaling uses a different filter and was not byte-identical. Four runs per arm gave 53.16 → 54.90 fps and 13.85 → 5.06 process CPU ms/frame. The installed FFmpeg is unchanged.
+- [x] [serial] Prebuild the Mac-only closure and check that boot, management, decoder placement, FFmpeg and VA-API inputs are unchanged. r[onix.britton-mac-pro.avd-vulkan-import]
+  - Built the exact AArch64 closure with the hash-verified Mesa output. The kernel, initrd, FFmpeg, VA-API backend, OpenSSH inputs and both slice definitions matched generation 14. `nixfmt` and the Cairn validation, proposal, design and tasks gates passed.
+- [ ] [serial] Activate via Clan from main. Repeat the import proof against the installed driver and verify the prior boot slot and pinned management. r[onix.britton-mac-pro.avd-vulkan-import]
