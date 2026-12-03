@@ -454,6 +454,8 @@ in
   environment.etc."ffmpeg-asahi/sdr-deband.filter".source = ./sdr-deband.filter;
   # r[impl onix.britton-mac-pro.av1-tiled-preview]
   environment.etc."ffmpeg-asahi/av1-tiled-preview.params".source = ./av1-tiled-preview.params;
+  # r[impl onix.britton-mac-pro.hevc-banks]
+  environment.etc."ffmpeg-asahi/hevc-pair.params".source = ./hevc-pair.params;
   # r[impl onix.britton-mac-pro.opencl-gaussian]
   environment.etc."ffmpeg-asahi/opencl-gaussian.filter".source = ./opencl-gaussian.filter;
   # r[impl onix.britton-mac-pro.clblast]
@@ -499,6 +501,16 @@ in
       macproperformance = {
         description = "Mac Pro performance-core work";
         sliceConfig.AllowedCPUs = lib.concatStringsSep " " performanceBanks;
+      };
+
+      # r[impl onix.britton-mac-pro.hevc-banks]
+      macprohevc0 = {
+        description = "Mac Pro HEVC Avalanche bank 0";
+        sliceConfig.AllowedCPUs = builtins.elemAt performanceBanks 0;
+      };
+      macprohevc1 = {
+        description = "Mac Pro HEVC Avalanche bank 1";
+        sliceConfig.AllowedCPUs = builtins.elemAt performanceBanks 1;
       };
 
       # r[impl onix.britton-mac-pro.nvme-bulk-slice]
