@@ -126,10 +126,12 @@ in
     # r[impl onix.britton-mac-pro.peripheral-firmware]
     firmware = [
       pkgs.wireless-regdb
-      # The live USB management adapter requests this 1.8 KiB blob, not the full firmware set.
+      # Keep the management blob and the two RTL8156 revisions declared by r8152.
+      # r[impl onix.britton-mac-pro.rtl8156-firmware]
       (pkgs.runCommand "britton-mac-pro-r8152-firmware" { } ''
-        install -Dm644 ${pkgs.linux-firmware}/lib/firmware/rtl_nic/rtl8153b-2.fw \
-          "$out/lib/firmware/rtl_nic/rtl8153b-2.fw"
+        cd ${pkgs.linux-firmware}/lib/firmware/rtl_nic
+        install -Dm644 -t "$out/lib/firmware/rtl_nic" \
+          rtl8153b-2.fw rtl8156a-2.fw rtl8156b-2.fw
       '')
     ];
   };
