@@ -4,9 +4,20 @@ if (( EUID != 0 )); then
   printf '%s\n' 'mac-pro-avd-run: a privileged operator is required' >&2
   exit 77
 fi
-if (( $# == 0 )); then
-  printf '%s\n' 'Usage: mac-pro-avd-run <ffmpeg-asahi arguments from -i onward; send output to pipe:1>' >&2
+usage() {
+  printf '%s\n' \
+    'Usage: mac-pro-avd-run <ffmpeg-asahi arguments ending in pipe:1>' \
+    '       mac-pro-avd-run --h264-preview <input and filter arguments> > preview.mp4' >&2
   exit 64
+}
+if (( $# == 0 )); then usage; fi
+
+# r[impl onix.britton-mac-pro.h264-preview-budget]
+if [[ $1 == --h264-preview ]]; then
+  shift
+  if (( $# == 0 )); then usage; fi
+  set -- "$@" -map 0:v:0 -an -c:v libx264 -preset veryfast -crf 23 -threads:v 12 \
+    -movflags +frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1
 fi
 
 umask 077

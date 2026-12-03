@@ -1,0 +1,8 @@
+## Mac Pro H.264 preview encoder budget
+
+- [x] [serial] Screen single- and dual-preview processor budgets on the physical Apple engines. r[onix.britton-mac-pro.h264-preview-budget]
+  - Automatic, eight, and twelve threads yielded paired throughput of 122.24, 116.74, and 120.80 fps and summed peak RSS of 1951.64, 1011.34, and 1153.92 MiB. The twelve-thread arm retained 96.9% of solo throughput, produced SSIM 0.995611 against automatic across all 180 frames, and stayed within the CPU-time margin. The four-thread screen missed the SSIM gate; limiting filter threads alone did not qualify.
+- [x] [serial] Build the exact Mac-only closure and qualify the launcher mode. r[onix.britton-mac-pro.h264-preview-budget]
+  - The `7ijrw6c6bqyidr8cf79flixvagdcs6d7` closure changed only the AVD launcher among profile executables. Kernel, initrd, firmware, EFI hook, PQ filter, resource slices, and management units matched generation 28. Bash syntax and the package's shell checks passed. The installed FFmpeg did not apply the legacy preset or slash-prefixed codec option as required; neither was shipped.
+  - The staged launcher rejected missing input arguments. Both modes reproduced their respective screen frame digests with active VA-API and Honeykrisp. Across four pairs per arm, dual throughput was 122.18 → 122.01 fps, solo throughput was 60.52 → 59.59 fps, and summed dual peak RSS was 2008.31 → 1147.30 MiB. CPU cost and SSIM cleared the gates.
+- [ ] [serial] Switch through Clan from main, verify the installed preview budget and retained boot and management paths. r[onix.britton-mac-pro.h264-preview-budget]
