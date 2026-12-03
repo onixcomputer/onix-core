@@ -179,6 +179,13 @@ in
         sliceConfig.AllowedCPUs = "0-3 12-15";
       };
 
+      # r[impl onix.britton-mac-pro.performance-slice]
+      macproperformance = {
+        description = "Mac Pro performance-core work";
+        # The four Avalanche clusters on J180d; recheck numbering on kernel updates.
+        sliceConfig.AllowedCPUs = "4-11 16-23";
+      };
+
       # r[impl onix.britton-mac-pro.nvme-bulk-slice]
       macprobulkio = {
         description = "Mac Pro bulk reads on the internal NVMe";
