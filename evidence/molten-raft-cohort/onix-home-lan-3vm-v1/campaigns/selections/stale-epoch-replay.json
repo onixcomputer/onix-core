@@ -1,6 +1,6 @@
 {
-  "aspen_rev": "249e20febb7ef4939056360160034898c62fc8e8",
-  "build_ref": "/nix/store/h8388c8hi394zhbqial1dyyylnyp82ww-molten-node-source-binding-v2",
+  "aspen_rev": "6549dea147465dae9bcd189a90f390d2450d3d46",
+  "build_ref": "/nix/store/14m1p3pkql53bs4adlz43nfqv00smha1-molten-node-source-binding-v2",
   "checker": {
     "checker_ref": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
     "executable": "/nix/store/h1bfdpnhhz4cvr728qnc2mq1hfw5yxba-semantic-history-contract-0.1.0-ec8aa799/bin/semantic-history-contract",
@@ -64,21 +64,21 @@
     }
   ],
   "identities": {
-    "artifact": "blake3:3a2e18400de2ad7888288ff3430c4b9bcc4ac24f99112d4f84890938f32bfb79",
-    "deployment": "blake3:c806361646d9dca02463cf32488e1fe23aebbcdb3d523c27583ca34aaec0182d",
-    "molten-build": "blake3:21de9e4b8f6db75bc94a928304980903173f29d33e2d78444cc9f9643591c409",
+    "artifact": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
+    "deployment": "blake3:332137d47cf53dd13bf418af4d4a436e4c5e74a5598907384a1e778fd7d68ccc",
+    "molten-build": "blake3:e677525eb38970b47c68160a8d4f2eb13ba65c193673fb9b391e4cb4e9c670b4",
     "onixos-native-service": "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
     "service-profile": "blake3:4e440b479332643dfa3fbe0254b8edd78e27429e179419d64aa91b52c5d4df1a"
   },
-  "molten": "/nix/store/h8388c8hi394zhbqial1dyyylnyp82ww-molten-node-source-binding-v2/bin/molten",
+  "molten": "/nix/store/14m1p3pkql53bs4adlz43nfqv00smha1-molten-node-source-binding-v2/bin/molten",
   "peer_ports": [
     7400,
     7600
   ],
-  "product_executable": "blake3:3a2e18400de2ad7888288ff3430c4b9bcc4ac24f99112d4f84890938f32bfb79",
+  "product_executable": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
   "production_admission": "denied",
   "profile": {
-    "adapter_ref": "blake3:3a2e18400de2ad7888288ff3430c4b9bcc4ac24f99112d4f84890938f32bfb79",
+    "adapter_ref": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
     "clients": [
       "client-a",
       "client-b"
@@ -101,7 +101,7 @@
       "max_events": 256,
       "max_uncertain": 16
     },
-    "generator_ref": "blake3:3a2e18400de2ad7888288ff3430c4b9bcc4ac24f99112d4f84890938f32bfb79",
+    "generator_ref": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
     "group": "live-register-group",
     "initial_value": null,
     "keys": [
@@ -126,13 +126,13 @@
     ],
     "write_weight": 1
   },
-  "run_id": "r6-20261201-stale-epoch-replay",
+  "run_id": "r7-20261203-stale-epoch-replay",
   "scenario": {
     "kind": "stale-epoch-replay",
     "member": "node:molten-vm-bd1"
   },
   "schema": "molten.live-cohort-campaign.v1",
-  "source_binding_ref": "blake3:21de9e4b8f6db75bc94a928304980903173f29d33e2d78444cc9f9643591c409",
+  "source_binding_ref": "blake3:e677525eb38970b47c68160a8d4f2eb13ba65c193673fb9b391e4cb4e9c670b4",
   "timing": {
     "probe_interval_ms": 250,
     "reboot_return_ms": 600000,
