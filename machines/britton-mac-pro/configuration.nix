@@ -102,6 +102,17 @@ let
       exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 768 -- "$@"
     '';
   };
+  openblasRun = pkgs.writeShellApplication {
+    name = "mac-pro-openblas-run";
+    text = ''
+      if (( $# == 0 )); then
+        echo 'Usage: mac-pro-openblas-run COMMAND [ARG...]' >&2
+        exit 64
+      fi
+      export OMP_NUM_THREADS=16
+      exec -- "$@"
+    '';
+  };
 in
 {
   imports = [
@@ -191,6 +202,8 @@ in
     })
     # r[impl onix.britton-mac-pro.indexed-xz]
     pkgs.pixz
+    # r[impl onix.britton-mac-pro.openblas-budget]
+    openblasRun
   ];
 
   # r[impl onix.britton-mac-pro.avd-hdr-preview]

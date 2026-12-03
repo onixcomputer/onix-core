@@ -1,0 +1,9 @@
+## Mac Pro OpenBLAS budget
+
+- [x] [serial] Compare native matrix throughput and CPU time across worker budgets. r[onix.britton-mac-pro.openblas-budget]
+  - The pinned OpenMP backend reported 24 threads automatically. `OMP_NUM_THREADS`, not the two OpenBLAS-specific environment variables, controlled the team. Four paired and three solo samples per shape made 12 the smallest passing budget; 4 and 8 missed solo margins. For FP32 512 and 1024 and FP64 512 and 1024 respectively, pair medians were 730.665 → 95.878, 545.549 → 187.086, 1132.434 → 154.505, and 1216.631 → 346.918 ms. CPU time fell on every pair and all matrix digests matched.
+  - The exact 12-thread launcher did not reproduce the solo margin: FP32 512 medians were 68.070 → 75.045 ms in the four-sample comparison (+10.25%, above the 10% limit). Sixteen threads passed the unchanged gates on all four shapes in the same comparison, so qualify that setting for deployment.
+- [x] [serial] Build the exact Mac-only closure and qualify the staged command. r[onix.britton-mac-pro.openblas-budget]
+  - The `0h475bqv5bkd2jgg856fmkdmyyy5b4xm` closure adds only the launcher to the command profile. All existing commands, kernel, initrd, firmware, EFI hook, mounts, Nix settings, resource slices, and management inputs matched generation 38. `nixfmt` and the shell build checks passed.
+  - The staged command preserved an unprivileged UID, literal arguments, exit status and the parent environment. Four paired and four solo samples with the exact launcher met every gate: paired medians improved by 2.09–5.71×, combined CPU time fell for every shape, no solo median regressed, and all matrices matched the stock digests and independent reference cells.
+- [ ] [serial] Switch through Clan from main and verify installed behavior and recovery. r[onix.britton-mac-pro.openblas-budget]
