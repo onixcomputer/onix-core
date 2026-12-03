@@ -478,6 +478,9 @@ in
   environment.etc."mac-pro-fastbase64".source = lib.getExe' pkgs.simdutf "fastbase64";
   # r[impl onix.britton-mac-pro.parallel-brotli]
   environment.etc."mac-pro-brotli".source = lib.getExe' (lib.getBin pkgs.brotli) "brotli";
+  # r[impl onix.britton-mac-pro.tiled-avif]
+  environment.etc."mac-pro-avifenc".source = lib.getExe' (lib.getBin pkgs.libavif) "avifenc";
+  environment.etc."mac-pro-avif-lossless.opts".source = ./avif-lossless.opts;
   # r[impl onix.britton-mac-pro.parallel-parquet]
   environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
