@@ -280,6 +280,20 @@ in
       fsType = "vfat";
       options = [ "umask=0077" ];
     };
+    # r[impl onix.britton-mac-pro.ram-build-scratch]
+    "/run/mac-pro-ram-builds" = {
+      device = "tmpfs";
+      fsType = "tmpfs";
+      options = [
+        "nofail"
+        "nosuid"
+        "nodev"
+        "size=24G"
+        "nr_inodes=524288"
+        "mode=0711"
+        "huge=never"
+      ];
+    };
   };
 
   # r[impl onix.britton-mac-pro.nvme-read-ahead]
