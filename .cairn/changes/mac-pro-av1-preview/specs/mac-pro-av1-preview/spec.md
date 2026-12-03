@@ -6,5 +6,6 @@ r[onix.britton-mac-pro.av1-preview] The Mac Pro MUST offer opt-in video-only AV1
 
 #### Scenario: Produce an AV1 preview
 
-- **WHEN** an authorized operator selects `--av1-preview` with a supported input and the SDR preview filter
+- **GIVEN** a supported input readable by the transient media user
+- **WHEN** an authorized operator selects `--av1-preview` with the appropriate SDR preview filter
 - **THEN** the launcher uses Apple hardware input decode and the GPU filter with the qualified CPU AV1 encoder, emits complete SDR video on stdout, and meets the measured time, size and quality gates
