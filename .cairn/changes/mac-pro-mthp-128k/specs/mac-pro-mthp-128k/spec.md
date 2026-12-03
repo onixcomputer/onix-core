@@ -1,17 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: Allow 128 KiB folios for explicitly advised dense memory
+### Requirement: Restore the qualified policy after the folio trial
 
-r[onix.britton-mac-pro.mthp-128k] The Mac Pro MUST offer a disabled-by-default service that permits 128 KiB anonymous folios on `MADV_HUGEPAGE` mappings. It MUST leave unhinted mappings and other THP policies unchanged and restore the prior 128 KiB policy on stop when it still owns that setting.
+r[onix.britton-mac-pro.mthp-128k] The Mac Pro MUST withdraw the trial service after the reproducibility gate fails. The active system MUST retain the prior `never` policy for 128 KiB anonymous folios and leave the other page-size policies unchanged.
 
-#### Scenario: Run a dense advised heap workload
+#### Scenario: Complete a rejected live trial
 
-- **GIVEN** the Mac Pro's qualified 16 KiB kernel with 128 KiB folios disabled
-- **WHEN** an operator starts the service and a dense advised mapping faults in
-- **THEN** the mapping uses 128 KiB folios and meets the first-touch and total-work gates with matching data
-
-#### Scenario: Return to normal policy
-
-- **GIVEN** an active service and no intervening policy change
-- **WHEN** the operator stops the service
-- **THEN** the setting returns to `never` without changing other page-size controls
+- **GIVEN** a candidate that does not consistently meet the full-workload timing gate
+- **WHEN** the known-good closure is restored from main through Clan
+- **THEN** the trial unit is absent, the pretrial policy is restored, and the existing boot and management paths still work

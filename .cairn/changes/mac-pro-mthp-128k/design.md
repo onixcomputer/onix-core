@@ -1,14 +1,12 @@
-## Operator use
+## Disposition
 
-```bash
-sudo systemctl start mac-pro-mthp-128k.service
-# Run the job that advises its dense anonymous mappings with MADV_HUGEPAGE.
-sudo systemctl stop mac-pro-mthp-128k.service
-```
+Rejected for rollout. The 128 KiB policy stays `never` and the optional service is removed. Its measured first-touch gains did not consistently carry through the complete workload on the active host.
 
-The service is off by default. While active, its `madvise` setting is host-wide for newly faulted 128 KiB anonymous folios, not limited to the caller. Use it for jobs known to touch their advised sub-32 MiB mappings densely. In the sparse control, touching one base page per 2 MiB increased anonymous RSS from 2 to 16 MiB even at this smaller folio size. Stopping the service changes future fault policy; it does not split existing folios.
+## Trial design
 
-The unit requires the qualified 16 KiB base-page kernel with a 32 MiB PMD, the existing global `madvise` policy, and 128 KiB initially `never`. A runtime marker records ownership so a failed start can restore a write it made, and stopping does not override a different policy set in the meantime. The unit's mount namespace permits writes to the one sysfs setting.
+The candidate made 128 KiB folios available only to advised anonymous mappings, without changing the 16 KiB base page policy, the 32 MiB PMD policy, or tmpfs. The control applied host-wide while active. Even at 128 KiB, touching one base page per 2 MiB raised sparse anonymous RSS from 2 to 16 MiB.
+
+The unit used one writable sysfs path and a runtime ownership marker. A staged stop restored `never` after the unit's own write, preserved an intervening `inherit` setting, and refused a start from that different policy.
 
 ## Qualification
 

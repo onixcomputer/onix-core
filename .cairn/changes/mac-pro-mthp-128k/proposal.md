@@ -4,4 +4,4 @@ On the Mac Pro's 16 KiB kernel, dense advised anonymous mappings smaller than 32
 
 ## What changes
 
-Install an opt-in `mac-pro-mthp-128k.service` on `britton-mac-pro`. Starting it changes only the 128 KiB anonymous policy from `never` to `madvise`; stopping it restores the original value when the unit still owns it. Leave the service inactive at boot and after initial deployment. Preserve other page sizes, tmpfs policy, and unhinted behavior.
+The opt-in unit reduced first-touch latency but did not consistently meet the live gate for first touch plus eight warm passes. Withdraw the candidate from `britton-mac-pro` and restore the exact generation 53 closure through Clan. Retain the measurements without changing other page-size or tmpfs policies.

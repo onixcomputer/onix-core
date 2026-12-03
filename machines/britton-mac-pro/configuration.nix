@@ -512,48 +512,6 @@ in
     '';
   };
 
-  # r[impl onix.britton-mac-pro.mthp-128k]
-  systemd.services.mac-pro-mthp-128k =
-    let
-      thp = "/sys/kernel/mm/transparent_hugepage";
-      policy = "${thp}/hugepages-128kB/enabled";
-    in
-    {
-      description = "Allow 128 KiB anonymous folios for advised Mac Pro workloads";
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        RuntimeDirectory = "mac-pro-mthp-128k";
-        RuntimeDirectoryMode = "0700";
-        NoNewPrivileges = true;
-        PrivateNetwork = true;
-        ProtectSystem = "strict";
-        ProtectHome = true;
-        ProtectKernelTunables = true;
-        ReadWritePaths = [ policy ];
-      };
-      script = ''
-        if [[ $(${lib.getExe' (lib.getBin pkgs.glibc) "getconf"} PAGE_SIZE) != 16384 ||
-          $(<"${thp}/hpage_pmd_size") != 33554432 ]]; then
-          echo 'Expected a 16 KiB base page and a 32 MiB PMD' >&2
-          exit 1
-        fi
-        if [[ $(<"${thp}/enabled") != *'[madvise]'* || $(<"${policy}") != *'[never]'* ]]; then
-          echo 'Expected global THP madvise and 128 KiB folios disabled' >&2
-          exit 1
-        fi
-        : > "$RUNTIME_DIRECTORY/owned"
-        printf '%s\n' madvise > "${policy}"
-        [[ $(<"${policy}") == *'[madvise]'* ]]
-      '';
-      postStop = ''
-        if [[ -f $RUNTIME_DIRECTORY/owned && $(<"${policy}") == *'[madvise]'* ]]; then
-          printf '%s\n' never > "${policy}"
-          [[ $(<"${policy}") == *'[never]'* ]]
-        fi
-      '';
-    };
-
   networking = {
     hostName = "britton-mac-pro";
     useDHCP = true;
