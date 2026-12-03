@@ -454,6 +454,8 @@ in
   environment.etc."ffmpeg-asahi/sdr-deband.filter".source = ./sdr-deband.filter;
   # r[impl onix.britton-mac-pro.vulkan-upscale]
   environment.etc."ffmpeg-asahi/upscale-2160p.filter".source = ./upscale-2160p.filter;
+  # r[impl onix.britton-mac-pro.vulkan-grade]
+  environment.etc."ffmpeg-asahi/vulkan-grade.filter".source = ./vulkan-grade.filter;
   # r[impl onix.britton-mac-pro.av1-tiled-preview]
   environment.etc."ffmpeg-asahi/av1-tiled-preview.params".source = ./av1-tiled-preview.params;
   # r[impl onix.britton-mac-pro.hevc-banks]

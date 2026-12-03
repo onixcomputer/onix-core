@@ -1,0 +1,1 @@
+libplacebo=lut_type=normalized:format=yuv420p:upscaler=spline36:downscaler=spline36:chroma_location=left:disable_linear=1:sigmoid=0:dithering=none:apply_filmgrain=0
