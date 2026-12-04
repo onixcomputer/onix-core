@@ -458,6 +458,8 @@ in
   environment.etc."ffmpeg-asahi/vulkan-grade.filter".source = ./vulkan-grade.filter;
   # r[impl onix.britton-mac-pro.av1-tiled-preview]
   environment.etc."ffmpeg-asahi/av1-tiled-preview.params".source = ./av1-tiled-preview.params;
+  # r[impl onix.britton-mac-pro.av1-keyframes]
+  environment.etc."ffmpeg-asahi/av1-keyframes.opts".source = ./av1-keyframes.opts;
   # r[impl onix.britton-mac-pro.hevc-banks]
   environment.etc."ffmpeg-asahi/hevc-pair.params".source = ./hevc-pair.params;
   # r[impl onix.britton-mac-pro.opencl-gaussian]
