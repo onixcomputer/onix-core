@@ -1,0 +1,8 @@
+## Mac Pro bounded SquashFS restore
+
+- [x] [serial] Compare the native worker and affinity arms and select a bounded restore. r[onix.britton-mac-pro.squashfs-restore]
+  - Eight rotated trials per arm on the 26,583,040-byte package image and 238,174,208-byte artifact image. Stock / stock on 4–11 / four workers on 4–11 wall medians were 185.4 / 134.7 / 152.3 ms and 77.8 / 63.2 / 57.5 ms. Four pinned workers used 325 and 285 ms of CPU versus stock's 465 and 455 ms, and peaked at 38.3 and 39.0 MiB RSS versus 94.5 and 284.3 MiB. Both pinned four- and eight-worker modes passed; none without affinity passed both workloads. Select four.
+- [x] [serial] Build the exact Mac-only launcher and verify complete restores and rejected inputs. r[onix.britton-mac-pro.squashfs-restore]
+  - The `ngpljaaa` closure adds only the launcher link and uses the installed native SquashFS binary. Existing profile and `/etc` paths, kernel, initrd, firmware and boot hook matched generation 98. Targeted `nixfmt` and the ShellCheck build passed.
+  - Twelve rotated restores gave stock / stock on 4–11 / exact medians of 198.2 / 165.8 / 84.5 ms for the package image and 70.3 / 61.7 / 58.6 ms for the artifact image. Peak launcher RSS was 37.5 and 39.0 MiB. Both archive hashes, complete extracted trees and sparse-block checks matched. The launcher refused bad arguments, missing and truncated inputs, and preexisting and dangling destinations. Leading dashes, spaces, and newlines in paths worked.
+- [ ] [serial] Switch through Clan and repeat live qualification and previous-slot checks. r[onix.britton-mac-pro.squashfs-restore]

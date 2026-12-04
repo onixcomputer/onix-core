@@ -281,6 +281,25 @@ let
       ${builtins.readFile ./parallel-find.sh}
     '';
   };
+  squashfsRestore = pkgs.writeShellApplication {
+    name = "mac-pro-squashfs-restore";
+    text = ''
+      if (( $# != 2 )) || [[ -z $1 || -z $2 ]]; then
+        echo 'Usage: mac-pro-squashfs-restore IMAGE NEW_DIRECTORY' >&2
+        exit 64
+      fi
+      image=$1 dest=$2
+      [[ $image == /* ]] || image=./$image
+      [[ $dest == /* ]] || dest=./$dest
+      if [[ ! -f $image || -e $dest || -L $dest ]]; then
+        echo 'mac-pro-squashfs-restore: expected a regular image and a new destination' >&2
+        exit 66
+      fi
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+        ${lib.getExe' pkgs.squashfsTools "unsquashfs"} \
+        -processors 4 -mem 64M -no-progress -quiet -strict-errors -d "$dest" "$image"
+    '';
+  };
   nvmeRead = pkgs.writeShellApplication {
     name = "mac-pro-nvme-read";
     runtimeInputs = [ pkgs.coreutils-full ];
@@ -558,6 +577,8 @@ in
   environment.etc."mac-pro-tiff-png-tiles.opts".source = ./tiff-png-tiles.opts;
   # r[impl onix.britton-mac-pro.parallel-find]
   environment.etc."mac-pro-parallel-find".source = lib.getExe parallelFind;
+  # r[impl onix.britton-mac-pro.squashfs-restore]
+  environment.etc."mac-pro-squashfs-restore".source = lib.getExe squashfsRestore;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
