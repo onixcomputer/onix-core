@@ -484,6 +484,10 @@ in
   # r[impl onix.britton-mac-pro.zstd-tiff]
   environment.etc."mac-pro-tiffcp".source = lib.getExe' (lib.getBin pkgs.libtiff) "tiffcp";
   environment.etc."mac-pro-tiff-zstd.opts".source = ./tiff-zstd.opts;
+  # r[impl onix.britton-mac-pro.llama-cpu-banks]
+  environment.etc."mac-pro-llama-completion".source =
+    lib.getExe' (lib.getBin pkgs.llama-cpp) "llama-completion";
+  environment.etc."mac-pro-llama-cpu-pair.opts".source = ./llama-cpu-pair.opts;
   # r[impl onix.britton-mac-pro.parallel-parquet]
   environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;

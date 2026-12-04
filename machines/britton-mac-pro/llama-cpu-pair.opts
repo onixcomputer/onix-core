@@ -1,0 +1,13 @@
+--offline
+--device
+none
+-ngl
+0
+--threads
+8
+--threads-batch
+8
+--poll
+0
+--poll-batch
+0
