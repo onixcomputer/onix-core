@@ -1,0 +1,5 @@
+-3
+--single-thread
+--check
+-M96M
+-c

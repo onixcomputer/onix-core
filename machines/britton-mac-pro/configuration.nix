@@ -530,6 +530,9 @@ in
   environment.etc."mac-pro-bgzf-pack.opts".source = ./bgzf-pack.opts;
   # r[impl onix.britton-mac-pro.pdf-png]
   environment.etc."mac-pro-pdf-png".source = lib.getExe pdfPng;
+  # r[impl onix.britton-mac-pro.zstd-delta]
+  environment.etc."mac-pro-zstd-delta-pack.opts".source = ./zstd-delta-pack.opts;
+  environment.etc."mac-pro-zstd-delta-restore.opts".source = ./zstd-delta-restore.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
