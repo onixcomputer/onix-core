@@ -306,6 +306,21 @@ let
   pigzFast = pkgs.pigz.override {
     zlib = pkgs.zlib-ng.override { withZlibCompat = true; };
   };
+  pdfPng =
+    let
+      zlib = pkgs.zlib-ng.override { withZlibCompat = true; };
+    in
+    pkgs.writeShellApplication {
+      name = "mac-pro-pdf-png";
+      runtimeInputs = [ pkgs.coreutils ];
+      text = ''
+        mutool=${lib.getExe' pkgs.mupdf "mutool"}
+        pnmtopng=${lib.getExe' pkgs.netpbm "pnmtopng"}
+        loader=${pkgs.stdenv.cc.bintools.dynamicLinker}
+        zlib=${lib.getLib zlib}/lib/libz.so.1
+        ${builtins.readFile ./pdf-png.sh}
+      '';
+    };
   parallelGunzip = pkgs.writeShellApplication {
     name = "mac-pro-gunzip-parallel";
     text = ''
@@ -513,6 +528,8 @@ in
   # r[impl onix.britton-mac-pro.bgzf-streams]
   environment.etc."mac-pro-bgzip".source = lib.getExe' pkgs.htslib "bgzip";
   environment.etc."mac-pro-bgzf-pack.opts".source = ./bgzf-pack.opts;
+  # r[impl onix.britton-mac-pro.pdf-png]
+  environment.etc."mac-pro-pdf-png".source = lib.getExe pdfPng;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
