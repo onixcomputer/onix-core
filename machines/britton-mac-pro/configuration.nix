@@ -479,6 +479,8 @@ in
   environment.etc."ffmpeg-asahi/hevc-pair.params".source = ./hevc-pair.params;
   # r[impl onix.britton-mac-pro.opencl-gaussian]
   environment.etc."ffmpeg-asahi/opencl-gaussian.filter".source = ./opencl-gaussian.filter;
+  # r[impl onix.britton-mac-pro.native-mask-open]
+  environment.etc."ffmpeg-asahi/gray-mask-open.filter".source = ./gray-mask-open.filter;
   # r[impl onix.britton-mac-pro.clblast]
   environment.etc."mac-pro-clblast".source = pkgs.clblast;
   # r[impl onix.britton-mac-pro.clfft]
