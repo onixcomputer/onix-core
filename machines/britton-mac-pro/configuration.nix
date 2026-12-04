@@ -496,6 +496,8 @@ in
   environment.etc."mac-pro-qcow2-zstd.opts".source = ./qcow2-zstd.opts;
   # r[impl onix.britton-mac-pro.parallel-zip-artifact]
   environment.etc."mac-pro-zip-artifact.opts".source = ./zip-artifact.opts;
+  # r[impl onix.britton-mac-pro.zip-restore]
+  environment.etc."mac-pro-ripunzip".source = lib.getExe pkgs.ripunzip;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
