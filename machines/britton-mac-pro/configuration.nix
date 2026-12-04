@@ -579,6 +579,8 @@ in
   environment.etc."mac-pro-parallel-find".source = lib.getExe parallelFind;
   # r[impl onix.britton-mac-pro.squashfs-restore]
   environment.etc."mac-pro-squashfs-restore".source = lib.getExe squashfsRestore;
+  # r[impl onix.britton-mac-pro.bwdif]
+  environment.etc."mac-pro-bwdif.opts".source = ./bwdif.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [

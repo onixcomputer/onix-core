@@ -1,0 +1,4 @@
+-filter_threads
+4
+-vf
+bwdif=mode=send_field:parity=auto:deint=all
