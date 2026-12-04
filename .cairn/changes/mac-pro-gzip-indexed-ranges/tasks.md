@@ -1,0 +1,9 @@
+## Mac Pro indexed gzip range reads
+
+- [x] [serial] Compare compact index formats and worker budgets on the running Mac Pro. r[onix.britton-mac-pro.gzip-indexed-ranges]
+  - With 1 MiB chunks, a gztool sidecar and two reader workers, four rotated indexed reads reduced median wall time from 256.5 to 53 ms for GNU gzip and from 47 to 23 ms for pigz. Sidecars used 691,587 and 13,813 bytes (0.47% and 0.011% of the archives). Every extracted byte matched. One reader worker did not use the index, and the 512 KiB preset missed the time gate.
+  - Follow-up tmpfs rounds did not reproduce a 2× pigz speedup. Finer/coarser chunks, extra workers, and alternate native readers did not resolve it. Keep both fixtures and move the qualification to cold and warm reads on the internal NVMe, measuring drive traffic and cache residency as well as wall and CPU time.
+- [x] [serial] Build the exact Mac-only closure and verify preset behavior and unchanged boot, management, storage and restore inputs. r[onix.britton-mac-pro.gzip-indexed-ranges]
+  - The `y1xaf79s` closure adds only the existing rapidgzip link and two `/etc` presets. Targeted `nixfmt` passed. System profile, kernel, kernel parameters, initrd, firmware, boot hook and all prior `/etc` entries matched generation 84.
+  - Eight staged rotations per cache state gave cold medians of 255.5 → 55.5 ms and 55.5 → 29.5 ms, and warm medians of 253.5 → 49.5 ms and 45 → 27 ms, for GNU gzip and pigz respectively. Worst indexed NVMe reads were 12,959,744 and 13,320,192 bytes versus 148,713,472 and 126,459,904 unindexed. Cold cache residency dropped by at least 89%, and exact bytes, archive digests, CRC rejection and resource bounds passed.
+- [ ] [serial] Switch from main through Clan and verify the installed read path and previous EFI payload. r[onix.britton-mac-pro.gzip-indexed-ranges]

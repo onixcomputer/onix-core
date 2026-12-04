@@ -506,6 +506,10 @@ in
   environment.etc."mac-pro-zip-artifact.opts".source = ./zip-artifact.opts;
   # r[impl onix.britton-mac-pro.zip-restore]
   environment.etc."mac-pro-ripunzip".source = lib.getExe pkgs.ripunzip;
+  # r[impl onix.britton-mac-pro.gzip-indexed-ranges]
+  environment.etc."mac-pro-rapidgzip".source = lib.getExe pkgs.rapidgzip;
+  environment.etc."mac-pro-gzip-index.opts".source = ./gzip-index.opts;
+  environment.etc."mac-pro-gzip-ranges.opts".source = ./gzip-ranges.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [

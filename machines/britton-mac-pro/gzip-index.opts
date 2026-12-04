@@ -1,0 +1,8 @@
+-P
+4
+--chunk-size
+1024
+--index-format
+gztool
+--verify
+--test

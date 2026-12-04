@@ -1,0 +1,7 @@
+-P
+2
+--chunk-size
+1024
+--verify
+--decompress
+--stdout
