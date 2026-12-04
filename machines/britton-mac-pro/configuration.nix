@@ -510,6 +510,9 @@ in
   environment.etc."mac-pro-rapidgzip".source = lib.getExe pkgs.rapidgzip;
   environment.etc."mac-pro-gzip-index.opts".source = ./gzip-index.opts;
   environment.etc."mac-pro-gzip-ranges.opts".source = ./gzip-ranges.opts;
+  # r[impl onix.britton-mac-pro.bgzf-streams]
+  environment.etc."mac-pro-bgzip".source = lib.getExe' pkgs.htslib "bgzip";
+  environment.etc."mac-pro-bgzf-pack.opts".source = ./bgzf-pack.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
