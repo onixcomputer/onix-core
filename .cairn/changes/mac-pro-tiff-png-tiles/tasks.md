@@ -1,0 +1,9 @@
+## Mac Pro full-resolution PNG tiles
+
+- [x] [serial] Screen single-pass tile layouts and worker budgets against independent exact crops. r[onix.britton-mac-pro.tiff-png-tiles]
+  - Sequential input and random-access four or six workers did not qualify. An initial eight-worker random screen missed the RGB elapsed gate. In a four-rotation tuning screen, eight workers passed both fixtures: 921.5 → 455.5 ms (63 RGB tiles) and 571 → 215 ms (48 grayscale tiles). CPU declined from 3.485 → 1.605 and 2.15 → 0.59 s respectively. Explicit full-image memory loading did not qualify. All samples and PNG byte totals matched.
+  - The exact eight-worker repeat missed the RGB elapsed gate (904.5 → 504 ms); it is not deployed. With both performance-core banks available to all arms, sixteen workers passed four rotations and twelve did not. Four crops / eight crops / single-pass medians were 1067 / 506.5 / 424.5 ms (RGB) and 644 / 310.5 / 173 ms (grayscale). Peak export RSS was 142.94 and 69.36 MiB, with unchanged PNG byte totals and exact samples.
+- [x] [serial] Build and qualify the exact Mac-only preset, unchanged runtime settings and failure handling. r[onix.britton-mac-pro.tiff-png-tiles]
+  - Targeted `nixfmt` passed. The `fj1zqqpf` closure adds only the opt-in `/etc` preset. Kernel, initrd, firmware, boot hook, profile and all other `/etc` entries match generation 90.
+  - Six staged rotations gave four crops / eight crops / single-pass medians of 1076 / 506.5 / 373.5 ms (RGB) and 637.5 / 326.5 / 171 ms (grayscale). CPU medians were 4.13 / 3.65 / 2.07 and 2.405 / 2.185 / 0.69 s respectively. PNG byte totals, samples and grid positions matched; descriptor, CRC and truncation checks passed.
+- [ ] [serial] Deploy from main through Clan and verify the installed export and previous boot slot. r[onix.britton-mac-pro.tiff-png-tiles]

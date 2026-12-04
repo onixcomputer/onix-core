@@ -537,6 +537,8 @@ in
   # The libvips multicall driver dispatches by executable basename.
   environment.etc."mac-pro-tiff-crop/vips".source = lib.getExe' pkgs.vips "vips";
   environment.etc."mac-pro-tiff-crop.opts".source = ./tiff-crop.opts;
+  # r[impl onix.britton-mac-pro.tiff-png-tiles]
+  environment.etc."mac-pro-tiff-png-tiles.opts".source = ./tiff-png-tiles.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [

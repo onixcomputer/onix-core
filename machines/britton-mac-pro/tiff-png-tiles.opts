@@ -1,0 +1,10 @@
+--vips-concurrency=16
+--vips-cache-max=0
+dzsave
+--layout=dz
+--tile-size=512
+--overlap=0
+--depth=one
+--skip-blanks=-1
+--keep=none
+--suffix=.png[compression=1,filter=none,bitdepth=16,keep=none]
