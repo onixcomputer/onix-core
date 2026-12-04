@@ -270,6 +270,17 @@ let
       printf '%s\0' "$scratch"/* | xargs -0 -r -- cat --
     '';
   };
+  parallelFind = pkgs.writeShellApplication {
+    name = "mac-pro-parallel-find";
+    runtimeInputs = [
+      pkgs.coreutils-full
+      pkgs.gawk
+    ];
+    text = ''
+      gnuFind=${lib.getExe' pkgs.findutils "find"}
+      ${builtins.readFile ./parallel-find.sh}
+    '';
+  };
   nvmeRead = pkgs.writeShellApplication {
     name = "mac-pro-nvme-read";
     runtimeInputs = [ pkgs.coreutils-full ];
@@ -545,6 +556,8 @@ in
   environment.etc."mac-pro-tiff-crop.opts".source = ./tiff-crop.opts;
   # r[impl onix.britton-mac-pro.tiff-png-tiles]
   environment.etc."mac-pro-tiff-png-tiles.opts".source = ./tiff-png-tiles.opts;
+  # r[impl onix.britton-mac-pro.parallel-find]
+  environment.etc."mac-pro-parallel-find".source = lib.getExe parallelFind;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
