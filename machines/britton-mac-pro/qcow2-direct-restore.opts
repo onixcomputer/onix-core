@@ -1,0 +1,8 @@
+-f
+qcow2
+-O
+raw
+-m
+8
+-t
+none
