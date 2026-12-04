@@ -518,9 +518,6 @@ in
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
   # r[impl onix.britton-mac-pro.parallel-ndjson]
   environment.etc."mac-pro-duckdb-ndjson.sql".source = ./ndjson-scan.sql;
-  # r[impl onix.britton-mac-pro.parquet-cold-ranges]
-  environment.etc."mac-pro-duckdb-parquet-range.sql".source = ./parquet-range.sql;
-  environment.etc."mac-pro-duckdb-parquet-range-read.sql".source = ./parquet-range-read.sql;
   # r[impl onix.britton-mac-pro.qcow2-zstd]
   environment.etc."mac-pro-qemu-img".source = lib.getExe' pkgs.qemu-utils "qemu-img";
   environment.etc."mac-pro-qcow2-zstd.opts".source = ./qcow2-zstd.opts;

@@ -1,3 +1,0 @@
-COPY (SELECT * FROM range_source ORDER BY event_id)
-TO (getvariable('range_destination'))
-(FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 3, ROW_GROUP_SIZE 16384);

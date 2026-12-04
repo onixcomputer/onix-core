@@ -4,4 +4,4 @@ On a cold Apple NVMe, a narrow ordered Parquet report can read much more than it
 
 ## What changes
 
-Add an opt-in writer for 16,384-row groups ordered by `event_id` and a reader preset that caches Parquet metadata during a batch on immutable files. Leave source archives, current readers, the NVMe queue and all host defaults unchanged.
+The layout reduced physical reads, but the elapsed and same-file cache improvements did not consistently meet the live gates. Withdraw both Parquet trial presets and restore the exact generation 94 closure through Clan.

@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: Opt-in ordered Parquet for narrow cold ranges
+### Requirement: Restore the qualified DuckDB configuration after the Parquet trial
 
-r[onix.britton-mac-pro.parquet-cold-ranges] The Mac Pro MUST expose an opt-in writer for ordered 16,384-row Zstandard Parquet groups and a two-worker reader for repeated ranges on immutable files. Together they MUST preserve qualified row values and range results, meet physical-read, time and size bounds, and leave source archives, existing commands and host defaults unchanged.
+r[onix.britton-mac-pro.parquet-cold-ranges] The Mac Pro MUST withdraw both trial presets after the live timing gates fail. Restore the exact pretrial system closure without changing the installed DuckDB, existing presets, NVMe policy or management paths.
 
-#### Scenario: Repack and query a narrow ordered range
+#### Scenario: Complete a rejected Parquet trial
 
-- **GIVEN** trusted local records with a unique integer event key and a fresh destination
-- **WHEN** the operator writes using the preset and queries a small event-key range
-- **THEN** the result matches the original rows while reading fewer bytes from the cold NVMe fixture
+- **GIVEN** a candidate that lowers physical reads but misses a live timing gate
+- **WHEN** the known-good closure is restored from main through Clan
+- **THEN** both trial presets are absent and the prior runtime and recovery controls remain intact
