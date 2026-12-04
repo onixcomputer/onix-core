@@ -481,6 +481,9 @@ in
   # r[impl onix.britton-mac-pro.tiled-avif]
   environment.etc."mac-pro-avifenc".source = lib.getExe' (lib.getBin pkgs.libavif) "avifenc";
   environment.etc."mac-pro-avif-lossless.opts".source = ./avif-lossless.opts;
+  # r[impl onix.britton-mac-pro.zstd-tiff]
+  environment.etc."mac-pro-tiffcp".source = lib.getExe' (lib.getBin pkgs.libtiff) "tiffcp";
+  environment.etc."mac-pro-tiff-zstd.opts".source = ./tiff-zstd.opts;
   # r[impl onix.britton-mac-pro.parallel-parquet]
   environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
