@@ -534,7 +534,8 @@ in
   environment.etc."mac-pro-zstd-delta-pack.opts".source = ./zstd-delta-pack.opts;
   environment.etc."mac-pro-zstd-delta-restore.opts".source = ./zstd-delta-restore.opts;
   # r[impl onix.britton-mac-pro.tiff-tile-crop]
-  environment.etc."mac-pro-vips".source = lib.getExe' pkgs.vips "vips";
+  # The libvips multicall driver dispatches by executable basename.
+  environment.etc."mac-pro-tiff-crop/vips".source = lib.getExe' pkgs.vips "vips";
   environment.etc."mac-pro-tiff-crop.opts".source = ./tiff-crop.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
