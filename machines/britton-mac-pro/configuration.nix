@@ -490,6 +490,10 @@ in
   environment.etc."mac-pro-llama-completion".source =
     lib.getExe' (lib.getBin pkgs.llama-cpp) "llama-completion";
   environment.etc."mac-pro-llama-cpu-pair.opts".source = ./llama-cpu-pair.opts;
+  # r[impl onix.britton-mac-pro.whisper-cpu-banks]
+  environment.etc."mac-pro-whisper-cli".source =
+    lib.getExe' (lib.getBin pkgs.whisper-cpp) "whisper-cli";
+  environment.etc."mac-pro-whisper-pair.opts".source = ./whisper-pair.opts;
   # r[impl onix.britton-mac-pro.parallel-parquet]
   environment.etc."mac-pro-duckdb".source = lib.getBin pkgs.duckdb;
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
