@@ -405,7 +405,7 @@
     };
     # Minimal 60 FPS native iced desktop Steering Cockpit for Kiln Factory.
     kiln-cockpit-gui = {
-      url = "git+https://github.com/OnixResearch/kiln-cockpit-gui.git?rev=fe560220f0de97cba9d8a2a70e7103dbcc26d44d";
+      url = "git+https://github.com/OnixResearch/kiln-cockpit-gui.git?rev=3ab7209486903c165a22331dbed8d7c4689d649a";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     musnix = {
