@@ -1,0 +1,3 @@
+--vips-concurrency=1
+--vips-cache-max=0
+crop
