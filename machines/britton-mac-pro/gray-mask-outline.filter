@@ -1,0 +1,1 @@
+nullsrc=s=3x3,format=gray,geq=lum=255,trim=end_frame=1[k];[0:v][k]morpho=mode=gradient:planes=1:structure=first[clean]
