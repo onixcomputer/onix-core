@@ -1093,6 +1093,22 @@ let
   pigzFast = pkgs.pigz.override {
     zlib = pkgs.zlib-ng.override { withZlibCompat = true; };
   };
+  zipArtifact = pkgs.writeShellApplication {
+    name = "mac-pro-zip-artifact";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-zip-artifact FILE > artifact.zip' >&2
+        exit 64
+      }
+      (( $# == 1 )) || usage
+      if [[ ! -f $1 || ! -r $1 ]]; then
+        printf 'mac-pro-zip-artifact: expected a readable regular file: %q\n' "$1" >&2
+        exit 66
+      fi
+      exec ${lib.getExe' pigzFast "pigz"} -K -6 -p 2 -c -- "$1"
+    '';
+  };
   vipsTiles = pkgs.writeShellApplication {
     name = "mac-pro-tiff-png-tiles";
     runtimeInputs = [ pkgs.coreutils ];
@@ -1369,6 +1385,8 @@ in
   environment.etc."mac-pro-qcow2-direct-restore.opts".source = ./qcow2-direct-restore.opts;
   # r[impl onix.britton-mac-pro.parallel-zip-artifact]
   environment.etc."mac-pro-zip-artifact.opts".source = ./zip-artifact.opts;
+  # r[impl onix.britton-mac-pro.zip-artifact-fast]
+  environment.etc."mac-pro-zip-artifact".source = lib.getExe zipArtifact;
   # r[impl onix.britton-mac-pro.zip-restore]
   environment.etc."mac-pro-ripunzip".source = lib.getExe pkgs.ripunzip;
   # r[impl onix.britton-mac-pro.gzip-indexed-ranges]
