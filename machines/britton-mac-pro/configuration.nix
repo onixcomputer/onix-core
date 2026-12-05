@@ -709,6 +709,8 @@ in
   environment.etc."mac-pro-atadenoise.opts".source = ./atadenoise.opts;
   # r[impl onix.britton-mac-pro.x264]
   environment.etc."mac-pro-x264".source = lib.getExe x264Bank;
+  # r[impl onix.britton-mac-pro.sharpen]
+  environment.etc."mac-pro-sharpen.opts".source = ./sharpen.opts;
   # r[impl onix.britton-mac-pro.background]
   environment.etc."mac-pro-background".source = lib.getExe backgroundRun;
   # r[impl onix.britton-mac-pro.magicyuv]

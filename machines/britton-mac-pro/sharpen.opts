@@ -1,0 +1,4 @@
+-filter_threads
+4
+-vf
+unsharp=5:5:0.8:3:3:0.4
