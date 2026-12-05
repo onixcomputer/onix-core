@@ -610,7 +610,7 @@ let
     name = "mac-pro-x264";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-x264 [--bank 0|1] INPUT.mkv OUTPUT.mkv' >&2
+        printf '%s\n' 'Usage: mac-pro-x264 [--bank 0|1|wide] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
       }
       case "''${1:-}" in
@@ -619,6 +619,7 @@ let
           case $2 in
             0) cpus=${builtins.elemAt performanceBanks 0} ;;
             1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            wide) cpus=${lib.concatStringsSep "," performanceBanks} ;;
             *) usage ;;
           esac
           input=$3 output=$4
