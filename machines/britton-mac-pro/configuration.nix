@@ -418,6 +418,95 @@ let
       cat -- "''${parts[@]}"
     '';
   };
+  x265Pair = pkgs.writeShellApplication {
+    name = "mac-pro-x265-pair";
+    text = ''
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-x265-pair [--main10] IN0.mkv OUT0.mkv IN1.mkv OUT1.mkv' >&2
+        exit 64
+      }
+      main10=0
+      while (( $# )); do
+        case $1 in
+          --main10)
+            main10=1
+            shift
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*) usage ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 4 )) || usage
+      in0=$1 out0=$2 in1=$3 out1=$4
+      [[ $out0 != "$out1" ]] || usage
+      pixfmt=yuv420p
+      (( main10 == 1 )) && pixfmt=yuv420p10le
+      probe_height() {
+        local probe=$1 height
+        [[ $probe == -* ]] && probe=./$probe
+        height=$(${lib.getExe' pkgs.ffmpeg "ffprobe"} -v error -select_streams v:0 \
+          -show_entries stream=height -of csv=p=0 "$probe")
+        [[ $height =~ ^[0-9]+$ ]] || return 1
+        printf '%s\n' "$height"
+      }
+      for input in "$in0" "$in1"; do
+        if [[ ! -f $input || ! -r $input ]]; then
+          printf 'mac-pro-x265-pair: expected a readable input file: %q\n' "$input" >&2
+          exit 66
+        fi
+      done
+      for output in "$out0" "$out1"; do
+        if [[ -e $output || -L $output ]]; then
+          printf 'mac-pro-x265-pair: expected a new output path: %q\n' "$output" >&2
+          exit 66
+        fi
+      done
+      h0=$(probe_height "$in0") || {
+        printf 'mac-pro-x265-pair: could not read the video height: %q\n' "$in0" >&2
+        exit 66
+      }
+      h1=$(probe_height "$in1") || {
+        printf 'mac-pro-x265-pair: could not read the video height: %q\n' "$in1" >&2
+        exit 66
+      }
+      encode() {
+        local bank=$1 input=$2 output=$3 height=$4
+        local threads=(-threads:v 8)
+        (( height < 1440 )) && threads=(-x265-params pools=8:frame-threads=4)
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+          ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
+          -i "$input" -map 0:v:0 -an -c:v libx265 -preset fast -crf 24 \
+          "''${threads[@]}" -pix_fmt "$pixfmt" -f matroska -n "$output"
+      }
+      pids=()
+      # shellcheck disable=SC2329
+      cancel() {
+        local pid
+        for pid in "''${pids[@]}"; do
+          kill "$pid" 2>/dev/null || true
+        done
+      }
+      trap cancel EXIT
+      encode ${builtins.elemAt performanceBanks 0} "$in0" "$out0" "$h0" &
+      p0=$!
+      pids+=("$p0")
+      encode ${builtins.elemAt performanceBanks 1} "$in1" "$out1" "$h1" &
+      p1=$!
+      pids+=("$p1")
+      status=0
+      wait "$p0" || status=$?
+      if (( status != 0 )) && kill -0 "$p1" 2>/dev/null; then
+        kill "$p1" 2>/dev/null || true
+      fi
+      wait "$p1" || status=$?
+      trap - EXIT
+      exit "$status"
+    '';
+  };
   x264Bank = pkgs.writeShellApplication {
     name = "mac-pro-x264";
     text = ''
@@ -1046,6 +1135,7 @@ in
   environment.etc."mac-pro-x264".source = lib.getExe x264Bank;
   # r[impl onix.britton-mac-pro.x265]
   environment.etc."mac-pro-x265".source = lib.getExe x265Bank;
+  environment.etc."mac-pro-x265-pair".source = lib.getExe x265Pair;
   # r[impl onix.britton-mac-pro.av1]
   environment.etc."mac-pro-av1".source = lib.getExe av1Bank;
   # r[impl onix.britton-mac-pro.avif]
