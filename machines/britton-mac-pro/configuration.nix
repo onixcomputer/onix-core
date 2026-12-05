@@ -317,7 +317,7 @@ let
         echo 'Usage: mac-pro-sha256sum [--jobs 1..8] [--] FILE...' >&2
         exit 64
       }
-      jobs=4
+      jobs=8
       while (( $# )); do
         case $1 in
           --jobs)
