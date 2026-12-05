@@ -18,6 +18,11 @@ No local sensor key map is qualified; do not add guessed SMC sensor keys or chan
 
 ## Onboard 10GbE: physical link test
 
+## Management uplink: USB 2.0 cap
+
+On generation 181 (Asahi kernel 7.3.7), the only cabled uplink is `enu1u4`, a Realtek "USB 10/100/1000 LAN" adapter. Its USB descriptor reports bcdUSB 2.10 and the bus enumerates it at 480 Mb/s (`/sys/bus/usb/devices/5-1.4/{version,speed}`), while its Ethernet PHY negotiates 1000 Mb/s. The USB 2.0 transport, not the PHY, therefore bounds management and bulk traffic at roughly 480 Mb/s. Both onboard `atlantic` ports remain administratively up with no carrier, so the staged USB-3 RTL8156 adapter or a cable to an onboard port is the remaining physical step; Wi-Fi (`wld0`) holds a second default route at metric 1025 and is otherwise unused.
+
+
 On generation 19 (Asahi kernel 7.3.4), both built-in `atlantic` ports were administratively up and advertised `10000baseT/Full` with autonegotiation on, but neither had carrier. The [Switchtec uplink](https://github.com/AsahiLinux/linux/commit/637f7d2c731f) to the host was PCIe Gen4 ×8. Linux's boot log and live link registers agreed on the downstream paths:
 
 | Interface | NIC | Switch downstream port | Negotiated PCIe | Target PCIe speed |
