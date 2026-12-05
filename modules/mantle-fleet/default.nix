@@ -168,7 +168,7 @@ in
     "d ${mantleRustCacheStateDir} 0750 ${fleet.user} ${account.group} -"
     "d ${mantleRustCacheReceiptsDir} 0750 ${fleet.user} ${account.group} -"
     "d ${mantleWorkDir} 0750 ${fleet.user} ${account.group} -"
-    "d ${mantleRustCacheRuntimeDir} 0750 ${fleet.user} ${account.group} -"
+    "d ${mantleRustCacheRuntimeDir} 0700 ${fleet.user} ${account.group} -"
   ];
 
   systemd.services.mantle-rust-cache = {
@@ -181,13 +181,13 @@ in
       User = fleet.user;
       Group = account.group;
       RuntimeDirectory = mantleRustCacheRuntimeDirName;
-      RuntimeDirectoryMode = "0750";
+      RuntimeDirectoryMode = "0700";
       ExecStart = lib.concatStringsSep " " [
         "${mantlePkg}/bin/mantle"
         "--state-dir ${mantleRustCacheStateDir}"
         "--store ${mantleStoreDir}"
         "rust-cache serve"
-        "--policy ${mantleRustCachePolicyFile}"
+        "--policy ${rustCachePolicy}"
         "--receipt-dir ${mantleRustCacheReceiptsDir}"
       ];
       Restart = "on-failure";
