@@ -1,4 +1,4 @@
 -filter_threads
-4
+8
 -vf
 gblur=sigma=1.5
