@@ -118,7 +118,7 @@ let
         echo 'Usage: mac-pro-burst-run COMMAND [ARG...]' >&2
         exit 64
       fi
-      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 768 -- "$@"
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- "$@"
     '';
   };
   openblasRun = pkgs.writeShellApplication {
