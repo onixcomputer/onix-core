@@ -544,6 +544,77 @@ let
         -pix_fmt yuv420p -f matroska -n "$output"
     '';
   };
+  av1Pair = pkgs.writeShellApplication {
+    name = "mac-pro-av1-pair";
+    text = ''
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-av1-pair [--main10] IN0.mkv OUT0.mkv IN1.mkv OUT1.mkv' >&2
+        exit 64
+      }
+      main10=0
+      while (( $# )); do
+        case $1 in
+          --main10)
+            main10=1
+            shift
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*) usage ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 4 )) || usage
+      in0=$1 out0=$2 in1=$3 out1=$4
+      [[ $out0 != "$out1" ]] || usage
+      pixfmt=yuv420p
+      (( main10 == 1 )) && pixfmt=yuv420p10le
+      for input in "$in0" "$in1"; do
+        if [[ ! -f $input || ! -r $input ]]; then
+          printf 'mac-pro-av1-pair: expected a readable input file: %q\n' "$input" >&2
+          exit 66
+        fi
+      done
+      for output in "$out0" "$out1"; do
+        if [[ -e $output || -L $output ]]; then
+          printf 'mac-pro-av1-pair: expected a new output path: %q\n' "$output" >&2
+          exit 66
+        fi
+      done
+      encode() {
+        local bank=$1 input=$2 output=$3
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+          ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
+          -i "$input" -map 0:v:0 -an -c:v libsvtav1 -preset 6 -crf 30 \
+          -pix_fmt "$pixfmt" -svtav1-params lp=4:pin=1 -f matroska -n "$output"
+      }
+      pids=()
+      # shellcheck disable=SC2329
+      cancel() {
+        local pid
+        for pid in "''${pids[@]}"; do
+          kill "$pid" 2>/dev/null || true
+        done
+      }
+      trap cancel EXIT
+      encode ${builtins.elemAt performanceBanks 0} "$in0" "$out0" &
+      p0=$!
+      pids+=("$p0")
+      encode ${builtins.elemAt performanceBanks 1} "$in1" "$out1" &
+      p1=$!
+      pids+=("$p1")
+      status=0
+      wait "$p0" || status=$?
+      if (( status != 0 )) && kill -0 "$p1" 2>/dev/null; then
+        kill "$p1" 2>/dev/null || true
+      fi
+      wait "$p1" || status=$?
+      trap - EXIT
+      exit "$status"
+    '';
+  };
   x265Bank = pkgs.writeShellApplication {
     name = "mac-pro-x265";
     text = ''
@@ -1138,6 +1209,7 @@ in
   environment.etc."mac-pro-x265-pair".source = lib.getExe x265Pair;
   # r[impl onix.britton-mac-pro.av1]
   environment.etc."mac-pro-av1".source = lib.getExe av1Bank;
+  environment.etc."mac-pro-av1-pair".source = lib.getExe av1Pair;
   # r[impl onix.britton-mac-pro.avif]
   environment.etc."mac-pro-avif".source = lib.getExe avifBank;
   # r[impl onix.britton-mac-pro.sharpen]
