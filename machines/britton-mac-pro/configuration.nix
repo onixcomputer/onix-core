@@ -318,6 +318,51 @@ let
       fi
     '';
   };
+  jsonBatch = pkgs.writeShellApplication {
+    name = "mac-pro-json-batch";
+    runtimeInputs = [
+      pkgs.coreutils-full
+      pkgs.jq
+    ];
+    text = ''
+      export LC_ALL=C
+      if (( $# < 2 )) || [[ -z $1 || $1 == -* ]]; then
+        printf '%s\n' 'Usage: mac-pro-json-batch PROGRAM.jq FILE...' >&2
+        exit 64
+      fi
+      program=$1
+      shift
+      if [[ ! -f $program || ! -r $program ]]; then
+        printf 'mac-pro-json-batch: expected a readable jq program: %q\n' "$program" >&2
+        exit 66
+      fi
+      for file; do
+        if [[ $file == - || ! -f $file || ! -r $file ]]; then
+          printf 'mac-pro-json-batch: expected a readable regular file: %q\n' "$file" >&2
+          exit 66
+        fi
+      done
+
+      work=$(mktemp -d)
+      trap 'rm -rf -- "$work"' EXIT
+      printf '%s\0' "$@" > "$work/files"
+      split -n l/3 -t '\0' -- "$work/files" "$work/list-"
+      pids=()
+      parts=()
+      for list in "$work"/list-*; do
+        mapfile -d ''' -t batch < "$list"
+        part=$work/out-''${list##*/}
+        ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+          jq -c -f "$program" -- "''${batch[@]}" > "$part" &
+        pids+=("$!")
+        parts+=("$part")
+      done
+      status=0
+      for pid in "''${pids[@]}"; do wait "$pid" || status=2; done
+      (( status == 0 )) || exit "$status"
+      cat -- "''${parts[@]}"
+    '';
+  };
   squashfsRestore = pkgs.writeShellApplication {
     name = "mac-pro-squashfs-restore";
     text = ''
@@ -629,6 +674,8 @@ in
   environment.etc."mac-pro-manifest-sort".source = lib.getExe manifestSort;
   # r[impl onix.britton-mac-pro.bulk-grep]
   environment.etc."mac-pro-bulk-grep".source = lib.getExe bulkGrep;
+  # r[impl onix.britton-mac-pro.json-batch]
+  environment.etc."mac-pro-json-batch".source = lib.getExe jsonBatch;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
