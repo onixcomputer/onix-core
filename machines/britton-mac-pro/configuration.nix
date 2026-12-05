@@ -259,11 +259,29 @@ let
       pkgs.findutils
     ];
     text = ''
-      if (( $# > 0 )) && [[ $1 == -- ]]; then shift; fi
-      if (( $# == 0 )); then
-        echo 'Usage: mac-pro-sha256sum [--] FILE...' >&2
+      usage() {
+        echo 'Usage: mac-pro-sha256sum [--jobs 1..8] [--] FILE...' >&2
         exit 64
-      fi
+      }
+      jobs=4
+      while (( $# )); do
+        case $1 in
+          --jobs)
+            (( $# >= 2 )) || usage
+            case $2 in
+              [1-8]) jobs=$2 ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --)
+            shift
+            break
+            ;;
+          *) break ;;
+        esac
+      done
+      if (( $# == 0 )); then usage; fi
       for path; do
         if [[ $path == - || ! -f $path ]]; then
           printf 'mac-pro-sha256sum: expected a regular file: %q\n' "$path" >&2
@@ -281,7 +299,7 @@ let
         done
       }
       # Keep worker output separate and publish only after every checksum succeeds.
-      emit "$@" | xargs -0 -r -n 2 -x -P 4 -- "$BASH" -c \
+      emit "$@" | xargs -0 -r -n 2 -x -P "$jobs" -- "$BASH" -c \
         "exec sha256sum -- \"\$3\" > \"\$1/\$2\"" _ "$scratch"
       printf '%s\0' "$scratch"/* | xargs -0 -r -- cat --
     '';
