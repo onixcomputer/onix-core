@@ -281,6 +281,14 @@ let
       ${builtins.readFile ./parallel-find.sh}
     '';
   };
+  manifestSort = pkgs.writeShellApplication {
+    name = "mac-pro-manifest-sort";
+    text = ''
+      export LC_ALL=C
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+        ${lib.getExe' pkgs.coreutils-full "sort"} -z --parallel=2 --buffer-size=128M -- "$@"
+    '';
+  };
   squashfsRestore = pkgs.writeShellApplication {
     name = "mac-pro-squashfs-restore";
     text = ''
@@ -583,6 +591,8 @@ in
   environment.etc."mac-pro-bwdif.opts".source = ./bwdif.opts;
   # r[impl onix.britton-mac-pro.magicyuv]
   environment.etc."mac-pro-magicyuv.opts".source = ./magicyuv.opts;
+  # r[impl onix.britton-mac-pro.manifest-sort]
+  environment.etc."mac-pro-manifest-sort".source = lib.getExe manifestSort;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
