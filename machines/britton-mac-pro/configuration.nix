@@ -1821,7 +1821,7 @@ in
     description = "Benchmark the Mac Pro after a generation switch";
     serviceConfig = {
       Type = "oneshot";
-      ExecStartPre = "${lib.getExe' pkgs.coreutils "sleep"} 60";
+      ExecStartPre = "${lib.getExe' pkgs.coreutils "sleep"} 15";
       ExecStart = "${lib.getExe generationBench} --gate 20";
     };
   };
