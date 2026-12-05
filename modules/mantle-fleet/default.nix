@@ -20,6 +20,7 @@ let
   mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
 
   mantleRoot = "/var/lib/kiln-mantle";
+  storePrefix = "/mantle/store";
   mantleStoreDir = "${mantleRoot}/store";
   mantleStateDir = "${mantleRoot}/state";
   # Dedicated state dir for the long-lived rust-cache daemon so its redb lock
@@ -33,8 +34,44 @@ let
   mantleRustCacheSocket = "${mantleRustCacheRuntimeDir}/daemon.sock";
 
   mantleBuildersFile = "/etc/kiln/mantle-builders.json";
+  mantleCasPeersFile = "/etc/kiln/mantle-cas-peers.json";
   mantleProjectsFile = "/etc/kiln/mantle-projects.json";
   mantleRustCachePolicyFile = "/etc/kiln/mantle-rust-cache-policy.json";
+
+  casPeers = [
+    {
+      host = "britton-desktop";
+      address = "100.100.103.95";
+      transport = "tailscale-only";
+      cache_endpoint = "http://100.100.103.95:7780";
+      role = "coordinator+builder";
+      capabilities = [
+        "x86_64-linux"
+        "mantle-cas"
+        "rust-cache"
+        "kvm"
+      ];
+    }
+    {
+      host = "aspen3";
+      address = "100.108.13.4";
+      transport = "tailscale-only";
+      cache_endpoint = "http://100.108.13.4:7780";
+      role = "builder";
+      capabilities = [
+        "x86_64-linux"
+        "mantle-cas"
+        "rust-cache"
+      ];
+    }
+  ];
+
+  casPeersConfig = json.generate "kiln-mantle-cas-peers.json" {
+    schema = "kiln.mantle-cas-peers.v1";
+    transport = "tailscale-only";
+    store_prefix = storePrefix;
+    peers = casPeers;
+  };
 
   buildersConfig = json.generate "kiln-mantle-builders.json" {
     schema = "kiln.mantle-builders.v1";
@@ -142,6 +179,23 @@ let
       '';
 in
 {
+  assertions = [
+    {
+      assertion = storePrefix == "/mantle/store";
+      message = "modules/mantle-fleet: storePrefix must equal \"/mantle/store\" for deterministic dual-host CAS equivalence.";
+    }
+    {
+      assertion = casPeers != [ ];
+      message = "modules/mantle-fleet: mantle-cas-peers.json must declare at least one Tailscale CAS peer.";
+    }
+    {
+      assertion = builtins.all (
+        peer: peer.host != "" && peer.address != "" && peer.cache_endpoint != "" && peer.capabilities != [ ]
+      ) casPeers;
+      message = "modules/mantle-fleet: every Mantle CAS peer must declare non-empty host, address, cache_endpoint, and capabilities.";
+    }
+  ];
+
   environment.systemPackages = [
     mantlePkg
     pkgs.bubblewrap
@@ -150,13 +204,16 @@ in
   environment.variables = {
     KILN_MANTLE_STORE = mantleStoreDir;
     KILN_MANTLE_STATE = mantleStateDir;
+    KILN_MANTLE_STORE_PREFIX = storePrefix;
     KILN_MANTLE_BUILDERS_FILE = mantleBuildersFile;
+    KILN_MANTLE_CAS_PEERS_FILE = mantleCasPeersFile;
     KILN_MANTLE_PROJECTS_FILE = mantleProjectsFile;
     KILN_MANTLE_RUST_CACHE_SOCKET = mantleRustCacheSocket;
   };
 
   environment.etc = {
     "kiln/mantle-builders.json".source = buildersConfig;
+    "kiln/mantle-cas-peers.json".source = casPeersConfig;
     "kiln/mantle-projects.json".source = projectsConfig;
     "kiln/mantle-rust-cache-policy.json".source = rustCachePolicy;
   };
