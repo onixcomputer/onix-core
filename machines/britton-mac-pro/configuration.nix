@@ -259,23 +259,11 @@ let
       pkgs.findutils
     ];
     text = ''
-      usage() {
-        echo 'Usage: mac-pro-sha256sum [--bank 0|1] [--] FILE...' >&2
-        exit 64
-      }
-      if [[ "''${1:-}" == --bank ]]; then
-        (( $# >= 3 )) || usage
-        case $2 in
-          0) cpus=${builtins.elemAt performanceBanks 0} ;;
-          1) cpus=${builtins.elemAt performanceBanks 1} ;;
-          *) usage ;;
-        esac
-        shift 2
-      else
-        cpus=${builtins.elemAt performanceBanks 0}
-      fi
       if (( $# > 0 )) && [[ $1 == -- ]]; then shift; fi
-      if (( $# == 0 )); then usage; fi
+      if (( $# == 0 )); then
+        echo 'Usage: mac-pro-sha256sum [--] FILE...' >&2
+        exit 64
+      fi
       for path; do
         if [[ $path == - || ! -f $path ]]; then
           printf 'mac-pro-sha256sum: expected a regular file: %q\n' "$path" >&2
@@ -293,8 +281,7 @@ let
         done
       }
       # Keep worker output separate and publish only after every checksum succeeds.
-      emit "$@" | ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
-        xargs -0 -r -n 2 -x -P 4 -- "$BASH" -c \
+      emit "$@" | xargs -0 -r -n 2 -x -P 4 -- "$BASH" -c \
         "exec sha256sum -- \"\$3\" > \"\$1/\$2\"" _ "$scratch"
       printf '%s\0' "$scratch"/* | xargs -0 -r -- cat --
     '';
