@@ -6,4 +6,6 @@
 - [x] [serial] Build and qualify the exact staged init file and malformed-input behavior. r[onix.britton-mac-pro.csv-parquet]
   - The `1v7h3151` closure adds only `/etc/mac-pro-duckdb-csv-parquet.sql`. Existing `/etc` entries, profile and DuckDB, kernel, initrd, firmware and boot hook matched generation 103. Targeted `nixfmt` passed.
   - Eight exact rotations gave default → preset medians of 225.9 → 175.2 ms and 264.2 → 177.0 ms. Peak tuned RSS was 320.2 and 370.1 MiB. The CLI read back all six settings. Every output cell and row position matched, and mistyped integers and unterminated quotes failed the strict COPY.
-- [ ] [serial] Switch through Clan and verify the live COPY and prior EFI slot. r[onix.britton-mac-pro.csv-parquet]
+- [x] [serial] Switch through Clan and verify the live COPY and prior EFI slot. r[onix.britton-mac-pro.csv-parquet]
+  - `onix-deploy --backend clan` activated `8b4b008d6d66` as generation 104 in EFI slot 1 without a reboot or new failed units. Generation 103's profile and slot 2 payload, rescue files, management, storage and previous tools matched.
+  - Eight installed rotations gave default / default on 4–11 / tuned elapsed medians of 239.3 / 131.5 / 160.1 ms and 257.6 / 164.1 / 182.2 ms. Default → tuned CPU fell from 1250 → 790 and 1665 → 1050 ms; peak RSS fell from 408.0 → 319.6 and 447.8 → 370.8 MiB. Both Parquet sizes, all typed values and row order, source hashes, setting readbacks and strict errors passed. Temporary workloads and fixtures were removed.
