@@ -27,3 +27,6 @@
 
 - [ ] [serial] Trigger the bench from a path unit on the system profile and confirm a record after a switch. r[onix.britton-mac-pro.generation-bench]
   - Generation 187 installs `mac-pro-bench-switch.path`, active and waiting, with a 60 s settle delay. Starting the paired service directly reported `Result=success` and wrote `results/20261205T221825Z.json`; the path trigger itself will be observed on the next generation switch.
+
+- [ ] [serial] Watch the profiles directory after the symlink-only path unit missed a switch, and confirm a record. r[onix.britton-mac-pro.generation-bench]
+  - Generation 188 switched with the symlink-only unit and produced no record; `/nix/var/nix/profiles` is now watched in addition to `system`.

@@ -37,3 +37,7 @@ With 300-frame fixtures the single-run spreads were VP9 VA-API 975–989 ms (±1
 ## Software decode pinning
 
 The software H.264 step now runs under `taskset` on the second Avalanche bank with `-threads 4`. Unpinned default threads measured 275–333 ms (±21%); four threads pinned to CPUs 16–23 measured 331/338/340 ms (±1.5%), and single-thread measured 1.037/1.047/1.038 s — stable but slower and less representative. The bank comes from the same `performanceBanks` list the host's slices use, so a kernel core renumbering moves both together.
+
+## Switch trigger
+
+The first path unit watched `/nix/var/nix/profiles/system` alone. The generation 188 switch replaced that symlink but the unit did not fire, because the change is a rename of a directory entry rather than a change to the resolved system path. The unit now watches the `/nix/var/nix/profiles` directory (where `system-N-link` entries are created) as well as the `system` symlink, so the bench records every switch.

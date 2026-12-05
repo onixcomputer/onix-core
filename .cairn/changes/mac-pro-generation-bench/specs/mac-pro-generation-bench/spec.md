@@ -2,7 +2,7 @@
 
 ### Requirement: Measure a generation from the host itself
 
-r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `mac-pro-bench` command that creates its fixtures under `/var/lib/mac-pro-bench/fixtures` once, times a VP9 VA-API decode, an H.264 software decode, and a parallel SHA-256 of a 512 MiB fixture, and writes one JSON record naming the active generation and kernel under `/var/lib/mac-pro-bench/results`. It MUST write the record even when a step fails and MUST exit non-zero in that case. It MUST NOT install a timer or run at boot; it MUST run once after a generation switch, following `/nix/var/nix/profiles/system`.
+r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `mac-pro-bench` command that creates its fixtures under `/var/lib/mac-pro-bench/fixtures` once, times a VP9 VA-API decode, an H.264 software decode, and a parallel SHA-256 of a 512 MiB fixture, and writes one JSON record naming the active generation and kernel under `/var/lib/mac-pro-bench/results`. It MUST write the record even when a step fails and MUST exit non-zero in that case. It MUST NOT install a timer or run at boot; it MUST run once after a generation switch, watching `/nix/var/nix/profiles` for the new generation link.
 
 #### Scenario: Record the active generation
 
@@ -20,7 +20,7 @@ r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `m
 
 #### Scenario: Measure a switched generation automatically
 
-- **GIVEN** the path unit for `/nix/var/nix/profiles/system` is active
-- **WHEN** a Clan switch replaces the system profile
+- **GIVEN** the path unit for `/nix/var/nix/profiles` is active
+- **WHEN** a Clan switch creates a new generation link
 - **THEN** the switch service runs the bench once the system has settled
 - **AND** a new JSON record names the switched generation

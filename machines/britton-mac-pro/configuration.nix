@@ -1783,7 +1783,10 @@ in
   };
   systemd.paths.mac-pro-bench-switch = {
     wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/nix/var/nix/profiles/system";
+    pathConfig.PathChanged = [
+      "/nix/var/nix/profiles"
+      "/nix/var/nix/profiles/system"
+    ];
   };
 
   # r[impl onix.britton-mac-pro.bbr]
