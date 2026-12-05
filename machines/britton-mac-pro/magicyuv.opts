@@ -1,0 +1,10 @@
+-c:v
+magicyuv
+-pred
+gradient
+-threads:v
+4
+-pix_fmt
++
+-fps_mode
+passthrough

@@ -581,6 +581,8 @@ in
   environment.etc."mac-pro-squashfs-restore".source = lib.getExe squashfsRestore;
   # r[impl onix.britton-mac-pro.bwdif]
   environment.etc."mac-pro-bwdif.opts".source = ./bwdif.opts;
+  # r[impl onix.britton-mac-pro.magicyuv]
+  environment.etc."mac-pro-magicyuv.opts".source = ./magicyuv.opts;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
