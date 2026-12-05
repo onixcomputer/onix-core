@@ -775,11 +775,12 @@ let
     name = "mac-pro-av1";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-av1 [--bank 0|1] [--main10] INPUT.mkv OUTPUT.mkv' >&2
+        printf '%s\n' 'Usage: mac-pro-av1 [--bank 0|1|wide] [--main10] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
       }
       cpus=${builtins.elemAt performanceBanks 0}
       main10=0
+      wide=0
       while (( $# )); do
         case $1 in
           --bank)
@@ -787,6 +788,10 @@ let
             case $2 in
               0) cpus=${builtins.elemAt performanceBanks 0} ;;
               1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              wide)
+                cpus=${lib.concatStringsSep "," performanceBanks}
+                wide=1
+                ;;
               *) usage ;;
             esac
             shift 2
@@ -807,7 +812,11 @@ let
       input=$1 output=$2
       pixfmt=yuv420p
       (( main10 == 1 )) && pixfmt=yuv420p10le
-      svt=(-svtav1-params lp=4:pin=1)
+      if (( wide == 1 )); then
+        svt=(-svtav1-params lp=8:pin=1)
+      else
+        svt=(-svtav1-params lp=4:pin=1)
+      fi
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-av1: expected a readable input file: %q\n' "$input" >&2
         exit 66
