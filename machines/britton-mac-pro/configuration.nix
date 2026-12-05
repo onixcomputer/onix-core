@@ -535,25 +535,40 @@ let
     name = "mac-pro-avif";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-avif [--bank 0|1] INPUT.png OUTPUT.png' >&2
+        printf '%s\n' 'Usage: mac-pro-avif [--bank 0|1] [--depth 8|10] INPUT.png OUTPUT.png' >&2
         exit 64
       }
-      case "''${1:-}" in
-        --bank)
-          (( $# == 4 )) || usage
-          case $2 in
-            0) cpus=${builtins.elemAt performanceBanks 0} ;;
-            1) cpus=${builtins.elemAt performanceBanks 1} ;;
-            *) usage ;;
-          esac
-          input=$3 output=$4
-          ;;
-        *)
-          (( $# == 2 )) || usage
-          cpus=${builtins.elemAt performanceBanks 0}
-          input=$1 output=$2
-          ;;
-      esac
+      cpus=${builtins.elemAt performanceBanks 0}
+      depth=8
+      while (( $# )); do
+        case $1 in
+          --bank)
+            (( $# >= 2 )) || usage
+            case $2 in
+              0) cpus=${builtins.elemAt performanceBanks 0} ;;
+              1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --depth)
+            (( $# >= 2 )) || usage
+            case $2 in
+              8|10) depth=$2 ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*) usage ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 2 )) || usage
+      input=$1 output=$2
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-avif: expected a readable input file: %q\n' "$input" >&2
         exit 66
@@ -564,7 +579,7 @@ let
       fi
       exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
-        -j 8 -c aom --lossless -y 444 -d 8 -r full --cicp 1/13/0 --speed 8 \
+        -j 8 -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
         --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
         -- "$input" "$output"
     '';
