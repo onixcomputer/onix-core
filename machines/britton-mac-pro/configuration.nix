@@ -1022,16 +1022,16 @@ let
     name = "mac-pro-squashfs-restore";
     text = ''
       usage() {
-        echo 'Usage: mac-pro-squashfs-restore [--jobs 1..8] IMAGE NEW_DIRECTORY' >&2
+        echo 'Usage: mac-pro-squashfs-restore [--jobs 1..16] IMAGE NEW_DIRECTORY' >&2
         exit 64
       }
-      jobs=8
+      jobs=16
       while (( $# )); do
         case $1 in
           --jobs)
             (( $# >= 2 )) || usage
             case $2 in
-              [1-8]) jobs=$2 ;;
+              [1-9]|1[0-6]) jobs=$2 ;;
               *) usage ;;
             esac
             shift 2
@@ -1052,7 +1052,7 @@ let
         echo 'mac-pro-squashfs-restore: expected a regular image and a new destination' >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${lib.concatStringsSep "," performanceBanks} \
         ${lib.getExe' pkgs.squashfsTools "unsquashfs"} \
         -processors "$jobs" -mem 64M -no-progress -quiet -strict-errors -d "$dest" "$image"
     '';
