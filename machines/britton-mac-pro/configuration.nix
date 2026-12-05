@@ -377,9 +377,23 @@ let
     name = "mac-pro-manifest-sort";
     text = ''
       export LC_ALL=C
+      cpus=${builtins.head performanceBanks}
+      parallel=2
+      if [[ ''${1:-} == --bank ]]; then
+        (( $# >= 2 )) || { printf '%s\n' 'Usage: mac-pro-manifest-sort [--bank 0|wide] [sort arguments]' >&2; exit 64; }
+        case $2 in
+          0) ;;
+          wide)
+            cpus=${lib.concatStringsSep "," performanceBanks}
+            parallel=4
+            ;;
+          *) printf '%s\n' 'Usage: mac-pro-manifest-sort [--bank 0|wide] [sort arguments]' >&2; exit 64 ;;
+        esac
+        shift 2
+      fi
       exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
-        ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
-        ${lib.getExe' pkgs.coreutils-full "sort"} -z --parallel=2 --buffer-size=128M -- "$@"
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
+        ${lib.getExe' pkgs.coreutils-full "sort"} -z --parallel="$parallel" --buffer-size=128M -- "$@"
     '';
   };
   bulkGrep = pkgs.writeShellApplication {
