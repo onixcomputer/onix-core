@@ -645,8 +645,35 @@ let
           cpus=${builtins.elemAt performanceBanks 0}
           ;;
       esac
+      # par2 auto-detects 24 threads here even inside a bank; four finish first
+      # at the default 5% redundancy.
+      threads=()
+      mode=
+      redundancy=
+      override=0
+      for arg in "$@"; do
+        case $arg in
+          create|c|par2create)
+            if [[ -z $mode ]]; then mode=$arg; fi
+            ;;
+          -t*|-T*|-c*)
+            override=1
+            ;;
+          -r*)
+            value=''${arg#-r}
+            if [[ $value =~ ^[0-9]+$ ]]; then redundancy=$value; else override=1; fi
+            ;;
+        esac
+      done
+      if [[ -n $mode && $override == 0 ]]; then
+        if (( ''${redundancy:-5} <= 10 )); then
+          threads=(-t4)
+        fi
+      fi
+      op=$1
+      shift
       exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
-        ${lib.getExe' pkgs.par2cmdline-turbo "par2"} "$@"
+        ${lib.getExe' pkgs.par2cmdline-turbo "par2"} "$op" "''${threads[@]}" "$@"
     '';
   };
   backgroundRun = pkgs.writeShellApplication {
