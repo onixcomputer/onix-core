@@ -382,16 +382,16 @@ let
     name = "mac-pro-manifest-sort";
     text = ''
       export LC_ALL=C
-      cpus=${builtins.head performanceBanks}
-      parallel=2
+      cpus=${lib.concatStringsSep "," performanceBanks}
+      parallel=4
       if [[ ''${1:-} == --bank ]]; then
         (( $# >= 2 )) || { printf '%s\n' 'Usage: mac-pro-manifest-sort [--bank 0|wide] [sort arguments]' >&2; exit 64; }
         case $2 in
-          0) ;;
-          wide)
-            cpus=${lib.concatStringsSep "," performanceBanks}
-            parallel=4
+          0)
+            cpus=${builtins.head performanceBanks}
+            parallel=2
             ;;
+          wide) ;;
           *) printf '%s\n' 'Usage: mac-pro-manifest-sort [--bank 0|wide] [sort arguments]' >&2; exit 64 ;;
         esac
         shift 2
@@ -406,7 +406,7 @@ let
     runtimeInputs = [ pkgs.coreutils-full ];
     text = ''
       export LC_ALL=C
-      bank=0
+      bank=wide
       if [[ ''${1:-} == --bank ]]; then
         (( $# >= 2 )) || { printf '%s\n' 'Usage: mac-pro-bulk-grep [--bank 0|1|wide] LITERAL FILE...' >&2; exit 64; }
         case $2 in
@@ -456,7 +456,7 @@ let
         printf '%s\n' 'Usage: mac-pro-json-batch [--bank 0|1|wide] [--lanes 1..16] PROGRAM.jq FILE...' >&2
         exit 64
       }
-      bank=0
+      bank=wide
       lanes=
       while (( $# )); do
         case $1 in
