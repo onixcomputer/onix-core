@@ -832,7 +832,8 @@ let
         printf 'mac-pro-av1: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${ffmpegAsahi} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libsvtav1 -preset 6 -crf 30 \
         -pix_fmt "$pixfmt" "''${svt[@]}" -f matroska -n "$output"
