@@ -552,10 +552,9 @@ let
       done
       (( $# == 2 )) || usage
       input=$1 output=$2
-      pixfmt=yuv420p svt=()
-      if (( main10 == 1 )); then
-        pixfmt=yuv420p10le svt=(-svtav1-params lp=4:pin=1)
-      fi
+      pixfmt=yuv420p
+      (( main10 == 1 )) && pixfmt=yuv420p10le
+      svt=(-svtav1-params lp=4:pin=1)
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-av1: expected a readable input file: %q\n' "$input" >&2
         exit 66
