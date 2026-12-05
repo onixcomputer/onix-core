@@ -6,4 +6,6 @@
 - [x] [serial] Build the exact Mac-only preset and verify frame hashes. r[onix.britton-mac-pro.sharpen]
   - The `fzdkhp73` closure adds only `/etc/mac-pro-sharpen.opts`. Existing `/etc`, profile and FFmpeg, kernel, initrd, firmware and boot hook matched generation 110. Targeted `nixfmt` passed.
   - Eight exact rotations gave stock / pinned stock / preset medians of 669.3 / 648.2 / 405.1 ms and 1050.5 / 1029.8 / 621.6 ms; median CPU was 1199 → 1237 and 1769 → 1733 ms. Peak RSS was 129.3 and 339.5 MiB, and every framemd5 hash matched stock.
-- [ ] [serial] Switch through Clan and repeat the installed workload and rollback checks. r[onix.britton-mac-pro.sharpen]
+- [x] [serial] Switch through Clan and repeat the installed workload and rollback checks. r[onix.britton-mac-pro.sharpen]
+  - `onix-deploy --backend clan` activated `5823dc45d7fe` as generation 111 in EFI slot 2 without a reboot or new failed units. Generation 110's profile and slot 1 payload, rescue files, management, storage and previous presets matched.
+  - Eight live rotations gave stock / pinned stock / preset medians of 670.1 / 645.7 / 397.1 ms and 1042.7 / 1026.7 / 611.5 ms; median CPU was 1190 → 1264 and 1758 → 1714 ms. Peak RSS was 128.5 and 340.9 MiB, every framemd5 hash matched stock, and temporary fixtures were removed.
