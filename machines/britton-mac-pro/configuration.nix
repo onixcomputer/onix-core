@@ -280,16 +280,21 @@ let
     name = "mac-pro-jpeg-xl";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-jpeg-xl pack BANK INPUT.jpg > archive.jxl' \
+        printf '%s\n' 'Usage: mac-pro-jpeg-xl pack BANK|wide INPUT.jpg > archive.jxl' \
           '       mac-pro-jpeg-xl restore < archive.jxl > original.jpg' >&2
         exit 64
       }
       case "''${1:-}" in
         pack)
           (( $# == 3 )) || usage
+          threads=8
           case $2 in
             0) cpus=${builtins.elemAt performanceBanks 0} ;;
             1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            wide)
+              cpus=${lib.concatStringsSep "," performanceBanks}
+              threads=16
+              ;;
             *) usage ;;
           esac
           if [[ ! -f $3 ]] || ! LC_ALL=C IFS= read -r -d "" -n 3 magic < "$3" || [[ $magic != $'\xff\xd8\xff' ]]; then
@@ -298,7 +303,7 @@ let
           fi
           exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
             ${lib.getExe' pkgs.util-linux "taskset"} --cpu-list -- "$cpus" \
-            ${lib.getExe' (lib.getBin pkgs.libjxl) "cjxl"} --lossless_jpeg=1 --effort=4 --num_threads=8 - - < "$3"
+            ${lib.getExe' (lib.getBin pkgs.libjxl) "cjxl"} --lossless_jpeg=1 --effort=4 --num_threads "$threads" - - < "$3"
           ;;
         restore)
           (( $# == 1 )) || usage
