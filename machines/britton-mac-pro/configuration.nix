@@ -420,16 +420,25 @@ let
     text = ''
       export LC_ALL=C
       usage() {
-        printf '%s\n' 'Usage: mac-pro-json-batch [--lanes 1..8] PROGRAM.jq FILE...' >&2
+        printf '%s\n' 'Usage: mac-pro-json-batch [--bank 0|1|wide] [--lanes 1..16] PROGRAM.jq FILE...' >&2
         exit 64
       }
-      lanes=8
+      bank=0
+      lanes=
       while (( $# )); do
         case $1 in
+          --bank)
+            (( $# >= 2 )) || usage
+            case $2 in
+              0|1|wide) bank=$2 ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
           --lanes)
             (( $# >= 2 )) || usage
             case $2 in
-              [1-8]) lanes=$2 ;;
+              [1-9]|1[0-6]) lanes=$2 ;;
               *) usage ;;
             esac
             shift 2
@@ -446,6 +455,16 @@ let
       [[ -z $1 || $1 == -* ]] && usage
       program=$1
       shift
+      case $bank in
+        0) cpus=${builtins.elemAt performanceBanks 0}; max_lanes=8; default_lanes=8 ;;
+        1) cpus=${builtins.elemAt performanceBanks 1}; max_lanes=8; default_lanes=8 ;;
+        wide) cpus=${lib.concatStringsSep "," performanceBanks}; max_lanes=16; default_lanes=16 ;;
+      esac
+      if [[ -z $lanes ]]; then
+        lanes=$default_lanes
+      elif (( lanes > max_lanes )); then
+        usage
+      fi
       if [[ ! -f $program || ! -r $program ]]; then
         printf 'mac-pro-json-batch: expected a readable jq program: %q\n' "$program" >&2
         exit 66
@@ -467,7 +486,7 @@ let
       for list in "$work"/list-*; do
         mapfile -d ''' -t batch < "$list"
         part=$work/out-''${list##*/}
-        ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
           jq -c -f "$program" -- "''${batch[@]}" > "$part" &
         pids+=("$!")
         parts+=("$part")
