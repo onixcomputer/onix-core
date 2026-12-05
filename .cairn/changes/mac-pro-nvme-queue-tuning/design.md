@@ -18,3 +18,7 @@ Two interleaved rounds on generation 181 / linux-asahi 7.3.7, `fio` 3.42 libaio,
 ## Rollback and safety
 
 The unit writes `none`/`0` only after the same partition-uuid and driver checks that gate read-ahead, and `preStop` restores `mq-deadline`/`2000` next to the existing `128` read-ahead restore. Reverting the commit removes both writes; the settings are runtime tunables and need no reboot. No `io.max`/`io.latency` policy, slice, or boot-path change is involved, so a rollback cannot strand the host.
+
+## Ceiling
+
+With `none` and WBT disabled the namespace is hardware-bound. `nr_requests` accepts at most 63 on this controller (writing 1023 returned `EINVAL`), so the block queue already matches the Apple NVMe's per-queue depth. Completion-affinity and merge trials did not beat the defaults at that depth: base (`rq_affinity=1`, `nomerges=0`) 433,130 IOPS / p99 741 µs; `rq_affinity=2` 429,644 / 758 µs; `nomerges=2` 433,270 / 733 µs; both 430,593 / 725 µs. Further random-read gains need the idle onboard 10GbE ports or a different device, not more queue policy.
