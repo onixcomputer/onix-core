@@ -303,7 +303,7 @@ let
         restore)
           (( $# == 1 )) || usage
           exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
-            ${lib.getExe' (lib.getBin pkgs.libjxl) "djxl"} --num_threads=8 --output_format=jpeg --reconstruct_jpeg - -
+            ${lib.getExe' (lib.getBin pkgs.libjxl) "djxl"} --num_threads=16 --output_format=jpeg --reconstruct_jpeg - -
           ;;
         *) usage ;;
       esac
