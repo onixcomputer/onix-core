@@ -1,7 +1,28 @@
-if (( $# != 1 )); then
-  echo 'Usage: /etc/mac-pro-pdf-png FILE.pdf' >&2
+usage() {
+  echo 'Usage: mac-pro-pdf-png [--jobs 1..8] FILE.pdf' >&2
   exit 64
-fi
+}
+
+jobs=2
+while (( $# )); do
+  case $1 in
+    --jobs)
+      (( $# >= 2 )) || usage
+      case $2 in
+        [1-8]) jobs=$2 ;;
+        *) usage ;;
+      esac
+      shift 2
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
+(( $# == 1 )) || usage
 
 case $1 in
   /*) pdf=$1 ;;
@@ -30,20 +51,20 @@ render_page() {
       > "$work/page-$page.png"
 }
 
-for ((page = 1; page <= pages; page += 2)); do
+status=0
+pids=()
+for ((page = 1; page <= pages; page++)); do
   render_page "$page" &
-  first=$!
-  if (( page < pages )); then
-    render_page "$((page + 1))" &
-    second=$!
-    status=0
-    wait "$first" || status=$?
-    wait "$second" || status=$?
-    if (( status != 0 )); then exit "$status"; fi
-  else
-    wait "$first"
+  pids+=("$!")
+  if (( ${#pids[@]} >= jobs )); then
+    wait "${pids[0]}" || status=$?
+    pids=("${pids[@]:1}")
   fi
 done
+for pid in "${pids[@]}"; do
+  wait "$pid" || status=$?
+done
+(( status == 0 )) || exit "$status"
 
 trap - EXIT
 printf '%s\n' "$work"
