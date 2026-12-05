@@ -246,7 +246,8 @@ let
       done
       encode() {
         local bank=$1 input=$2 output=$3
-        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+        ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+          ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
           ${lib.getExe' (lib.getBin pkgs.libjxl) "cjxl"} \
           --lossless_jpeg=1 --effort=4 --num_threads=8 - - < "$input" > "$output"
       }
@@ -295,12 +296,14 @@ let
             printf 'mac-pro-jpeg-xl: expected a regular JPEG file: %q\n' "$3" >&2
             exit 66
           fi
-          exec ${lib.getExe' pkgs.util-linux "taskset"} --cpu-list -- "$cpus" \
+          exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+            ${lib.getExe' pkgs.util-linux "taskset"} --cpu-list -- "$cpus" \
             ${lib.getExe' (lib.getBin pkgs.libjxl) "cjxl"} --lossless_jpeg=1 --effort=4 --num_threads=8 - - < "$3"
           ;;
         restore)
           (( $# == 1 )) || usage
-          exec ${lib.getExe' (lib.getBin pkgs.libjxl) "djxl"} --num_threads=8 --output_format=jpeg --reconstruct_jpeg - -
+          exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+            ${lib.getExe' (lib.getBin pkgs.libjxl) "djxl"} --num_threads=8 --output_format=jpeg --reconstruct_jpeg - -
           ;;
         *) usage ;;
       esac
