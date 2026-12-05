@@ -1149,7 +1149,7 @@ let
         printf 'mac-pro-zip-artifact: expected a readable regular file: %q\n' "$1" >&2
         exit 66
       fi
-      exec ${lib.getExe' pigzFast "pigz"} -K -6 -p 2 -c -- "$1"
+      exec ${lib.getExe' pigzFast "pigz"} -K -6 -p 16 -c -- "$1"
     '';
   };
   vipsTiles = pkgs.writeShellApplication {
