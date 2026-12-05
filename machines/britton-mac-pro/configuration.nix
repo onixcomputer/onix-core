@@ -317,16 +317,16 @@ let
     ];
     text = ''
       usage() {
-        echo 'Usage: mac-pro-sha256sum [--jobs 1..8] [--] FILE...' >&2
+        echo 'Usage: mac-pro-sha256sum [--jobs 1..32] [--] FILE...' >&2
         exit 64
       }
-      jobs=8
+      jobs=32
       while (( $# )); do
         case $1 in
           --jobs)
             (( $# >= 2 )) || usage
             case $2 in
-              [1-8]) jobs=$2 ;;
+              [1-9]|[12][0-9]|3[0-2]) jobs=$2 ;;
               *) usage ;;
             esac
             shift 2
