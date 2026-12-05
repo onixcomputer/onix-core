@@ -405,7 +405,7 @@
     };
     # Mantle deterministic build system (Nickel-authored derivations on Nix store protocol).
     mantle = {
-      url = "git+https://github.com/OnixResearch/mantle.git?rev=e940020ad766152a0bbda8f8b5b99542af7f01c7";
+      url = "git+https://github.com/OnixResearch/mantle.git?rev=bd58473c5ee9c750175a4c3d74cdc047391f7973";
     };
     # Minimal 60 FPS native iced desktop Steering Cockpit for Kiln Factory.
     kiln-cockpit-gui = {
