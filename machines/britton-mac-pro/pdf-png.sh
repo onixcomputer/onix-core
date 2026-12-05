@@ -3,7 +3,7 @@ usage() {
   exit 64
 }
 
-jobs=2
+jobs=8
 while (( $# )); do
   case $1 in
     --jobs)
