@@ -14,4 +14,4 @@ r[onix.britton-mac-pro.sha-batch] The Mac Pro MUST keep `mac-pro-sha256sum [--] 
 
 ### Requirement: Banked SHA-256 batch
 
-r[onix.britton-mac-pro.sha-bank] **Reason:** live requalification showed no difference from the unpinned four-worker batch. **Migration:** drop the `--bank` option; `mac-pro-sha256sum [--] FILE...` remains the supported form.
+r[onix.britton-mac-pro.sha-bank] The Mac Pro MUST no longer expose the `--bank` selector on `mac-pro-sha256sum`; live requalification showed no difference from the unpinned four-worker batch. **Migration:** drop the `--bank` option; `mac-pro-sha256sum [--] FILE...` remains the supported form.
