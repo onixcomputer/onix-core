@@ -776,6 +776,8 @@ in
   environment.etc."mac-pro-atadenoise.opts".source = ./atadenoise.opts;
   # r[impl onix.britton-mac-pro.hqdn3d]
   environment.etc."mac-pro-hqdn3d.opts".source = ./hqdn3d.opts;
+  # r[impl onix.britton-mac-pro.gblur]
+  environment.etc."mac-pro-gblur.opts".source = ./gblur.opts;
   # r[impl onix.britton-mac-pro.x264]
   environment.etc."mac-pro-x264".source = lib.getExe x264Bank;
   # r[impl onix.britton-mac-pro.x265]

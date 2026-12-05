@@ -1,0 +1,4 @@
+-filter_threads
+4
+-vf
+gblur=sigma=1.5
