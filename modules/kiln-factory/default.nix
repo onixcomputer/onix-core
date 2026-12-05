@@ -26,6 +26,10 @@ let
   kilnWebService = kilnPackages.web-service;
   kilnExploration = kilnPackages.website-exploration;
   kilnBranchFsFuse = kilnPackages.kiln-branchfs-fuse;
+  mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  mantleCanaryPlan = "${inputs.kiln-fleet}/config/mantle-canary.ncl";
+  mantleStoreDir = "/var/lib/kiln-mantle/store";
+  mantleStateDir = "/var/lib/kiln-mantle/state";
   cockpitWebPkg = inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.web;
 
   ownerUser = fleet.user;
@@ -442,8 +446,13 @@ let
   smokeCheck = pkgs.writeShellApplication {
     name = "kiln-factory-smoke";
     runtimeInputs = [
+      pkgs.bubblewrap
+      pkgs.coreutils
       pkgs.curl
+      pkgs.jq
       pkgs.systemd
+      pkgs.util-linux
+      mantlePkg
     ];
     text = ''
       set -euo pipefail
@@ -464,6 +473,69 @@ let
       done
 
       ${kilnCli}/bin/kiln doctor --config ${lib.escapeShellArg "${workspaceConfig}"}
+
+      if [ "$(id -u)" -eq 0 ]; then
+        runuser -u ${lib.escapeShellArg ownerUser} -- \
+          ${kilnCli}/bin/kiln mantle doctor \
+            --mantle ${lib.escapeShellArg "${mantlePkg}/bin/mantle"} \
+            --bwrap ${lib.escapeShellArg "${pkgs.bubblewrap}/bin/bwrap"} \
+            --store ${lib.escapeShellArg mantleStoreDir} \
+            --state-dir ${lib.escapeShellArg mantleStateDir}
+      else
+        ${kilnCli}/bin/kiln mantle doctor \
+          --mantle ${lib.escapeShellArg "${mantlePkg}/bin/mantle"} \
+          --bwrap ${lib.escapeShellArg "${pkgs.bubblewrap}/bin/bwrap"} \
+          --store ${lib.escapeShellArg mantleStoreDir} \
+          --state-dir ${lib.escapeShellArg mantleStateDir}
+      fi
+      echo "OK   mantle host doctor (${mantleStoreDir})"
+
+      mantle_smoke_root="$(mktemp -d /tmp/kiln-factory-mantle-smoke.XXXXXX)"
+      trap 'rm -rf "$mantle_smoke_root"' EXIT
+      mkdir -p "$mantle_smoke_root/store" "$mantle_smoke_root/state"
+      if [ "$(id -u)" -eq 0 ]; then
+        chown -R ${lib.escapeShellArg "${ownerUser}:${ownerGroup}"} "$mantle_smoke_root"
+        build1="$(runuser -u ${lib.escapeShellArg ownerUser} -- \
+          ${kilnCli}/bin/kiln mantle build \
+            --plan ${lib.escapeShellArg mantleCanaryPlan} \
+            --mantle ${lib.escapeShellArg "${mantlePkg}/bin/mantle"} \
+            --bwrap ${lib.escapeShellArg "${pkgs.bubblewrap}/bin/bwrap"} \
+            --store "$mantle_smoke_root/store" \
+            --state-dir "$mantle_smoke_root/state" \
+            --json)"
+        build2="$(runuser -u ${lib.escapeShellArg ownerUser} -- \
+          ${kilnCli}/bin/kiln mantle build \
+            --plan ${lib.escapeShellArg mantleCanaryPlan} \
+            --mantle ${lib.escapeShellArg "${mantlePkg}/bin/mantle"} \
+            --bwrap ${lib.escapeShellArg "${pkgs.bubblewrap}/bin/bwrap"} \
+            --store "$mantle_smoke_root/store" \
+            --state-dir "$mantle_smoke_root/state" \
+            --json)"
+      else
+        build1="$(${kilnCli}/bin/kiln mantle build \
+          --plan ${lib.escapeShellArg mantleCanaryPlan} \
+          --mantle ${lib.escapeShellArg "${mantlePkg}/bin/mantle"} \
+          --bwrap ${lib.escapeShellArg "${pkgs.bubblewrap}/bin/bwrap"} \
+          --store "$mantle_smoke_root/store" \
+          --state-dir "$mantle_smoke_root/state" \
+          --json)"
+        build2="$(${kilnCli}/bin/kiln mantle build \
+          --plan ${lib.escapeShellArg mantleCanaryPlan} \
+          --mantle ${lib.escapeShellArg "${mantlePkg}/bin/mantle"} \
+          --bwrap ${lib.escapeShellArg "${pkgs.bubblewrap}/bin/bwrap"} \
+          --store "$mantle_smoke_root/store" \
+          --state-dir "$mantle_smoke_root/state" \
+          --json)"
+      fi
+      if [ "$(jq -r '.outcome + ":" + .cache' <<< "$build1")" != "success:miss" ]; then
+        echo "FAIL mantle canary build 1 unexpected: $build1" >&2
+        exit 1
+      fi
+      if [ "$(jq -r '.outcome + ":" + .cache' <<< "$build2")" != "success:local_hit" ]; then
+        echo "FAIL mantle canary build 2 unexpected: $build2" >&2
+        exit 1
+      fi
+      echo "OK   mantle canary build (miss -> local_hit, nar_sha256=$(jq -r '.products[0].nar_sha256' <<< "$build2"))"
 
       check_http() {
         local label="$1"
@@ -559,14 +631,18 @@ in
     wantedBy = [ "multi-user.target" ];
     restartTriggers = [ workspaceConfig ];
     path = [
+      pkgs.bubblewrap
       pkgs.coreutils
       pkgs.git
       pkgs.jujutsu
       pkgs.openssh
       pkgs.openssl
+      mantlePkg
     ];
     environment = {
       HOME = ownerHome;
+      KILN_MANTLE_STORE = mantleStoreDir;
+      KILN_MANTLE_STATE = mantleStateDir;
     };
     unitConfig = {
       ConditionPathExists = "${configDir}/service.json";
