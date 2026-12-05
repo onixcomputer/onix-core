@@ -489,9 +489,9 @@ let
         printf 'mac-pro-x265: could not read the video height: %q\n' "$input" >&2
         exit 66
       fi
-      # Small frames need fewer frames in flight; 4K wall time needs eight.
+      # Small frames need fewer frames in flight; 1440p wall time needs eight.
       threads=(-threads:v 8)
-      if (( height < 2160 )); then
+      if (( height < 1440 )); then
         threads=(-x265-params pools=8:frame-threads=4)
       fi
       exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
