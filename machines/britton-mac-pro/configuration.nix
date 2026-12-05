@@ -1125,6 +1125,7 @@ let
         pnmtopng=${lib.getExe' pkgs.netpbm "pnmtopng"}
         loader=${pkgs.stdenv.cc.bintools.dynamicLinker}
         zlib=${lib.getLib zlib}/lib/libz.so.1
+        uclamp=${lib.getExe' pkgs.util-linux "uclampset"}
         ${builtins.readFile ./pdf-png.sh}
       '';
     };
@@ -1161,7 +1162,8 @@ let
       case $1 in
         -*) set -- "./$1" ;;
       esac
-      exec ${lib.getExe pkgs.rapidgzip} -d -c --verify -P "$jobs" -- "$1"
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe pkgs.rapidgzip} -d -c --verify -P "$jobs" -- "$1"
     '';
   };
 in

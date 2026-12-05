@@ -24,6 +24,8 @@ while (( $# )); do
 done
 (( $# == 1 )) || usage
 
+"$uclamp" -m 1024 -p $$
+
 case $1 in
   /*) pdf=$1 ;;
   *) pdf=$PWD/$1 ;;
