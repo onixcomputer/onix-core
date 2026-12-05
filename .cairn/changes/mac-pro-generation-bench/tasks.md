@@ -32,4 +32,5 @@
   - Generation 188 switched with the symlink-only unit and produced no record; `/nix/var/nix/profiles` is now watched in addition to `system`.
   - A probe entry in `/nix/var/nix/profiles` fired the service (22:34:04 UTC) and wrote `results/20261205T223409Z.json` for `system-189-link` / kernel 7.3.7: VP9 977 ms, H.264 326 ms, SHA-256 242 ms — in line with the manual records.
 
-- [ ] [serial] Name the fixture set in each record and print deltas against the previous same-fixture record. r[onix.britton-mac-pro.generation-bench]
+- [x] [serial] Name the fixture set in each record and print deltas against the previous same-fixture record. r[onix.britton-mac-pro.generation-bench]
+  - Generation 190 wrote records with fixtures and printed `vp9_vaapi: 977 ms vs 979 ms (-0.204%)`, `h264_software: 333 ms vs 321 ms (3.738%)`, `sha256_512mib: 240 ms vs 240 ms (0%)`. The scan was alphabetical and compared against the oldest matching record, so generation 191 scans newest-first.

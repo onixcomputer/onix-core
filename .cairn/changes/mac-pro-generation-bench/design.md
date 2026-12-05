@@ -48,4 +48,4 @@ On generation 189, the 300-frame VP9 fixture decoded in 0.42–0.98 s of wall ti
 
 ## Comparing records
 
-Each record now names its fixture set. After writing, the bench finds the newest earlier record with the same VP9 fixture and prints `ms vs ms (delta%)` for each measurement. The comparison is informational; the exit code still depends only on the three return codes.
+Each record now names its fixture set. After writing, the bench finds the newest earlier record with the same VP9 fixture (results are scanned newest-first) and prints `ms vs ms (delta%)` for each measurement. The comparison is informational; the exit code still depends only on the three return codes. The first implementation scanned alphabetically and compared against the oldest matching record; generation 191 selects the newest.

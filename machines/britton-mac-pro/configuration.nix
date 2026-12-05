@@ -127,13 +127,13 @@ let
             sha256_512mib: {ms: $sha256_512mib_ms, rc: $sha256_512mib_rc}
           }}' | tee "$record"
       prev=""
-      for f in "$results"/*.json; do
+      while IFS= read -r f; do
         [[ -f $f && $f != "$record" ]] || continue
         if [[ $(jq -r '.fixtures.vp9 // ""' "$f" 2>/dev/null) == "vp9-1080p-300.webm" ]]; then
           prev=$f
           break
         fi
-      done
+      done < <(ls -t "$results"/*.json 2>/dev/null)
       if [[ -n $prev ]]; then
         jq -nr --slurpfile c "$record" --slurpfile p "$prev" '
           def pct(a; b): if b == 0 then 0 else ((a - b) * 100000 / b | round) / 1000 end;
