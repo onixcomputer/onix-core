@@ -1,6 +1,6 @@
 --no-gpu
 --threads
-4
+8
 --processors
 1
 --no-fallback
