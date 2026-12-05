@@ -418,7 +418,7 @@ let
         printf '%s\n' 'Usage: mac-pro-json-batch [--lanes 1..8] PROGRAM.jq FILE...' >&2
         exit 64
       }
-      lanes=3
+      lanes=8
       while (( $# )); do
         case $1 in
           --lanes)
