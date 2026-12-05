@@ -530,7 +530,8 @@ let
         local bank=$1 input=$2 output=$3 height=$4
         local threads=(-threads:v 8)
         (( height < 1440 )) && threads=(-x265-params pools=8:frame-threads=4)
-        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+        ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+          ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
           ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
           -i "$input" -map 0:v:0 -an -c:v libx265 -preset fast -crf 24 \
           "''${threads[@]}" -pix_fmt "$pixfmt" -f matroska -n "$output"
@@ -779,7 +780,8 @@ let
       if (( height < 1440 )); then
         threads=(-x265-params pools=8:frame-threads=4)
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libx265 -preset fast -crf 24 \
         "''${threads[@]}" -pix_fmt "$pixfmt" -f matroska -n "$output"
