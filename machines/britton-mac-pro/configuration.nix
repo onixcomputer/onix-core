@@ -363,6 +363,28 @@ let
       cat -- "''${parts[@]}"
     '';
   };
+  x264Bank = pkgs.writeShellApplication {
+    name = "mac-pro-x264";
+    text = ''
+      if (( $# != 2 )); then
+        printf '%s\n' 'Usage: mac-pro-x264 INPUT.mkv OUTPUT.mkv' >&2
+        exit 64
+      fi
+      input=$1 output=$2
+      if [[ ! -f $input || ! -r $input ]]; then
+        printf 'mac-pro-x264: expected a readable input file: %q\n' "$input" >&2
+        exit 66
+      fi
+      if [[ -e $output || -L $output ]]; then
+        printf 'mac-pro-x264: expected a new output path: %q\n' "$output" >&2
+        exit 66
+      fi
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+        ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
+        -i "$input" -map 0:v:0 -an -c:v libx264 -preset veryfast -crf 23 \
+        -pix_fmt yuv420p -f matroska -n "$output"
+    '';
+  };
   squashfsRestore = pkgs.writeShellApplication {
     name = "mac-pro-squashfs-restore";
     text = ''
@@ -672,6 +694,8 @@ in
   environment.etc."mac-pro-downscale.opts".source = ./downscale.opts;
   # r[impl onix.britton-mac-pro.atadenoise]
   environment.etc."mac-pro-atadenoise.opts".source = ./atadenoise.opts;
+  # r[impl onix.britton-mac-pro.x264]
+  environment.etc."mac-pro-x264".source = lib.getExe x264Bank;
   # r[impl onix.britton-mac-pro.magicyuv]
   environment.etc."mac-pro-magicyuv.opts".source = ./magicyuv.opts;
   # r[impl onix.britton-mac-pro.manifest-sort]
