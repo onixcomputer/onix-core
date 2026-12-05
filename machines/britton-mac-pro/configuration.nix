@@ -574,7 +574,8 @@ let
       done
       encode() {
         local bank=$1 input=$2 output=$3
-        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+        ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+          ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
           ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
           -i "$input" -map 0:v:0 -an -c:v libx264 -preset veryfast -crf 23 \
           -pix_fmt yuv420p -f matroska -n "$output"
@@ -683,7 +684,8 @@ let
       done
       encode() {
         local bank=$1 input=$2 output=$3
-        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+        ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+          ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
           ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
           -i "$input" -map 0:v:0 -an -c:v libsvtav1 -preset 6 -crf 30 \
           -pix_fmt "$pixfmt" -svtav1-params lp=4:pin=1 -f matroska -n "$output"
