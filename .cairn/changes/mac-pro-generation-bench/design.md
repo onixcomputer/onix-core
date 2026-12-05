@@ -1,0 +1,29 @@
+## Shape
+
+`generationBench` is a `writeShellApplication` beside `storageHealth` in `machines/britton-mac-pro/configuration.nix`; it is installed through the same `environment.systemPackages` list. It requires root because the fixture and result directories live under `/var/lib/mac-pro-bench` and the VA-API decode opens the render node.
+
+## Fixtures
+
+Created once, on first run, from the generation's own `ffmpeg`:
+
+| Fixture | Source | Why |
+|---|---|---|
+| `h264-main-1080p.mp4` | `testsrc2` 1080p30, 90 frames, libx264 main profile | a fixed H.264 stream whose software decode is comparable across generations |
+| `vp9-1080p.webm` | `testsrc2` 1080p30, 90 frames, libvpx-vp9 at 3M | exercises the one VA-API profile the asahi driver exposes |
+| `ballast.bin` | 512 MiB from `/dev/urandom` | stable input for the parallel SHA-256 bank |
+
+The fixtures are not rebuilt when present, so their content stays constant even if a later generation ships a different encoder; the hash of the ballast is part of the measured output.
+
+## Measurements
+
+Each step is timed with `date +%s%N` and its exit code is captured:
+
+- VP9 VA-API decode: `ffmpeg -hwaccel vaapi -hwaccel_device /dev/dri/renderD128 -i vp9-1080p.webm -f null -`.
+- H.264 software decode: `ffmpeg -i h264-main-1080p.mp4 -f null -`.
+- Parallel SHA-256 of `ballast.bin` through the installed `mac-pro-sha256sum` bank.
+
+Wall-clock milliseconds and return codes are written as one JSON record to `/var/lib/mac-pro-bench/results/<UTC timestamp>.json` and echoed to stdout. The command exits non-zero if any step failed, but the record is written first so a failing generation still leaves evidence. Timing is wall clock only; it is a regression guard, not a scheduler benchmark.
+
+## Limits
+
+The bench does not replace the removed media suite: it covers one VA-API decode path, one software decode, and one hashing path. It deliberately has no timer and no boot dependency, so it cannot add load to an unattended generation switch.

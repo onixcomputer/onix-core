@@ -52,6 +52,61 @@ let
           {controller: $controller, root_partition: $partition, ext4_errors: $errors, smart: .}'
     '';
   };
+  generationBench = pkgs.writeShellApplication {
+    name = "mac-pro-bench";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.ffmpeg
+      pkgs.jq
+    ];
+    text = ''
+      (( $# == 0 && EUID == 0 )) || { echo 'Run mac-pro-bench as root with no arguments.' >&2; exit 1; }
+      root=/var/lib/mac-pro-bench
+      fixtures=$root/fixtures
+      results=$root/results
+      install -d -m 0755 "$fixtures" "$results"
+      if [[ ! -s $fixtures/h264-main-1080p.mp4 ]]; then
+        ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30 \
+          -frames:v 90 -c:v libx264 -profile:v main -pix_fmt yuv420p -y "$fixtures/h264-main-1080p.mp4"
+      fi
+      if [[ ! -s $fixtures/vp9-1080p.webm ]]; then
+        ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30 \
+          -frames:v 90 -c:v libvpx-vp9 -b:v 3M -y "$fixtures/vp9-1080p.webm"
+      fi
+      if [[ ! -s $fixtures/ballast.bin ]]; then
+        head -c 536870912 /dev/urandom > "$fixtures/ballast.bin"
+      fi
+      measure() {
+        local start end rc
+        start=$(date +%s%N)
+        set +e
+        "$@" >/dev/null 2>&1
+        rc=$?
+        set -e
+        end=$(date +%s%N)
+        printf '%s %s' $(( (end - start) / 1000000 )) "$rc"
+        return 0
+      }
+      read -r vp9_ms vp9_rc <<<"$(measure ffmpeg -hide_banner -loglevel error -hwaccel vaapi \
+        -hwaccel_device /dev/dri/renderD128 -i "$fixtures/vp9-1080p.webm" -f null -)"
+      read -r h264_ms h264_rc <<<"$(measure ffmpeg -hide_banner -loglevel error \
+        -i "$fixtures/h264-main-1080p.mp4" -f null -)"
+      read -r sha_ms sha_rc <<<"$(measure ${lib.getExe sha256Batch} "$fixtures/ballast.bin")"
+      record=$results/$(date -u +%Y%m%dT%H%M%SZ).json
+      jq -n --arg generation "$(readlink /nix/var/nix/profiles/system)" \
+        --arg kernel "$(uname -r)" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        --argjson vp9_vaapi_ms "$vp9_ms" --argjson vp9_vaapi_rc "$vp9_rc" \
+        --argjson h264_sw_ms "$h264_ms" --argjson h264_sw_rc "$h264_rc" \
+        --argjson sha256_512mib_ms "$sha_ms" --argjson sha256_512mib_rc "$sha_rc" \
+        '{generation: $generation, kernel: $kernel, at: $at,
+          measurements: {
+            vp9_vaapi: {ms: $vp9_vaapi_ms, rc: $vp9_vaapi_rc},
+            h264_software: {ms: $h264_sw_ms, rc: $h264_sw_rc},
+            sha256_512mib: {ms: $sha256_512mib_ms, rc: $sha256_512mib_rc}
+          }}' | tee "$record"
+      [[ $vp9_rc == 0 && $h264_rc == 0 && $sha_rc == 0 ]]
+    '';
+  };
   operatorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework";
   reviewLogin = pkgs.writeShellApplication {
     name = "mlx-review-login";
@@ -1338,6 +1393,8 @@ in
     avdRun
     # r[impl onix.britton-mac-pro.storage-health]
     storageHealth
+    # r[impl onix.britton-mac-pro.generation-bench]
+    generationBench
     # r[impl onix.britton-mac-pro.cpu-pmu]
     (lib.getBin pkgs.perf)
     # r[impl onix.britton-mac-pro.burst-boost]
