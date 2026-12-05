@@ -401,10 +401,23 @@ let
         printf 'mac-pro-x265: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
+      probe=$input
+      [[ $probe == -* ]] && probe=./$probe
+      height=$(${lib.getExe' pkgs.ffmpeg "ffprobe"} -v error -select_streams v:0 \
+        -show_entries stream=height -of csv=p=0 "$probe")
+      if [[ ! $height =~ ^[0-9]+$ ]]; then
+        printf 'mac-pro-x265: could not read the video height: %q\n' "$input" >&2
+        exit 66
+      fi
+      # Small frames need fewer frames in flight; 4K wall time needs eight.
+      threads=(-threads:v 8)
+      if (( height < 2160 )); then
+        threads=(-x265-params pools=8:frame-threads=4)
+      fi
       exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
         ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libx265 -preset fast -crf 24 \
-        -threads:v 8 -pix_fmt yuv420p -f matroska -n "$output"
+        "''${threads[@]}" -pix_fmt yuv420p -f matroska -n "$output"
     '';
   };
   av1Bank = pkgs.writeShellApplication {
