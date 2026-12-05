@@ -13,3 +13,4 @@
 ## 3. Lengthen the fixtures for a stable gate
 
 - [ ] [serial] Replace the 90-frame fixtures with 300-frame inputs and recheck the spread. r[onix.britton-mac-pro.generation-bench]
+- [ ] [serial] Take the minimum of three decode runs and confirm the spread tightens. r[onix.britton-mac-pro.generation-bench]

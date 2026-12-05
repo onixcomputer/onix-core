@@ -31,3 +31,6 @@ The bench does not replace the removed media suite: it covers one VA-API decode 
 ## Fixture length
 
 The first deploy used 90-frame (3 s) fixtures; repeated records showed the software H.264 decode at 119–163 ms, a spread too wide to gate a generation. The fixtures now run 300 frames (10 s) under new file names (`…-300`) so the longer inputs are created alongside the old ones and the measurement is dominated by decode work rather than startup.
+## Timing noise
+
+With 300-frame fixtures the single-run spreads were VP9 VA-API 975–989 ms (±1.4%) but software H.264 285–369 ms (±13%), because a roughly 0.3 s software decode still carries scheduling and frequency-ramp noise. Each decode step now runs three times and records the minimum successful wall time; any failing run keeps its return code in the record. The parallel SHA-256 stays a single run, which measured 240–243 ms across records.

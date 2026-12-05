@@ -87,9 +87,24 @@ let
         printf '%s %s' $(( (end - start) / 1000000 )) "$rc"
         return 0
       }
-      read -r vp9_ms vp9_rc <<<"$(measure ffmpeg -hide_banner -loglevel error -hwaccel vaapi \
+      best() {
+        local best_ms="" rc=0 out ms mrc
+        for _ in 1 2 3; do
+          out=$(measure "$@")
+          read -r ms mrc <<<"$out"
+          if (( mrc != 0 )); then
+            rc=$mrc
+          elif [[ -z $best_ms ]] || (( ms < best_ms )); then
+            best_ms=$ms
+          fi
+        done
+        [[ -n $best_ms ]] || best_ms=0
+        printf '%s %s' "$best_ms" "$rc"
+        return 0
+      }
+      read -r vp9_ms vp9_rc <<<"$(best ffmpeg -hide_banner -loglevel error -hwaccel vaapi \
         -hwaccel_device /dev/dri/renderD128 -i "$fixtures/vp9-1080p-300.webm" -f null -)"
-      read -r h264_ms h264_rc <<<"$(measure ffmpeg -hide_banner -loglevel error \
+      read -r h264_ms h264_rc <<<"$(best ffmpeg -hide_banner -loglevel error \
         -i "$fixtures/h264-main-1080p-300.mp4" -f null -)"
       read -r sha_ms sha_rc <<<"$(measure ${lib.getExe sha256Batch} "$fixtures/ballast.bin")"
       record=$results/$(date -u +%Y%m%dT%H%M%SZ).json
