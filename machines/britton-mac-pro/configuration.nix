@@ -729,6 +729,80 @@ let
         -pix_fmt "$pixfmt" "''${svt[@]}" -f matroska -n "$output"
     '';
   };
+  avifPair = pkgs.writeShellApplication {
+    name = "mac-pro-avif-pair";
+    text = ''
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-avif-pair [--depth 8|10] IN0.png OUT0.png IN1.png OUT1.png' >&2
+        exit 64
+      }
+      depth=8
+      while (( $# )); do
+        case $1 in
+          --depth)
+            (( $# >= 2 )) || usage
+            case $2 in
+              8|10) depth=$2 ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*) usage ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 4 )) || usage
+      in0=$1 out0=$2 in1=$3 out1=$4
+      [[ $out0 != "$out1" ]] || usage
+      for input in "$in0" "$in1"; do
+        if [[ ! -f $input || ! -r $input ]]; then
+          printf 'mac-pro-avif-pair: expected a readable input file: %q\n' "$input" >&2
+          exit 66
+        fi
+      done
+      for output in "$out0" "$out1"; do
+        if [[ -e $output || -L $output ]]; then
+          printf 'mac-pro-avif-pair: expected a new output path: %q\n' "$output" >&2
+          exit 66
+        fi
+      done
+      encode() {
+        local bank=$1 input=$2 output=$3
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+          ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
+          -j 8 -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
+          --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
+          -- "$input" "$output"
+      }
+      pids=()
+      # shellcheck disable=SC2329
+      cancel() {
+        local pid
+        for pid in "''${pids[@]}"; do
+          kill "$pid" 2>/dev/null || true
+        done
+      }
+      trap cancel EXIT
+      encode ${builtins.elemAt performanceBanks 0} "$in0" "$out0" &
+      p0=$!
+      pids+=("$p0")
+      encode ${builtins.elemAt performanceBanks 1} "$in1" "$out1" &
+      p1=$!
+      pids+=("$p1")
+      status=0
+      wait "$p0" || status=$?
+      if (( status != 0 )) && kill -0 "$p1" 2>/dev/null; then
+        kill "$p1" 2>/dev/null || true
+      fi
+      wait "$p1" || status=$?
+      trap - EXIT
+      exit "$status"
+    '';
+  };
   avifBank = pkgs.writeShellApplication {
     name = "mac-pro-avif";
     text = ''
@@ -1212,6 +1286,7 @@ in
   environment.etc."mac-pro-av1-pair".source = lib.getExe av1Pair;
   # r[impl onix.britton-mac-pro.avif]
   environment.etc."mac-pro-avif".source = lib.getExe avifBank;
+  environment.etc."mac-pro-avif-pair".source = lib.getExe avifPair;
   # r[impl onix.britton-mac-pro.sharpen]
   environment.etc."mac-pro-sharpen.opts".source = ./sharpen.opts;
   # r[impl onix.britton-mac-pro.background]
