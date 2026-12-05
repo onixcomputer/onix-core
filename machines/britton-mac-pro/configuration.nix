@@ -385,6 +385,19 @@ let
         -pix_fmt yuv420p -f matroska -n "$output"
     '';
   };
+  backgroundRun = pkgs.writeShellApplication {
+    name = "mac-pro-background";
+    text = ''
+      if (( $# == 0 )); then
+        printf '%s\n' 'Usage: mac-pro-background COMMAND [ARG...]' >&2
+        exit 64
+      fi
+      # Efficiency cluster: CPUs 0-3 and 12-15.
+      exec ${lib.getExe' pkgs.coreutils-full "nice"} -n 10 \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "0-3,12-15" \
+        ${lib.getExe' pkgs.util-linux "uclampset"} -m 0 -- "$@"
+    '';
+  };
   squashfsRestore = pkgs.writeShellApplication {
     name = "mac-pro-squashfs-restore";
     text = ''
@@ -696,6 +709,8 @@ in
   environment.etc."mac-pro-atadenoise.opts".source = ./atadenoise.opts;
   # r[impl onix.britton-mac-pro.x264]
   environment.etc."mac-pro-x264".source = lib.getExe x264Bank;
+  # r[impl onix.britton-mac-pro.background]
+  environment.etc."mac-pro-background".source = lib.getExe backgroundRun;
   # r[impl onix.britton-mac-pro.magicyuv]
   environment.etc."mac-pro-magicyuv.opts".source = ./magicyuv.opts;
   # r[impl onix.britton-mac-pro.manifest-sort]
