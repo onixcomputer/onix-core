@@ -202,16 +202,43 @@ let
   );
   defaultCasBindAddress = casPeersByHost.${config.networking.hostName} or "127.0.0.1";
   casHttpCfg = config.onix.mantleFleet.casHttp;
+
+  kilnShipSmoke = pkgs.writeShellApplication {
+    name = "kiln-ship-smoke";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.curl
+      pkgs.jq
+    ];
+    text = ''
+      health_url="http://${casHttpCfg.bindAddress}:${toString casHttpCfg.port}/v1/cas/health"
+      bundles_dir=${lib.escapeShellArg mantleBundlesDir}
+      cas_dir=${lib.escapeShellArg mantleCasDir}
+      peers_file=${lib.escapeShellArg mantleCasPeersFile}
+
+      test -d "$bundles_dir" || { echo "FAIL kiln-ship-smoke missing bundles dir: $bundles_dir" >&2; exit 1; }
+      test -d "$cas_dir" || { echo "FAIL kiln-ship-smoke missing cas dir: $cas_dir" >&2; exit 1; }
+      test -f "$peers_file" || { echo "FAIL kiln-ship-smoke missing peers file: $peers_file" >&2; exit 1; }
+      jq -e '.schema == "kiln.mantle-cas-peers.v1" and (.peers | length > 0)' "$peers_file" >/dev/null \
+        || { echo "FAIL kiln-ship-smoke invalid peers file: $peers_file" >&2; exit 1; }
+
+      curl -fsS --max-time 5 "$health_url" >/dev/null \
+        || { echo "FAIL kiln-ship-smoke cas-http health probe failed: $health_url" >&2; exit 1; }
+
+      echo "OK   kiln-ship-smoke cas-http + bundles ready"
+    '';
+  };
 in
 {
   options.onix.mantleFleet.casHttp = {
     enable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
         Enable the Tailscale-only `mantle-cas-http.service` listener serving
         BLAKE3-verified CAS objects via `mantle rust-cache cas-serve`.
-        Defaults to false until the pinned `mantle` package provides `cas-serve`.
+        Defaults to true; binds strictly to Tailscale CGNAT (`100.*`) or
+        loopback (`127.0.0.1`).
       '';
     };
 
@@ -262,6 +289,7 @@ in
     environment.systemPackages = [
       mantlePkg
       pkgs.bubblewrap
+      kilnShipSmoke
     ];
 
     environment.variables = {
