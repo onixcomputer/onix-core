@@ -483,25 +483,40 @@ let
     name = "mac-pro-av1";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-av1 [--bank 0|1] INPUT.mkv OUTPUT.mkv' >&2
+        printf '%s\n' 'Usage: mac-pro-av1 [--bank 0|1] [--main10] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
       }
-      case "''${1:-}" in
-        --bank)
-          (( $# == 4 )) || usage
-          case $2 in
-            0) cpus=${builtins.elemAt performanceBanks 0} ;;
-            1) cpus=${builtins.elemAt performanceBanks 1} ;;
-            *) usage ;;
-          esac
-          input=$3 output=$4
-          ;;
-        *)
-          (( $# == 2 )) || usage
-          cpus=${builtins.elemAt performanceBanks 0}
-          input=$1 output=$2
-          ;;
-      esac
+      cpus=${builtins.elemAt performanceBanks 0}
+      main10=0
+      while (( $# )); do
+        case $1 in
+          --bank)
+            (( $# >= 2 )) || usage
+            case $2 in
+              0) cpus=${builtins.elemAt performanceBanks 0} ;;
+              1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --main10)
+            main10=1
+            shift
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*) usage ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 2 )) || usage
+      input=$1 output=$2
+      pixfmt=yuv420p svt=()
+      if (( main10 == 1 )); then
+        pixfmt=yuv420p10le svt=(-svtav1-params lp=4:pin=1)
+      fi
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-av1: expected a readable input file: %q\n' "$input" >&2
         exit 66
@@ -513,7 +528,7 @@ let
       exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${ffmpegAsahi} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libsvtav1 -preset 6 -crf 30 \
-        -pix_fmt yuv420p -f matroska -n "$output"
+        -pix_fmt "$pixfmt" "''${svt[@]}" -f matroska -n "$output"
     '';
   };
   avifBank = pkgs.writeShellApplication {
