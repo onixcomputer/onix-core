@@ -1,0 +1,6 @@
+--codec
+dav1d
+--jobs
+4
+--png-compress
+3

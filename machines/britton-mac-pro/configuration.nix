@@ -540,6 +540,9 @@ in
   # r[impl onix.britton-mac-pro.tiled-avif]
   environment.etc."mac-pro-avifenc".source = lib.getExe' (lib.getBin pkgs.libavif) "avifenc";
   environment.etc."mac-pro-avif-lossless.opts".source = ./avif-lossless.opts;
+  # r[impl onix.britton-mac-pro.avif-png]
+  environment.etc."mac-pro-avifdec".source = lib.getExe' (lib.getBin pkgs.libavif) "avifdec";
+  environment.etc."mac-pro-avif-png.opts".source = ./avif-png.opts;
   # r[impl onix.britton-mac-pro.zstd-tiff]
   environment.etc."mac-pro-tiffcp".source = lib.getExe' (lib.getBin pkgs.libtiff) "tiffcp";
   environment.etc."mac-pro-tiff-zstd.opts".source = ./tiff-zstd.opts;
