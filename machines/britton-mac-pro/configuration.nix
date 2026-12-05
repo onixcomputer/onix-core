@@ -1018,7 +1018,8 @@ let
       fi
       op=$1
       shift
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe' pkgs.par2cmdline-turbo "par2"} "$op" "''${threads[@]}" "$@"
     '';
   };
