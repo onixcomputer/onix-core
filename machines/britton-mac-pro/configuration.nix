@@ -420,25 +420,38 @@ let
     name = "mac-pro-x265";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-x265 [--bank 0|1] INPUT.mkv OUTPUT.mkv' >&2
+        printf '%s\n' 'Usage: mac-pro-x265 [--bank 0|1] [--main10] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
       }
-      case "''${1:-}" in
-        --bank)
-          (( $# == 4 )) || usage
-          case $2 in
-            0) cpus=${builtins.elemAt performanceBanks 0} ;;
-            1) cpus=${builtins.elemAt performanceBanks 1} ;;
-            *) usage ;;
-          esac
-          input=$3 output=$4
-          ;;
-        *)
-          (( $# == 2 )) || usage
-          cpus=${builtins.elemAt performanceBanks 0}
-          input=$1 output=$2
-          ;;
-      esac
+      cpus=${builtins.elemAt performanceBanks 0}
+      main10=0
+      while (( $# )); do
+        case $1 in
+          --bank)
+            (( $# >= 2 )) || usage
+            case $2 in
+              0) cpus=${builtins.elemAt performanceBanks 0} ;;
+              1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --main10)
+            main10=1
+            shift
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*) usage ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 2 )) || usage
+      input=$1 output=$2
+      pixfmt=yuv420p
+      (( main10 == 1 )) && pixfmt=yuv420p10le
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-x265: expected a readable input file: %q\n' "$input" >&2
         exit 66
@@ -463,7 +476,7 @@ let
       exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libx265 -preset fast -crf 24 \
-        "''${threads[@]}" -pix_fmt yuv420p -f matroska -n "$output"
+        "''${threads[@]}" -pix_fmt "$pixfmt" -f matroska -n "$output"
     '';
   };
   av1Bank = pkgs.writeShellApplication {
