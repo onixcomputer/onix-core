@@ -500,14 +500,6 @@ let
       [[ $out0 != "$out1" ]] || usage
       pixfmt=yuv420p
       (( main10 == 1 )) && pixfmt=yuv420p10le
-      probe_height() {
-        local probe=$1 height
-        [[ $probe == -* ]] && probe=./$probe
-        height=$(${lib.getExe' pkgs.ffmpeg "ffprobe"} -v error -select_streams v:0 \
-          -show_entries stream=height -of csv=p=0 "$probe")
-        [[ $height =~ ^[0-9]+$ ]] || return 1
-        printf '%s\n' "$height"
-      }
       for input in "$in0" "$in1"; do
         if [[ ! -f $input || ! -r $input ]]; then
           printf 'mac-pro-x265-pair: expected a readable input file: %q\n' "$input" >&2
@@ -520,18 +512,9 @@ let
           exit 66
         fi
       done
-      h0=$(probe_height "$in0") || {
-        printf 'mac-pro-x265-pair: could not read the video height: %q\n' "$in0" >&2
-        exit 66
-      }
-      h1=$(probe_height "$in1") || {
-        printf 'mac-pro-x265-pair: could not read the video height: %q\n' "$in1" >&2
-        exit 66
-      }
       encode() {
-        local bank=$1 input=$2 output=$3 height=$4
+        local bank=$1 input=$2 output=$3
         local threads=(-threads:v 8)
-        (( height < 1440 )) && threads=(-x265-params pools=8:frame-threads=4)
         ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
           ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
           ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
@@ -547,10 +530,10 @@ let
         done
       }
       trap cancel EXIT
-      encode ${builtins.elemAt performanceBanks 0} "$in0" "$out0" "$h0" &
+      encode ${builtins.elemAt performanceBanks 0} "$in0" "$out0" &
       p0=$!
       pids+=("$p0")
-      encode ${builtins.elemAt performanceBanks 1} "$in1" "$out1" "$h1" &
+      encode ${builtins.elemAt performanceBanks 1} "$in1" "$out1" &
       p1=$!
       pids+=("$p1")
       status=0
@@ -770,19 +753,9 @@ let
         printf 'mac-pro-x265: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
-      probe=$input
-      [[ $probe == -* ]] && probe=./$probe
-      height=$(${lib.getExe' pkgs.ffmpeg "ffprobe"} -v error -select_streams v:0 \
-        -show_entries stream=height -of csv=p=0 "$probe")
-      if [[ ! $height =~ ^[0-9]+$ ]]; then
-        printf 'mac-pro-x265: could not read the video height: %q\n' "$input" >&2
-        exit 66
-      fi
-      # Small frames need fewer frames in flight; 1440p wall time needs eight.
+      # Eight frame threads win at every height once the clamp holds the bank at
+      # full frequency; the old four-frame pool only helped at low clocks.
       threads=(-threads:v 8)
-      if (( height < 1440 )); then
-        threads=(-x265-params pools=8:frame-threads=4)
-      fi
       exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
         ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
