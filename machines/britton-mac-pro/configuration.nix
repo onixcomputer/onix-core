@@ -1093,6 +1093,36 @@ let
   pigzFast = pkgs.pigz.override {
     zlib = pkgs.zlib-ng.override { withZlibCompat = true; };
   };
+  vipsTiles = pkgs.writeShellApplication {
+    name = "mac-pro-tiff-png-tiles";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-tiff-png-tiles INPUT.tif OUTPUT' >&2
+        exit 64
+      }
+      (( $# == 2 )) || usage
+      input=$1 output=$2
+      if [[ ! -f $input || ! -r $input ]]; then
+        printf 'mac-pro-tiff-png-tiles: expected a readable input file: %q\n' "$input" >&2
+        exit 66
+      fi
+      if [[ -e $output || -e $output.dzi || -e "''${output}_files" ]]; then
+        printf 'mac-pro-tiff-png-tiles: expected a new output path: %q\n' "$output" >&2
+        exit 66
+      fi
+      vips=${lib.getExe' pkgs.vips "vips"}
+      loader=${pkgs.stdenv.cc.bintools.dynamicLinker}
+      zlib=${lib.getLib (pkgs.zlib-ng.override { withZlibCompat = true; })}/lib/libz.so.1
+      ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -p $$
+      exec "$loader" --preload "$zlib" "$vips" \
+        --vips-concurrency=16 --vips-cache-max=0 \
+        dzsave --layout=dz --tile-size=512 --overlap=0 --depth=one \
+        --skip-blanks=-1 --keep=none \
+        '--suffix=.png[compression=2,filter=none,bitdepth=16,keep=none]' \
+        -- "$input" "$output"
+    '';
+  };
   pdfPng =
     let
       zlib = pkgs.zlib-ng.override { withZlibCompat = true; };
@@ -1359,6 +1389,8 @@ in
   environment.etc."mac-pro-tiff-crop.opts".source = ./tiff-crop.opts;
   # r[impl onix.britton-mac-pro.tiff-png-tiles]
   environment.etc."mac-pro-tiff-png-tiles.opts".source = ./tiff-png-tiles.opts;
+  # r[impl onix.britton-mac-pro.tiff-png-tiles-zlibng]
+  environment.etc."mac-pro-tiff-png-tiles".source = lib.getExe vipsTiles;
   # r[impl onix.britton-mac-pro.parallel-find]
   environment.etc."mac-pro-parallel-find".source = lib.getExe parallelFind;
   # r[impl onix.britton-mac-pro.squashfs-restore]
