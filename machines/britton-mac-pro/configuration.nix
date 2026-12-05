@@ -153,14 +153,30 @@ let
     pkgs.writeShellApplication {
       name = "mac-pro-zstd";
       text = ''
-        if (( $# == 1 )); then
-          case $1 in
-            pack) exec ${pzstd} -p 8 -3 -c ;;
-            restore) exec ${pzstd} -p 4 -d -c ;;
-          esac
-        fi
-        echo 'Usage: mac-pro-zstd {pack|restore} < input > output' >&2
-        exit 64
+        usage() {
+          echo 'Usage: mac-pro-zstd [--bank 0|1] {pack|restore} < input > output' >&2
+          exit 64
+        }
+        case "''${1:-}" in
+          --bank)
+            (( $# == 3 )) || usage
+            case $2 in
+              0) cpus=${builtins.elemAt performanceBanks 0} ;;
+              1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          *)
+            (( $# == 1 )) || usage
+            cpus=${builtins.elemAt performanceBanks 0}
+            ;;
+        esac
+        case $1 in
+          pack) exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" ${pzstd} -p 8 -3 -c ;;
+          restore) exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" ${pzstd} -p 4 -d -c ;;
+        esac
+        usage
       '';
     };
   lz4Threaded = pkgs.lz4.overrideAttrs (old: {
