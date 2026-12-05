@@ -246,7 +246,7 @@ let
           ;;
         restore)
           (( $# == 1 )) || usage
-          exec ${lib.getExe' (lib.getBin pkgs.libjxl) "djxl"} --num_threads=2 --output_format=jpeg --reconstruct_jpeg - -
+          exec ${lib.getExe' (lib.getBin pkgs.libjxl) "djxl"} --num_threads=8 --output_format=jpeg --reconstruct_jpeg - -
           ;;
         *) usage ;;
       esac
