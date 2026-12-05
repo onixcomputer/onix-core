@@ -14,3 +14,4 @@
 
 - [ ] [serial] Replace the 90-frame fixtures with 300-frame inputs and recheck the spread. r[onix.britton-mac-pro.generation-bench]
 - [ ] [serial] Take the minimum of three decode runs and confirm the spread tightens. r[onix.britton-mac-pro.generation-bench]
+- [ ] [serial] Pin the software decode to the second Avalanche bank with four threads and confirm the spread. r[onix.britton-mac-pro.generation-bench]

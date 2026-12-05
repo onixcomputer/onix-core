@@ -58,6 +58,7 @@ let
       pkgs.coreutils
       pkgs.ffmpeg
       pkgs.jq
+      pkgs.util-linux
     ];
     text = ''
       (( $# == 0 && EUID == 0 )) || { echo 'Run mac-pro-bench as root with no arguments.' >&2; exit 1; }
@@ -104,7 +105,8 @@ let
       }
       read -r vp9_ms vp9_rc <<<"$(best ffmpeg -hide_banner -loglevel error -hwaccel vaapi \
         -hwaccel_device /dev/dri/renderD128 -i "$fixtures/vp9-1080p-300.webm" -f null -)"
-      read -r h264_ms h264_rc <<<"$(best ffmpeg -hide_banner -loglevel error \
+      read -r h264_ms h264_rc <<<"$(best taskset -c '${builtins.elemAt performanceBanks 1}' \
+        ffmpeg -hide_banner -loglevel error -threads 4 \
         -i "$fixtures/h264-main-1080p-300.mp4" -f null -)"
       read -r sha_ms sha_rc <<<"$(measure ${lib.getExe sha256Batch} "$fixtures/ballast.bin")"
       record=$results/$(date -u +%Y%m%dT%H%M%SZ).json

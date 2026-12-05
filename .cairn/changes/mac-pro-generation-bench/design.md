@@ -34,3 +34,6 @@ The first deploy used 90-frame (3 s) fixtures; repeated records showed the softw
 ## Timing noise
 
 With 300-frame fixtures the single-run spreads were VP9 VA-API 975–989 ms (±1.4%) but software H.264 285–369 ms (±13%), because a roughly 0.3 s software decode still carries scheduling and frequency-ramp noise. Each decode step now runs three times and records the minimum successful wall time; any failing run keeps its return code in the record. The parallel SHA-256 stays a single run, which measured 240–243 ms across records.
+## Software decode pinning
+
+The software H.264 step now runs under `taskset` on the second Avalanche bank with `-threads 4`. Unpinned default threads measured 275–333 ms (±21%); four threads pinned to CPUs 16–23 measured 331/338/340 ms (±1.5%), and single-thread measured 1.037/1.047/1.038 s — stable but slower and less representative. The bank comes from the same `performanceBanks` list the host's slices use, so a kernel core renumbering moves both together.
