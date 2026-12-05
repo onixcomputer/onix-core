@@ -26,10 +26,13 @@ let
   kilnWebService = kilnPackages.web-service;
   kilnExploration = kilnPackages.website-exploration;
   kilnBranchFsFuse = kilnPackages.kiln-branchfs-fuse;
-  mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
   mantleCanaryPlan = "${inputs.kiln-fleet}/config/mantle-canary.ncl";
   mantleStoreDir = "/var/lib/kiln-mantle/store";
   mantleStateDir = "/var/lib/kiln-mantle/state";
+  mantleBuildersFile = "/etc/kiln/mantle-builders.json";
+  mantleProjectsFile = "/etc/kiln/mantle-projects.json";
+  mantleRustCacheSocket = "/run/mantle-rust-cache/daemon.sock";
   cockpitWebPkg = inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.web;
 
   ownerUser = fleet.user;
@@ -560,6 +563,13 @@ let
       check_http "factory-console-legacy" "https://${publicDomain}/?page=runs"
       check_http "factory-console-ts" "https://${hostName}:${toString consolePort}/" yes
       check_http "website-exploration" "https://${hostName}:${toString explorationPort}/examples" yes
+
+      mantle_status="$(curl --location --silent --show-error --fail --max-time ${toString smokeCurlTimeoutSeconds} "https://${publicDomain}/api/mantle/status")"
+      if [ "$(jq -r '[.schema, (.available | tostring), (.doctor_ok | tostring)] | join(":")' <<< "$mantle_status")" != "kiln.mantle-status.v1:true:true" ]; then
+        echo "FAIL factory-mantle-status unexpected: $mantle_status" >&2
+        exit 1
+      fi
+      echo "OK   factory-mantle-status (https://${publicDomain}/api/mantle/status -> schema=kiln.mantle-status.v1 available=true doctor_ok=true)"
       echo "ALL KILN FACTORY CHECKS PASSED"
     '';
   };
@@ -643,6 +653,10 @@ in
       HOME = ownerHome;
       KILN_MANTLE_STORE = mantleStoreDir;
       KILN_MANTLE_STATE = mantleStateDir;
+      KILN_MANTLE_BUILDERS_FILE = mantleBuildersFile;
+      KILN_MANTLE_PROJECTS_FILE = mantleProjectsFile;
+      KILN_MANTLE_RUST_CACHE_SOCKET = mantleRustCacheSocket;
+      KILN_MANTLE_CANARY_PLAN = mantleCanaryPlan;
     };
     unitConfig = {
       ConditionPathExists = "${configDir}/service.json";

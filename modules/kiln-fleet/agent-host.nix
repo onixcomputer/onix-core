@@ -23,10 +23,6 @@ let
   uid = toString account.uid;
   hostName = config.networking.hostName;
   worktreeRoot = fleet.worktreeRoot hostName;
-  mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.default;
-  mantleRoot = "/var/lib/kiln-mantle";
-  mantleStoreDir = "${mantleRoot}/store";
-  mantleStateDir = "${mantleRoot}/state";
   fleetApiUrl =
     if hostName == fleet.coordinator then
       "http://127.0.0.1:${toString fleet.port}"
@@ -140,26 +136,17 @@ let
   '';
 in
 {
+  imports = [
+    ../mantle-fleet/default.nix
+  ];
+
   users.users.${fleet.user}.openssh.authorizedKeys.keys = lib.optional (
     fleet.sshPublicKey != null
   ) ''restrict,command="${uploadPackOnly}" ${fleet.sshPublicKey}'';
 
-  environment.systemPackages = [
-    mantlePkg
-    pkgs.bubblewrap
-  ];
-
-  environment.variables = {
-    KILN_MANTLE_STORE = mantleStoreDir;
-    KILN_MANTLE_STATE = mantleStateDir;
-  };
-
   systemd.tmpfiles.rules = [
     "d ${builtins.dirOf worktreeRoot} 0700 ${fleet.user} ${account.group} -"
     "d ${worktreeRoot} 0700 ${fleet.user} ${account.group} -"
-    "d ${mantleRoot} 0755 ${fleet.user} ${account.group} -"
-    "d ${mantleStoreDir} 0755 ${fleet.user} ${account.group} -"
-    "d ${mantleStateDir} 0750 ${fleet.user} ${account.group} -"
   ];
 
   systemd.services.herdr-kiln = {
