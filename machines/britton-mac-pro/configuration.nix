@@ -1162,7 +1162,7 @@ let
         echo 'Usage: mac-pro-gunzip-parallel [--jobs 1..8] FILE.gz > decoded' >&2
         exit 64
       }
-      jobs=4
+      jobs=8
       while (( $# )); do
         case $1 in
           --jobs)
