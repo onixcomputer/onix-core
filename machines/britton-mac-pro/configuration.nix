@@ -173,8 +173,8 @@ let
             ;;
         esac
         case $1 in
-          pack) exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" ${pzstd} -p 8 -3 -c ;;
-          restore) exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" ${pzstd} -p 4 -d -c ;;
+          pack) exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" ${pzstd} -p 8 -3 -c ;;
+          restore) exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" ${pzstd} -p 4 -d -c ;;
         esac
         usage
       '';
@@ -342,6 +342,7 @@ let
         fi
       done
       export LC_ALL=C
+      ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -p $$
       scratch=$(mktemp -d)
       trap 'rm -rf -- "$scratch"' EXIT
       emit() {
@@ -451,6 +452,7 @@ let
         fi
       done
 
+      ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -p $$
       work=$(mktemp -d)
       trap 'rm -rf -- "$work"' EXIT
       printf '%s\0' "$@" > "$work/files"
