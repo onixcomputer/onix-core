@@ -735,18 +735,37 @@ let
   parallelGunzip = pkgs.writeShellApplication {
     name = "mac-pro-gunzip-parallel";
     text = ''
-      if (( $# != 1 )); then
-        echo 'Usage: mac-pro-gunzip-parallel FILE.gz > decoded' >&2
+      usage() {
+        echo 'Usage: mac-pro-gunzip-parallel [--jobs 1..8] FILE.gz > decoded' >&2
         exit 64
-      fi
+      }
+      jobs=4
+      while (( $# )); do
+        case $1 in
+          --jobs)
+            (( $# >= 2 )) || usage
+            case $2 in
+              [1-8]) jobs=$2 ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --)
+            shift
+            break
+            ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 1 )) || usage
       if [[ ! -f $1 ]]; then
-        printf 'mac-pro-gunzip-parallel: expected a regular file: %q\n' "$1" >&2
+        echo 'mac-pro-gunzip-parallel: expected a regular file' >&2
         exit 66
       fi
       case $1 in
         -*) set -- "./$1" ;;
       esac
-      exec ${lib.getExe pkgs.rapidgzip} -d -c --verify -P 4 -- "$1"
+      exec ${lib.getExe pkgs.rapidgzip} -d -c --verify -P "$jobs" -- "$1"
     '';
   };
 in
