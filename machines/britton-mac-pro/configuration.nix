@@ -541,6 +541,32 @@ let
         -- "$input" "$output"
     '';
   };
+  par2Bank = pkgs.writeShellApplication {
+    name = "mac-pro-par2";
+    text = ''
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-par2 [--bank 0|1] ARGS...' >&2
+        exit 64
+      }
+      case "''${1:-}" in
+        --bank)
+          (( $# >= 3 )) || usage
+          case $2 in
+            0) cpus=${builtins.elemAt performanceBanks 0} ;;
+            1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            *) usage ;;
+          esac
+          shift 2
+          ;;
+        *)
+          (( $# >= 1 )) || usage
+          cpus=${builtins.elemAt performanceBanks 0}
+          ;;
+      esac
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
+        ${lib.getExe' pkgs.par2cmdline-turbo "par2"} "$@"
+    '';
+  };
   backgroundRun = pkgs.writeShellApplication {
     name = "mac-pro-background";
     text = ''
@@ -867,6 +893,8 @@ in
   environment.etc."mac-pro-hqdn3d.opts".source = ./hqdn3d.opts;
   # r[impl onix.britton-mac-pro.gblur]
   environment.etc."mac-pro-gblur.opts".source = ./gblur.opts;
+  # r[impl onix.britton-mac-pro.par2-bank]
+  environment.etc."mac-pro-par2".source = lib.getExe par2Bank;
   # r[impl onix.britton-mac-pro.x264]
   environment.etc."mac-pro-x264".source = lib.getExe x264Bank;
   # r[impl onix.britton-mac-pro.x265]
