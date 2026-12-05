@@ -1666,13 +1666,15 @@ in
   };
 
   # r[impl onix.britton-mac-pro.nvme-read-ahead]
+  # r[impl onix.britton-mac-pro.nvme-queue]
   systemd.services.mac-pro-nvme-read-ahead = {
-    description = "Apply the qualified read-ahead to the internal Apple NVMe";
+    description = "Apply the qualified read-ahead and queue policy to the internal Apple NVMe";
     wantedBy = [ "multi-user.target" ];
     after = [ "local-fs.target" ];
     path = [
       pkgs.coreutils
       pkgs.util-linux
+      pkgs.gnugrep
     ];
     serviceConfig = {
       Type = "oneshot";
@@ -1681,12 +1683,18 @@ in
     script = rootNvmeReadAhead + ''
       printf '%s\n' '${rootNvmeReadAheadKiB}' > "$queue"
       [[ $(<"$queue") == ${rootNvmeReadAheadKiB} ]]
+      printf 'none\n' > "$block/queue/scheduler"
+      grep -q '\[none\]' "$block/queue/scheduler"
+      printf '0\n' > "$block/queue/wbt_lat_usec"
+      [[ $(<"$block/queue/wbt_lat_usec") == 0 ]]
     '';
     preStop = rootNvmeReadAhead + ''
       if [[ $(<"$queue") == ${rootNvmeReadAheadKiB} ]]; then
         printf '128\n' > "$queue"
         [[ $(<"$queue") == 128 ]]
       fi
+      printf 'mq-deadline\n' > "$block/queue/scheduler"
+      printf '2000\n' > "$block/queue/wbt_lat_usec"
     '';
   };
 
