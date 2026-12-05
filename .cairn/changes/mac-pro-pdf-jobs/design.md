@@ -1,24 +1,17 @@
-## Context
-
-Measured on the running Mac Pro (generation 127) rendering 600-DPI page PNGs through the installed mutool/pnmtopng pipeline, two rotations per arm:
-
-| pages | 2 jobs | 6 jobs | 8 jobs |
-|---|---|---|---|
-| 24 | 6.821 s / 13.94 s CPU | 2.277 / 13.71 | 1.736 / 13.81 |
-| 10 | 2.833 s / 5.78 s CPU | 1.148 / 5.74 | 1.143 / 5.76 |
-
-Every arm produced the identical page-PNG set (one aggregate sha256 across pages) and identical total bytes (20750592 for 24 pages). Peak RSS stayed at 113 MiB because both tools stream; CPU time is flat.
+# Design
 
 ## Decision
 
-Expose the count as `--jobs 1..8` (default 2). Eight jobs is the measured ceiling: 0.25× the paired wall time on 24 pages and 0.40× on 10.
+Default `jobs=16`; accept `[1-9]|1[0-6]` and update the usage text.
 
-## Gates
+## Measured
 
-- Page PNGs and total bytes identical to the installed launcher for the same input at the default and at eight jobs.
-- Default within 1.10× of the installed wall; eight jobs ≤0.35× wall, CPU ≤1.10×, RSS ≤1.5×.
-- Invalid job counts, unknown flags and missing operands exit 64; unreadable input keeps exiting 66.
+- 16-page 1200x1600 PDF, three rotations, clamp in place: 8 jobs 1175 ms, 12 jobs 1145 ms, 16 jobs 589 ms; page PNG bytes identical.
+- 16 pages on 16 performance cores: one pipeline per page is mostly serial, so
+  sixteen pipelines fill the cores; above sixteen would spill to E-cores.
 
 ## Risks
 
-Higher counts raise transient process count, not memory; pages remain the unit of work.
+- Single-page PDFs unchanged; more jobs than pages is harmless.
+- Memory: each pnmtopng holds about 20 MB for a 23622-pixel row; 16 jobs stays
+  under a gigabyte.

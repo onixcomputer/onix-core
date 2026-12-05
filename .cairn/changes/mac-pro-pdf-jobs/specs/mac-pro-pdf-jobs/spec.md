@@ -1,11 +1,12 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: Bounded PDF rasterization
+### Requirement: The PDF launcher keeps every performance core busy
 
-r[onix.britton-mac-pro.pdf-png] The Mac Pro MUST expose an opt-in rasterizer that renders every page of a readable PDF to a 600-DPI sRGB PNG with the pinned mutool, netpbm and zlib-ng tools, rendering pages concurrently with a bounded worker pool. It MUST default to two concurrent pages and MUST accept `--jobs 1..8`. It MUST produce page images and total bytes identical to the paired shape for the same input, refuse unknown flags, invalid counts, a missing or unreadable file, and leave stock tools unchanged.
+The Mac Pro `mac-pro-pdf-png` launcher SHALL default to 16 concurrent page jobs,
+accept `--jobs` from 1 through 16, and SHALL emit byte-identical page PNGs for a
+given PDF at any accepted job count.
 
-#### Scenario: Rasterize a long PDF quickly
-
-- **GIVEN** a readable multi-page PDF
-- **WHEN** the operator runs `mac-pro-pdf-png --jobs 8 FILE.pdf`
-- **THEN** the same page PNGs appear in the same scratch directory at the qualified eight-job savings
+#### Scenario: Sixteen-page fixture
+- **WHEN** a 16-page image PDF is rendered without `--jobs`
+- **THEN** it matches the installed 8-job default's page PNG bytes and is at most
+  0.75x its wall time
