@@ -366,11 +366,26 @@ let
   x264Bank = pkgs.writeShellApplication {
     name = "mac-pro-x264";
     text = ''
-      if (( $# != 2 )); then
-        printf '%s\n' 'Usage: mac-pro-x264 INPUT.mkv OUTPUT.mkv' >&2
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-x264 [--bank 0|1] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
-      fi
-      input=$1 output=$2
+      }
+      case "''${1:-}" in
+        --bank)
+          (( $# == 4 )) || usage
+          case $2 in
+            0) cpus=${builtins.elemAt performanceBanks 0} ;;
+            1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            *) usage ;;
+          esac
+          input=$3 output=$4
+          ;;
+        *)
+          (( $# == 2 )) || usage
+          cpus=${builtins.elemAt performanceBanks 0}
+          input=$1 output=$2
+          ;;
+      esac
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-x264: expected a readable input file: %q\n' "$input" >&2
         exit 66
@@ -379,7 +394,7 @@ let
         printf 'mac-pro-x264: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libx264 -preset veryfast -crf 23 \
         -pix_fmt yuv420p -f matroska -n "$output"
@@ -388,11 +403,26 @@ let
   x265Bank = pkgs.writeShellApplication {
     name = "mac-pro-x265";
     text = ''
-      if (( $# != 2 )); then
-        printf '%s\n' 'Usage: mac-pro-x265 INPUT.mkv OUTPUT.mkv' >&2
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-x265 [--bank 0|1] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
-      fi
-      input=$1 output=$2
+      }
+      case "''${1:-}" in
+        --bank)
+          (( $# == 4 )) || usage
+          case $2 in
+            0) cpus=${builtins.elemAt performanceBanks 0} ;;
+            1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            *) usage ;;
+          esac
+          input=$3 output=$4
+          ;;
+        *)
+          (( $# == 2 )) || usage
+          cpus=${builtins.elemAt performanceBanks 0}
+          input=$1 output=$2
+          ;;
+      esac
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-x265: expected a readable input file: %q\n' "$input" >&2
         exit 66
@@ -414,7 +444,7 @@ let
       if (( height < 2160 )); then
         threads=(-x265-params pools=8:frame-threads=4)
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libx265 -preset fast -crf 24 \
         "''${threads[@]}" -pix_fmt yuv420p -f matroska -n "$output"
@@ -423,11 +453,26 @@ let
   av1Bank = pkgs.writeShellApplication {
     name = "mac-pro-av1";
     text = ''
-      if (( $# != 2 )); then
-        printf '%s\n' 'Usage: mac-pro-av1 INPUT.mkv OUTPUT.mkv' >&2
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-av1 [--bank 0|1] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
-      fi
-      input=$1 output=$2
+      }
+      case "''${1:-}" in
+        --bank)
+          (( $# == 4 )) || usage
+          case $2 in
+            0) cpus=${builtins.elemAt performanceBanks 0} ;;
+            1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            *) usage ;;
+          esac
+          input=$3 output=$4
+          ;;
+        *)
+          (( $# == 2 )) || usage
+          cpus=${builtins.elemAt performanceBanks 0}
+          input=$1 output=$2
+          ;;
+      esac
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-av1: expected a readable input file: %q\n' "$input" >&2
         exit 66
@@ -436,7 +481,7 @@ let
         printf 'mac-pro-av1: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${ffmpegAsahi} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libsvtav1 -preset 6 -crf 30 \
         -pix_fmt yuv420p -f matroska -n "$output"
@@ -445,11 +490,26 @@ let
   avifBank = pkgs.writeShellApplication {
     name = "mac-pro-avif";
     text = ''
-      if (( $# != 2 )); then
-        printf '%s\n' 'Usage: mac-pro-avif INPUT.png OUTPUT.avif' >&2
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-avif [--bank 0|1] INPUT.png OUTPUT.png' >&2
         exit 64
-      fi
-      input=$1 output=$2
+      }
+      case "''${1:-}" in
+        --bank)
+          (( $# == 4 )) || usage
+          case $2 in
+            0) cpus=${builtins.elemAt performanceBanks 0} ;;
+            1) cpus=${builtins.elemAt performanceBanks 1} ;;
+            *) usage ;;
+          esac
+          input=$3 output=$4
+          ;;
+        *)
+          (( $# == 2 )) || usage
+          cpus=${builtins.elemAt performanceBanks 0}
+          input=$1 output=$2
+          ;;
+      esac
       if [[ ! -f $input || ! -r $input ]]; then
         printf 'mac-pro-avif: expected a readable input file: %q\n' "$input" >&2
         exit 66
@@ -458,7 +518,7 @@ let
         printf 'mac-pro-avif: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
         -j 8 -c aom --lossless -y 444 -d 8 -r full --cicp 1/13/0 --speed 8 \
         --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
