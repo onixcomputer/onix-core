@@ -2,7 +2,7 @@
 
 ### Requirement: Measure a generation from the host itself
 
-r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `mac-pro-bench` command that creates its fixtures under `/var/lib/mac-pro-bench/fixtures` once, times a VP9 VA-API decode, an H.264 software decode, and a parallel SHA-256 of a 512 MiB fixture, and writes one JSON record naming the active generation, kernel, and fixture set under `/var/lib/mac-pro-bench/results`, then prints per-measurement deltas against the newest record with the same fixture set. It MUST write the record even when a step fails and MUST exit non-zero in that case. It MUST NOT install a timer or run at boot; it MUST run once after a generation switch, watching `/nix/var/nix/profiles` for the new generation link, with a 20% regression gate against the newest same-fixture record.
+r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `mac-pro-bench` command that creates its fixtures under `/var/lib/mac-pro-bench/fixtures` once, times a VP9 VA-API decode, an H.264 software decode, and a parallel SHA-256 of a 512 MiB fixture, and writes one JSON record naming the active generation, kernel, and fixture set under `/var/lib/mac-pro-bench/results`, then prints per-measurement deltas against the newest record with the same fixture set. It MUST write the record even when a step fails and MUST exit non-zero in that case. It MUST NOT install a timer or run at boot; it MUST run once after a generation switch, watching `/nix/var/nix/profiles` for the new generation link, with a 20% regression gate against the newest same-fixture record; a regression MUST fail the switch unit and appear in the activation's failed-unit warning, but is not required to block the deployment.
 
 #### Scenario: Record the active generation
 
@@ -30,4 +30,4 @@ r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `m
 - **GIVEN** the previous same-fixture record measured 1,000 ms for a step
 - **WHEN** the switch service runs and the step measures 1,250 ms
 - **THEN** `mac-pro-bench --gate 20` prints the delta and exits non-zero
-- **AND** the failed unit remains visible to the next deployment's failed-unit gate
+- **AND** the failed unit appears in the activation's failed-units warning and remains visible in `systemctl --failed` and the next deployment's `PRE_FAILED` line

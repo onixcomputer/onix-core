@@ -38,3 +38,6 @@
 
 - [x] [serial] Add the 20% regression gate to the switch-triggered run and verify the installed service. r[onix.britton-mac-pro.generation-bench]
   - Generation 193's service runs `mac-pro-bench --gate 20`; a normal run printed `vp9_vaapi: 977 ms vs 965 ms (1.244%)` and exited 0, while a doctored 5000 ms record produced `regression above 20%` and exit 1. The gate edit first dropped `jq -n` (slurpfile-only programs need null input), which the pass/fail check caught before the service was trusted.
+
+- [x] [serial] Exercise the gate end to end and document whether it blocks deployments. r[onix.britton-mac-pro.generation-bench]
+  - With a planted 5000 ms record, the generation-194 switch warned `the following units failed: mac-pro-bench-switch.service (Result: exit-code)`, but `onix-deploy` still reported `OK no new failed systemd units` and exited 0. The gate is therefore a signal, not a deploy blocker; the settle was returned to 60 s so measurements run after the activation finishes.
