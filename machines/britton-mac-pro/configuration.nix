@@ -646,7 +646,8 @@ let
         printf 'mac-pro-x264: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
         -i "$input" -map 0:v:0 -an -c:v libx264 -preset veryfast -crf 23 \
         -pix_fmt yuv420p -f matroska -n "$output"
@@ -882,7 +883,8 @@ let
       done
       encode() {
         local bank=$1 input=$2 output=$3
-        ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
+        ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+          ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
           ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
           -j 8 -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
           --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
@@ -959,7 +961,8 @@ let
         printf 'mac-pro-avif: expected a new output path: %q\n' "$output" >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
         -j 8 -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
         --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
