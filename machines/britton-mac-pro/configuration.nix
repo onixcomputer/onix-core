@@ -1275,9 +1275,6 @@ in
   ];
   multiverse.lock = ../../multiverse.lock;
 
-  # r[impl onix.britton-mac-pro.apst-off]
-  boot.kernelParams = [ "nvme_core.default_ps_max_latency_us=0" ];
-
   # r[impl onix.britton-mac-pro.clan-update]
   nixpkgs.hostPlatform = "aarch64-linux";
   hardware = {
