@@ -1593,15 +1593,13 @@ in
   boot = {
     initrd.availableKernelModules = [ "nvme-apple" ];
     kernelPatches = [
+      # r[impl onix.britton-mac-pro.aqc113-filters]
+      # linux-asahi 7.3.7 carries the AQC113 filter-allocation fix upstream;
+      # the local patch was dropped when the asahi pin moved.
       # r[impl onix.britton-mac-pro.dart-invalidation]
       {
         name = "j180d-dart-invalidate-all-selected-streams";
         patch = ./patches/dart-invalidate-all-selected-streams.patch;
-      }
-      # r[impl onix.britton-mac-pro.aqc113-filters]
-      {
-        name = "j180d-aqc113-filter-allocation";
-        patch = ./patches/aqc113-filter-allocation.patch;
       }
       # r[impl onix.britton-mac-pro.bluetooth-board]
       {

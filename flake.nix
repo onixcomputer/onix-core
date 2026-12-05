@@ -204,7 +204,7 @@
     };
     nixos-hardware.url = "github:NixOS/nixos-hardware/master";
     # Keep the Asahi kernel and module on the cohort that booted the Mac Pro.
-    nixos-apple-silicon.url = "github:nix-community/nixos-apple-silicon/b170a074d766c8d0b670c7df763af5b93d0ede09";
+    nixos-apple-silicon.url = "github:nix-community/nixos-apple-silicon/d01179ea63a945e81e344e3468c4d5964e89d329";
     dgx-spark = {
       url = "github:graham33/nixos-dgx-spark";
       inputs = {
