@@ -41,9 +41,9 @@ let
   casPeers = [
     {
       host = "britton-desktop";
-      address = "100.100.103.95";
+      address = "100.110.43.11";
       transport = "tailscale-only";
-      cache_endpoint = "http://100.100.103.95:7780";
+      cache_endpoint = "http://100.110.43.11:7780";
       role = "coordinator+builder";
       capabilities = [
         "x86_64-linux"
@@ -57,6 +57,18 @@ let
       address = "100.108.13.4";
       transport = "tailscale-only";
       cache_endpoint = "http://100.108.13.4:7780";
+      role = "builder";
+      capabilities = [
+        "x86_64-linux"
+        "mantle-cas"
+        "rust-cache"
+      ];
+    }
+    {
+      host = "aspen1";
+      address = "100.100.103.95";
+      transport = "tailscale-only";
+      cache_endpoint = "http://100.100.103.95:7780";
       role = "builder";
       capabilities = [
         "x86_64-linux"
