@@ -26,3 +26,4 @@
 ## 5. Measure switches automatically
 
 - [ ] [serial] Trigger the bench from a path unit on the system profile and confirm a record after a switch. r[onix.britton-mac-pro.generation-bench]
+  - Generation 187 installs `mac-pro-bench-switch.path`, active and waiting, with a 60 s settle delay. Starting the paired service directly reported `Result=success` and wrote `results/20261205T221825Z.json`; the path trigger itself will be observed on the next generation switch.
