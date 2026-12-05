@@ -6,4 +6,6 @@
 - [x] [serial] Build the exact launcher and verify outputs, failure handling and both depths. r[onix.britton-mac-pro.av1-pair]
   - The `5iyrsdd5` closure adds only `/etc/mac-pro-av1-pair`; other `/etc` entries, profile, kernel, initrd, firmware and boot hook matched generation 136. Targeted `nixfmt` and the ShellCheck launcher build passed.
   - Two exact rotations. 1080p8: serial 1681.2 ms / 8.32 s CPU vs paired 892.0 / 8.41 (0.531×), sizes 1391315/1374157 and PSNR 41.846/41.807 equal to serial. 4K10: 4106.4 / 18.76 vs 2073.4 / 18.94 (0.505×), sizes 2760564/2758459 and PSNR 42.289/42.242 equal. Wrong operand counts, unknown flags and duplicate outputs exited 64; existing or unreadable inputs exited 66.
-- [ ] [serial] Switch through Clan and repeat installed pair checks and rollback. r[onix.britton-mac-pro.av1-pair]
+- [x] [serial] Switch through Clan and repeat installed pair checks and rollback. r[onix.britton-mac-pro.av1-pair]
+  - `onix-deploy --backend clan` activated `ccd9daa8a6cf` as generation 137 in the second boot slot without a reboot or new failed units. Generation 136's profile and closure, the rescue and management assets, and both slot payloads matched; this addition leaves the kernel and initrd byte-identical, and `/etc/mac-pro-av1-pair` is the only changed readback.
+  - Two live rotations. 1080p8: serial 1693.2 ms / 8.28 s CPU vs paired 865.9 / 8.36 (0.511×), sizes and PSNR identical to serial. 4K10: 4189.4 / 19.00 vs 2066.9 / 18.82 (0.493×), sizes and PSNR identical. Rejection codes matched staging, and fixtures were removed.
