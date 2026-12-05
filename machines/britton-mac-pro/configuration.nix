@@ -377,7 +377,8 @@ let
     name = "mac-pro-manifest-sort";
     text = ''
       export LC_ALL=C
-      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
         ${lib.getExe' pkgs.coreutils-full "sort"} -z --parallel=2 --buffer-size=128M -- "$@"
     '';
   };
