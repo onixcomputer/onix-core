@@ -35,3 +35,5 @@
 - [x] [serial] Name the fixture set in each record and print deltas against the previous same-fixture record. r[onix.britton-mac-pro.generation-bench]
   - Generation 190 wrote records with fixtures and printed `vp9_vaapi: 977 ms vs 979 ms (-0.204%)`, `h264_software: 333 ms vs 321 ms (3.738%)`, `sha256_512mib: 240 ms vs 240 ms (0%)`. The scan was alphabetical and compared against the oldest matching record, so generation 191 scans newest-first.
   - Generation 191 scans newest-first. Two consecutive runs printed `vp9_vaapi: 974 ms vs 973 ms (0.103%)`, `h264_software: 325 ms vs 328 ms (-0.915%)`, `sha256_512mib: 240 ms vs 242 ms (-0.826%)`, then `974 vs 974 (0%)`, `334 vs 325 (2.769%)`, `240 vs 240 (0%)`.
+
+- [ ] [serial] Add the 20% regression gate to the switch-triggered run and verify the installed service. r[onix.britton-mac-pro.generation-bench]

@@ -49,3 +49,7 @@ On generation 189, the 300-frame VP9 fixture decoded in 0.42–0.98 s of wall ti
 ## Comparing records
 
 Each record now names its fixture set. After writing, the bench finds the newest earlier record with the same VP9 fixture (results are scanned newest-first) and prints `ms vs ms (delta%)` for each measurement. The comparison is informational; the exit code still depends only on the three return codes. The first implementation scanned alphabetically and compared against the oldest matching record; generation 191 selects the newest.
+
+## Regression gate
+
+`mac-pro-bench` accepts `--gate PERCENT`; the switch service runs it as `--gate 20`. After printing the deltas, the command compares each absolute delta with the limit using `awk` and exits non-zero when one exceeds it. Interactive runs stay ungated, and a gate failure only fails the switch unit — it cannot undo an already-completed deploy, but the next `onix-deploy` run sees the failed unit and stops.

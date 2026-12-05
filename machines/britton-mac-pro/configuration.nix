@@ -57,11 +57,26 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.ffmpeg
+      pkgs.gawk
       pkgs.jq
       pkgs.util-linux
     ];
     text = ''
-      (( $# == 0 && EUID == 0 )) || { echo 'Run mac-pro-bench as root with no arguments.' >&2; exit 1; }
+      gate=0
+      while (( $# )); do
+        case $1 in
+          --gate)
+            (( $# >= 2 )) || { echo 'Usage: mac-pro-bench [--gate PERCENT]' >&2; exit 64; }
+            gate=$2
+            shift 2
+            ;;
+          *)
+            echo 'Usage: mac-pro-bench [--gate PERCENT]' >&2
+            exit 64
+            ;;
+        esac
+      done
+      (( EUID == 0 )) || { echo 'Run mac-pro-bench as root.' >&2; exit 1; }
       root=/var/lib/mac-pro-bench
       fixtures=$root/fixtures
       results=$root/results
@@ -139,7 +154,16 @@ let
           def pct(a; b): if b == 0 then 0 else ((a - b) * 100000 / b | round) / 1000 end;
           ["vp9_vaapi", "h264_software", "sha256_512mib"][] as $k |
           ($c[0].measurements[$k].ms) as $a | ($p[0].measurements[$k].ms) as $b |
-          "\($k): \($a) ms vs \($b) ms (\(pct($a; $b))%)"'
+          "\($k)\t\(pct($a; $b))\t\($a)\t\($b)"' > "$root/compare.tsv"
+        while IFS=$'\t' read -r key delta cur prev_ms; do
+          printf '%s: %s ms vs %s ms (%s%%)\n' "$key" "$cur" "$prev_ms" "$delta"
+        done < "$root/compare.tsv"
+        if (( gate > 0 )); then
+          awk -F'\t' -v limit="$gate" '{ v = $2 < 0 ? -$2 : $2; if (v > limit) exit 1 }' "$root/compare.tsv" || {
+            echo "mac-pro-bench: regression above ''${gate}% against $prev" >&2
+            exit 1
+          }
+        fi
       fi
       [[ $vp9_rc == 0 && $h264_rc == 0 && $sha_rc == 0 ]]
     '';
@@ -1798,7 +1822,7 @@ in
     serviceConfig = {
       Type = "oneshot";
       ExecStartPre = "${lib.getExe' pkgs.coreutils "sleep"} 60";
-      ExecStart = lib.getExe generationBench;
+      ExecStart = "${lib.getExe generationBench} --gate 20";
     };
   };
   systemd.paths.mac-pro-bench-switch = {
