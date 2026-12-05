@@ -958,10 +958,11 @@ let
     name = "mac-pro-avif";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-avif [--bank 0|1] [--depth 8|10] INPUT.png OUTPUT.png' >&2
+        printf '%s\n' 'Usage: mac-pro-avif [--bank 0|1|wide] [--depth 8|10] INPUT.png OUTPUT.png' >&2
         exit 64
       }
       cpus=${builtins.elemAt performanceBanks 0}
+      jobs=8
       depth=8
       while (( $# )); do
         case $1 in
@@ -970,6 +971,10 @@ let
             case $2 in
               0) cpus=${builtins.elemAt performanceBanks 0} ;;
               1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              wide)
+                cpus=${lib.concatStringsSep "," performanceBanks}
+                jobs=16
+                ;;
               *) usage ;;
             esac
             shift 2
@@ -1003,7 +1008,7 @@ let
       exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
         ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
-        -j 8 -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
+        -j "$jobs" -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
         --tilerowslog2 2 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
         -- "$input" "$output"
     '';
