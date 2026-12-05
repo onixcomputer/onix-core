@@ -668,6 +668,8 @@ in
   environment.etc."mac-pro-squashfs-restore".source = lib.getExe squashfsRestore;
   # r[impl onix.britton-mac-pro.bwdif]
   environment.etc."mac-pro-bwdif.opts".source = ./bwdif.opts;
+  # r[impl onix.britton-mac-pro.downscale]
+  environment.etc."mac-pro-downscale.opts".source = ./downscale.opts;
   # r[impl onix.britton-mac-pro.magicyuv]
   environment.etc."mac-pro-magicyuv.opts".source = ./magicyuv.opts;
   # r[impl onix.britton-mac-pro.manifest-sort]
