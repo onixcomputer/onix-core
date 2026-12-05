@@ -559,6 +559,8 @@ in
   environment.etc."mac-pro-duckdb-parquet.sql".source = ./parquet-scan.sql;
   # r[impl onix.britton-mac-pro.parallel-ndjson]
   environment.etc."mac-pro-duckdb-ndjson.sql".source = ./ndjson-scan.sql;
+  # r[impl onix.britton-mac-pro.csv-parquet]
+  environment.etc."mac-pro-duckdb-csv-parquet.sql".source = ./csv-parquet.sql;
   # r[impl onix.britton-mac-pro.qcow2-zstd]
   environment.etc."mac-pro-qemu-img".source = lib.getExe' pkgs.qemu-utils "qemu-img";
   environment.etc."mac-pro-qcow2-zstd.opts".source = ./qcow2-zstd.opts;
