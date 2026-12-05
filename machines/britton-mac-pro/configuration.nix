@@ -289,6 +289,35 @@ let
         ${lib.getExe' pkgs.coreutils-full "sort"} -z --parallel=2 --buffer-size=128M -- "$@"
     '';
   };
+  bulkGrep = pkgs.writeShellApplication {
+    name = "mac-pro-bulk-grep";
+    runtimeInputs = [ pkgs.coreutils-full ];
+    text = ''
+      export LC_ALL=C
+      if (( $# < 2 )) || [[ -z $1 || $1 == *$'\n'* ]]; then
+        printf '%s\n' 'Usage: mac-pro-bulk-grep LITERAL FILE...' >&2
+        exit 64
+      fi
+      literal=$1
+      shift
+      for file; do
+        if [[ $file == - || ! -f $file || ! -r $file ]]; then
+          printf 'mac-pro-bulk-grep: expected a readable regular file: %q\n' "$file" >&2
+          exit 66
+        fi
+      done
+
+      matches=$(mktemp)
+      trap 'rm -f -- "$matches"' EXIT
+      if ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+        ${lib.getExe pkgs.ripgrep} --no-config --color never --encoding none \
+        --threads 3 --mmap -F -a -l --null -e "$literal" -- "$@" > "$matches"; then
+        cat -- "$matches"
+      else
+        exit "$?"
+      fi
+    '';
+  };
   squashfsRestore = pkgs.writeShellApplication {
     name = "mac-pro-squashfs-restore";
     text = ''
@@ -598,6 +627,8 @@ in
   environment.etc."mac-pro-magicyuv.opts".source = ./magicyuv.opts;
   # r[impl onix.britton-mac-pro.manifest-sort]
   environment.etc."mac-pro-manifest-sort".source = lib.getExe manifestSort;
+  # r[impl onix.britton-mac-pro.bulk-grep]
+  environment.etc."mac-pro-bulk-grep".source = lib.getExe bulkGrep;
 
   # Age out old libplacebo entries; Mesa separately limits its own cache size.
   systemd.tmpfiles.rules = [
