@@ -1,15 +1,15 @@
 usage() {
-  echo 'Usage: mac-pro-pdf-png [--jobs 1..16] FILE.pdf' >&2
+  echo 'Usage: mac-pro-pdf-png [--jobs 1..64] FILE.pdf' >&2
   exit 64
 }
 
-jobs=16
+jobs=32
 while (( $# )); do
   case $1 in
     --jobs)
       (( $# >= 2 )) || usage
       case $2 in
-        [1-9]|1[0-6]) jobs=$2 ;;
+        [1-9]|[1-5][0-9]|6[0-4]) jobs=$2 ;;
         *) usage ;;
       esac
       shift 2
