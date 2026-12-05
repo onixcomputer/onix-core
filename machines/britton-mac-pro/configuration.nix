@@ -429,6 +429,29 @@ let
         -pix_fmt yuv420p -f matroska -n "$output"
     '';
   };
+  avifBank = pkgs.writeShellApplication {
+    name = "mac-pro-avif";
+    text = ''
+      if (( $# != 2 )); then
+        printf '%s\n' 'Usage: mac-pro-avif INPUT.png OUTPUT.avif' >&2
+        exit 64
+      fi
+      input=$1 output=$2
+      if [[ ! -f $input || ! -r $input ]]; then
+        printf 'mac-pro-avif: expected a readable input file: %q\n' "$input" >&2
+        exit 66
+      fi
+      if [[ -e $output || -L $output ]]; then
+        printf 'mac-pro-avif: expected a new output path: %q\n' "$output" >&2
+        exit 66
+      fi
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+        ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
+        -j 8 -c aom --lossless -y 444 -d 8 -r full --cicp 1/13/0 --speed 8 \
+        --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
+        -- "$input" "$output"
+    '';
+  };
   backgroundRun = pkgs.writeShellApplication {
     name = "mac-pro-background";
     text = ''
@@ -757,6 +780,8 @@ in
   environment.etc."mac-pro-x265".source = lib.getExe x265Bank;
   # r[impl onix.britton-mac-pro.av1]
   environment.etc."mac-pro-av1".source = lib.getExe av1Bank;
+  # r[impl onix.britton-mac-pro.avif]
+  environment.etc."mac-pro-avif".source = lib.getExe avifBank;
   # r[impl onix.britton-mac-pro.sharpen]
   environment.etc."mac-pro-sharpen.opts".source = ./sharpen.opts;
   # r[impl onix.britton-mac-pro.background]
