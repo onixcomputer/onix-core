@@ -665,10 +665,30 @@ let
   squashfsRestore = pkgs.writeShellApplication {
     name = "mac-pro-squashfs-restore";
     text = ''
-      if (( $# != 2 )) || [[ -z $1 || -z $2 ]]; then
-        echo 'Usage: mac-pro-squashfs-restore IMAGE NEW_DIRECTORY' >&2
+      usage() {
+        echo 'Usage: mac-pro-squashfs-restore [--jobs 1..8] IMAGE NEW_DIRECTORY' >&2
         exit 64
-      fi
+      }
+      jobs=8
+      while (( $# )); do
+        case $1 in
+          --jobs)
+            (( $# >= 2 )) || usage
+            case $2 in
+              [1-8]) jobs=$2 ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --)
+            shift
+            break
+            ;;
+          *) break ;;
+        esac
+      done
+      (( $# == 2 )) || usage
+      [[ -z $1 || -z $2 ]] && usage
       image=$1 dest=$2
       [[ $image == /* ]] || image=./$image
       [[ $dest == /* ]] || dest=./$dest
@@ -678,7 +698,7 @@ let
       fi
       exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
         ${lib.getExe' pkgs.squashfsTools "unsquashfs"} \
-        -processors 4 -mem 64M -no-progress -quiet -strict-errors -d "$dest" "$image"
+        -processors "$jobs" -mem 64M -no-progress -quiet -strict-errors -d "$dest" "$image"
     '';
   };
   nvmeRead = pkgs.writeShellApplication {
