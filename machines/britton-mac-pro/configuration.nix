@@ -342,10 +342,31 @@ let
     ];
     text = ''
       export LC_ALL=C
-      if (( $# < 2 )) || [[ -z $1 || $1 == -* ]]; then
-        printf '%s\n' 'Usage: mac-pro-json-batch PROGRAM.jq FILE...' >&2
+      usage() {
+        printf '%s\n' 'Usage: mac-pro-json-batch [--lanes 1..8] PROGRAM.jq FILE...' >&2
         exit 64
-      fi
+      }
+      lanes=3
+      while (( $# )); do
+        case $1 in
+          --lanes)
+            (( $# >= 2 )) || usage
+            case $2 in
+              [1-8]) lanes=$2 ;;
+              *) usage ;;
+            esac
+            shift 2
+            ;;
+          --)
+            shift
+            break
+            ;;
+          -*) usage ;;
+          *) break ;;
+        esac
+      done
+      (( $# >= 2 )) || usage
+      [[ -z $1 || $1 == -* ]] && usage
       program=$1
       shift
       if [[ ! -f $program || ! -r $program ]]; then
@@ -362,7 +383,7 @@ let
       work=$(mktemp -d)
       trap 'rm -rf -- "$work"' EXIT
       printf '%s\0' "$@" > "$work/files"
-      split -n l/3 -t '\0' -- "$work/files" "$work/list-"
+      split -n l/"$lanes" -t '\0' -- "$work/files" "$work/list-"
       pids=()
       parts=()
       for list in "$work"/list-*; do
