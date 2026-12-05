@@ -18795,16 +18795,16 @@
         "octet-nixpkgs": "octet-nixpkgs"
       },
       "locked": {
-        "lastModified": 1796507783,
-        "narHash": "sha256-5XJozWAUB9wtuX1PfziN/oO63X9PakH5ni7/3pKnbtQ=",
+        "lastModified": 1796509072,
+        "narHash": "sha256-0/gRG8ayKYlR/nuVYGcwMmNKo6fHL57BQkd5IZF3QpE=",
         "ref": "refs/heads/main",
-        "rev": "5d5ed1fde45fed3fb96a8a812d6f3d40174051f0",
-        "revCount": 60,
+        "rev": "f9d4f5bc769823e6e03a0758fa8ddf9b69a200c6",
+        "revCount": 61,
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln-cockpit-gui.git"
       },
       "original": {
-        "rev": "5d5ed1fde45fed3fb96a8a812d6f3d40174051f0",
+        "rev": "f9d4f5bc769823e6e03a0758fa8ddf9b69a200c6",
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln-cockpit-gui.git"
       }
