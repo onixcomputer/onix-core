@@ -65,13 +65,13 @@ let
       fixtures=$root/fixtures
       results=$root/results
       install -d -m 0755 "$fixtures" "$results"
-      if [[ ! -s $fixtures/h264-main-1080p.mp4 ]]; then
+      if [[ ! -s $fixtures/h264-main-1080p-300.mp4 ]]; then
         ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30 \
-          -frames:v 90 -c:v libx264 -profile:v main -pix_fmt yuv420p -y "$fixtures/h264-main-1080p.mp4"
+          -frames:v 300 -c:v libx264 -profile:v main -pix_fmt yuv420p -y "$fixtures/h264-main-1080p-300.mp4"
       fi
-      if [[ ! -s $fixtures/vp9-1080p.webm ]]; then
+      if [[ ! -s $fixtures/vp9-1080p-300.webm ]]; then
         ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30 \
-          -frames:v 90 -c:v libvpx-vp9 -b:v 3M -y "$fixtures/vp9-1080p.webm"
+          -frames:v 300 -c:v libvpx-vp9 -b:v 3M -y "$fixtures/vp9-1080p-300.webm"
       fi
       if [[ ! -s $fixtures/ballast.bin ]]; then
         head -c 536870912 /dev/urandom > "$fixtures/ballast.bin"
@@ -88,9 +88,9 @@ let
         return 0
       }
       read -r vp9_ms vp9_rc <<<"$(measure ffmpeg -hide_banner -loglevel error -hwaccel vaapi \
-        -hwaccel_device /dev/dri/renderD128 -i "$fixtures/vp9-1080p.webm" -f null -)"
+        -hwaccel_device /dev/dri/renderD128 -i "$fixtures/vp9-1080p-300.webm" -f null -)"
       read -r h264_ms h264_rc <<<"$(measure ffmpeg -hide_banner -loglevel error \
-        -i "$fixtures/h264-main-1080p.mp4" -f null -)"
+        -i "$fixtures/h264-main-1080p-300.mp4" -f null -)"
       read -r sha_ms sha_rc <<<"$(measure ${lib.getExe sha256Batch} "$fixtures/ballast.bin")"
       record=$results/$(date -u +%Y%m%dT%H%M%SZ).json
       jq -n --arg generation "$(readlink /nix/var/nix/profiles/system)" \

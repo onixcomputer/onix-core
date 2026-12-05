@@ -8,8 +8,8 @@ Created once, on first run, from the generation's own `ffmpeg`:
 
 | Fixture | Source | Why |
 |---|---|---|
-| `h264-main-1080p.mp4` | `testsrc2` 1080p30, 90 frames, libx264 main profile | a fixed H.264 stream whose software decode is comparable across generations |
-| `vp9-1080p.webm` | `testsrc2` 1080p30, 90 frames, libvpx-vp9 at 3M | exercises the one VA-API profile the asahi driver exposes |
+| `h264-main-1080p-300.mp4` | `testsrc2` 1080p30, 300 frames, libx264 main profile | a fixed H.264 stream whose software decode is comparable across generations |
+| `vp9-1080p-300.webm` | `testsrc2` 1080p30, 300 frames, libvpx-vp9 at 3M | exercises the one VA-API profile the asahi driver exposes |
 | `ballast.bin` | 512 MiB from `/dev/urandom` | stable input for the parallel SHA-256 bank |
 
 The fixtures are not rebuilt when present, so their content stays constant even if a later generation ships a different encoder; the hash of the ballast is part of the measured output.
@@ -27,3 +27,7 @@ Wall-clock milliseconds and return codes are written as one JSON record to `/var
 ## Limits
 
 The bench does not replace the removed media suite: it covers one VA-API decode path, one software decode, and one hashing path. It deliberately has no timer and no boot dependency, so it cannot add load to an unattended generation switch.
+
+## Fixture length
+
+The first deploy used 90-frame (3 s) fixtures; repeated records showed the software H.264 decode at 119–163 ms, a spread too wide to gate a generation. The fixtures now run 300 frames (10 s) under new file names (`…-300`) so the longer inputs are created alongside the old ones and the measurement is dominated by decode work rather than startup.
