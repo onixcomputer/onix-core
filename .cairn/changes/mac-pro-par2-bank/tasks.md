@@ -6,4 +6,6 @@
 - [x] [serial] Build the exact wrapper and verify parity files and bounds. r[onix.britton-mac-pro.par2-bank]
   - The `k7kcl542` closure adds only `/etc/mac-pro-par2`; profile, kernel, initrd, firmware and boot hook matched generation 119. Targeted `nixfmt` passed.
   - Six exact rotations on 256 MiB: stock 488.3 ms / 1.261 s CPU; wrapper on bank 0 488.3 ms / 0.814 s; bank 1 489.2 ms / 0.799 s. Every PAR2 set was byte-identical at 26.9 MB, `par2 verify` passed, and invalid bank or no arguments exited 64.
-- [ ] [serial] Switch through Clan and repeat the installed parity checks and rollback. r[onix.britton-mac-pro.par2-bank]
+- [x] [serial] Switch through Clan and repeat the installed parity checks and rollback. r[onix.britton-mac-pro.par2-bank]
+  - `onix-deploy --backend clan` activated `3da81aab7a6b` as generation 120 in EFI slot 1 without a reboot or new failed units. Generation 119's profile and slot 2 payload, rescue files, management, storage and previous presets matched.
+  - Six live rotations on 256 MiB: stock 484.1 ms / 1.237 s CPU; wrapper on bank 0 479.7 ms / 0.789 s; bank 1 478.5 ms / 0.796 s. PAR2 sets were byte-identical at 26.9 MB, `par2 verify` passed, invalid arguments exited 64, and temporary fixtures were removed.
