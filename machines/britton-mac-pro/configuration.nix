@@ -116,11 +116,31 @@ let
         --argjson h264_sw_ms "$h264_ms" --argjson h264_sw_rc "$h264_rc" \
         --argjson sha256_512mib_ms "$sha_ms" --argjson sha256_512mib_rc "$sha_rc" \
         '{generation: $generation, kernel: $kernel, at: $at,
+          fixtures: {
+            vp9: "vp9-1080p-300.webm",
+            h264: "h264-main-1080p-300.mp4",
+            ballast: "ballast.bin"
+          },
           measurements: {
             vp9_vaapi: {ms: $vp9_vaapi_ms, rc: $vp9_vaapi_rc},
             h264_software: {ms: $h264_sw_ms, rc: $h264_sw_rc},
             sha256_512mib: {ms: $sha256_512mib_ms, rc: $sha256_512mib_rc}
           }}' | tee "$record"
+      prev=""
+      for f in "$results"/*.json; do
+        [[ -f $f && $f != "$record" ]] || continue
+        if [[ $(jq -r '.fixtures.vp9 // ""' "$f" 2>/dev/null) == "vp9-1080p-300.webm" ]]; then
+          prev=$f
+          break
+        fi
+      done
+      if [[ -n $prev ]]; then
+        jq -nr --slurpfile c "$record" --slurpfile p "$prev" '
+          def pct(a; b): if b == 0 then 0 else ((a - b) * 100000 / b | round) / 1000 end;
+          ["vp9_vaapi", "h264_software", "sha256_512mib"][] as $k |
+          ($c[0].measurements[$k].ms) as $a | ($p[0].measurements[$k].ms) as $b |
+          "\($k): \($a) ms vs \($b) ms (\(pct($a; $b))%)"'
+      fi
       [[ $vp9_rc == 0 && $h264_rc == 0 && $sha_rc == 0 ]]
     '';
   };

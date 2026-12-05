@@ -31,3 +31,5 @@
 - [x] [serial] Watch the profiles directory after the symlink-only path unit missed a switch, and confirm a record. r[onix.britton-mac-pro.generation-bench]
   - Generation 188 switched with the symlink-only unit and produced no record; `/nix/var/nix/profiles` is now watched in addition to `system`.
   - A probe entry in `/nix/var/nix/profiles` fired the service (22:34:04 UTC) and wrote `results/20261205T223409Z.json` for `system-189-link` / kernel 7.3.7: VP9 977 ms, H.264 326 ms, SHA-256 242 ms — in line with the manual records.
+
+- [ ] [serial] Name the fixture set in each record and print deltas against the previous same-fixture record. r[onix.britton-mac-pro.generation-bench]

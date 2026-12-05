@@ -2,7 +2,7 @@
 
 ### Requirement: Measure a generation from the host itself
 
-r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `mac-pro-bench` command that creates its fixtures under `/var/lib/mac-pro-bench/fixtures` once, times a VP9 VA-API decode, an H.264 software decode, and a parallel SHA-256 of a 512 MiB fixture, and writes one JSON record naming the active generation and kernel under `/var/lib/mac-pro-bench/results`. It MUST write the record even when a step fails and MUST exit non-zero in that case. It MUST NOT install a timer or run at boot; it MUST run once after a generation switch, watching `/nix/var/nix/profiles` for the new generation link.
+r[onix.britton-mac-pro.generation-bench] The Mac Pro MUST install a root-only `mac-pro-bench` command that creates its fixtures under `/var/lib/mac-pro-bench/fixtures` once, times a VP9 VA-API decode, an H.264 software decode, and a parallel SHA-256 of a 512 MiB fixture, and writes one JSON record naming the active generation, kernel, and fixture set under `/var/lib/mac-pro-bench/results`, then prints per-measurement deltas against the newest record with the same fixture set. It MUST write the record even when a step fails and MUST exit non-zero in that case. It MUST NOT install a timer or run at boot; it MUST run once after a generation switch, watching `/nix/var/nix/profiles` for the new generation link.
 
 #### Scenario: Record the active generation
 

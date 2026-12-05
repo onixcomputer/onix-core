@@ -45,3 +45,7 @@ The first path unit watched `/nix/var/nix/profiles/system` alone. The generation
 ## Why the VA-API step is kept despite slower wall time
 
 On generation 189, the 300-frame VP9 fixture decoded in 0.42–0.98 s of wall time on four pinned threads in software (0.87–1.63 s user CPU), while the VA-API path took 0.96–0.97 s wall and only 0.50–0.53 s user CPU. The hardware path is not faster in wall time for this clip but halves or better the CPU cost, which is what lets the machine decode while other work runs. The VA-API measurement therefore guards a CPU-saving path, not a wall-time record.
+
+## Comparing records
+
+Each record now names its fixture set. After writing, the bench finds the newest earlier record with the same VP9 fixture and prints `ms vs ms (delta%)` for each measurement. The comparison is informational; the exit code still depends only on the three return codes.
