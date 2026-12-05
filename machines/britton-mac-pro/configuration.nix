@@ -214,7 +214,8 @@ let
         printf 'mac-pro-jpeg-thumbnail: not a regular file: %q\n' "$1" >&2
         exit 66
       fi
-      exec ${lib.getExe' pkgs.ffmpeg "ffmpeg"} -hide_banner -nostdin -xerror -loglevel error \
+      exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
+        ${lib.getExe' pkgs.ffmpeg "ffmpeg"} -hide_banner -nostdin -xerror -loglevel error \
         -f image2pipe -c:v mjpeg -threads 4 -lowres 2 -i pipe:0 -filter_threads 4 \
         -vf "scale=w='min(iw,1024)':h='min(ih,1024)':force_original_aspect_ratio=decrease:flags=lanczos" \
         -frames:v 1 -map_metadata -1 -c:v mjpeg -q:v 3 -pix_fmt yuvj420p -threads:v 4 \
