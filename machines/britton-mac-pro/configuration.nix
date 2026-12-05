@@ -385,6 +385,28 @@ let
         -pix_fmt yuv420p -f matroska -n "$output"
     '';
   };
+  x265Bank = pkgs.writeShellApplication {
+    name = "mac-pro-x265";
+    text = ''
+      if (( $# != 2 )); then
+        printf '%s\n' 'Usage: mac-pro-x265 INPUT.mkv OUTPUT.mkv' >&2
+        exit 64
+      fi
+      input=$1 output=$2
+      if [[ ! -f $input || ! -r $input ]]; then
+        printf 'mac-pro-x265: expected a readable input file: %q\n' "$input" >&2
+        exit 66
+      fi
+      if [[ -e $output || -L $output ]]; then
+        printf 'mac-pro-x265: expected a new output path: %q\n' "$output" >&2
+        exit 66
+      fi
+      exec ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+        ${lib.getExe pkgs.ffmpeg} -hide_banner -nostdin -xerror -loglevel error \
+        -i "$input" -map 0:v:0 -an -c:v libx265 -preset fast -crf 24 \
+        -threads:v 8 -pix_fmt yuv420p -f matroska -n "$output"
+    '';
+  };
   backgroundRun = pkgs.writeShellApplication {
     name = "mac-pro-background";
     text = ''
@@ -709,6 +731,8 @@ in
   environment.etc."mac-pro-atadenoise.opts".source = ./atadenoise.opts;
   # r[impl onix.britton-mac-pro.x264]
   environment.etc."mac-pro-x264".source = lib.getExe x264Bank;
+  # r[impl onix.britton-mac-pro.x265]
+  environment.etc."mac-pro-x265".source = lib.getExe x265Bank;
   # r[impl onix.britton-mac-pro.sharpen]
   environment.etc."mac-pro-sharpen.opts".source = ./sharpen.opts;
   # r[impl onix.britton-mac-pro.background]
