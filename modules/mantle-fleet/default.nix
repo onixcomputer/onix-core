@@ -22,12 +22,17 @@ let
   mantleRoot = "/var/lib/kiln-mantle";
   storePrefix = "/mantle/store";
   mantleStoreDir = "${mantleRoot}/store";
+  mantleCasDir = "${mantleRoot}/cas";
+  mantleBundlesDir = "${mantleRoot}/bundles";
   mantleStateDir = "${mantleRoot}/state";
   # Dedicated state dir for the long-lived rust-cache daemon so its redb lock
   # never contends with `mantle build` / `mantle store` against `mantleStateDir`.
   mantleRustCacheStateDir = "${mantleRoot}/rust-cache-state";
   mantleRustCacheReceiptsDir = "${mantleRoot}/rust-cache-receipts";
   mantleWorkDir = "${mantleRoot}/work";
+
+  kilnShipRuntimeDir = "/run/kiln-ship";
+  kilnShipActiveDir = "${kilnShipRuntimeDir}/active";
 
   mantleRustCacheRuntimeDirName = "mantle-rust-cache";
   mantleRustCacheRuntimeDir = "/run/${mantleRustCacheRuntimeDirName}";
@@ -189,93 +194,187 @@ let
         jq --arg digest "$bwrap_b3" '.sandbox_program_blake3 = $digest' \
           ${rustCachePolicyTemplate} > "$out"
       '';
+  casPeersByHost = builtins.listToAttrs (
+    map (peer: {
+      name = peer.host;
+      value = peer.address;
+    }) casPeers
+  );
+  defaultCasBindAddress = casPeersByHost.${config.networking.hostName} or "127.0.0.1";
+  casHttpCfg = config.onix.mantleFleet.casHttp;
 in
 {
-  assertions = [
-    {
-      assertion = storePrefix == "/mantle/store";
-      message = "modules/mantle-fleet: storePrefix must equal \"/mantle/store\" for deterministic dual-host CAS equivalence.";
-    }
-    {
-      assertion = casPeers != [ ];
-      message = "modules/mantle-fleet: mantle-cas-peers.json must declare at least one Tailscale CAS peer.";
-    }
-    {
-      assertion = builtins.all (
-        peer: peer.host != "" && peer.address != "" && peer.cache_endpoint != "" && peer.capabilities != [ ]
-      ) casPeers;
-      message = "modules/mantle-fleet: every Mantle CAS peer must declare non-empty host, address, cache_endpoint, and capabilities.";
-    }
-  ];
+  options.onix.mantleFleet.casHttp = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Enable the Tailscale-only `mantle-cas-http.service` listener serving
+        BLAKE3-verified CAS objects via `mantle rust-cache cas-serve`.
+        Defaults to false until the pinned `mantle` package provides `cas-serve`.
+      '';
+    };
 
-  environment.systemPackages = [
-    mantlePkg
-    pkgs.bubblewrap
-  ];
+    bindAddress = lib.mkOption {
+      type = lib.types.str;
+      default = defaultCasBindAddress;
+      description = ''
+        Tailscale CGNAT (`100.*`) or loopback (`127.0.0.1`) IPv4 address for
+        `mantle-cas-http.service`. Wildcard addresses (`0.0.0.0`) are rejected
+        by a NixOS assertion.
+      '';
+    };
 
-  environment.variables = {
-    KILN_MANTLE_STORE = mantleStoreDir;
-    KILN_MANTLE_STATE = mantleStateDir;
-    KILN_MANTLE_STORE_PREFIX = storePrefix;
-    KILN_MANTLE_BUILDERS_FILE = mantleBuildersFile;
-    KILN_MANTLE_CAS_PEERS_FILE = mantleCasPeersFile;
-    KILN_MANTLE_PROJECTS_FILE = mantleProjectsFile;
-    KILN_MANTLE_RUST_CACHE_SOCKET = mantleRustCacheSocket;
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 7780;
+      description = "TCP port for `mantle-cas-http.service` (opened only on `tailscale0`).";
+    };
   };
 
-  environment.etc = {
-    "kiln/mantle-builders.json".source = buildersConfig;
-    "kiln/mantle-cas-peers.json".source = casPeersConfig;
-    "kiln/mantle-projects.json".source = projectsConfig;
-    "kiln/mantle-rust-cache-policy.json".source = rustCachePolicy;
-  };
+  config = {
+    assertions = [
+      {
+        assertion = storePrefix == "/mantle/store";
+        message = "modules/mantle-fleet: storePrefix must equal \"/mantle/store\" for deterministic dual-host CAS equivalence.";
+      }
+      {
+        assertion = casPeers != [ ];
+        message = "modules/mantle-fleet: mantle-cas-peers.json must declare at least one Tailscale CAS peer.";
+      }
+      {
+        assertion = builtins.all (
+          peer: peer.host != "" && peer.address != "" && peer.cache_endpoint != "" && peer.capabilities != [ ]
+        ) casPeers;
+        message = "modules/mantle-fleet: every Mantle CAS peer must declare non-empty host, address, cache_endpoint, and capabilities.";
+      }
+      {
+        assertion =
+          !casHttpCfg.enable
+          || (
+            (lib.hasPrefix "100." casHttpCfg.bindAddress || casHttpCfg.bindAddress == "127.0.0.1")
+            && casHttpCfg.bindAddress != "0.0.0.0"
+          );
+        message = "modules/mantle-fleet: onix.mantleFleet.casHttp.bindAddress must start with \"100.\" or equal \"127.0.0.1\" when casHttp.enable is true (never \"0.0.0.0\").";
+      }
+    ];
 
-  systemd.tmpfiles.rules = [
-    "d ${mantleRoot} 0755 ${fleet.user} ${account.group} -"
-    "d ${mantleStoreDir} 0755 ${fleet.user} ${account.group} -"
-    "d ${mantleStateDir} 0750 ${fleet.user} ${account.group} -"
-    "d ${mantleRustCacheStateDir} 0750 ${fleet.user} ${account.group} -"
-    "d ${mantleRustCacheReceiptsDir} 0750 ${fleet.user} ${account.group} -"
-    "d ${mantleWorkDir} 0750 ${fleet.user} ${account.group} -"
-    "d ${mantleRustCacheRuntimeDir} 0700 ${fleet.user} ${account.group} -"
-  ];
+    environment.systemPackages = [
+      mantlePkg
+      pkgs.bubblewrap
+    ];
 
-  systemd.services.mantle-rust-cache = {
-    description = "Mantle bounded Rust compiler cache daemon";
-    after = [ "local-fs.target" ];
-    wantedBy = [ "multi-user.target" ];
-    restartTriggers = [ rustCachePolicy ];
-    serviceConfig = {
-      Type = "simple";
-      User = fleet.user;
-      Group = account.group;
-      RuntimeDirectory = mantleRustCacheRuntimeDirName;
-      RuntimeDirectoryMode = "0700";
-      ExecStart = lib.concatStringsSep " " [
-        "${mantlePkg}/bin/mantle"
-        "--state-dir ${mantleRustCacheStateDir}"
-        "--store ${mantleStoreDir}"
-        "rust-cache serve"
-        "--policy ${rustCachePolicy}"
-        "--receipt-dir ${mantleRustCacheReceiptsDir}"
+    environment.variables = {
+      KILN_MANTLE_STORE = mantleStoreDir;
+      KILN_MANTLE_STATE = mantleStateDir;
+      KILN_MANTLE_STORE_PREFIX = storePrefix;
+      KILN_MANTLE_BUILDERS_FILE = mantleBuildersFile;
+      KILN_MANTLE_CAS_PEERS_FILE = mantleCasPeersFile;
+      KILN_MANTLE_PROJECTS_FILE = mantleProjectsFile;
+      KILN_MANTLE_RUST_CACHE_SOCKET = mantleRustCacheSocket;
+      KILN_SHIP_BUNDLE_DIR = mantleBundlesDir;
+      KILN_SHIP_ACTIVE_DIR = kilnShipActiveDir;
+    };
+
+    environment.etc = {
+      "kiln/mantle-builders.json".source = buildersConfig;
+      "kiln/mantle-cas-peers.json".source = casPeersConfig;
+      "kiln/mantle-projects.json".source = projectsConfig;
+      "kiln/mantle-rust-cache-policy.json".source = rustCachePolicy;
+    };
+
+    networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf casHttpCfg.enable [
+      casHttpCfg.port
+    ];
+
+    systemd.tmpfiles.rules = [
+      "d ${mantleRoot} 0755 ${fleet.user} ${account.group} -"
+      "d ${mantleStoreDir} 0755 ${fleet.user} ${account.group} -"
+      "d ${mantleCasDir} 0755 ${fleet.user} ${account.group} -"
+      "d ${mantleBundlesDir} 0755 ${fleet.user} ${account.group} -"
+      "d ${mantleStateDir} 0750 ${fleet.user} ${account.group} -"
+      "d ${mantleRustCacheStateDir} 0750 ${fleet.user} ${account.group} -"
+      "d ${mantleRustCacheReceiptsDir} 0750 ${fleet.user} ${account.group} -"
+      "d ${mantleWorkDir} 0750 ${fleet.user} ${account.group} -"
+      "d ${mantleRustCacheRuntimeDir} 0700 ${fleet.user} ${account.group} -"
+      "d ${kilnShipRuntimeDir} 0755 ${fleet.user} ${account.group} -"
+    ];
+
+    systemd.services.mantle-rust-cache = {
+      description = "Mantle bounded Rust compiler cache daemon";
+      after = [ "local-fs.target" ];
+      wantedBy = [ "multi-user.target" ];
+      restartTriggers = [ rustCachePolicy ];
+      serviceConfig = {
+        Type = "simple";
+        User = fleet.user;
+        Group = account.group;
+        RuntimeDirectory = mantleRustCacheRuntimeDirName;
+        RuntimeDirectoryMode = "0700";
+        ExecStart = lib.concatStringsSep " " [
+          "${mantlePkg}/bin/mantle"
+          "--state-dir ${mantleRustCacheStateDir}"
+          "--store ${mantleStoreDir}"
+          "rust-cache serve"
+          "--policy ${rustCachePolicy}"
+          "--receipt-dir ${mantleRustCacheReceiptsDir}"
+        ];
+        Restart = "on-failure";
+        RestartSec = 5;
+        TimeoutStopSec = 30;
+        KillSignal = "SIGTERM";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        ProtectSystem = "strict";
+        ReadWritePaths = [
+          mantleStoreDir
+          mantleRustCacheStateDir
+          mantleRustCacheReceiptsDir
+          mantleWorkDir
+          mantleRustCacheRuntimeDir
+        ];
+      };
+    };
+
+    systemd.services.mantle-cas-http = lib.mkIf casHttpCfg.enable {
+      description = "Mantle Tailscale-only HTTP CAS service";
+      after = [
+        "local-fs.target"
+        "network-online.target"
+        "tailscaled.service"
       ];
-      Restart = "on-failure";
-      RestartSec = 5;
-      TimeoutStopSec = 30;
-      KillSignal = "SIGTERM";
-      UMask = "0077";
-      NoNewPrivileges = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      RestrictAddressFamilies = [ "AF_UNIX" ];
-      ProtectSystem = "strict";
-      ReadWritePaths = [
-        mantleStoreDir
-        mantleRustCacheStateDir
-        mantleRustCacheReceiptsDir
-        mantleWorkDir
-        mantleRustCacheRuntimeDir
-      ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "simple";
+        User = fleet.user;
+        Group = account.group;
+        ExecStart = lib.concatStringsSep " " [
+          "${mantlePkg}/bin/mantle"
+          "rust-cache cas-serve"
+          "--bind ${casHttpCfg.bindAddress}:${toString casHttpCfg.port}"
+          "--store ${mantleCasDir}"
+        ];
+        Restart = "on-failure";
+        RestartSec = 5;
+        TimeoutStopSec = 30;
+        KillSignal = "SIGTERM";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+        ];
+        ProtectSystem = "strict";
+        ReadWritePaths = [
+          mantleCasDir
+        ];
+      };
     };
   };
 }
