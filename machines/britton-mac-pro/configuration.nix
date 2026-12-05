@@ -387,10 +387,24 @@ let
     runtimeInputs = [ pkgs.coreutils-full ];
     text = ''
       export LC_ALL=C
+      bank=0
+      if [[ ''${1:-} == --bank ]]; then
+        (( $# >= 2 )) || { printf '%s\n' 'Usage: mac-pro-bulk-grep [--bank 0|1|wide] LITERAL FILE...' >&2; exit 64; }
+        case $2 in
+          0|1|wide) bank=$2 ;;
+          *) printf '%s\n' 'Usage: mac-pro-bulk-grep [--bank 0|1|wide] LITERAL FILE...' >&2; exit 64 ;;
+        esac
+        shift 2
+      fi
       if (( $# < 2 )) || [[ -z $1 || $1 == *$'\n'* ]]; then
-        printf '%s\n' 'Usage: mac-pro-bulk-grep LITERAL FILE...' >&2
+        printf '%s\n' 'Usage: mac-pro-bulk-grep [--bank 0|1|wide] LITERAL FILE...' >&2
         exit 64
       fi
+      case $bank in
+        0) cpus=${builtins.elemAt performanceBanks 0}; threads=3 ;;
+        1) cpus=${builtins.elemAt performanceBanks 1}; threads=3 ;;
+        wide) cpus=${lib.concatStringsSep "," performanceBanks}; threads=16 ;;
+      esac
       literal=$1
       shift
       for file; do
@@ -402,9 +416,9 @@ let
 
       matches=$(mktemp)
       trap 'rm -f -- "$matches"' EXIT
-      if ${lib.getExe' pkgs.util-linux "taskset"} -c ${builtins.head performanceBanks} \
+      if ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe pkgs.ripgrep} --no-config --color never --encoding none \
-        --threads 3 --mmap -F -a -l --null -e "$literal" -- "$@" > "$matches"; then
+        --threads "$threads" --mmap -F -a -l --null -e "$literal" -- "$@" > "$matches"; then
         cat -- "$matches"
       else
         exit "$?"
