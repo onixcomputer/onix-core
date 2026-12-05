@@ -1724,6 +1724,11 @@ in
         name = "j180d-broadcom-pci-ids";
         patch = ./patches/j180d-broadcom-pci-ids.patch;
       }
+      # r[impl onix.britton-mac-pro.smc-sensors]
+      {
+        name = "j180d-smc-fan-sensors";
+        patch = ./patches/j180d-smc-fan-sensors.patch;
+      }
     ];
     loader = {
       systemd-boot.enable = false;

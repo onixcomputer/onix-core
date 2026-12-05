@@ -32,3 +32,7 @@ Fan keys are unambiguous (actual/min/max/target); temperature labels are not yet
 ## Next step
 
 Add `fan-F0Ac`/`fan-F1Ac` nodes (with min/max/target keys) to the J180d `&smc_hwmon` node, rebuild the kernel, deploy, and verify `hwmon` exposes both fan speeds. Temperature nodes follow once labels are established.
+
+## Fan nodes
+
+`patches/j180d-smc-fan-sensors.patch` appends the two fan nodes to `&smc_hwmon` in `t6022-j180d.dts`. The patch was generated against the tree with the DART and Broadcom patches already applied (the Broadcom patch also touches this file), so it applies last in `kernelPatches`. The DTB builds and decodes with both `fan-F0Ac` and `fan-F1Ac` nodes; the driver requires only `apple,key-id`, and the min/max/target keys make the limits visible without enabling `fan_control`.

@@ -7,7 +7,8 @@
 
 ## 2. Expose the fans
 
-- [ ] [serial] Add `fan-F0Ac`/`fan-F1Ac` nodes with their min/max/target keys to the J180d `hwmon` node, rebuild, deploy, and verify. r[onix.britton-mac-pro.smc-sensors]
+- [~] [serial] Add `fan-F0Ac`/`fan-F1Ac` nodes with their min/max/target keys to the J180d `hwmon` node, rebuild, deploy, and verify. r[onix.britton-mac-pro.smc-sensors]
+  - Patch written and DTB-validated; the kernel rebuild for the deployment is in progress.
 
 ## 3. Map temperatures
 

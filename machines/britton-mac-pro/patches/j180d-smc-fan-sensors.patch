@@ -1,0 +1,25 @@
+--- a/arch/arm64/boot/dts/apple/t6022-j180d.dts
++++ b/arch/arm64/boot/dts/apple/t6022-j180d.dts
+@@ -1232,3 +1232,22 @@
+ };
+ 
+ #include "spi1-nvram.dtsi"
++
++/* SMC fan monitoring for the Mac Pro (keys observed on the machine) */
++&smc_hwmon {
++	fan-F0Ac {
++		apple,key-id = "F0Ac";
++		apple,fan-minimum = "F0Mn";
++		apple,fan-maximum = "F0Mx";
++		apple,fan-target = "F0Tg";
++		label = "fan0";
++	};
++
++	fan-F1Ac {
++		apple,key-id = "F1Ac";
++		apple,fan-minimum = "F1Mn";
++		apple,fan-maximum = "F1Mx";
++		apple,fan-target = "F1Tg";
++		label = "fan1";
++	};
++};
