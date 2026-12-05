@@ -280,15 +280,22 @@ let
     name = "mac-pro-jpeg-xl";
     text = ''
       usage() {
-        printf '%s\n' 'Usage: mac-pro-jpeg-xl pack BANK|wide INPUT.jpg > archive.jxl' \
+        printf '%s\n' 'Usage: mac-pro-jpeg-xl pack [BANK|wide] INPUT.jpg > archive.jxl' \
           '       mac-pro-jpeg-xl restore < archive.jxl > original.jpg' >&2
         exit 64
       }
       case "''${1:-}" in
         pack)
-          (( $# == 3 )) || usage
+          (( $# == 2 || $# == 3 )) || usage
           threads=8
-          case $2 in
+          sel=wide
+          if (( $# == 3 )); then
+            sel=$2
+            input=$3
+          else
+            input=$2
+          fi
+          case $sel in
             0) cpus=${builtins.elemAt performanceBanks 0} ;;
             1) cpus=${builtins.elemAt performanceBanks 1} ;;
             wide)
@@ -297,13 +304,13 @@ let
               ;;
             *) usage ;;
           esac
-          if [[ ! -f $3 ]] || ! LC_ALL=C IFS= read -r -d "" -n 3 magic < "$3" || [[ $magic != $'\xff\xd8\xff' ]]; then
-            printf 'mac-pro-jpeg-xl: expected a regular JPEG file: %q\n' "$3" >&2
+          if [[ ! -f $input ]] || ! LC_ALL=C IFS= read -r -d "" -n 3 magic < "$input" || [[ $magic != $'\xff\xd8\xff' ]]; then
+            printf 'mac-pro-jpeg-xl: expected a regular JPEG file: %q\n' "$input" >&2
             exit 66
           fi
           exec ${lib.getExe' pkgs.util-linux "uclampset"} -m 1024 -- \
             ${lib.getExe' pkgs.util-linux "taskset"} --cpu-list -- "$cpus" \
-            ${lib.getExe' (lib.getBin pkgs.libjxl) "cjxl"} --lossless_jpeg=1 --effort=4 --num_threads "$threads" - - < "$3"
+            ${lib.getExe' (lib.getBin pkgs.libjxl) "cjxl"} --lossless_jpeg=1 --effort=4 --num_threads "$threads" - - < "$input"
           ;;
         restore)
           (( $# == 1 )) || usage
@@ -678,7 +685,7 @@ let
           ;;
         *)
           (( $# == 2 )) || usage
-          cpus=${builtins.elemAt performanceBanks 0}
+          cpus=${lib.concatStringsSep "," performanceBanks}
           input=$1 output=$2
           ;;
       esac
@@ -830,16 +837,16 @@ let
         printf '%s\n' 'Usage: mac-pro-av1 [--bank 0|1|wide] [--main10] INPUT.mkv OUTPUT.mkv' >&2
         exit 64
       }
-      cpus=${builtins.elemAt performanceBanks 0}
+      cpus=${lib.concatStringsSep "," performanceBanks}
       main10=0
-      wide=0
+      wide=1
       while (( $# )); do
         case $1 in
           --bank)
             (( $# >= 2 )) || usage
             case $2 in
-              0) cpus=${builtins.elemAt performanceBanks 0} ;;
-              1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              0) cpus=${builtins.elemAt performanceBanks 0}; wide=0 ;;
+              1) cpus=${builtins.elemAt performanceBanks 1}; wide=0 ;;
               wide)
                 cpus=${lib.concatStringsSep "," performanceBanks}
                 wide=1
@@ -966,16 +973,16 @@ let
         printf '%s\n' 'Usage: mac-pro-avif [--bank 0|1|wide] [--depth 8|10] INPUT.png OUTPUT.png' >&2
         exit 64
       }
-      cpus=${builtins.elemAt performanceBanks 0}
-      jobs=8
+      cpus=${lib.concatStringsSep "," performanceBanks}
+      jobs=16
       depth=8
       while (( $# )); do
         case $1 in
           --bank)
             (( $# >= 2 )) || usage
             case $2 in
-              0) cpus=${builtins.elemAt performanceBanks 0} ;;
-              1) cpus=${builtins.elemAt performanceBanks 1} ;;
+              0) cpus=${builtins.elemAt performanceBanks 0}; jobs=8 ;;
+              1) cpus=${builtins.elemAt performanceBanks 1}; jobs=8 ;;
               wide)
                 cpus=${lib.concatStringsSep "," performanceBanks}
                 jobs=16
