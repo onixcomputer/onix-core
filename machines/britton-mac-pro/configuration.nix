@@ -1772,6 +1772,20 @@ in
     '';
   };
 
+  # r[impl onix.britton-mac-pro.generation-bench]
+  systemd.services.mac-pro-bench-switch = {
+    description = "Benchmark the Mac Pro after a generation switch";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStartPre = "${lib.getExe' pkgs.coreutils "sleep"} 60";
+      ExecStart = lib.getExe generationBench;
+    };
+  };
+  systemd.paths.mac-pro-bench-switch = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/nix/var/nix/profiles/system";
+  };
+
   networking = {
     hostName = "britton-mac-pro";
     useDHCP = true;

@@ -22,3 +22,7 @@
 
 - [x] [serial] Pin the software decode to the second Avalanche bank with four threads and confirm the spread. r[onix.britton-mac-pro.generation-bench]
   - Generation 186 pins `taskset` to `16-23` with `-threads 4`. Three consecutive records: VP9 961/972/973 ms, H.264 322/332/333 ms (±1.7%), SHA-256 242/242/242 ms — the record is now a usable regression gate.
+
+## 5. Measure switches automatically
+
+- [ ] [serial] Trigger the bench from a path unit on the system profile and confirm a record after a switch. r[onix.britton-mac-pro.generation-bench]
