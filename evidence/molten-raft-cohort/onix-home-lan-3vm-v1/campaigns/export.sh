@@ -16,8 +16,8 @@ repo=$(git -C "$here" rev-parse --show-toplevel)
 rev=$(jq -er .nodes.molten.locked.rev "$repo/flake.lock")
 aspen=$(nix flake prefetch --json "git+ssh://git@github.com/brittonr/aspen.git?rev=$rev" | jq -er .storePath)
 nickel() { command nickel "$@" -I "$aspen"; }
-binding=/nix/store/14m1p3pkql53bs4adlz43nfqv00smha1-molten-node-source-binding-v2
-cohort=/nix/store/5frqn9jvky1p9kag8bayinkpd6raylsg-molten-raft-cohort.json
+binding=/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2
+cohort=/nix/store/89v7vx3si770bxirvf97sd6132zzhfk1-molten-raft-cohort.json
 checker=/nix/store/h1bfdpnhhz4cvr728qnc2mq1hfw5yxba-semantic-history-contract-0.1.0-ec8aa799/bin/semantic-history-contract
 # onix-core `inputs.molten-checker.outPath` (OnixOS 05fe8ac801bfdb9c852f075376fec9afe9877fa2).
 onixos=/nix/store/6wc87zic44l9qgfx4rzsqcd7ycssljfc-source

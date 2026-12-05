@@ -1,6 +1,6 @@
 {
-  "aspen_rev": "6549dea147465dae9bcd189a90f390d2450d3d46",
-  "build_ref": "/nix/store/14m1p3pkql53bs4adlz43nfqv00smha1-molten-node-source-binding-v2",
+  "aspen_rev": "c0478e0ad989ce31ac0df0c906831d408da9b0e4",
+  "build_ref": "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2",
   "checker": {
     "checker_ref": "blake3:93189d4e2f9295ef4606b3307385956431c4ab317745538ffcdd58bb8fb0287e",
     "executable": "/nix/store/h1bfdpnhhz4cvr728qnc2mq1hfw5yxba-semantic-history-contract-0.1.0-ec8aa799/bin/semantic-history-contract",
@@ -64,21 +64,21 @@
     }
   ],
   "identities": {
-    "artifact": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
-    "deployment": "blake3:332137d47cf53dd13bf418af4d4a436e4c5e74a5598907384a1e778fd7d68ccc",
-    "molten-build": "blake3:e677525eb38970b47c68160a8d4f2eb13ba65c193673fb9b391e4cb4e9c670b4",
+    "artifact": "blake3:dbd06de86c1ef5cb0d402a0ee55a58437e8285d48a68b97daa2a83fa5232c385",
+    "deployment": "blake3:c61eef3780f181d8fb8cc96fab08ca2c4358dd8502cc69ec1f569cbd6e03aab3",
+    "molten-build": "blake3:007703c2007e3706de26d2f77ef5721ac3db1f3e6bd39f364badf363ff3ae9fa",
     "onixos-native-service": "blake3:ddc20104f24a3621718814eb1ae6f69d03bbe0d53e087c14dd06992956c08ea1",
     "service-profile": "blake3:4e440b479332643dfa3fbe0254b8edd78e27429e179419d64aa91b52c5d4df1a"
   },
-  "molten": "/nix/store/14m1p3pkql53bs4adlz43nfqv00smha1-molten-node-source-binding-v2/bin/molten",
+  "molten": "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2/bin/molten",
   "peer_ports": [
     7400,
     7600
   ],
-  "product_executable": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
+  "product_executable": "blake3:dbd06de86c1ef5cb0d402a0ee55a58437e8285d48a68b97daa2a83fa5232c385",
   "production_admission": "denied",
   "profile": {
-    "adapter_ref": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
+    "adapter_ref": "blake3:dbd06de86c1ef5cb0d402a0ee55a58437e8285d48a68b97daa2a83fa5232c385",
     "clients": [
       "client-a",
       "client-b"
@@ -101,7 +101,7 @@
       "max_events": 256,
       "max_uncertain": 16
     },
-    "generator_ref": "blake3:cf283bb81bffbd0db1ae5c5220b99c805ef5d28cf89ef889e54ac1f491dd83b4",
+    "generator_ref": "blake3:dbd06de86c1ef5cb0d402a0ee55a58437e8285d48a68b97daa2a83fa5232c385",
     "group": "live-register-group",
     "initial_value": null,
     "keys": [
@@ -126,7 +126,7 @@
     ],
     "write_weight": 1
   },
-  "run_id": "r7-20261203-vm-power-loss",
+  "run_id": "r7-20261205-vm-power-loss",
   "scenario": {
     "fault": {
       "fault": {
@@ -142,7 +142,7 @@
     "kind": "workload"
   },
   "schema": "molten.live-cohort-campaign.v1",
-  "source_binding_ref": "blake3:e677525eb38970b47c68160a8d4f2eb13ba65c193673fb9b391e4cb4e9c670b4",
+  "source_binding_ref": "blake3:007703c2007e3706de26d2f77ef5721ac3db1f3e6bd39f364badf363ff3ae9fa",
   "timing": {
     "probe_interval_ms": 250,
     "reboot_return_ms": 600000,
