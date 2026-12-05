@@ -401,7 +401,7 @@
     # Kiln's fleet orchestration (docs/kiln-fleet.md): `kiln-fleet` on the
     # coordinator, the agent hosts and every swarm member.
     kiln-fleet = {
-      url = "git+https://github.com/OnixResearch/kiln.git?rev=3c606e3310111e7a070a1fb4c867136d6015179a";
+      url = "git+https://github.com/OnixResearch/kiln.git?rev=30bb35010df0ad73635d89eeb3a51136474f0e18";
     };
     # Mantle deterministic build system (Nickel-authored derivations on Nix store protocol).
     mantle = {
@@ -409,7 +409,7 @@
     };
     # Minimal 60 FPS native iced desktop Steering Cockpit for Kiln Factory.
     kiln-cockpit-gui = {
-      url = "git+https://github.com/OnixResearch/kiln-cockpit-gui.git?rev=d1f9013c58f93ea7f785bc93ed90371cec82de32";
+      url = "git+https://github.com/OnixResearch/kiln-cockpit-gui.git?rev=5d5ed1fde45fed3fb96a8a812d6f3d40174051f0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     musnix = {
