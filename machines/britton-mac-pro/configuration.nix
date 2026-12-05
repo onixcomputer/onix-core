@@ -1786,6 +1786,10 @@ in
     pathConfig.PathChanged = "/nix/var/nix/profiles/system";
   };
 
+  # r[impl onix.britton-mac-pro.bbr]
+  boot.kernelModules = [ "tcp_bbr" ];
+  boot.kernel.sysctl."net.ipv4.tcp_congestion_control" = "bbr";
+
   networking = {
     hostName = "britton-mac-pro";
     useDHCP = true;
