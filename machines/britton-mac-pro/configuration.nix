@@ -869,7 +869,7 @@ let
           ${lib.getExe' pkgs.util-linux "taskset"} -c "$bank" \
           ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
           -j 8 -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
-          --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
+          --tilerowslog2 2 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
           -- "$input" "$output"
       }
       pids=()
@@ -947,7 +947,7 @@ let
         ${lib.getExe' pkgs.util-linux "taskset"} -c "$cpus" \
         ${lib.getExe' (lib.getBin pkgs.libavif) "avifenc"} \
         -j 8 -c aom --lossless -y 444 -d "$depth" -r full --cicp 1/13/0 --speed 8 \
-        --tilerowslog2 1 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
+        --tilerowslog2 2 --tilecolslog2 1 -a row-mt=1 --no-overwrite \
         -- "$input" "$output"
     '';
   };
