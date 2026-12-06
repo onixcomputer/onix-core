@@ -1907,6 +1907,7 @@ in
     experimental-features = lib.mkForce [
       "nix-command"
       "flakes"
+      "wasm-builtin"
     ];
     # r[impl onix.britton-mac-pro.hardware-builds]
     # Six jobs can use up to 24 workers when they honor NIX_BUILD_CORES.
