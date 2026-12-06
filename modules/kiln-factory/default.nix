@@ -23,13 +23,16 @@ let
 
   kilnPackages = inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system};
   kilnCli = kilnPackages.kiln;
+  kilnFleet = kilnPackages.kiln-fleet;
   kilnWebService = kilnPackages.web-service;
   kilnExploration = kilnPackages.website-exploration;
   kilnBranchFsFuse = kilnPackages.kiln-branchfs-fuse;
   mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
   mantleCanaryPlan = "${inputs.kiln-fleet}/config/mantle-canary.ncl";
-  mantleStoreDir = "/var/lib/kiln-mantle/store";
-  mantleStateDir = "/var/lib/kiln-mantle/state";
+  mantleRoot = "/var/lib/kiln-mantle";
+  mantleStoreDir = "${mantleRoot}/store";
+  mantleBundlesDir = "${mantleRoot}/bundles";
+  mantleStateDir = "${mantleRoot}/state";
   mantleBuildersFile = "/etc/kiln/mantle-builders.json";
   mantleProjectsFile = "/etc/kiln/mantle-projects.json";
   mantleRustCacheSocket = "/run/mantle-rust-cache/daemon.sock";
@@ -236,7 +239,7 @@ let
 
       location ^~ /cockpit/ {
           auth_request ${verifyLocation};
-          alias ${cockpitWebPkg}/;
+          alias ${mantleBundlesDir}/kiln-cockpit-wasm/current/;
           index index.html;
           try_files $uri /cockpit/index.html;
           gzip_static on;
@@ -585,6 +588,88 @@ in
     smokeCheck
   ];
 
+  systemd.tmpfiles.rules = [
+    "d ${mantleBundlesDir}/kiln-web-service 0755 ${ownerUser} ${ownerGroup} -"
+    "d ${mantleBundlesDir}/kiln-fleet 0755 ${ownerUser} ${ownerGroup} -"
+    "d ${mantleBundlesDir}/kiln-cockpit-wasm 0755 ${ownerUser} ${ownerGroup} -"
+  ];
+
+  # Seed atomic Mantle active-bundle symlinks from the pinned Nix store paths.
+  # Preserves any newer hot-shipped bundle across reboots/unrelated activations
+  # whenever `.nix-pin` still matches, while advancing atomically whenever an
+  # intentional `onix-deploy` updates the pinned Nix store path.
+  system.activationScripts.kilnMantleBundleSeed = lib.stringAfter [ "users" ] ''
+    ${pkgs.coreutils}/bin/install -d -m 0755 -o ${lib.escapeShellArg ownerUser} -g ${lib.escapeShellArg ownerGroup} \
+      ${lib.escapeShellArg mantleRoot} \
+      ${lib.escapeShellArg mantleStoreDir} \
+      ${lib.escapeShellArg mantleBundlesDir}
+    ${pkgs.coreutils}/bin/chmod 0755 \
+      ${lib.escapeShellArg mantleRoot} \
+      ${lib.escapeShellArg mantleStoreDir} \
+      ${lib.escapeShellArg mantleBundlesDir}
+
+    seed_bundle() {
+      local name="$1"
+      local target="$2"
+      local dir="${mantleBundlesDir}/$name"
+      local cur="$dir/current"
+      local pin="$dir/.nix-pin"
+
+      ${pkgs.coreutils}/bin/install -d -m 0755 -o ${lib.escapeShellArg ownerUser} -g ${lib.escapeShellArg ownerGroup} "$dir"
+      ${pkgs.coreutils}/bin/chmod 0755 "$dir"
+
+      local prev_pin=""
+      if [ -f "$pin" ]; then
+        prev_pin="$(${pkgs.coreutils}/bin/cat "$pin" 2>/dev/null || true)"
+      fi
+
+      if [ ! -e "$cur" ] || [ "$prev_pin" != "$target" ]; then
+        local tmp_link="$dir/.current.tmp.$$"
+        local tmp_pin="$dir/.nix-pin.tmp.$$"
+        ${pkgs.coreutils}/bin/ln -sfn "$target" "$tmp_link"
+        ${pkgs.coreutils}/bin/chown -h ${lib.escapeShellArg "${ownerUser}:${ownerGroup}"} "$tmp_link"
+        ${pkgs.coreutils}/bin/mv -Tf "$tmp_link" "$cur"
+        printf '%s\n' "$target" > "$tmp_pin"
+        ${pkgs.coreutils}/bin/chown ${lib.escapeShellArg "${ownerUser}:${ownerGroup}"} "$tmp_pin"
+        ${pkgs.coreutils}/bin/chmod 0644 "$tmp_pin"
+        ${pkgs.coreutils}/bin/mv -f "$tmp_pin" "$pin"
+      else
+        ${pkgs.coreutils}/bin/chown -h ${lib.escapeShellArg "${ownerUser}:${ownerGroup}"} "$cur" 2>/dev/null || true
+      fi
+    }
+
+    seed_bundle "kiln-web-service" ${lib.escapeShellArg "${kilnWebService}"}
+    seed_bundle "kiln-fleet" ${lib.escapeShellArg "${kilnFleet}"}
+    seed_bundle "kiln-cockpit-wasm" ${lib.escapeShellArg "${cockpitWebPkg}"}
+  '';
+
+  # Narrow passwordless restart rules so `kiln ship --execute --restart-unit`
+  # can atomically restart hot-shipped services without root or password prompts.
+  security.sudo.extraRules = [
+    {
+      users = [ ownerUser ];
+      runAs = "root";
+      commands = [
+        {
+          command = "${pkgs.systemd}/bin/systemctl restart kiln-web-service.service";
+          options = [ "NOPASSWD" ];
+        }
+        {
+          command = "${pkgs.systemd}/bin/systemctl restart kiln-fleet.service";
+          options = [ "NOPASSWD" ];
+        }
+        {
+          command = "/run/current-system/sw/bin/systemctl restart kiln-web-service.service";
+          options = [ "NOPASSWD" ];
+        }
+        {
+          command = "/run/current-system/sw/bin/systemctl restart kiln-fleet.service";
+          options = [ "NOPASSWD" ];
+        }
+      ];
+    }
+  ];
+
   services.traefik.dynamicConfigOptions = {
     tls.options.kiln-http11 = {
       minVersion = "VersionTLS13";
@@ -639,7 +724,10 @@ in
       "kiln-fleet.service"
     ];
     wantedBy = [ "multi-user.target" ];
-    restartTriggers = [ workspaceConfig ];
+    restartTriggers = [
+      workspaceConfig
+      kilnWebService
+    ];
     path = [
       pkgs.bubblewrap
       pkgs.coreutils
@@ -670,8 +758,8 @@ in
       Group = ownerGroup;
       SupplementaryGroups = [ fleet.serviceUser ];
       WorkingDirectory = workDir;
-      ExecStartPre = "${kilnWebService}/bin/kiln-web-service check --config ${workspaceConfig}";
-      ExecStart = "${kilnWebService}/bin/kiln-web-service serve --config ${workspaceConfig}";
+      ExecStartPre = "${mantleBundlesDir}/kiln-web-service/current/bin/kiln-web-service check --config ${workspaceConfig}";
+      ExecStart = "${mantleBundlesDir}/kiln-web-service/current/bin/kiln-web-service serve --config ${workspaceConfig}";
       Restart = "on-failure";
       RestartSec = 5;
       TimeoutStartSec = 60;
@@ -699,6 +787,7 @@ in
     requires = [ "kiln-web-service.service" ];
     after = [ "kiln-web-service.service" ];
     wantedBy = [ "multi-user.target" ];
+    restartTriggers = [ kilnWebService ];
     unitConfig = {
       ConditionPathExists = "${configDir}/access.json";
       StartLimitIntervalSec = 60;
@@ -710,7 +799,7 @@ in
       User = ownerUser;
       Group = ownerGroup;
       WorkingDirectory = workDir;
-      ExecStart = "${kilnWebService}/bin/kiln-web-service proxy-auth --access ${configDir}/access.json";
+      ExecStart = "${mantleBundlesDir}/kiln-web-service/current/bin/kiln-web-service proxy-auth --access ${configDir}/access.json";
       Restart = "on-failure";
       RestartSec = 5;
       TimeoutStartSec = 15;

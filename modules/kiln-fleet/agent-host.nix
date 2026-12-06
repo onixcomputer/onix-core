@@ -104,6 +104,7 @@ let
       }')"
 
     ${pkgs.curl}/bin/curl -fsS --max-time 5 \
+      --retry 3 --retry-connrefused --retry-delay 1 \
       -X POST "$api/v1/machines/$host/status" \
       -H "content-type: application/json" \
       --data-binary "$payload" >/dev/null
@@ -185,6 +186,7 @@ in
       "network-online.target"
       "tailscaled.service"
       "herdr-kiln.service"
+      "kiln-fleet.service"
     ];
     wants = [ "network-online.target" ];
     serviceConfig = {

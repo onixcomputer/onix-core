@@ -543,6 +543,7 @@ in
     # Tailscale may finish assigning coordinatorAddress several seconds after
     # boot; never give up permanently on transient bind races.
     unitConfig.StartLimitIntervalSec = 0;
+    restartTriggers = [ kilnFleet ];
     path = [
       pkgs.coreutils
       pkgs.iproute2
@@ -569,14 +570,14 @@ in
         ln -sfn ${
           generators.${swarm.serviceIdentityGenerator "kiln"}.files.secret-key.path
         } swarm/secret_key
-        ${lib.getExe kilnFleet} check-config --config ${fleetConfig}
+        /var/lib/kiln-mantle/bundles/kiln-fleet/current/bin/kiln-fleet check-config --config ${fleetConfig}
         # Wait up to 30s for Tailscale to assign the tailnet bind address.
         for _ in $(seq 1 30); do
           ${pkgs.iproute2}/bin/ip -4 addr show | ${pkgs.gnugrep}/bin/grep -Fq '${fleet.coordinatorAddress}/' && break
           sleep 1
         done
       '';
-      ExecStart = "${lib.getExe kilnFleet} run --config ${fleetConfig}";
+      ExecStart = "/var/lib/kiln-mantle/bundles/kiln-fleet/current/bin/kiln-fleet run --config ${fleetConfig}";
       Restart = "on-failure";
       RestartSec = 5;
     };
