@@ -1900,8 +1900,9 @@ in
   clan.core.deployment.requireExplicitUpdate = true;
   # Match the existing install rather than generating a new Clan state version.
   clan.core.settings.state-version.enable = lib.mkForce false;
-  # Clan evaluates on the WASM-enabled controller; the Mac can run stock Nix.
-  nix.package = asahi.inputs.nixpkgs.legacyPackages.aarch64-linux.nix;
+  # Match the fleet's WASM-enabled Nix fork so this host can evaluate the
+  # flake (Clan inventory, Nickel) without offloading to the controller.
+  nix.package = pkgs.nixVersions.latest;
   nix.settings = {
     experimental-features = lib.mkForce [
       "nix-command"
