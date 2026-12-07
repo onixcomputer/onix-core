@@ -1388,6 +1388,7 @@ in
     asahi.nixosModules.default
     ../../inventory/tags/common/shared-nix.nix
     inputs.multiverse.nixosModules.default
+    ../../modules/rex/shared.nix
   ];
   multiverse.lock = ../../multiverse.lock;
 
