@@ -19,6 +19,11 @@ let
     AddKeysToAgent = defaults.addKeysToAgent;
     Compression = defaults.compression;
     ForwardAgent = defaults.forwardAgent;
+    ServerAliveInterval = defaults.serverAliveInterval;
+    ServerAliveCountMax = defaults.serverAliveCountMax;
+    ControlMaster = defaults.controlMaster;
+    ControlPersist = defaults.controlPersist;
+    ControlPath = defaults.controlPath;
   };
 
   mkHostSettings =
@@ -32,12 +37,22 @@ let
       AddKeysToAgent = block.addKeysToAgent or null;
       Compression = block.compression or null;
       ForwardAgent = block.forwardAgent or null;
+      ServerAliveInterval = block.serverAliveInterval or null;
+      ServerAliveCountMax = block.serverAliveCountMax or null;
+      ControlMaster = block.controlMaster or null;
+      ControlPersist = block.controlPersist or null;
+      ControlPath = block.controlPath or null;
     };
 
   hostSettings = builtins.mapAttrs mkHostSettings data.hosts;
 in
 {
   services.ssh-agent.enable = true;
+
+  # ssh does not create the ControlPath directory; keep it private.
+  home.activation.sshControlDir = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run mkdir -p -m 700 "$HOME/.ssh/control"
+  '';
 
   programs.ssh = {
     enable = true;

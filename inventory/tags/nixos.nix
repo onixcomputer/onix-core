@@ -99,14 +99,54 @@
       # reclaiming store paths even after the referencing profile is gone.
       nix-cleanup-gcroots.serviceConfig = {
         Type = "oneshot";
-        ExecStart = [
-          # Delete automatic gcroots older than 30 days
-          "${pkgs.findutils}/bin/find /nix/var/nix/gcroots/auto /nix/var/nix/gcroots/per-user -type l -mtime +30 -delete"
-          # Clean stale temproots left by nix-collect-garbage
-          "${pkgs.findutils}/bin/find /nix/var/nix/temproots -type f -mtime +10 -delete"
-          # Remove broken symlinks from gcroots
-          "${pkgs.findutils}/bin/find /nix/var/nix/gcroots -xtype l -delete"
-        ];
+        User = "root";
+        ExecStart = lib.getExe (
+          pkgs.writeShellApplication {
+            name = "nix-cleanup-gcroots";
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.findutils
+              pkgs.gnugrep
+            ];
+            text = ''
+              # Entries vanish under concurrent builds and GC, and a dangling
+              # root can point into a home or FUSE mount root cannot stat.
+              # Those are benign here; any other find error fails the unit.
+              benign=': (No such file or directory|Permission denied)$'
+              errors="$(mktemp)"
+              trap 'rm -f "$errors"' EXIT
+              status=0
+
+              prune() {
+                if find "$@" 2>"$errors"; then
+                  return 0
+                fi
+                if [ ! -s "$errors" ] || grep -qvE "$benign" "$errors"; then
+                  cat "$errors" >&2
+                  status=1
+                else
+                  echo "nix-cleanup-gcroots: ignored vanished or unreadable entries:"
+                  cat "$errors"
+                fi
+              }
+
+              # Delete automatic gcroots older than 30 days.
+              for dir in /nix/var/nix/gcroots/auto /nix/var/nix/gcroots/per-user; do
+                if [ -d "$dir" ]; then
+                  prune "$dir" -ignore_readdir_race -type l -mtime +30 -delete
+                fi
+              done
+              # Clean stale temproots left by nix-collect-garbage.
+              if [ -d /nix/var/nix/temproots ]; then
+                prune /nix/var/nix/temproots -ignore_readdir_race -type f -mtime +10 -delete
+              fi
+              # Remove broken symlinks from gcroots.
+              prune /nix/var/nix/gcroots -ignore_readdir_race -xtype l -delete
+
+              exit "$status"
+            '';
+          }
+        );
       };
     };
 

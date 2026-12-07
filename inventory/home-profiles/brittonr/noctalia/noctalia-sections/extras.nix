@@ -63,11 +63,6 @@ in
     session_unlocked = "";
   };
 
-  # -- Plugins --
-  plugins = {
-    autoUpdate = false;
-  };
-
   # -- Desktop Widgets --
   desktopWidgets = {
     enabled = false;

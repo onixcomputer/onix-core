@@ -18,10 +18,12 @@ in
   programs.noctalia = {
     enable = true;
 
-    # The upstream v5 module validates the generated TOML at build time.
-    # Keep validation disabled while the settings schema is migrating from the
-    # older noctalia-shell module shape.
-    validateConfig = false;
+    # Run `noctalia config validate` on the generated TOML at build time.
+    # Validation fails only on errors; keys v5 no longer knows are warnings.
+    # The bar and plugin tables use the v5 schema. The other sections still
+    # carry v4-era keys that v5 ignores (unknown-setting warnings); migrate
+    # them section by section against `noctalia config export full`.
+    checkConfig = true;
 
     # Merge all section settings.
     settings = bar // general // notifications // wallpaper // launcher // session // system // extras;

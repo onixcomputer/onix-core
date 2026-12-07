@@ -78,6 +78,7 @@ let
     "noctalia"
     "media"
     "capture"
+    "cockpit"
   ];
 
   rawGroups = map (g: data.${g}) [

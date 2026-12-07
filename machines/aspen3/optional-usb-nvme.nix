@@ -61,8 +61,78 @@ let
         ${lib.escapeShellArg directory.path}
     '') storageDirectories}
   '';
+
+  # r[impl onix.aspen3.nvme.switch_clean]
+  # Nothing outside the opt-in group may pull a storage unit in: a unit that
+  # wants/requires one (or a timer/socket that activates one) would start it
+  # at boot or during switch-to-configuration without the disk, fail, and make
+  # the switch exit 4. Group members may depend on each other.
+  groupServices = storageServices ++ [ prepareService ];
+  guardedUnits = map (name: "${name}.service") groupServices ++ [
+    mountUnit
+    storageTarget
+  ];
+  pullOptions = [
+    "wants"
+    "requires"
+    "requisite"
+    "upholds"
+    "bindsTo"
+  ];
+  unitPulls =
+    unit:
+    lib.concatMap (option: unit.${option} or [ ]) pullOptions
+    ++ lib.optional (unit ? timerConfig && unit.timerConfig ? Unit) unit.timerConfig.Unit
+    ++ lib.optional (unit ? socketConfig && unit.socketConfig ? Service) unit.socketConfig.Service;
+  pullsFrom =
+    suffix: units: members:
+    lib.concatLists (
+      lib.mapAttrsToList (
+        name: unit:
+        lib.optionals (!(lib.elem name members)) (
+          map (pulled: "${name}.${suffix} -> ${pulled}") (
+            lib.filter (pulled: lib.elem pulled guardedUnits) (unitPulls unit)
+          )
+        )
+      ) units
+    );
+  outsidePulls =
+    pullsFrom "service" config.systemd.services groupServices
+    ++ pullsFrom "target" config.systemd.targets [ "aspen3-usb-nvme" ]
+    ++ pullsFrom "timer" config.systemd.timers [ ]
+    ++ pullsFrom "socket" config.systemd.sockets [ ]
+    ++ pullsFrom "path" config.systemd.paths [ ];
+  # The group's own install hooks must stay empty, or enabling would link it into boot.
+  installedMembers = lib.filter (
+    name:
+    let
+      service = config.systemd.services.${name};
+    in
+    service.wantedBy != [ ] || service.requiredBy != [ ] || (service.upheldBy or [ ]) != [ ]
+  ) groupServices;
+  storageTargetInstalled =
+    config.systemd.targets.aspen3-usb-nvme.wantedBy != [ ]
+    || config.systemd.targets.aspen3-usb-nvme.requiredBy != [ ];
 in
 {
+  assertions = [
+    {
+      assertion = outsidePulls == [ ];
+      message = "aspen3 optional NVMe units are pulled in from outside the opt-in group, so boot or switch-to-configuration would start them without the disk: ${lib.concatStringsSep ", " outsidePulls}";
+    }
+    {
+      assertion = installedMembers == [ ] && !storageTargetInstalled;
+      message = "aspen3 optional NVMe units must stay static (no wantedBy/requiredBy/upheldBy): ${lib.concatStringsSep ", " (installedMembers ++ lib.optional storageTargetInstalled storageTarget)}";
+    }
+    {
+      assertion = lib.all (option: lib.elem option config.fileSystems.${mountPoint}.options) [
+        "noauto"
+        "nofail"
+      ];
+      message = "${mountPoint} must stay noauto,nofail so its absence never fails local-fs.target.";
+    }
+  ];
+
   # r[impl onix.aspen3.nvme.optional]
   # Never automount or replay/check an optional, potentially unrecovered disk at boot.
   fileSystems.${mountPoint} = {

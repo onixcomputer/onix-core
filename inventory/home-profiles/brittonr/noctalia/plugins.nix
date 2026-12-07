@@ -1,27 +1,27 @@
-# Install Mic92/noctalia-plugins into ~/.config/noctalia/plugins/
-# Same pattern as the wl-walls plugin in niri.nix — copy QML + manifest
-# into the mutable plugins dir so Noctalia discovers them at runtime.
-# Enable/disable individual plugins via Settings → Plugins.
+# Noctalia v5 plugins: Luau entries under a plugin.toml manifest, discovered
+# through `[[plugins.source]]` entries and activated by `[plugins].enabled`.
+#
+# Both sources are immutable store paths (`kind = "path"`), which Noctalia
+# treats read-only: Mic92/noctalia-plugins from the flake input, and the local
+# ./plugins directory with the store paths of the companion commands
+# substituted into its manifests.
 {
+  config,
   inputs,
   lib,
   pkgs,
   ...
 }:
 let
-  pluginsSrc = inputs.noctalia-plugins;
+  cockpit = config.onix.cockpit.packages;
 
-  # All plugins from the repo
-  pluginNames = [
-    "alertmanager"
-    "desktop-calendar"
-    "display-config"
-    "fprint-notify"
-    "khal-next"
-    "mail-count"
-    "rbw-provider"
-    "ssh-askpass"
-  ];
+  localPlugins = pkgs.runCommand "noctalia-plugins-brittonr" { } ''
+    cp -r ${./plugins} "$out"
+    chmod -R u+w "$out"
+    substituteInPlace "$out/fleet-cockpit/plugin.toml" \
+      --replace-fail @fleetCockpitStatus@ ${lib.getExe cockpit.fleet-cockpit-status} \
+      --replace-fail @onixJump@ ${lib.getExe cockpit.onix-jump}
+  '';
 
   sshAskpassPkg =
     inputs.noctalia-plugins.packages.${pkgs.stdenv.hostPlatform.system}.noctalia-ssh-askpass;
@@ -32,23 +32,27 @@ in
     sshAskpassPkg
   ];
 
-  home.activation = {
-    # Install all noctalia-plugins QML files, manifests, and i18n
-    installNoctaliaPlugins = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      plugin_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/noctalia/plugins"
-      ${lib.concatMapStringsSep "\n" (name: ''
-        # ── ${name} ──
-        mkdir -p "$plugin_dir/${name}"
-        for f in ${pluginsSrc}/${name}/*.qml ${pluginsSrc}/${name}/*.js ${pluginsSrc}/${name}/*.json; do
-          [ -f "$f" ] && install -m 644 "$f" "$plugin_dir/${name}/"
-        done
-        if [ -d "${pluginsSrc}/${name}/i18n" ]; then
-          mkdir -p "$plugin_dir/${name}/i18n"
-          for f in ${pluginsSrc}/${name}/i18n/*.json; do
-            [ -f "$f" ] && install -m 644 "$f" "$plugin_dir/${name}/i18n/"
-          done
-        fi
-      '') pluginNames}
-    '';
+  programs.noctalia.settings.plugins = {
+    # Plugin code comes from the store; never pull git sources in the background.
+    auto_update = "none";
+    enabled = [
+      "brittonr/fleet-cockpit"
+      "mic92/rbw-provider"
+      "mic92/ssh-askpass"
+    ];
+    source = [
+      {
+        name = "brittonr";
+        kind = "path";
+        location = "${localPlugins}";
+        enabled = true;
+      }
+      {
+        name = "mic92";
+        kind = "path";
+        location = "${inputs.noctalia-plugins}";
+        enabled = true;
+      }
+    ];
   };
 }

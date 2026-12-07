@@ -30,29 +30,17 @@ in
   # System services spawned at compositor startup.
   # Noctalia replaces waybar, swayosd, swww, and mako — so noctalia
   # is the first thing launched. wl-walls lifecycle is plugin-managed.
+  # Noctalia's bar also owns the Network and Bluetooth widgets, so
+  # nm-applet and blueman-applet are not spawned here.
   services | Array StartupEntry = [
     { name = "noctalia", command = "noctalia" },
     { name = "clipboard", command = "@wl-paste@", args = ["--watch", "@cliphist@", "store"] },
     { name = "clip-persist", command = "@wl-clip-persist@", args = ["--clipboard", "regular"] },
     { name = "polkit", command = "@polkit-gnome@" },
-    { name = "network-applet", command = "@nm-applet@" },
-    { name = "bluetooth-applet", command = "@blueman-applet@" },
   ],
 
-  # User applications spawned at startup.
-  apps | Array StartupEntry = [
-    {
-      name = "vesktop",
-      command = "vesktop",
-      args = [
-        "--enable-features=UseOzonePlatform",
-        "--ozone-platform=wayland",
-        "--enable-wayland-ime",
-        "--disable-gpu-sandbox",
-      ],
-    },
-    { name = "element-desktop", command = "element-desktop" },
-    { name = "sysmon", command = "@terminal@", args = ["start", "--", "@sysmon@"] },
-    { name = "journalctl", command = "@terminal@", args = ["start", "--", "@journalctl@", "-f"] },
-  ],
+  # User applications spawned at startup. Empty on purpose: login stays
+  # lean on battery hosts; chat clients, the system monitor, and the
+  # journal open on demand (window-rules.ncl still places them).
+  apps | Array StartupEntry = [],
 }

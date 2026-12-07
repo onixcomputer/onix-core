@@ -60,6 +60,7 @@ in
       pkgs.runCommand "brittonr-nickel-home-ssh"
         {
           nativeBuildInputs = [
+            pkgs.nickel
             pkgs.openssh
             pkgs.python3
           ];
@@ -67,7 +68,8 @@ in
         ''
           export HOME="$TMPDIR/home"
           mkdir -p "$HOME"
-          python - ${fixtureConfig} <<'PY'
+          nickel export --format json ${base}/fleet.ncl > "$TMPDIR/fleet.json"
+          python - ${fixtureConfig} "$TMPDIR/fleet.json" <<'PY'
           import json
           import os
           from pathlib import Path
@@ -91,13 +93,39 @@ in
           fixture = resolve('fixture-ssh')
           fallback = resolve('unmatched.example.test')
           actual = {key: fixture[key] for key in expected}
-          defaults = {key: fallback[key] for key in ('addkeystoagent', 'compression', 'forwardagent')}
+          default_keys = (
+              'addkeystoagent', 'compression', 'forwardagent', 'serveraliveinterval',
+              'serveralivecountmax', 'controlmaster', 'controlpersist', 'controlpath',
+          )
+          defaults = {key: fallback[key] for key in default_keys}
           print(json.dumps({'host': actual, 'defaults': defaults}, indent=2))
           assert actual == expected
           assert defaults['addkeystoagent'] in ('yes', 'true')
           assert defaults['compression'] == 'yes'
           assert defaults['forwardagent'] == 'yes'
-          Path(os.environ['out']).write_text(json.dumps({'host': actual, 'defaults': defaults}))
+          # Roaming resilience and multiplexing for every connection.
+          assert defaults['serveraliveinterval'] == '30'
+          assert defaults['serveralivecountmax'] == '3'
+          assert defaults['controlmaster'] == 'auto'
+          assert defaults['controlpersist'] == '600'
+          # ssh expands ~ from the passwd entry, not $HOME.
+          assert '/.ssh/control/' in defaults['controlpath']
+
+          # Fleet hosts route over their pinned Tailscale address ahead of the
+          # generated tailscale_hosts aliases, and verify the host key under a
+          # route-independent name.
+          fleet = json.loads(Path(sys.argv[2]).read_text())['hosts']
+          routes = {}
+          for name, host in fleet.items():
+              resolved = resolve(name)
+              routes[name] = {key: resolved[key] for key in ('hostname', 'hostkeyalias', 'user')}
+              assert resolved['hostname'] == host['tailscaleIp'], (name, resolved['hostname'])
+              assert resolved['hostkeyalias'] == host['hostKeyAlias'], (name, resolved['hostkeyalias'])
+          assert routes['aspen3']['user'] == 'root'
+          assert routes['britton-desktop']['user'] == 'brittonr'
+          Path(os.environ['out']).write_text(
+              json.dumps({'host': actual, 'defaults': defaults, 'fleet': routes})
+          )
           PY
         '';
   };

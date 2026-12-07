@@ -1,0 +1,38 @@
+id          = "brittonr/fleet-cockpit"
+name        = "Fleet Cockpit"
+version     = "1.0.0"
+plugin_api  = 24
+author      = "brittonr"
+license     = "MIT"
+icon        = "radar"
+description = "One attention pill for failed units, disk, ZFS and swap headroom, ssh-clipboard and Kiln decisions."
+tags        = ["Bar", "System"]
+
+# Home Manager substitutes the store paths of the companion commands.
+[[setting]]
+key             = "statusCommand"
+type            = "string"
+label_key       = "settings.status-command.label"
+description_key = "settings.status-command.description"
+default         = "@fleetCockpitStatus@"
+
+[[setting]]
+key             = "clickCommand"
+type            = "string"
+label_key       = "settings.click-command.label"
+description_key = "settings.click-command.description"
+default         = "@onixJump@"
+
+[[setting]]
+key       = "pollInterval"
+type      = "int"
+label_key = "settings.poll-interval.label"
+default   = 20
+min       = 5
+max       = 600
+
+# Left click opens onix-jump, right click refreshes.
+# IPC: noctalia msg plugin brittonr/fleet-cockpit:cockpit all refresh
+[[widget]]
+id    = "cockpit"
+entry = "widget.luau"

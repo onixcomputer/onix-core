@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 {
   virtualisation.docker = {
     enable = true;
@@ -87,11 +87,49 @@
         startLimitBurst = 3;
       };
 
+      # virtualisation.docker.autoPrune's docker-prune.service runs on the
+      # same weekly schedule, and the daemon refuses a second concurrent
+      # prune. Order after it, serialize runs of this unit, and treat a prune
+      # already in progress as done rather than as a failure.
       docker-gc = {
         description = "Docker garbage collection";
+        after = [
+          "docker.service"
+          "docker-prune.service"
+        ];
         serviceConfig = {
           Type = "oneshot";
-          ExecStart = "${pkgs.docker}/bin/docker system prune -af --volumes";
+          ExecStart = lib.getExe (
+            pkgs.writeShellApplication {
+              name = "docker-gc";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.docker
+                pkgs.gnugrep
+                pkgs.util-linux
+              ];
+              text = ''
+                exec 9>/run/docker-gc.lock
+                if ! flock -n 9; then
+                  echo "docker-gc: another docker-gc run holds /run/docker-gc.lock; skipping"
+                  exit 0
+                fi
+
+                output="$(mktemp)"
+                trap 'rm -f "$output"' EXIT
+                if docker system prune -af --volumes >"$output" 2>&1; then
+                  cat "$output"
+                  exit 0
+                fi
+                cat "$output" >&2
+                if grep -q "a prune operation is already running" "$output"; then
+                  echo "docker-gc: the daemon is already pruning; skipping this run"
+                  exit 0
+                fi
+                exit 1
+              '';
+            }
+          );
         };
       };
     };

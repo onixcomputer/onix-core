@@ -30,12 +30,12 @@
       dd = "dd status=progress";
 
       # Nix shortcuts
-      nrs = "sudo nixos-rebuild switch";
       nfu = "nix flake update";
       ncg = "nix-collect-garbage -d";
 
-      # Clan shortcuts
-      cu = "clan m update \\$hostname";
+      # Single-trunk fleet workflow (`od` is a Fish abbreviation below)
+      owg = "onix-worktree-gc";
+      doc = "onix-doctor";
 
       # Hermes shortcuts
       hh = "hermes --yolo --tui";
@@ -64,6 +64,10 @@
         inherit (pkgs.fishPlugins.autopair) src;
       }
     ];
+    # An abbreviation rather than an alias: `od` would otherwise shadow
+    # coreutils od(1) silently; the expansion stays visible before Enter,
+    # and `command od` still reaches the octal dump.
+    shellAbbrs.od = "onix-deploy";
     interactiveShellInit = ''
       # Remove fish 4.3 frozen theme/keybinding migration files
       for f in $__fish_config_dir/conf.d/fish_frozen_theme.fish $__fish_config_dir/conf.d/fish_frozen_key_bindings.fish
