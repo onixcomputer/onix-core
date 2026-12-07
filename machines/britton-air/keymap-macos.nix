@@ -3,9 +3,10 @@
 #
 # Replaces AeroSpace + SketchyBar with OmniWM (native Apple Silicon, macOS 26+,
 # Niri scrolling columns, built-in workspace bar, Luau settings/init, and
-# omniwmctl IPC). Bindings live in omniwm-keybinds.ncl, which projects the
-# shared keymap.ncl onto OmniWM so the laptop's window-management chords match
-# aspen3's Niri.
+# omniwmctl IPC). Layout geometry, focus-follows-mouse, warp-to-focus, preset
+# column widths, Onix #ff6600 focus border, Niri trackpad gestures, and all
+# chords are projected from the shared base Nickel modules so britton-air feels
+# like aspen3's Niri.
 #
 # OmniWM needs the Accessibility permission, granted once in System
 # Settings → Privacy & Security → Accessibility for /Applications/Nix Apps/OmniWM.app.
@@ -55,6 +56,7 @@ let
     "@browser@" = "/usr/bin/open -na ${appFor "browser" browserBundles} || /usr/bin/open -na Safari";
     "@sysmon@" = lib.getExe pkgs.${data.apps.sysmon};
     "@onix-jump@" = lib.getExe hud.onix-jump-macos;
+    "@onix-deck@" = lib.getExe hud.onix-deck-macos;
     "@onix-flow@" = lib.getExe hud.onix-flow-macos;
   };
   resolve = lib.replaceStrings (builtins.attrNames subs) (builtins.attrValues subs);
@@ -63,6 +65,10 @@ let
   luaBindings = lib.concatMapStringsSep "\n" (
     binding: "wm.keymap.set(${builtins.toJSON binding.key}, ${resolve binding.action})"
   ) data.bindings;
+
+  luauBool = b: if b then "true" else "false";
+  presetsLuau = lib.concatMapStringsSep ", " toString data.layout.presetColumnWidths;
+  gap = toString data.layout.gaps;
 
   # Deterministic workspace UUIDs matching OmniWM BuiltInSettingsDefaults for
   # workspaces 1..9 plus a stable UUID for workspace 10, all in Niri layout.
@@ -80,16 +86,20 @@ let
   ];
 
   workspaceEntries = lib.concatImapStringsSep ",\n" (i: id: ''
-        {
-          id = ${builtins.toJSON id},
-          name = "${toString i}",
-          layoutType = "niri",
-          monitorAssignment = { type = "main" },
-        }''
+    {
+      id = ${builtins.toJSON id},
+      name = "${toString i}",
+      layoutType = "niri",
+      monitorAssignment = { type = "main" },
+    }''
   ) workspaceIds;
+
+  # Onix accent (#ff6600) matching aspen3's Niri focus-ring and border.
+  onixAccentLuau = "{ red = 1.0, green = 0.4, blue = 0.0, alpha = 1.0 }";
 
   settingsLuau = ''
     -- Managed by onix-core (machines/britton-air/keymap-macos.nix)
+    -- Tuned for 1:1 feel with aspen3's Niri (settings.ncl + input.ncl + theme).
     return {
       general = {
         defaultLayoutType = "niri",
@@ -98,28 +108,66 @@ let
         preventSleepEnabled = false,
         updateChecksEnabled = false,
         animationsEnabled = true,
+        workspaceSwitchWrapAround = false,
+      },
+      focus = {
+        followsMouse = ${luauBool data.mouse.focusFollows},
+        moveMouseToFocusedWindow = ${luauBool data.mouse.warpToFocus},
+        followsWindowToMonitor = true,
+        crossesMonitorAtEdge = true,
+        moveCrossesMonitorAtEdge = true,
       },
       gaps = {
-        size = 8,
+        size = ${gap},
         outer = {
-          top = 8,
-          right = 8,
-          bottom = 8,
-          left = 8,
+          top = ${gap},
+          right = ${gap},
+          bottom = ${gap},
+          left = ${gap},
         },
       },
+      borders = {
+        enabled = true,
+        width = ${toString data.layout.borderWidth},
+        color = ${onixAccentLuau},
+        darkColor = ${onixAccentLuau},
+      },
       niri = {
-        resizeStepPercent = ${toString data.resizeStepPercent},
+        containerPrimarySpanPresets = { ${presetsLuau} },
+        defaultContainerPrimarySpan = 0.5,
+        resizeStepPercent = ${toString data.layout.resizeStepPercent},
         centerFocusedColumn = "never",
         alwaysCenterSingleColumn = false,
+        edgeGaps = true,
+        infiniteLoop = false,
+      },
+      gestures = {
+        scrollEnabled = true,
+        fingerCount = 3,
+        trackpadScrollStyle = "momentum",
+        workspaceSwipeEnabled = true,
+        workspaceSwipeFingerCount = 3,
+        workspaceSwipeAxis = "vertical",
+        overviewGestureEnabled = true,
+        overviewGestureFingerCount = 4,
+      },
+      overview = {
+        enabled = true,
+        matchFocusBorder = true,
+      },
+      clipboard = {
+        historyEnabled = true,
       },
       workspaceBar = {
         enabled = true,
         position = "belowMenuBar",
         fullWidth = false,
+        height = 28,
         showLabels = true,
         hideEmptyWorkspaces = true,
         reserveLayoutSpace = true,
+        showAccentHighlights = true,
+        accentColor = ${onixAccentLuau},
       },
       statusBar = {
         enabled = true,

@@ -1,19 +1,20 @@
-# OmniWM v0.9.0 keybindings for britton-air — projected from keymap.ncl.
+# OmniWM v0.9.0 keybindings and shared Niri settings for britton-air —
+# projected from keymap.ncl, settings.ncl, input.ncl, and apps.ncl.
 #
-# The same chords as aspen3's Niri (niri-keybinds.ncl), written in Niri's
-# notation from the shared keymap and translated to OmniWM's KeySymbolMapper
-# chord notation for ~/.config/omniwm/init.luau. Mod becomes Option: on a Mac
-# keyboard Option sits where Super sits on a PC keyboard, and Cmd chords stay
-# with macOS applications.
-#
-# Launch actions may carry @placeholder@ tokens that keymap-macos.nix resolves
-# to macOS application bundles and store paths.
+# Matches aspen3's Niri (niri.nix + niri-keybinds.ncl) as closely as macOS
+# allows: Mod becomes Option (where Super sits on PC keyboards), Cmd stays
+# with macOS apps, vim J/K cross workspaces at column edges while arrow Up/Down
+# stay within the column, Option+M maximizes column, Option+P cycles preset
+# widths (1/3, 1/2, 2/3), Option+Tab toggles Overview, Option+[/] consume/expel,
+# Option+W toggles tabbed column, Option+V opens clipboard history, Option+D
+# opens Decision Deck, Option+/ opens Jump, and Option+Shift+F toggles Flow.
 #
 # Consumed by: keymap-macos.nix (renders ~/.config/omniwm/{settings,init}.luau)
 # Validated at evaluation time.
 let keymap = import "../../inventory/home-profiles/brittonr/base/keymap.ncl" in
 let app_registry = import "../../inventory/home-profiles/brittonr/base/apps.ncl" in
 let settings = import "../../inventory/home-profiles/brittonr/base/settings.ncl" in
+let input = import "../../inventory/home-profiles/brittonr/base/input.ncl" in
 
 let mod = keymap.modifiers.wm in
 let nav = keymap.nav in
@@ -77,14 +78,24 @@ let valid_cmd_heads = [
   "wm.cmd.closeFocusedWindow",
   "wm.cmd.consumeOrExpelWindowLeft",
   "wm.cmd.consumeOrExpelWindowRight",
+  "wm.cmd.cycleSize",
   "wm.cmd.focus",
   "wm.cmd.focusMonitor",
-  "wm.cmd.move",
+  "wm.cmd.focusWindowOrWorkspaceDown",
+  "wm.cmd.focusWindowOrWorkspaceUp",
+  "wm.cmd.moveColumn",
+  "wm.cmd.moveColumnToWorkspace",
   "wm.cmd.moveToMonitor",
-  "wm.cmd.moveToWorkspace",
+  "wm.cmd.moveWindowDown",
+  "wm.cmd.moveWindowDownOrToWorkspaceDown",
+  "wm.cmd.moveWindowUp",
+  "wm.cmd.moveWindowUpOrToWorkspaceUp",
+  "wm.cmd.openCommandPalette",
   "wm.cmd.resize",
   "wm.cmd.switchWorkspace",
   "wm.cmd.toggleColumnTabbed",
+  "wm.cmd.toggleContainerFullPrimarySpan",
+  "wm.cmd.toggleFocusedWindowFloating",
   "wm.cmd.toggleFullscreen",
   "wm.cmd.toggleOverview",
   "wm.cmd.toggleWorkspaceBar",
@@ -145,26 +156,59 @@ in
     sysmon = app_registry.sysmon.name,
   },
 
-  resizeStepPercent = settings.layout.resizePercent,
+  layout = {
+    gaps = settings.layout.gaps,
+    borderWidth = settings.layout.borderWidth,
+    presetColumnWidths = settings.layout.presetColumnWidths,
+    resizeStepPercent = settings.layout.resizePercent,
+  },
+
+  mouse = {
+    focusFollows = input.mouse.focusFollows,
+    warpToFocus = input.mouse.warpToFocus,
+  },
 
   # Herdr's terminal prefix (secondary modifier + prefix key). Mod and the
   # secondary modifier both land on Option here, so no binding may take it.
   herdrPrefix = chord "%{keymap.modifiers.secondary}+%{keymap.herdr.prefixKey}",
 
   bindings | Array Binding =
-    # --- Window management (Niri parity) ---
+    # --- Window management (1:1 Niri parity) ---
     [
+      bind "%{mod}+Shift+Slash" "wm.cmd.openCommandPalette(\"commands\")",
       bind "%{mod}+%{wm.close}" "wm.cmd.closeFocusedWindow()",
-      bind "%{mod}+%{wm.fullscreen}" "wm.cmd.toggleFullscreen()",
       bind "%{mod}+%{wm.toggleTabs}" "wm.cmd.toggleColumnTabbed()",
-      bind "%{mod}+O" "wm.cmd.toggleOverview()",
+      bind "%{mod}+%{wm.fullscreen}" "wm.cmd.toggleFullscreen()",
+      bind "%{mod}+%{wm.maxColumn}" "wm.cmd.toggleContainerFullPrimarySpan()",
+      bind "%{mod}+%{wm.presetWidth}" "wm.cmd.cycleSize(\"forward\")",
+      bind "%{mod}+%{wm.overview}" "wm.cmd.toggleOverview()",
+      bind "%{mod}+Shift+Space" "wm.cmd.toggleFocusedWindowFloating()",
     ]
-    # --- Focus and move windows ---
-    @ dir_binds mod "wm.cmd.focus(\"left\")" "wm.cmd.focus(\"down\")" "wm.cmd.focus(\"up\")" "wm.cmd.focus(\"right\")"
-    @ dir_binds "%{mod}+Control" "wm.cmd.move(\"left\")" "wm.cmd.move(\"down\")" "wm.cmd.move(\"up\")" "wm.cmd.move(\"right\")"
+    # --- Focus (exact niri-keybinds.ncl split: vim J/K cross workspaces, arrows stay in column) ---
+    @ [
+      bind "%{mod}+%{nav.left}" "wm.cmd.focus(\"left\")",
+      bind "%{mod}+%{nav.right}" "wm.cmd.focus(\"right\")",
+      bind "%{mod}+%{nav.down}" "wm.cmd.focusWindowOrWorkspaceDown()",
+      bind "%{mod}+%{nav.up}" "wm.cmd.focusWindowOrWorkspaceUp()",
+      bind "%{mod}+Left" "wm.cmd.focus(\"left\")",
+      bind "%{mod}+Right" "wm.cmd.focus(\"right\")",
+      bind "%{mod}+Down" "wm.cmd.focus(\"down\")",
+      bind "%{mod}+Up" "wm.cmd.focus(\"up\")",
+    ]
+    # --- Move columns/windows (exact niri-keybinds.ncl split) ---
+    @ [
+      bind "%{mod}+Control+%{nav.left}" "wm.cmd.moveColumn(\"left\")",
+      bind "%{mod}+Control+%{nav.right}" "wm.cmd.moveColumn(\"right\")",
+      bind "%{mod}+Control+%{nav.down}" "wm.cmd.moveWindowDownOrToWorkspaceDown()",
+      bind "%{mod}+Control+%{nav.up}" "wm.cmd.moveWindowUpOrToWorkspaceUp()",
+      bind "%{mod}+Control+Left" "wm.cmd.moveColumn(\"left\")",
+      bind "%{mod}+Control+Right" "wm.cmd.moveColumn(\"right\")",
+      bind "%{mod}+Control+Down" "wm.cmd.moveWindowDown()",
+      bind "%{mod}+Control+Up" "wm.cmd.moveWindowUp()",
+    ]
     # --- Monitors ---
     @ [
-      bind "%{mod}+Escape" "wm.cmd.focusMonitor(\"next\")",
+      bind "%{mod}+Escape" "wm.cmd.focusMonitor(\"last\")",
       bind "%{mod}+Shift+%{nav.left}" "wm.cmd.focusMonitor(\"prev\")",
       bind "%{mod}+Shift+%{nav.right}" "wm.cmd.focusMonitor(\"next\")",
       bind "%{mod}+Shift+Left" "wm.cmd.focusMonitor(\"prev\")",
@@ -188,19 +232,22 @@ in
       bind "%{mod}+Shift+Minus" "wm.cmd.resize(\"vertical\", \"shrink\")",
       bind "%{mod}+Shift+Equal" "wm.cmd.resize(\"vertical\", \"grow\")",
     ]
-    # --- Workspaces (1..10) ---
+    # --- Workspaces (1..10, move column to workspace like Niri) ---
     @ workspace_binds mod "switchWorkspace"
-    @ workspace_binds "%{mod}+Shift" "moveToWorkspace"
-    # --- Application launchers ---
+    @ workspace_binds "%{mod}+Shift" "moveColumnToWorkspace"
+    # --- Application launchers & clipboard (Niri parity) ---
     @ [
       bind "%{mod}+%{wm.terminal}" "wm.act.launch({ \"/usr/bin/open\", \"-na\", \"@terminal@\" })",
       bind "%{mod}+%{wm.browser}" "wm.act.launch({ \"/bin/sh\", \"-c\", \"@browser@\" })",
+      bind "%{mod}+%{wm.fileManager}" "wm.act.launch({ \"/usr/bin/open\", \"-a\", \"Finder\" })",
       bind "%{mod}+%{wm.sysmon}" "wm.act.launch({ \"/usr/bin/open\", \"-na\", \"@terminal@\", \"--args\", \"@sysmon@\" })",
+      bind "%{mod}+%{wm.clipboard}" "wm.cmd.openCommandPalette(\"clipboard\")",
     ]
-    # --- Cockpit: aspen3's Mod+Slash palette and Mod+Shift+F Flow Shield ---
+    # --- Cockpit: aspen3's Mod+Slash jump, Mod+D decision deck, Mod+Shift+F flow shield ---
     # r[impl onix.britton-air.cockpit-keys]
     @ [
       bind "%{mod}+Slash" "wm.act.launch({ \"@onix-jump@\" })",
+      bind "%{mod}+D" "wm.act.launch({ \"@onix-deck@\" })",
       bind "%{mod}+Shift+F" "wm.act.launch({ \"@onix-flow@\", \"toggle\" })",
     ],
 }
