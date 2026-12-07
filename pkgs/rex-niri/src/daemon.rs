@@ -1523,6 +1523,22 @@ async fn run_host_session(
     }
 }
 
+fn extract_session_created_fields(payload: &Value) -> Option<(String, String)> {
+    let source = payload.get("session").unwrap_or(payload);
+    let id = source
+        .get("session_id")
+        .or_else(|| payload.get("session_id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let label = source
+        .get("label")
+        .or_else(|| payload.get("label"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(id);
+    Some((id.to_owned(), label.to_owned()))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_daemon_event(
     host_name: &str,
@@ -1584,18 +1600,11 @@ async fn handle_daemon_event(
             }
         }
         "session_created" => {
-            if let Some(id) = event.payload.get("session_id").and_then(Value::as_str) {
-                let label = event
-                    .payload
-                    .get("label")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or(id)
-                    .to_owned();
+            if let Some((id, label)) = extract_session_created_fields(&event.payload) {
                 state.sessions.insert(
-                    id.to_owned(),
+                    id.clone(),
                     SessionStatus {
-                        id: id.to_owned(),
+                        id: id.clone(),
                         label,
                         status: "idle".to_owned(),
                         open_in_niri: false,
@@ -1605,7 +1614,9 @@ async fn handle_daemon_event(
                         ports: Vec::new(),
                     },
                 );
-                pending_session_refresh.push(id.to_owned());
+                if !pending_session_refresh.iter().any(|s| s == &id) {
+                    pending_session_refresh.push(id);
+                }
                 *cache_dirty = true;
                 ctx.noctalia_notify.notify_one();
             }
@@ -1647,7 +1658,7 @@ async fn handle_daemon_event(
                 ctx.noctalia_notify.notify_one();
             }
         }
-        "block_created" | "block_closed" => {
+        "block_created" | "block_closed" | "session_view_changed" => {
             if let Some(sid) = event
                 .session_id
                 .as_deref()
@@ -2225,5 +2236,31 @@ mod tests {
         limiter.remove_session("local", "s1");
         assert!(limiter.last_state.is_empty());
         assert!(limiter.last_sent.is_empty());
+    }
+
+    #[test]
+    fn extracts_nested_and_flat_session_created_payloads() {
+        let nested = json!({
+            "session": {
+                "session_id": "session:01a252b6-590a-7013-a355-a7b395eadf56",
+                "label": "e2e-ev-check"
+            }
+        });
+        assert_eq!(
+            extract_session_created_fields(&nested),
+            Some((
+                "session:01a252b6-590a-7013-a355-a7b395eadf56".to_owned(),
+                "e2e-ev-check".to_owned()
+            ))
+        );
+
+        let flat = json!({
+            "session_id": "session:flat",
+            "label": "  "
+        });
+        assert_eq!(
+            extract_session_created_fields(&flat),
+            Some(("session:flat".to_owned(), "session:flat".to_owned()))
+        );
     }
 }
