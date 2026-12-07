@@ -58,6 +58,7 @@ let
     "@onix-jump@" = lib.getExe hud.onix-jump-macos;
     "@onix-deck@" = lib.getExe hud.onix-deck-macos;
     "@onix-flow@" = lib.getExe hud.onix-flow-macos;
+    "@rex-niri@" = lib.getExe' hud.rex-niri "rex-niri";
   };
   resolve = lib.replaceStrings (builtins.attrNames subs) (builtins.attrValues subs);
 
@@ -91,8 +92,7 @@ let
       name = "${toString i}",
       layoutType = "niri",
       monitorAssignment = { type = "main" },
-    }''
-  ) workspaceIds;
+    }'') workspaceIds;
 
   # Explicitly unassign OmniWM's built-in hotkeys so init.luau is the sole
   # shortcut owner (zero ConfigScriptShortcutConflicts popup / override
@@ -102,8 +102,7 @@ let
   # reconcilingWorkspaceNumberBindings from re-adding Option+1..9 / Shift+1..9.
   unassignedWorkspaceHotkeys = lib.concatMapStringsSep ",\n" (i: ''
     { id = "switchWorkspace.${toString i}", binding = "Unassigned" },
-    { id = "moveToWorkspace.${toString i}", binding = "Unassigned" }''
-  ) (lib.range 0 8);
+    { id = "moveToWorkspace.${toString i}", binding = "Unassigned" }'') (lib.range 0 8);
 
   # Onix accent (#ff6600) matching aspen3's Niri focus-ring and border.
   onixAccentLuau = "{ red = 1.0, green = 0.4, blue = 0.0, alpha = 1.0 }";

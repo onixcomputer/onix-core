@@ -331,12 +331,14 @@ in
 
   # --- Rex fleet (rex-niri) ---
   # Mod+Shift+Return is bound to local terminal-in-xcwd and Mod+Shift+R to
-  # niri reload, so Rex takes the unbound Mod+Control+Return, Mod+R, and
-  # Mod+Shift+A chords.
+  # niri reload, so Rex takes the unbound Mod+Control+Return, Mod+R,
+  # Mod+Shift+A, Mod+Control+P, and Mod+Control+D chords.
   rex | Array SpawnBinding = [
     { key = "%{mod}+Control+Return", spawn = ["rex-niri", "spawn-here"], comment = "New Rex tile on focused host + CWD" },
     { key = "%{mod}+R", spawn = ["rex-niri", "picker"], comment = "Rex fleet / pane / port picker" },
-    { key = "%{mod}+Shift+A", spawn = ["rex-niri", "next-attention"], comment = "Jump to next blocked/error Rex agent" },
+    { key = "%{mod}+Shift+A", spawn = ["rex-niri", "next-attention", "--pair"], comment = "Jump to next blocked/error Rex agent and pair onix-deck if cards wait" },
+    { key = "%{mod}+Control+P", spawn = ["rex-niri", "pour", "--picker"], comment = "Live Pour focused Rex session to another host" },
+    { key = "%{mod}+Control+D", spawn = ["rex-niri", "desk", "restore"], comment = "Restore Follow-Me Desk layout" },
   ],
 
   # r[impl onix.aspen3.earwig.shortcuts]

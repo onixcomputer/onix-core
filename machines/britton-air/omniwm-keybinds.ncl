@@ -250,5 +250,13 @@ in
       bind "%{mod}+Slash" "wm.act.launch({ \"@onix-jump@\" })",
       bind "%{mod}+D" "wm.act.launch({ \"@onix-deck@\" })",
       bind "%{mod}+Shift+F" "wm.act.launch({ \"@onix-flow@\", \"toggle\" })",
+    ]
+    # --- Rex fleet / Liquid Compute (rex-niri) ---
+    @ [
+      bind "%{mod}+Control+Return" "wm.act.launch({ \"@rex-niri@\", \"spawn-here\" })",
+      bind "%{mod}+Shift+R" "wm.act.launch({ \"@rex-niri@\", \"picker\" })",
+      bind "%{mod}+Shift+A" "wm.act.launch({ \"@rex-niri@\", \"next-attention\" })",
+      bind "%{mod}+Control+D" "wm.act.launch({ \"@rex-niri@\", \"desk\", \"restore\" })",
+      bind "%{mod}+Control+P" "wm.act.launch({ \"@rex-niri@\", \"pour\", \"--picker\" })",
     ],
 }

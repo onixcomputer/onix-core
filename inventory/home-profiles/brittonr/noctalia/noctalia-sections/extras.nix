@@ -21,7 +21,10 @@ let
   '';
 
   niriReload = "niri msg action load-config-file";
-  rexDisownAll = "${config.onix.rexNiri.packages.rex-niri}/bin/rex-niri disown-all >/dev/null 2>&1 || true";
+  mkRexHook =
+    args: "${config.onix.rexNiri.packages.rex-niri}/bin/rex-niri ${args} >/dev/null 2>&1 || true";
+  rexDeskSave = mkRexHook "desk save";
+  rexDisownAll = mkRexHook "disown-all";
 in
 {
   theme = {
@@ -60,7 +63,10 @@ in
     ];
     theme_mode_changed = "";
     wallpaper_changed = "";
-    session_locked = [ rexDisownAll ];
+    session_locked = [
+      rexDeskSave
+      rexDisownAll
+    ];
     session_unlocked = "";
   };
 

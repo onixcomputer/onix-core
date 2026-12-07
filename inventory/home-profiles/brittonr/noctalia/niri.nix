@@ -70,11 +70,11 @@ let
     }
   ];
 
-  renderRexHostRule =
-    { host, hex }:
+  renderRexRule =
+    { prefix, hex }:
     ''
       window-rule {
-          match app-id=r#"^rex\.${host}\."#
+          match app-id=r#"^rex\.${prefix}\."#
           focus-ring {
               active-color "${hex}"
           }
@@ -87,6 +87,11 @@ let
               inactive-color "${hex}66"
           }
       }'';
+
+  rexPreviewRule = renderRexRule {
+    prefix = "preview";
+    hex = "#06b6d4";
+  };
 
   # Animated mathematical wallpaper (spirographs, attractors, 3D surfaces)
   inherit (inputs.wl-walls.packages.${pkgs.stdenv.hostPlatform.system}) wl-walls wl-walls-ctl;
@@ -302,8 +307,17 @@ let
                   match app-id=r#"${config.apps.terminal.appId}$"# title="^${config.apps.fileManager.name}$"
               }
 
-              // Per-host Rex terminal tiles (placed before screencast override)
-              ${builtins.concatStringsSep "\n              " (map renderRexHostRule rexHostColors)}
+              // Per-host Rex terminal tiles and paired preview tiles (placed before screencast override)
+              ${builtins.concatStringsSep "\n              " (
+                (map (
+                  h:
+                  renderRexRule {
+                    prefix = h.host;
+                    inherit (h) hex;
+                  }
+                ) rexHostColors)
+                ++ [ rexPreviewRule ]
+              )}
 
               // Indicate screencasted windows with red colors.
               window-rule {

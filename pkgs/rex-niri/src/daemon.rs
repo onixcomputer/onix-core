@@ -12,7 +12,6 @@ use anyhow::{Context as _, Result, ensure};
 use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, client, hosts, session, terminal};
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
 use url::Url;
@@ -24,6 +23,8 @@ use crate::endpoint::{
 };
 use crate::niri::run_niri_focus_watcher;
 use crate::pids::signal_app_id;
+use crate::port_mesh::{configured_port_mesh_port, format_mesh_url, run_port_mesh};
+use crate::snapshot::{capture_host_snapshot, save_host_snapshot};
 use crate::status::{
     HostProbeResult, PortInfo, SessionStatus, collect_view_block_ids, extract_ports_from_response,
     find_matching_session, merge_ports, probe_session_status, write_daemon_status_cache,
@@ -34,6 +35,10 @@ use crate::validate::{
     normalize_program_state, parse_file_open_url, sanitize_download_filename, sanitize_ui_text,
     validate_host_label, validate_open_url, validate_rex_id_token, validate_safe_download_filename,
 };
+use crate::wm::{
+    MenuPickOutcome, WmBackend, confirm_dialog_async, copy_to_clipboard, detect_wm_backend,
+    open_desktop_target, pick_menu_async, prompt_input_async,
+};
 
 const SOCKET_SCAN_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_RECONNECT_BACKOFF: Duration = Duration::from_secs(30);
@@ -41,6 +46,7 @@ const NOTIFY_COOLDOWN: Duration = Duration::from_secs(30);
 const NOCTALIA_DEBOUNCE: Duration = Duration::from_millis(400);
 const CACHE_DEBOUNCE: Duration = Duration::from_millis(150);
 const CACHE_HEARTBEAT: Duration = Duration::from_secs(20);
+const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_PROMPT_TIMEOUT_MS: u64 = 60_000;
 const MIN_PROMPT_TIMEOUT_MS: u64 = 1_000;
 const MAX_PROMPT_TIMEOUT_MS: u64 = 3_600_000;
@@ -48,7 +54,6 @@ const REMOTE_OPEN_CONFIRM_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_FILE_OPEN_BYTES: usize = 100 * 1024 * 1024;
 const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
 const CLICKABLE_NOTIFY_TIMEOUT: Duration = Duration::from_secs(300);
-const WL_COPY_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 struct ParsedPrompt {
@@ -427,15 +432,11 @@ async fn verify_focus_target_exists(
 }
 
 fn spawn_xdg_open(call_id: &str, safe_url: String) -> Option<client::Reply> {
-    let cmd = LaunchCommand {
-        program: "xdg-open".to_owned(),
-        args: vec![safe_url],
-    };
-    match spawn_detached(&cmd) {
+    match open_desktop_target(&safe_url) {
         Ok(()) => Some(client::Reply::new(call_id).result(Value::Null)),
         Err(err) => Some(client::Reply::new(call_id).error(client::ReplyError::new(
             "internal",
-            format!("xdg-open failed: {err}"),
+            format!("desktop open failed: {err}"),
         ))),
     }
 }
@@ -726,44 +727,18 @@ async fn confirm_remote_open(
         None => (None, ()),
     };
 
-    let host_clean = sanitize_ui_text(host_name, 32);
-    let url_display = sanitize_ui_text(target_display, 140);
-    let mut cmd = Command::new("fuzzel");
-    cmd.args([
-        "--dmenu",
-        "--index",
-        "--only-match",
-        &format!("--prompt=[{host_clean}] {prompt_verb} "),
-    ])
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null())
-    .kill_on_drop(true);
-
-    let Ok(mut child) = cmd.spawn() else {
-        return false;
-    };
-    let stdin_writer = child.stdin.take().map(|mut stdin| {
-        let input = format!("{action_word} {url_display}\nCancel\n");
-        tokio::spawn(async move {
-            let _ = stdin.write_all(input.as_bytes()).await;
-            let _ = stdin.shutdown().await;
-        })
-    });
-
-    let approved = match tokio::time::timeout(REMOTE_OPEN_CONFIRM_TIMEOUT, child.wait_with_output())
-        .await
-    {
-        Ok(Ok(out)) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim() == "0",
-        _ => false,
-    };
-    if let Some(handle) = stdin_writer {
-        handle.abort();
-    }
-    approved
+    confirm_dialog_async(
+        host_name,
+        prompt_verb,
+        action_word,
+        target_display,
+        REMOTE_OPEN_CONFIRM_TIMEOUT,
+    )
+    .await
 }
 
-/// Launches `fuzzel --dmenu` for a prompt, serialized by `fuzzel_lock`, enforcing `timeout` and `cancel`.
+/// Launches the cross-OS prompt UI (`fuzzel` on Linux, `choose`/`osascript` on macOS),
+/// serialized by `fuzzel_lock`, enforcing `timeout` and `cancel`.
 /// Returns `None` when cancelled externally (`client_prompt_ended`) or expired on `timeout`.
 async fn run_fuzzel_prompt(
     spec: PromptSpec,
@@ -777,6 +752,7 @@ async fn run_fuzzel_prompt(
         _ = tokio::time::sleep_until(deadline) => return None,
         permit = fuzzel_lock.acquire() => permit.ok()?,
     };
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
 
     match spec {
         PromptSpec::Input {
@@ -784,36 +760,17 @@ async fn run_fuzzel_prompt(
             placeholder,
             value,
         } => {
-            let mut cmd = Command::new("fuzzel");
-            cmd.arg("--dmenu").arg(format!("--prompt-only={title}: "));
-            if let Some(ph) = placeholder {
-                cmd.arg(format!("--placeholder={ph}"));
-            }
-            if let Some(val) = value {
-                cmd.arg(format!("--search={val}"));
-            }
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true);
-
-            let Ok(child) = cmd.spawn() else {
-                return Some(json!({ "cancelled": true }));
-            };
-            tokio::select! {
-                _ = &mut cancel => None,
-                _ = tokio::time::sleep_until(deadline) => None,
-                res = child.wait_with_output() => {
-                    match res {
-                        Ok(out) if out.status.success() => {
-                            let text = String::from_utf8_lossy(&out.stdout)
-                                .trim_end_matches(['\r', '\n'])
-                                .to_owned();
-                            Some(json!({ "text": text }))
-                        }
-                        _ => Some(json!({ "cancelled": true })),
-                    }
-                }
+            match prompt_input_async(
+                &title,
+                placeholder.as_deref(),
+                value.as_deref(),
+                remaining,
+                Some(cancel),
+            )
+            .await
+            {
+                Some(text) => Some(json!({ "text": text })),
+                None => Some(json!({ "cancelled": true })),
             }
         }
         PromptSpec::Pick {
@@ -821,64 +778,15 @@ async fn run_fuzzel_prompt(
             allow_other,
             items,
         } => {
-            let mut cmd = Command::new("fuzzel");
-            cmd.arg("--dmenu").arg(format!("--prompt={title}: "));
-            if !allow_other {
-                cmd.arg("--index").arg("--only-match");
+            let rows: Vec<String> = items.iter().map(|i| i.display.clone()).collect();
+            match pick_menu_async(&title, &rows, allow_other, remaining, Some(cancel)).await {
+                MenuPickOutcome::SelectedIndex(idx) => items
+                    .get(idx)
+                    .map(|item| json!({ "ids": [item.id] }))
+                    .or_else(|| Some(json!({ "cancelled": true }))),
+                MenuPickOutcome::CustomText(choice) => Some(json!({ "text": choice })),
+                MenuPickOutcome::Cancelled => Some(json!({ "cancelled": true })),
             }
-            cmd.stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true);
-
-            let Ok(mut child) = cmd.spawn() else {
-                return Some(json!({ "cancelled": true }));
-            };
-            let stdin_writer = child.stdin.take().map(|mut stdin| {
-                let mut input = String::new();
-                for item in &items {
-                    input.push_str(&item.display);
-                    input.push('\n');
-                }
-                tokio::spawn(async move {
-                    let _ = stdin.write_all(input.as_bytes()).await;
-                    let _ = stdin.shutdown().await;
-                })
-            });
-
-            let result = tokio::select! {
-                _ = &mut cancel => None,
-                _ = tokio::time::sleep_until(deadline) => None,
-                res = child.wait_with_output() => {
-                    match res {
-                        Ok(out) if out.status.success() => {
-                            let choice = String::from_utf8_lossy(&out.stdout)
-                                .trim_end_matches(['\r', '\n'])
-                                .to_owned();
-                            if !allow_other {
-                                if let Ok(idx) = choice.parse::<usize>()
-                                    && let Some(item) = items.get(idx)
-                                {
-                                    Some(json!({ "ids": [item.id] }))
-                                } else {
-                                    Some(json!({ "cancelled": true }))
-                                }
-                            } else if let Some(item) = items.iter().find(|i| i.display == choice) {
-                                Some(json!({ "ids": [item.id] }))
-                            } else if !choice.is_empty() {
-                                Some(json!({ "text": choice }))
-                            } else {
-                                Some(json!({ "cancelled": true }))
-                            }
-                        }
-                        _ => Some(json!({ "cancelled": true })),
-                    }
-                }
-            };
-            if let Some(handle) = stdin_writer {
-                handle.abort();
-            }
-            result
         }
     }
 }
@@ -950,7 +858,19 @@ fn send_desktop_notification(
     let args = build_notify_send_args(host, session_label, state, msg);
     let host_owned = host.to_owned();
     let sess_owned = session_target.to_owned();
+    let state_owned = state.to_owned();
+    let label_owned = session_label.to_owned();
+    let msg_owned = msg.to_owned();
     tokio::spawn(async move {
+        if cfg!(target_os = "macos") {
+            let summary = format!("Rex [{host_owned}] {label_owned}: {state_owned}");
+            let urgency = match state_owned.as_str() {
+                "blocked" | "error" => "critical",
+                _ => "normal",
+            };
+            let _ = crate::wm::send_notification(&summary, &msg_owned, urgency).await;
+            return;
+        }
         let mut cmd = Command::new("notify-send");
         cmd.args(&args)
             .stdin(Stdio::null())
@@ -1083,23 +1003,7 @@ async fn sync_clipboard_to_wayland(job: ClipboardJob) {
         text.truncate(cut);
     }
 
-    let mut cmd = Command::new("wl-copy");
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let Ok(mut child) = cmd.spawn() else {
-        return;
-    };
-    let stdin = child.stdin.take();
-    let _ = tokio::time::timeout(WL_COPY_TIMEOUT, async move {
-        if let Some(mut stdin) = stdin {
-            let _ = stdin.write_all(text.as_bytes()).await;
-            let _ = stdin.shutdown().await;
-        }
-        let _ = child.wait().await;
-    })
-    .await;
+    let _ = copy_to_clipboard(&text).await;
 }
 
 async fn noctalia_refresh_worker(notify: Arc<Notify>, mut shutdown: watch::Receiver<bool>) {
@@ -1289,11 +1193,20 @@ struct HostSessionState {
 
 impl HostSessionState {
     fn to_probe_result(&self, host_name: &str) -> HostProbeResult {
+        let mesh_port = configured_port_mesh_port();
+        let mut sessions: Vec<SessionStatus> = self.sessions.values().cloned().collect();
+        if let Some(mp) = mesh_port {
+            for sess in &mut sessions {
+                for p in &mut sess.ports {
+                    p.mesh_url = Some(format_mesh_url(host_name, p.port, mp));
+                }
+            }
+        }
         HostProbeResult {
             name: host_name.to_owned(),
             local: self.local,
             reachable: true,
-            sessions: self.sessions.values().cloned().collect(),
+            sessions,
             configured_remote_hosts: self.configured_remote_hosts.clone(),
         }
     }
@@ -1441,13 +1354,28 @@ async fn run_host_session(
     update_host_cache(ctx, state.to_probe_result(host_name)).await;
     ctx.noctalia_notify.notify_one();
 
+    if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await {
+        let _ = save_host_snapshot(&snap);
+    }
+
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<DaemonMsg>();
     let mut active_prompts: HashMap<String, oneshot::Sender<()>> = HashMap::new();
     let mut pending_session_refresh: Vec<String> = Vec::new();
+    let mut snapshot_dirty = false;
+    let mut snapshot_tick = tokio::time::interval(SNAPSHOT_INTERVAL);
+    snapshot_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut snapshot_debounce = tokio::time::interval(Duration::from_secs(1));
+    snapshot_debounce.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         while let Some(ev) = client.drain_events().next() {
             let mut cache_dirty = false;
+            if matches!(
+                ev.name.as_str(),
+                "session_created" | "session_destroyed" | "session_view_changed"
+            ) {
+                snapshot_dirty = true;
+            }
             handle_daemon_event(
                 host_name,
                 endpoint,
@@ -1487,6 +1415,12 @@ async fn run_host_session(
             ev_res = client.next_event() => {
                 let ev = ev_res?;
                 let mut cache_dirty = false;
+                if matches!(
+                    ev.name.as_str(),
+                    "session_created" | "session_destroyed" | "session_view_changed"
+                ) {
+                    snapshot_dirty = true;
+                }
                 handle_daemon_event(
                     host_name,
                     endpoint,
@@ -1500,6 +1434,18 @@ async fn run_host_session(
                 ).await;
                 if cache_dirty {
                     update_host_cache(ctx, state.to_probe_result(host_name)).await;
+                }
+            }
+            _ = snapshot_tick.tick() => {
+                snapshot_dirty = false;
+                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await {
+                    let _ = save_host_snapshot(&snap);
+                }
+            }
+            _ = snapshot_debounce.tick(), if snapshot_dirty => {
+                snapshot_dirty = false;
+                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await {
+                    let _ = save_host_snapshot(&snap);
                 }
             }
             Some(msg) = reply_rx.recv() => {
@@ -1894,11 +1840,26 @@ pub async fn run_daemon() -> Result<()> {
         global_rx.clone(),
     ));
     let (focus_tx, mut focus_rx) = mpsc::unbounded_channel::<Option<String>>();
-    let focus_handle = tokio::spawn(run_niri_focus_watcher(
-        Arc::clone(&ctx.focused_app_id),
-        focus_tx,
-        global_rx.clone(),
-    ));
+    let focus_handle = if detect_wm_backend() == WmBackend::Niri {
+        Some(tokio::spawn(run_niri_focus_watcher(
+            Arc::clone(&ctx.focused_app_id),
+            focus_tx,
+            global_rx.clone(),
+        )))
+    } else {
+        drop(focus_tx);
+        None
+    };
+
+    let port_mesh_handle = configured_port_mesh_port().map(|mesh_port| {
+        let cache = Arc::clone(&ctx.fleet_cache);
+        let rx = global_rx.clone();
+        tokio::spawn(async move {
+            if let Err(err) = run_port_mesh(mesh_port, cache, rx).await {
+                eprintln!("rex-niri port-mesh: {err:#}");
+            }
+        })
+    });
 
     let mut workers: HashMap<String, (PathBuf, watch::Sender<bool>, tokio::task::JoinHandle<()>)> =
         HashMap::new();
@@ -1962,7 +1923,12 @@ pub async fn run_daemon() -> Result<()> {
         let _ = stop_tx.send(true);
         let _ = handle.await;
     }
-    let _ = focus_handle.await;
+    if let Some(handle) = port_mesh_handle {
+        let _ = handle.await;
+    }
+    if let Some(handle) = focus_handle {
+        let _ = handle.await;
+    }
     let _ = clipboard_handle.await;
     let _ = refresh_handle.await;
     let _ = cache_handle.await;

@@ -360,9 +360,8 @@ pub fn sanitize_download_filename(path: &str) -> String {
     }
 }
 
-/// Generates a lowercase canonical RFC 4122 UUIDv4 using `getrandom(2)`.
-pub fn generate_uuid_v4() -> Result<String> {
-    let mut bytes = [0u8; 16];
+#[cfg(target_os = "linux")]
+fn fill_random_bytes(bytes: &mut [u8]) -> Result<()> {
     let mut filled = 0usize;
     while filled < bytes.len() {
         let rc = unsafe {
@@ -380,6 +379,21 @@ pub fn generate_uuid_v4() -> Result<String> {
         }
         filled += rc as usize;
     }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn fill_random_bytes(bytes: &mut [u8]) -> Result<()> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open("/dev/urandom")?;
+    file.read_exact(bytes)?;
+    Ok(())
+}
+
+/// Generates a lowercase canonical RFC 4122 UUIDv4 using OS entropy (`getrandom(2)` on Linux, `/dev/urandom` on other Unix).
+pub fn generate_uuid_v4() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    fill_random_bytes(&mut bytes)?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     Ok(format!(
@@ -540,6 +554,38 @@ pub fn format_osc2_title(host: &str, session: &str, state: &str, title: &str) ->
     format!("\x1b]2;{body}\x07")
 }
 
+/// Parses an OSC 2 window title written by `rex-attach` (`<glyph> [<host>] <session>[ — <title>]`)
+/// into `(host_slug, session_slug)`.
+pub fn parse_rex_osc2_title(title: &str) -> Option<(String, String)> {
+    let trimmed = title.trim();
+    let open = trimmed.find('[')?;
+    let prefix = trimmed[..open].trim();
+    if !matches!(prefix, "⚠" | "✖" | "●" | "✓" | "·") {
+        return None;
+    }
+    let after_open = &trimmed[open + 1..];
+    let close = after_open.find(']')?;
+    let host_raw = after_open[..close].trim();
+    if host_raw.is_empty() {
+        return None;
+    }
+    let rest = after_open[close + 1..].trim_start();
+    let session_raw = rest.split(" — ").next()?.trim();
+    if session_raw.is_empty() {
+        return None;
+    }
+    Some((
+        sanitize_slug(host_raw, "local"),
+        sanitize_slug(session_raw, "default"),
+    ))
+}
+
+/// Synthesizes a canonical `rex.<host-slug>.<session-slug>` ID from an OSC 2 window title.
+pub fn synthetic_rex_app_id_from_title(title: &str) -> Option<String> {
+    let (host_slug, session_slug) = parse_rex_osc2_title(title)?;
+    Some(format!("rex.{host_slug}.{session_slug}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -682,6 +728,15 @@ mod tests {
             format_osc2_title("local", "redox", "working", "cargo test\x07"),
             "\x1b]2;● [local] redox — cargo test\x07"
         );
+        assert_eq!(
+            parse_rex_osc2_title("● [aspen1] redox — cargo test"),
+            Some(("aspen1".to_owned(), "redox".to_owned()))
+        );
+        assert_eq!(
+            synthetic_rex_app_id_from_title("⚠ [britton-desktop] my session"),
+            Some("rex.britton-desktop.my-session".to_owned())
+        );
+        assert_eq!(parse_rex_osc2_title("[not-rex] docs"), None);
     }
 
     #[test]

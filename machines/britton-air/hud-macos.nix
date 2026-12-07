@@ -32,6 +32,28 @@ let
   omniwm = config.onix.omniwm.package;
   onix-offload = config.onix.liquidCompute.package;
   rex = inputs.rex.packages.${system}.rex;
+  rexNiri = pkgs.callPackage ../../pkgs/rex-niri { };
+  trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,cproof-brittonr";
+  portMeshPort = "18080";
+  userHome = "/Users/brittonr";
+  daemonPath = lib.concatStringsSep ":" [
+    (lib.makeBinPath [
+      omniwm
+      pkgs.choose-gui
+      pkgs.herdr
+      pkgs.kitty
+      rex
+      rexNiri
+    ])
+    # Keep system /usr/bin/ssh ahead of any Nix store openssh so macOS Local
+    # Network privacy permits LaunchAgent SSH tunnels to .local hosts.
+    "/usr/bin"
+    "/bin"
+    "/usr/sbin"
+    "/sbin"
+    "/etc/profiles/per-user/brittonr/bin"
+    "/run/current-system/sw/bin"
+  ];
 
   # Rex servers and Kiln's Herdr sessions on the fleet, by tailnet SSH alias.
   # The Mac Pro runs the shared `rex` server behind its root-only key.
@@ -88,6 +110,7 @@ let
       pkgs.jq
       onix-deck-pending-macos
       rex
+      rexNiri
     ];
     text = ''
       export ONIX_JUMP_KITTY_APP="''${ONIX_JUMP_KITTY_APP:-${pkgs.kitty}/Applications/kitty.app}"
@@ -152,6 +175,7 @@ in
         onix-flow-macos
         onix-jump-macos
         ;
+      rex-niri = rexNiri;
     };
     description = "HUD helper packages, shared with the OmniWM key bindings.";
   };
@@ -170,6 +194,55 @@ in
         ../../inventory/home-profiles/brittonr/base/ambient-context.nix
       ];
       home.packages = lib.attrValues config.onix.airHud.packages;
+
+      home.sessionVariables = {
+        REX_NIRI_TERMINAL = "${pkgs.kitty}/bin/kitty";
+        REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
+        REX_NIRI_PORT_MESH_PORT = portMeshPort;
+      };
+
+      launchd.agents.rex-fleet-tunnels = {
+        enable = true;
+        config = {
+          ProgramArguments = [
+            (lib.getExe' rexNiri "rex-niri")
+            "tunnels"
+          ];
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 5;
+          WorkingDirectory = userHome;
+          EnvironmentVariables = {
+            HOME = userHome;
+            PATH = daemonPath;
+          };
+          StandardOutPath = "${userHome}/Library/Logs/rex-fleet-tunnels.log";
+          StandardErrorPath = "${userHome}/Library/Logs/rex-fleet-tunnels.err.log";
+        };
+      };
+
+      launchd.agents.rex-niri-daemon = {
+        enable = true;
+        config = {
+          ProgramArguments = [
+            (lib.getExe' rexNiri "rex-niri")
+            "daemon"
+          ];
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 3;
+          WorkingDirectory = userHome;
+          EnvironmentVariables = {
+            HOME = userHome;
+            PATH = daemonPath;
+            REX_NIRI_TERMINAL = "${pkgs.kitty}/bin/kitty";
+            REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
+            REX_NIRI_PORT_MESH_PORT = portMeshPort;
+          };
+          StandardOutPath = "${userHome}/Library/Logs/rex-niri-daemon.log";
+          StandardErrorPath = "${userHome}/Library/Logs/rex-niri-daemon.err.log";
+        };
+      };
     };
   };
 }

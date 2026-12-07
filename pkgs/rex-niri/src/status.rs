@@ -15,11 +15,13 @@ use crate::endpoint::{
     RexEndpoint, connect_control, daemon_status_cache_path, fleet_dir, list_fleet_sockets,
     local_hostname, local_socket_path,
 };
-use crate::niri::{NiriWindow, find_window_by_app_ids, list_windows};
+use crate::niri::NiriWindow;
+use crate::port_mesh::{configured_port_mesh_port, format_mesh_url};
 use crate::validate::{
     app_id, block_app_id, highest_program_state, is_local_host_label, normalize_program_state,
     sanitize_ui_text, status_glyph,
 };
+use crate::wm::{WmWindow, find_wm_window_by_app_ids, list_wm_windows};
 
 pub const DEFAULT_STATUS_TIMEOUT_MS: u64 = 900;
 const DAEMON_CACHE_MAX_AGE_MS: u64 = 45_000;
@@ -62,6 +64,8 @@ pub struct PortInfo {
     pub addr: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub process: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -171,18 +175,18 @@ pub async fn collect_fleet_status_with_options(
         && let Some(cached_hosts) =
             read_fresh_daemon_cache(&daemon_status_cache_path(), DAEMON_CACHE_MAX_AGE_MS)
     {
-        let windows = list_windows(niri_budget).await;
-        return assemble_fleet_status(cached_hosts, &windows, &hostname);
+        let windows = list_wm_windows(niri_budget).await;
+        return assemble_fleet_status_with_windows(cached_hosts, &windows, &hostname);
     }
 
     let local_sock = local_socket_path();
     let fleet_socks = list_fleet_sockets(&fleet_dir());
 
-    let niri_fut = list_windows(niri_budget);
+    let niri_fut = list_wm_windows(niri_budget);
     let hosts_fut = probe_all_hosts(local_sock, fleet_socks, overall, per_host);
 
     let (windows, probed) = tokio::join!(niri_fut, hosts_fut);
-    assemble_fleet_status(probed, &windows, &hostname)
+    assemble_fleet_status_with_windows(probed, &windows, &hostname)
 }
 
 async fn probe_all_hosts(
@@ -352,6 +356,7 @@ pub fn extract_ports_from_response(resp: &terminal::PortsResponse) -> Vec<PortIn
                 .pid
                 .and_then(|pid| proc_names.get(&pid).cloned())
                 .unwrap_or_default(),
+            mesh_url: None,
         })
     });
     merge_ports(items)
@@ -577,11 +582,21 @@ pub fn find_matching_session(
     None
 }
 
-fn assemble_fleet_status(
+pub fn assemble_fleet_status(
     probed: Vec<HostProbeResult>,
     windows: &[NiriWindow],
     local_hostname: &str,
 ) -> FleetStatus {
+    let wm_windows: Vec<WmWindow> = windows.iter().cloned().map(WmWindow::from).collect();
+    assemble_fleet_status_with_windows(probed, &wm_windows, local_hostname)
+}
+
+pub fn assemble_fleet_status_with_windows(
+    probed: Vec<HostProbeResult>,
+    windows: &[WmWindow],
+    local_hostname: &str,
+) -> FleetStatus {
+    let mesh_port = configured_port_mesh_port();
     let mut by_name: BTreeMap<String, HostProbeResult> = BTreeMap::new();
     let mut configured = Vec::new();
     for item in probed {
@@ -635,10 +650,16 @@ fn assemble_fleet_status(
                 candidates.push(app_id(local_hostname, &sess.label));
                 candidates.push(app_id(local_hostname, &sess.id));
             }
-            if let Some(win) = find_window_by_app_ids(windows, &candidates) {
+            if let Some(win) = find_wm_window_by_app_ids(windows, &candidates) {
                 sess.open_in_niri = true;
                 sess.niri_window_id = Some(win.id);
                 matched_window_ids.insert(win.id);
+            }
+
+            if let Some(mp) = mesh_port {
+                for p in &mut sess.ports {
+                    p.mesh_url = Some(format_mesh_url(&host.name, p.port, mp));
+                }
             }
 
             for blk in &mut sess.blocks {
@@ -652,7 +673,7 @@ fn assemble_fleet_status(
                     blk_candidates.push(block_app_id(local_hostname, &sess.label, &blk.id));
                     blk_candidates.push(block_app_id(local_hostname, &sess.id, &blk.id));
                 }
-                if let Some(win) = find_window_by_app_ids(windows, &blk_candidates) {
+                if let Some(win) = find_wm_window_by_app_ids(windows, &blk_candidates) {
                     blk.open_in_niri = true;
                     blk.niri_window_id = Some(win.id);
                     sess.open_in_niri = true;
@@ -945,11 +966,13 @@ mod tests {
                     port: 3000,
                     addr: "127.0.0.1".to_owned(),
                     process: "node".to_owned(),
+                    mesh_url: None,
                 },
                 PortInfo {
                     port: 8080,
                     addr: "0.0.0.0".to_owned(),
                     process: String::new(),
+                    mesh_url: None,
                 },
             ]
         );

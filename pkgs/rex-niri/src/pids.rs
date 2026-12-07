@@ -1,7 +1,9 @@
 //! PID file tracking and safe signal dispatch for active `rex-attach` windows.
 
 use std::io::Write as _;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -108,16 +110,48 @@ pub fn verify_live_rex_attach_pid(pid_path: &Path) -> Option<libc::pid_t> {
     if pid <= 0 || pid as u32 == std::process::id() {
         return None;
     }
-    let proc_dir = PathBuf::from(format!("/proc/{pid}"));
-    let meta = std::fs::metadata(&proc_dir).ok()?;
     let current_uid = unsafe { libc::geteuid() };
-    if meta.uid() != current_uid {
-        return None;
+
+    #[cfg(target_os = "linux")]
+    {
+        let proc_dir = PathBuf::from(format!("/proc/{pid}"));
+        let meta = std::fs::metadata(&proc_dir).ok()?;
+        if meta.uid() != current_uid {
+            return None;
+        }
+        let cmdline = std::fs::read(proc_dir.join("cmdline")).ok()?;
+        if !cmdline_is_rex_attach(&cmdline) {
+            return None;
+        }
     }
-    let cmdline = std::fs::read(proc_dir.join("cmdline")).ok()?;
-    if !cmdline_is_rex_attach(&cmdline) {
-        return None;
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let output = std::process::Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "uid=,comm="])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let line = String::from_utf8_lossy(&output.stdout);
+        let mut parts = line.split_whitespace();
+        let uid: u32 = parts.next()?.parse().ok()?;
+        if uid != current_uid {
+            return None;
+        }
+        let comm = parts.next()?;
+        let base = Path::new(comm)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("");
+        if base != "rex-attach" && base != ".rex-attach-wrapped" {
+            return None;
+        }
     }
+
     if unsafe { libc::kill(pid, 0) } != 0 {
         return None;
     }

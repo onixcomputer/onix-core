@@ -1,6 +1,6 @@
 //! Multi-subcommand Rex-to-Niri/Noctalia CLI and background supervisors (`rex-niri`).
 
-use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -8,13 +8,20 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, Layout, session, terminal};
+use serde::Serialize;
 
-use rex_niri::endpoint::{RexEndpoint, connect_control, local_hostname, resolve_attach_endpoint};
-use rex_niri::niri::{
-    consume_window_into_column, find_window_by_app_ids, focus_window, get_focused_window,
-    list_windows,
+use rex_niri::desk::{build_desk_state, load_desk_state, plan_desk_restore, save_desk_state};
+use rex_niri::endpoint::{
+    MAX_UPLOAD_BYTES, RexEndpoint, connect_control, fleet_dir, list_fleet_sockets, local_hostname,
+    local_socket_path, resolve_attach_endpoint, upload_file_to_block,
 };
 use rex_niri::pids::signal_all_rex_attach;
+use rex_niri::placement::compute_placement;
+use rex_niri::port_mesh::{configured_port_mesh_port, format_mesh_url};
+use rex_niri::snapshot::{
+    build_rex_layout_and_resumes, capture_and_save_host_snapshot, capture_session_snapshot,
+    resurrect_host, shell_quote_argv,
+};
 use rex_niri::status::{
     DEFAULT_STATUS_TIMEOUT_MS, FleetStatus, collect_fleet_status_with_options,
     collect_view_block_ids, format_human_status, quick_resolve_session,
@@ -30,6 +37,11 @@ use rex_niri::validate::{
     app_id, block_app_id, is_local_host_label, parse_pwd_to_path, sanitize_ui_text, status_glyph,
     validate_host_label,
 };
+use rex_niri::wm::{
+    command_on_path, consume_window_into_column, find_wm_window_by_app_ids, focus_wm_window,
+    get_focused_wm_window, list_wm_windows, open_desktop_target, pick_menu_blocking,
+    send_notification, wm_window_rex_app_id,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -43,10 +55,24 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Focus an existing Niri tile for (host, session) or spawn a new terminal tile.
+    /// Focus an existing Niri/OmniWM tile for (host, session) or spawn a new terminal tile.
     Open(OpenArgs),
-    /// Spawn a new Rex session on the focused Niri tile's host and working directory.
+    /// Spawn a new Rex session on the focused tile's host and working directory.
     SpawnHere(SpawnHereArgs),
+    /// Pour (clone/migrate) a live Rex session onto another host while preserving CWD and splits.
+    Pour(PourArgs),
+    /// Capture an immediate OSC 7577 workspace snapshot for a host (or all reachable hosts).
+    Snapshot(SnapshotArgs),
+    /// Compare saved OSC 7577 snapshot against live sessions on a host and recreate missing ones.
+    Resurrect(ResurrectArgs),
+    /// Upload a local file into a Rex terminal block over `rex.data.bytes.v1`.
+    Upload(UploadArgs),
+    /// Save, restore, or inspect open Rex desktop tiles and Port Mesh URLs.
+    Desk(DeskArgs),
+    /// Recommend the best Rex host for a capability or battery state.
+    Place(PlaceArgs),
+    /// Open a dev-server port preview using Port Mesh (falling back to SSH port forward).
+    Preview(PreviewArgs),
     /// Jump directly to the highest-priority blocked/error Rex session across the fleet.
     NextAttention(NextAttentionArgs),
     /// Release Rex block resize ownership on all local `rex-attach` windows (`SIGUSR2`).
@@ -59,7 +85,7 @@ enum Commands {
     Picker(PickerArgs),
     /// Supervise persistent SSH Unix-socket tunnels under $XDG_RUNTIME_DIR/rex-fleet.
     Tunnels,
-    /// Run desktop integration daemon (fuzzel prompts, xdg-open, notifications, Noctalia refresh).
+    /// Run desktop integration daemon (Port Mesh, snapshots, fuzzel prompts, URL open, notifications).
     Daemon,
 }
 
@@ -103,10 +129,132 @@ struct SpawnHereArgs {
 }
 
 #[derive(Debug, Args)]
+struct PourArgs {
+    /// Target Rex host label (omit when using `--auto`, `--need`, or `--picker`).
+    target_host: Option<String>,
+    /// Source Rex host label (defaults to focused `rex.*` window host).
+    #[arg(long)]
+    source_host: Option<String>,
+    /// Source session ID or label (defaults to focused `rex.*` window session).
+    #[arg(long)]
+    session: Option<String>,
+    /// Automatically pick the target host via intent placement (`rex-niri place`).
+    #[arg(long)]
+    auto: bool,
+    /// Placement capability requirement (e.g. `p150`, `rocm`, `gpu`, `macos`, `mlx`, `fast-build`).
+    #[arg(long, value_name = "CAP")]
+    need: Option<String>,
+    /// Choose the target host interactively via `fuzzel` over reachable remote hosts.
+    #[arg(long)]
+    picker: bool,
+    /// Print the pour plan without creating a session on the target host.
+    #[arg(long)]
+    dry_run: bool,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    json: bool,
+    /// Also launch the safe chosen OSC 7577 resume command in each poured block.
+    #[arg(long)]
+    resume_programs: bool,
+    /// Terminal emulator binary override for opening the poured tile.
+    #[arg(long)]
+    terminal: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct SnapshotArgs {
+    /// Host to snapshot (`local` or remote host label; omit to snapshot all reachable hosts).
+    host: Option<String>,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct ResurrectArgs {
+    /// Host to resurrect from saved snapshot (defaults to `local`).
+    #[arg(default_value = "local")]
+    host: String,
+    /// Print the resurrection plan without creating any sessions.
+    #[arg(long)]
+    dry_run: bool,
+    /// Send chosen OSC 7577 resume commands safely to recreated blocks.
+    #[arg(long)]
+    resume_programs: bool,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct UploadArgs {
+    /// Local file path to upload (max 100 MiB).
+    file: PathBuf,
+    /// Target host label (defaults to focused `rex.*` window host).
+    #[arg(long)]
+    host: Option<String>,
+    /// Target session ID or label (defaults to focused `rex.*` window session).
+    #[arg(long)]
+    session: Option<String>,
+    /// Target block ID (defaults to focused window block or first block in session).
+    #[arg(long)]
+    block: Option<String>,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct DeskArgs {
+    /// Output machine-readable JSON.
+    #[arg(long, global = true)]
+    json: bool,
+    /// Terminal emulator binary override when restoring tiles.
+    #[arg(long, global = true)]
+    terminal: Option<String>,
+    #[command(subcommand)]
+    action: DeskAction,
+}
+
+#[derive(Debug, Subcommand)]
+enum DeskAction {
+    /// Save open `rex.*` tiles and active Port Mesh URLs to `~/.local/state/rex-niri/desk.json`.
+    Save,
+    /// Focus/open saved tiles that currently exist on their hosts, restoring focus last.
+    Restore,
+    /// Show the currently saved desk layout.
+    Status,
+}
+
+#[derive(Debug, Args)]
+struct PlaceArgs {
+    /// Capability requirement (`p150`, `rocm`, `gpu`, `macos`, `mlx`, `fast-build`, `ram`, `local`, `auto`).
+    #[arg(long, value_name = "CAP")]
+    need: Option<String>,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct PreviewArgs {
+    /// Remote bind address fallback when Port Mesh is unavailable.
+    #[arg(long)]
+    addr: Option<String>,
+    /// Rex host label (`local` or remote host).
+    host: String,
+    /// Listening TCP port number on that host.
+    port: u16,
+}
+
+#[derive(Debug, Args)]
 struct NextAttentionArgs {
     /// Terminal emulator binary override for spawning a new tile.
     #[arg(long)]
     terminal: Option<String>,
+    /// Also spawn `onix-deck --spawn` beside the tile when pending cards exist.
+    #[arg(long)]
+    pair: bool,
 }
 
 #[derive(Debug, Args)]
@@ -373,7 +521,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
         && let Some(block_ids) = resolve_session_block_ids(ep, sess_id).await
         && block_ids.len() > 1
     {
-        let mut windows = list_windows(Duration::from_millis(600)).await;
+        let mut windows = list_wm_windows(Duration::from_millis(600)).await;
         let terminal = select_terminal(args.terminal.as_deref());
         let term_cmd_template = std::env::var("REX_NIRI_TERM_CMD").ok();
         let rex_attach_bin = resolve_rex_attach_bin();
@@ -394,12 +542,12 @@ async fn run_open(args: OpenArgs) -> Result<()> {
                 }
             }
 
-            if let Some(win) = find_window_by_app_ids(&windows, &blk_candidates) {
+            if let Some(win) = find_wm_window_by_app_ids(&windows, &blk_candidates) {
                 if anchor_window_id.is_none() {
                     anchor_window_id = Some(win.id);
                 }
                 if idx == 0 {
-                    let _ = focus_window(win.id).await;
+                    let _ = focus_wm_window(win.id).await;
                 }
                 continue;
             }
@@ -407,7 +555,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
             if idx >= 1
                 && let Some(anchor_id) = anchor_window_id
             {
-                let _ = focus_window(anchor_id).await;
+                let _ = focus_wm_window(anchor_id).await;
             }
 
             let attach = AttachInvocation {
@@ -427,13 +575,13 @@ async fn run_open(args: OpenArgs) -> Result<()> {
             )?;
             spawn_detached(&cmd)?;
 
-            // Poll until the newly spawned pane maps in Niri (up to 2s).
+            // Poll until the newly spawned pane maps in the WM (up to 2s).
             let mut mapped_win = None;
             let map_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
             while tokio::time::Instant::now() < map_deadline {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                let polled = list_windows(Duration::from_millis(300)).await;
-                if let Some(w) = find_window_by_app_ids(&polled, &blk_candidates) {
+                let polled = list_wm_windows(Duration::from_millis(300)).await;
+                if let Some(w) = find_wm_window_by_app_ids(&polled, &blk_candidates) {
                     mapped_win = Some(w.id);
                     windows = polled;
                     break;
@@ -445,7 +593,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
             } else if idx >= 1
                 && let Some(anchor_id) = anchor_window_id
             {
-                let _ = focus_window(anchor_id).await;
+                let _ = focus_wm_window(anchor_id).await;
                 let _ = consume_window_into_column().await;
             }
         }
@@ -453,9 +601,9 @@ async fn run_open(args: OpenArgs) -> Result<()> {
     }
 
     if !window_candidates.is_empty() {
-        let windows = list_windows(Duration::from_millis(600)).await;
-        if let Some(win) = find_window_by_app_ids(&windows, &window_candidates) {
-            focus_window(win.id).await?;
+        let windows = list_wm_windows(Duration::from_millis(600)).await;
+        if let Some(win) = find_wm_window_by_app_ids(&windows, &window_candidates) {
+            focus_wm_window(win.id).await?;
             return Ok(());
         }
     }
@@ -581,33 +729,29 @@ async fn query_block_pwd(host: &str, session_id: &str, block_id: Option<&str>) -
         .flatten()
 }
 
-async fn run_spawn_here(args: SpawnHereArgs) -> Result<()> {
-    let focused = get_focused_window(Duration::from_millis(600)).await;
+async fn resolve_focused_rex_target() -> Option<(String, String, Option<String>)> {
+    let win = get_focused_wm_window(Duration::from_millis(600)).await?;
+    let focused_app_id = wm_window_rex_app_id(&win)?;
     let hostname = local_hostname();
+    let fleet = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
+    match match_focused_app_id_in_fleet(&fleet, &focused_app_id, &hostname) {
+        Some(hit) => Some(hit),
+        None => {
+            let live_fleet =
+                collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, true).await;
+            match_focused_app_id_in_fleet(&live_fleet, &focused_app_id, &hostname)
+        }
+    }
+}
 
-    let (target_host, target_cwd) = if let Some(win) = focused
-        && let Some(focused_app_id) = win.app_id.as_deref()
-        && focused_app_id.starts_with("rex.")
-    {
-        let fleet = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
-        let matched = match_focused_app_id_in_fleet(&fleet, focused_app_id, &hostname);
-        let matched = match matched {
-            Some(hit) => Some(hit),
-            None => {
-                let live_fleet =
-                    collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, true).await;
-                match_focused_app_id_in_fleet(&live_fleet, focused_app_id, &hostname)
-            }
-        };
-        if let Some((host, sess_id, block_id)) = matched {
+async fn run_spawn_here(args: SpawnHereArgs) -> Result<()> {
+    let (target_host, target_cwd) =
+        if let Some((host, sess_id, block_id)) = resolve_focused_rex_target().await {
             let cwd = query_block_pwd(&host, &sess_id, block_id.as_deref()).await;
             (host, cwd)
         } else {
             ("local".to_owned(), None)
-        }
-    } else {
-        ("local".to_owned(), None)
-    };
+        };
 
     run_open(OpenArgs {
         terminal: args.terminal,
@@ -656,10 +800,42 @@ fn pick_next_attention_target(fleet: &FleetStatus) -> Option<(String, String)> {
     best.map(|(_, h, s)| (h, s))
 }
 
+async fn spawn_onix_deck_if_pending() {
+    if !command_on_path("onix-deck") {
+        return;
+    }
+    let Ok(Ok(out)) = tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::process::Command::new("onix-deck")
+            .arg("--count")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output(),
+    )
+    .await
+    else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
+    let count: usize = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    if count > 0 {
+        let _ = spawn_detached(&LaunchCommand {
+            program: "onix-deck".to_owned(),
+            args: vec!["--spawn".to_owned()],
+        });
+    }
+}
+
 async fn run_next_attention(args: NextAttentionArgs) -> Result<()> {
     let fleet = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
     if let Some((host, session)) = pick_next_attention_target(&fleet) {
-        return run_open(OpenArgs {
+        run_open(OpenArgs {
             terminal: args.terminal,
             block: None,
             new: None,
@@ -669,27 +845,14 @@ async fn run_next_attention(args: NextAttentionArgs) -> Result<()> {
             host,
             session: Some(session),
         })
-        .await;
+        .await?;
+        if args.pair {
+            spawn_onix_deck_if_pending().await;
+        }
+        return Ok(());
     }
 
-    let _ = tokio::time::timeout(
-        Duration::from_secs(2),
-        tokio::process::Command::new("notify-send")
-            .args([
-                "-a",
-                "rex-niri",
-                "-u",
-                "low",
-                "--",
-                "Rex fleet",
-                "All clear — no blocked agents",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status(),
-    )
-    .await;
+    let _ = send_notification("Rex fleet", "All clear — no blocked agents", "low").await;
     Ok(())
 }
 
@@ -719,10 +882,7 @@ async fn run_forward(args: ForwardArgs) -> Result<()> {
             .and_then(|s| s.parse::<std::net::IpAddr>().ok())
             .is_some_and(|ip| ip.is_ipv6());
         let host_part = if is_v6 { "[::1]" } else { "127.0.0.1" };
-        return spawn_detached(&LaunchCommand {
-            program: "xdg-open".to_owned(),
-            args: vec![format!("http://{host_part}:{}", args.port)],
-        });
+        return open_desktop_target(&format!("http://{host_part}:{}", args.port));
     }
 
     let ssh = lookup_ssh_endpoint_for_host(&canon_host).await?;
@@ -774,10 +934,7 @@ async fn run_forward(args: ForwardArgs) -> Result<()> {
         );
     }
 
-    spawn_detached(&LaunchCommand {
-        program: "xdg-open".to_owned(),
-        args: vec![format!("http://127.0.0.1:{local_port}")],
-    })
+    open_desktop_target(&format!("http://127.0.0.1:{local_port}"))
 }
 
 async fn run_status(args: StatusArgs) -> Result<()> {
@@ -904,27 +1061,7 @@ async fn run_picker(args: PickerArgs) -> Result<()> {
         });
     }
 
-    let mut child = std::process::Command::new("fuzzel")
-        .args(["--dmenu", "--index", "--only-match", "--prompt", "rex> "])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .context("failed to launch fuzzel --dmenu")?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        for row in &rows {
-            writeln!(stdin, "{row}")?;
-        }
-    }
-
-    let output = child.wait_with_output()?;
-    if !output.status.success() {
-        return Ok(());
-    }
-
-    let choice = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    let Ok(idx) = choice.parse::<usize>() else {
+    let Some(idx) = pick_menu_blocking("rex>", &rows)? else {
         return Ok(());
     };
     let Some(target) = targets.get(idx) else {
@@ -979,12 +1116,576 @@ async fn run_picker(args: PickerArgs) -> Result<()> {
     }
 }
 
+fn canonicalize_host(raw: &str) -> Result<String> {
+    let hostname = local_hostname();
+    if is_local_host_label(raw, &hostname) {
+        Ok("local".to_owned())
+    } else {
+        validate_host_label(raw)?;
+        Ok(raw.to_owned())
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct PourBlockPlan {
+    source_block_id: String,
+    cwd: Option<String>,
+    resume_command: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize)]
+struct PourPlan {
+    source_host: String,
+    source_session_id: String,
+    source_label: String,
+    target_host: String,
+    target_label: String,
+    pane_count: usize,
+    blocks: Vec<PourBlockPlan>,
+    resume_programs: bool,
+}
+
+async fn run_pour(args: PourArgs) -> Result<()> {
+    reject_leading_dash(args.target_host.as_deref(), "TARGET_HOST")?;
+    reject_leading_dash(args.source_host.as_deref(), "--source-host")?;
+    reject_leading_dash(args.session.as_deref(), "--session")?;
+
+    let (src_host, src_session_query) = match (args.source_host.as_deref(), args.session.as_deref())
+    {
+        (Some(h), Some(s)) => (canonicalize_host(h)?, s.to_owned()),
+        (None, Some(s)) => {
+            let focused_host = resolve_focused_rex_target()
+                .await
+                .map(|(h, _, _)| h)
+                .unwrap_or_else(|| "local".to_owned());
+            (focused_host, s.to_owned())
+        }
+        (Some(h), None) => {
+            let ch = canonicalize_host(h)?;
+            if let Some((fh, sid, _)) = resolve_focused_rex_target().await
+                && fh == ch
+            {
+                (ch, sid)
+            } else {
+                let (ep, _) = resolve_attach_endpoint(None, Some(&ch))?;
+                let first = resolve_default_session(&ep).await?.ok_or_else(|| {
+                    anyhow::anyhow!("no sessions found on source host {ch:?}; specify --session")
+                })?;
+                (ch, first.session_id)
+            }
+        }
+        (None, None) => {
+            let (h, sid, _) = resolve_focused_rex_target().await.ok_or_else(|| {
+                anyhow::anyhow!("no focused rex.* window; specify --source-host and --session")
+            })?;
+            (h, sid)
+        }
+    };
+
+    let fleet = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
+    let target_host = if let Some(ref th) = args.target_host {
+        canonicalize_host(th)?
+    } else if args.auto || args.need.is_some() {
+        let decision = compute_placement(args.need.as_deref(), &fleet).await;
+        decision.recommended_host
+    } else if args.picker {
+        let choices: Vec<String> = fleet
+            .hosts
+            .iter()
+            .filter(|h| h.reachable && h.name != src_host)
+            .map(|h| h.name.clone())
+            .collect();
+        ensure!(
+            !choices.is_empty(),
+            "no other reachable Rex hosts available to pour into"
+        );
+        let Some(idx) = pick_menu_blocking("pour ->", &choices)? else {
+            return Ok(());
+        };
+        choices
+            .get(idx)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("picker choice out of range"))?
+    } else {
+        bail!("specify TARGET_HOST, --auto, --need <CAP>, or --picker");
+    };
+
+    let (src_ep, _) = resolve_attach_endpoint(None, Some(&src_host))?;
+    let mut src_client = connect_control(
+        &src_ep,
+        ClientKind::Other,
+        "rex-niri-pour-src",
+        Duration::from_secs(5),
+    )
+    .await?;
+    let src_list = src_client.call(session::List::new()).await?;
+    let src_sess = rex_niri::status::find_matching_session(&src_list.sessions, &src_session_query)
+        .ok_or_else(|| {
+            rex_niri::status::session_not_found_err(&src_session_query, &src_list.sessions)
+        })?;
+    let snap = capture_session_snapshot(&mut src_client, &src_sess).await;
+    let _ = tokio::time::timeout(Duration::from_millis(150), src_client.close()).await;
+
+    let (layout, ordered_resumes) =
+        build_rex_layout_and_resumes(snap.layout.as_ref(), &snap.blocks);
+    let pane_count = ordered_resumes.len();
+    let target_label = if snap.label.trim().is_empty() || snap.label == snap.session_id {
+        String::new()
+    } else {
+        snap.label.clone()
+    };
+
+    let plan = PourPlan {
+        source_host: src_host.clone(),
+        source_session_id: snap.session_id.clone(),
+        source_label: snap.label.clone(),
+        target_host: target_host.clone(),
+        target_label: if target_label.is_empty() {
+            "(auto)".to_owned()
+        } else {
+            target_label.clone()
+        },
+        pane_count,
+        blocks: snap
+            .blocks
+            .iter()
+            .map(|b| PourBlockPlan {
+                source_block_id: b.block_id.clone(),
+                cwd: b.cwd.clone(),
+                resume_command: b.resume_command.clone(),
+            })
+            .collect(),
+        resume_programs: args.resume_programs,
+    };
+
+    if args.dry_run {
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&plan)?);
+        } else {
+            println!(
+                "dry-run pour: {}:{} ({}) -> {} ({} pane(s))",
+                plan.source_host,
+                plan.source_session_id,
+                plan.source_label,
+                plan.target_host,
+                plan.pane_count
+            );
+            for (i, blk) in plan.blocks.iter().enumerate() {
+                println!(
+                    "  pane {}: cwd={} resume={:?}",
+                    i + 1,
+                    blk.cwd.as_deref().unwrap_or("(default)"),
+                    blk.resume_command
+                );
+            }
+        }
+        return Ok(());
+    }
+
+    let (target_ep, _) = resolve_attach_endpoint(None, Some(&target_host))?;
+    let mut target_client = connect_control(
+        &target_ep,
+        ClientKind::Cli,
+        "rex-niri-pour-dst",
+        Duration::from_secs(5),
+    )
+    .await?;
+
+    let create_res = async {
+        let mut req = session::Create::new()
+            .initial_windows([session::CreateInitialWindow::new().layout(layout.clone())]);
+        if !target_label.is_empty() {
+            req = req.label(&target_label);
+        }
+        let created = match target_client.call(req).await {
+            Ok(c) => c,
+            Err(_) if !target_label.is_empty() => {
+                let fallback_req = session::Create::new()
+                    .initial_windows([session::CreateInitialWindow::new().layout(layout)]);
+                target_client
+                    .call(fallback_req)
+                    .await
+                    .context("session.create on target host failed")?
+            }
+            Err(e) => {
+                return Err(anyhow::anyhow!(e)).context("session.create on target host failed");
+            }
+        };
+
+        let new_blocks = created
+            .initial_windows
+            .first()
+            .map(|w| w.block_ids.as_slice())
+            .unwrap_or(&[]);
+        let mut resumed_commands = Vec::new();
+        if args.resume_programs {
+            for (idx, cmd_opt) in ordered_resumes.into_iter().enumerate() {
+                if let Some(cmd) = cmd_opt
+                    && let Some(new_bid) = new_blocks.get(idx)
+                    && let Ok(quoted) = shell_quote_argv(&cmd)
+                {
+                    let _ = target_client
+                        .call(
+                            terminal::Write::new(format!("{quoted}\n"))
+                                .on(&created.session_id, new_bid),
+                        )
+                        .await;
+                    resumed_commands.push(cmd);
+                }
+            }
+        }
+        Ok::<_, anyhow::Error>((created.session_id, resumed_commands))
+    }
+    .await;
+    let _ = tokio::time::timeout(Duration::from_millis(150), target_client.close()).await;
+    let (new_session_id, resumed_commands) = create_res?;
+
+    run_open(OpenArgs {
+        terminal: args.terminal,
+        block: None,
+        new: None,
+        cwd: None,
+        all_panes: pane_count > 1,
+        existing_only: true,
+        host: target_host.clone(),
+        session: Some(new_session_id.clone()),
+    })
+    .await?;
+
+    if args.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": "poured",
+                "source_host": src_host,
+                "source_session_id": snap.session_id,
+                "target_host": target_host,
+                "target_session_id": new_session_id,
+                "pane_count": pane_count,
+                "resumed_commands": resumed_commands,
+            }))?
+        );
+    } else {
+        println!(
+            "poured {}:{} -> {}:{}",
+            src_host, snap.session_id, target_host, new_session_id
+        );
+    }
+    Ok(())
+}
+
+async fn run_snapshot(args: SnapshotArgs) -> Result<()> {
+    let mut targets: Vec<(String, RexEndpoint)> = Vec::new();
+    if let Some(ref raw_host) = args.host {
+        let host = canonicalize_host(raw_host)?;
+        let (ep, _) = resolve_attach_endpoint(None, Some(&host))?;
+        targets.push((host, ep));
+    } else {
+        let local_sock = local_socket_path();
+        if local_sock.exists() {
+            targets.push(("local".to_owned(), RexEndpoint::Unix(local_sock)));
+        }
+        for (host, path) in list_fleet_sockets(&fleet_dir()) {
+            targets.push((host, RexEndpoint::Unix(path)));
+        }
+    }
+
+    ensure!(!targets.is_empty(), "no Rex host sockets found to snapshot");
+
+    let mut saved = Vec::new();
+    for (host, ep) in targets {
+        match capture_and_save_host_snapshot(&host, &ep).await {
+            Ok((snap, path)) => {
+                saved.push(serde_json::json!({
+                    "host": host,
+                    "sessions": snap.sessions.len(),
+                    "path": path.display().to_string(),
+                }));
+            }
+            Err(err) => {
+                if args.host.is_some() {
+                    return Err(err);
+                }
+                eprintln!("rex-niri snapshot [{host}]: {err:#}");
+            }
+        }
+    }
+
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&saved)?);
+    } else {
+        for item in &saved {
+            println!(
+                "snapshot [{}]: {} session(s) -> {}",
+                item["host"].as_str().unwrap_or(""),
+                item["sessions"].as_u64().unwrap_or(0),
+                item["path"].as_str().unwrap_or("")
+            );
+        }
+    }
+    Ok(())
+}
+
+async fn run_resurrect(args: ResurrectArgs) -> Result<()> {
+    let host = canonicalize_host(&args.host)?;
+    let report = resurrect_host(&host, args.dry_run, args.resume_programs).await?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "resurrect [{}]: {} already live, {} {}",
+            report.host,
+            report.already_live,
+            report.recreated.len(),
+            if report.dry_run {
+                "planned"
+            } else {
+                "recreated"
+            }
+        );
+        for item in &report.recreated {
+            println!(
+                "  {} [{}] ({} pane(s), cwds={:?}) -> {}",
+                item.label,
+                item.status,
+                item.pane_count,
+                item.cwds,
+                item.new_session_id.as_deref().unwrap_or("(dry-run)")
+            );
+        }
+    }
+    Ok(())
+}
+
+async fn run_upload(args: UploadArgs) -> Result<()> {
+    reject_leading_dash(args.host.as_deref(), "--host")?;
+    reject_leading_dash(args.session.as_deref(), "--session")?;
+    reject_leading_dash(args.block.as_deref(), "--block")?;
+
+    let (host, session_query, focused_block) = match (args.host.as_deref(), args.session.as_deref())
+    {
+        (Some(h), Some(s)) => (canonicalize_host(h)?, s.to_owned(), None),
+        (None, Some(s)) => {
+            let host = resolve_focused_rex_target()
+                .await
+                .map(|(h, _, _)| h)
+                .unwrap_or_else(|| "local".to_owned());
+            (host, s.to_owned(), None)
+        }
+        (Some(h), None) => {
+            let ch = canonicalize_host(h)?;
+            let (fh, sid, bid) = resolve_focused_rex_target()
+                .await
+                .ok_or_else(|| anyhow::anyhow!("no focused rex.* window; specify --session"))?;
+            ensure!(
+                fh == ch,
+                "focused window is on {fh:?}, not {ch:?}; specify --session explicitly"
+            );
+            (ch, sid, bid)
+        }
+        (None, None) => resolve_focused_rex_target().await.ok_or_else(|| {
+            anyhow::anyhow!("no focused rex.* window; specify --host and --session")
+        })?,
+    };
+
+    let (endpoint, _) = resolve_attach_endpoint(None, Some(&host))?;
+    let session_id = match quick_resolve_session(&endpoint, &session_query).await {
+        Some(s) => s.session_id,
+        None => session_query,
+    };
+
+    let block_id = match args.block.or(focused_block) {
+        Some(b) => b,
+        None => resolve_session_block_ids(&endpoint, &session_id)
+            .await
+            .and_then(|v| v.into_iter().next())
+            .ok_or_else(|| anyhow::anyhow!("session {session_id:?} on {host:?} has no blocks"))?,
+    };
+
+    let sent = upload_file_to_block(
+        &endpoint,
+        &session_id,
+        &block_id,
+        &args.file,
+        MAX_UPLOAD_BYTES,
+    )
+    .await?;
+
+    if args.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": "uploaded",
+                "file": args.file.display().to_string(),
+                "bytes": sent,
+                "host": host,
+                "session_id": session_id,
+                "block_id": block_id,
+            }))?
+        );
+    } else {
+        println!(
+            "uploaded {} bytes from {} -> {}:{}:{}",
+            sent,
+            args.file.display(),
+            host,
+            session_id,
+            block_id
+        );
+    }
+    Ok(())
+}
+
+async fn run_desk(args: DeskArgs) -> Result<()> {
+    match args.action {
+        DeskAction::Save => {
+            let (windows, fleet) = tokio::join!(
+                list_wm_windows(Duration::from_millis(600)),
+                collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false)
+            );
+            let state = build_desk_state(&windows, &fleet, &local_hostname());
+            let path = save_desk_state(&state)?;
+            if args.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "saved",
+                        "path": path.display().to_string(),
+                        "desk": state,
+                    }))?
+                );
+            } else {
+                println!(
+                    "desk saved: {} window(s), {} port mesh URL(s) -> {}",
+                    state.windows.len(),
+                    state.port_mesh_urls.len(),
+                    path.display()
+                );
+            }
+        }
+        DeskAction::Restore => {
+            let state = load_desk_state()?;
+            let fleet = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
+            let (targets, skipped) = plan_desk_restore(&state, &fleet);
+            let mut restored = 0usize;
+            for target in &targets {
+                run_open(OpenArgs {
+                    terminal: args.terminal.clone(),
+                    block: target.block_id.clone(),
+                    new: None,
+                    cwd: None,
+                    all_panes: false,
+                    existing_only: true,
+                    host: target.host.clone(),
+                    session: Some(target.session_id.clone()),
+                })
+                .await?;
+                restored += 1;
+            }
+            if args.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "restored",
+                        "restored": restored,
+                        "skipped": skipped,
+                        "targets": targets,
+                    }))?
+                );
+            } else {
+                println!("desk restored: {restored} tile(s), skipped {skipped}");
+            }
+        }
+        DeskAction::Status => match load_desk_state() {
+            Ok(state) => {
+                if args.json {
+                    println!("{}", serde_json::to_string_pretty(&state)?);
+                } else {
+                    println!(
+                        "desk: {} window(s), {} Port Mesh URL(s)",
+                        state.windows.len(),
+                        state.port_mesh_urls.len()
+                    );
+                    for w in &state.windows {
+                        let focus_tag = if w.focused { " [focused]" } else { "" };
+                        println!(
+                            "  {}: {} ({}){focus_tag}",
+                            w.host, w.session_label, w.app_id
+                        );
+                    }
+                    for p in &state.port_mesh_urls {
+                        println!("  mesh {}:{} -> {}", p.host, p.port, p.mesh_url);
+                    }
+                }
+            }
+            Err(_) => {
+                if args.json {
+                    println!(
+                        "{}",
+                        serde_json::json!({ "exists": false, "windows": [], "port_mesh_urls": [] })
+                    );
+                } else {
+                    println!("desk: no saved desk state");
+                }
+            }
+        },
+    }
+    Ok(())
+}
+
+async fn run_place(args: PlaceArgs) -> Result<()> {
+    let fleet = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
+    let decision = compute_placement(args.need.as_deref(), &fleet).await;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&decision)?);
+    } else {
+        println!(
+            "recommended: {} (need={}, on_battery={}) — {}",
+            decision.recommended_host, decision.need, decision.on_battery, decision.reason
+        );
+        for cand in &decision.candidates {
+            let state = if cand.reachable { "up" } else { "offline" };
+            println!("  {} ({state}): {}", cand.host, cand.reason);
+        }
+    }
+    Ok(())
+}
+
+async fn run_preview(args: PreviewArgs) -> Result<()> {
+    ensure!(args.port > 0, "port must be 1..=65535");
+    let canon_host = canonicalize_host(&args.host)?;
+    if let Some(mesh_port) = configured_port_mesh_port()
+        && let Ok(Ok(stream)) = tokio::time::timeout(
+            Duration::from_millis(150),
+            tokio::net::TcpStream::connect(("127.0.0.1", mesh_port)),
+        )
+        .await
+    {
+        drop(stream);
+        let url = format_mesh_url(&canon_host, args.port, mesh_port);
+        return open_desktop_target(&url);
+    }
+    run_forward(ForwardArgs {
+        addr: args.addr,
+        host: canon_host,
+        port: args.port,
+    })
+    .await
+}
+
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
     let res = match cli.command {
         Commands::Open(args) => run_open(args).await,
         Commands::SpawnHere(args) => run_spawn_here(args).await,
+        Commands::Pour(args) => run_pour(args).await,
+        Commands::Snapshot(args) => run_snapshot(args).await,
+        Commands::Resurrect(args) => run_resurrect(args).await,
+        Commands::Upload(args) => run_upload(args).await,
+        Commands::Desk(args) => run_desk(args).await,
+        Commands::Place(args) => run_place(args).await,
+        Commands::Preview(args) => run_preview(args).await,
         Commands::NextAttention(args) => run_next_attention(args).await,
         Commands::DisownAll => run_disown_all(),
         Commands::Forward(args) => run_forward(args).await,
@@ -1084,6 +1785,99 @@ mod tests {
             }
             _ => panic!("expected Forward"),
         }
+    }
+
+    #[test]
+    fn cli_parses_liquid_compute_subcommands() {
+        match Cli::try_parse_from([
+            "rex-niri",
+            "pour",
+            "aspen1",
+            "--source-host",
+            "local",
+            "--session",
+            "redox",
+            "--dry-run",
+            "--json",
+        ])
+        .unwrap()
+        .command
+        {
+            Commands::Pour(p) => {
+                assert_eq!(p.target_host.as_deref(), Some("aspen1"));
+                assert_eq!(p.source_host.as_deref(), Some("local"));
+                assert_eq!(p.session.as_deref(), Some("redox"));
+                assert!(p.dry_run);
+                assert!(p.json);
+            }
+            _ => panic!("expected Pour"),
+        }
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "pour", "--auto", "--need", "p150"])
+                .unwrap()
+                .command,
+            Commands::Pour(p) if p.auto && p.need.as_deref() == Some("p150")
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "snapshot", "local", "--json"])
+                .unwrap()
+                .command,
+            Commands::Snapshot(s) if s.host.as_deref() == Some("local") && s.json
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "resurrect", "--dry-run", "--resume-programs"])
+                .unwrap()
+                .command,
+            Commands::Resurrect(r) if r.host == "local" && r.dry_run && r.resume_programs
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from([
+                "rex-niri",
+                "upload",
+                "/tmp/a.txt",
+                "--host",
+                "aspen1",
+                "--session",
+                "s1",
+                "--block",
+                "b1"
+            ])
+            .unwrap()
+            .command,
+            Commands::Upload(u) if u.file == std::path::Path::new("/tmp/a.txt")
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "desk", "status", "--json"])
+                .unwrap()
+                .command,
+            Commands::Desk(d) if d.json && matches!(d.action, DeskAction::Status)
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "place", "--need", "rocm", "--json"])
+                .unwrap()
+                .command,
+            Commands::Place(p) if p.need.as_deref() == Some("rocm") && p.json
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "preview", "aspen1", "3000"])
+                .unwrap()
+                .command,
+            Commands::Preview(p) if p.host == "aspen1" && p.port == 3000
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "next-attention", "--pair"])
+                .unwrap()
+                .command,
+            Commands::NextAttention(n) if n.pair
+        ));
     }
 
     #[test]

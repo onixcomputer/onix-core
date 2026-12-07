@@ -14,6 +14,7 @@ let
   servicePath = "PATH=/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
   # Keep instantfill-vm and unknown hosts confirmation-gated for remote open.
   trustedRemoteOpenHosts = "britton-desktop,aspen1,aspen2,britton-air,cproof-brittonr";
+  portMeshPort = "18080";
 in
 {
   options.onix.rexNiri.packages = lib.mkOption {
@@ -32,6 +33,7 @@ in
     home.sessionVariables = {
       REX_NIRI_TERMINAL = config.apps.terminal.command;
       REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
+      REX_NIRI_PORT_MESH_PORT = portMeshPort;
     };
 
     systemd.user.services.rex-fleet-tunnels = {
@@ -71,6 +73,7 @@ in
           servicePath
           "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
           "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
+          "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
         ];
         Restart = "on-failure";
         RestartSec = 3;

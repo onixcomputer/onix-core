@@ -11,10 +11,10 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context as _, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
 use percent_encoding::percent_decode_str;
-use rexrs::api::API_REVISION;
+use rexrs::api::{API_REVISION, BlockMethod, session, terminal};
 use rexrs::transport::{AsyncTransport, Frame};
 use rexrs::{AsyncRexClient, CONTROL_PATH, CONTROL_SUBPROTOCOL, ClientKind};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpStream, UnixStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use url::Url;
 
-use crate::validate::{is_local_host_label, validate_host_label};
+use crate::validate::{generate_uuid_v4, is_local_host_label, validate_host_label};
 use crate::wire::{
     BYTES_PROTOCOL, DATA_PATH, DATA_PROTOCOL, DataWelcome, decode_data_welcome, encode_data_hello,
 };
@@ -101,18 +101,77 @@ impl RexEndpoint {
     }
 }
 
-/// Returns `$XDG_RUNTIME_DIR`, or falls back to `/run/user/<euid>`.
-pub fn runtime_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+/// Pure runtime directory resolver (`$XDG_RUNTIME_DIR`, or `$HOME/Library/Caches/rex-niri` on macOS, or `/run/user/<uid>`).
+pub fn resolve_runtime_dir_with(
+    xdg_runtime_dir: Option<&str>,
+    home: Option<&str>,
+    uid: u32,
+    is_macos: bool,
+) -> PathBuf {
+    if let Some(dir) = xdg_runtime_dir.map(str::trim).filter(|s| !s.is_empty()) {
         return PathBuf::from(dir);
     }
-    let uid = unsafe { libc::geteuid() };
+    if is_macos && let Some(h) = home.map(str::trim).filter(|s| !s.is_empty()) {
+        return PathBuf::from(h)
+            .join("Library")
+            .join("Caches")
+            .join("rex-niri");
+    }
     PathBuf::from(format!("/run/user/{uid}"))
 }
 
-/// Returns `$XDG_RUNTIME_DIR/rex/server.sock`.
+/// Returns `$XDG_RUNTIME_DIR`, falling back to `$HOME/Library/Caches/rex-niri` on macOS or `/run/user/<euid>` on Linux.
+pub fn runtime_dir() -> PathBuf {
+    let xdg = std::env::var("XDG_RUNTIME_DIR").ok();
+    let home = std::env::var("HOME").ok();
+    resolve_runtime_dir_with(
+        xdg.as_deref(),
+        home.as_deref(),
+        unsafe { libc::geteuid() },
+        cfg!(target_os = "macos"),
+    )
+}
+
+/// Pure local Rex socket resolver checking `$XDG_RUNTIME_DIR/rex/server.sock`,
+/// then `$HOME/Library/Application Support/rex/server.sock` on macOS (or if absent),
+/// before falling back to `runtime_dir().join("rex/server.sock")`.
+pub fn resolve_local_socket_path_with(
+    xdg_runtime_dir: Option<&str>,
+    home: Option<&str>,
+    uid: u32,
+    is_macos: bool,
+) -> PathBuf {
+    if let Some(dir) = xdg_runtime_dir.map(str::trim).filter(|s| !s.is_empty()) {
+        let xdg_sock = PathBuf::from(dir).join("rex").join("server.sock");
+        if !is_macos || xdg_sock.exists() {
+            return xdg_sock;
+        }
+    }
+    if let Some(h) = home.map(str::trim).filter(|s| !s.is_empty()) {
+        let mac_sock = PathBuf::from(h)
+            .join("Library")
+            .join("Application Support")
+            .join("rex")
+            .join("server.sock");
+        if is_macos || mac_sock.exists() {
+            return mac_sock;
+        }
+    }
+    resolve_runtime_dir_with(xdg_runtime_dir, home, uid, is_macos)
+        .join("rex")
+        .join("server.sock")
+}
+
+/// Returns the local Rex control socket path (`$XDG_RUNTIME_DIR/rex/server.sock` or macOS Application Support).
 pub fn local_socket_path() -> PathBuf {
-    runtime_dir().join("rex").join("server.sock")
+    let xdg = std::env::var("XDG_RUNTIME_DIR").ok();
+    let home = std::env::var("HOME").ok();
+    resolve_local_socket_path_with(
+        xdg.as_deref(),
+        home.as_deref(),
+        unsafe { libc::geteuid() },
+        cfg!(target_os = "macos"),
+    )
 }
 
 /// Returns `$XDG_RUNTIME_DIR/rex-fleet`.
@@ -525,6 +584,177 @@ pub async fn download_bytes_stream_to_file(
     res
 }
 
+pub const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
+const UPLOAD_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Extracts a safe single-component filename without control characters for `terminal.upload_begin`.
+pub fn sanitize_upload_filename(path: &Path) -> Result<String> {
+    let raw = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        anyhow::anyhow!("upload path {} has no valid UTF-8 filename", path.display())
+    })?;
+    let clean: String = raw.chars().filter(|c| !c.is_control()).collect();
+    ensure!(
+        !clean.is_empty() && clean != "." && clean != "..",
+        "invalid upload filename {:?}",
+        raw
+    );
+    Ok(clean)
+}
+
+/// Streams a local file to a `rex.data.bytes.v1` WebSocket opened from `UploadBegin`.
+pub async fn upload_bytes_stream_from_file(
+    endpoint: &RexEndpoint,
+    ticket: &str,
+    src_path: &Path,
+    expected_size: usize,
+) -> Result<usize> {
+    let (mut socket, _welcome) = open_bytes_stream(endpoint, ticket).await?;
+    let mut file = tokio::fs::File::open(src_path)
+        .await
+        .with_context(|| format!("failed to open upload source {}", src_path.display()))?;
+
+    let sent = tokio::time::timeout(Duration::from_secs(120), async {
+        let mut total = 0usize;
+        let mut buf = vec![0u8; UPLOAD_CHUNK_BYTES];
+        loop {
+            let n = file.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            let next_total = total
+                .checked_add(n)
+                .ok_or_else(|| anyhow::anyhow!("upload byte count overflow"))?;
+            ensure!(
+                next_total <= expected_size,
+                "upload file grew beyond reserved size ({expected_size} bytes)"
+            );
+            socket
+                .send(Message::Binary(buf[..n].to_vec().into()))
+                .await?;
+            total = next_total;
+        }
+        ensure!(
+            total == expected_size,
+            "upload file truncated: sent {total} bytes, expected {expected_size}"
+        );
+
+        let normal_close = tungstenite::protocol::CloseFrame {
+            code: CloseCode::Normal,
+            reason: tungstenite::Utf8Bytes::from_static(""),
+        };
+        match socket.close(Some(normal_close)).await {
+            Ok(())
+            | Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {}
+            Err(err) => return Err(err.into()),
+        }
+
+        while let Ok(item) = tokio::time::timeout(Duration::from_secs(15), socket.next()).await {
+            match item {
+                Some(Ok(Message::Close(frame))) => {
+                    if let Some(f) = frame
+                        && f.code != CloseCode::Normal
+                    {
+                        bail!(
+                            "upload stream rejected by server ({}): {}",
+                            u16::from(f.code),
+                            f.reason
+                        );
+                    }
+                    break;
+                }
+                Some(Ok(_)) => continue,
+                Some(Err(
+                    tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed,
+                ))
+                | None => break,
+                Some(Err(err)) => return Err(err.into()),
+            }
+        }
+        Ok(total)
+    })
+    .await
+    .context("upload timed out")??;
+
+    Ok(sent)
+}
+
+/// Uploads `src_path` (up to `max_bytes`) to `(session_id, block_id)` using an existing control client.
+pub async fn upload_file_with_client(
+    endpoint: &RexEndpoint,
+    client: &mut AsyncRexClient<WsTransport>,
+    session_id: &str,
+    block_id: &str,
+    src_path: &Path,
+    max_bytes: usize,
+) -> Result<usize> {
+    let meta = tokio::fs::metadata(src_path)
+        .await
+        .with_context(|| format!("failed to stat {}", src_path.display()))?;
+    ensure!(
+        meta.is_file(),
+        "upload source {} is not a regular file",
+        src_path.display()
+    );
+    let size_u64 = meta.len();
+    let size = usize::try_from(size_u64).context("upload file size exceeds usize")?;
+    ensure!(
+        size <= max_bytes,
+        "upload file {} ({size} bytes) exceeds {} byte limit",
+        src_path.display(),
+        max_bytes
+    );
+
+    let filename = sanitize_upload_filename(src_path)?;
+    let uuid = generate_uuid_v4()?;
+    let upload_ref = format!("upload:{uuid}");
+
+    client
+        .call(session::Attach::new(session_id))
+        .await
+        .context("session.attach for upload failed")?;
+
+    let resp = client
+        .call(
+            terminal::UploadBegin::new(upload_ref, filename, size as i64).on(session_id, block_id),
+        )
+        .await
+        .context("com.superlogical.terminal.upload_begin failed")?;
+    ensure!(
+        !resp.ticket.is_empty(),
+        "upload_begin did not return a data ticket"
+    );
+
+    upload_bytes_stream_from_file(endpoint, &resp.ticket, src_path, size).await
+}
+
+/// Connects to `endpoint` and uploads `src_path` (up to `max_bytes`) into `(session_id, block_id)`.
+pub async fn upload_file_to_block(
+    endpoint: &RexEndpoint,
+    session_id: &str,
+    block_id: &str,
+    src_path: &Path,
+    max_bytes: usize,
+) -> Result<usize> {
+    let mut client = connect_control(
+        endpoint,
+        ClientKind::Cli,
+        "rex-niri-upload",
+        Duration::from_secs(5),
+    )
+    .await?;
+    let res = upload_file_with_client(
+        endpoint,
+        &mut client,
+        session_id,
+        block_id,
+        src_path,
+        max_bytes,
+    )
+    .await;
+    let _ = tokio::time::timeout(Duration::from_millis(200), client.close()).await;
+    res
+}
+
 /// Reads the next binary WebSocket frame from a data stream.
 pub async fn next_binary(socket: &mut DataSocket) -> Result<Vec<u8>> {
     loop {
@@ -744,5 +974,100 @@ mod tests {
         prune_rex_open_dir(tmp.path(), 20, Duration::from_secs(3600));
         let remaining = std::fs::read_dir(tmp.path()).unwrap().count();
         assert_eq!(remaining, 19);
+    }
+
+    #[tokio::test]
+    async fn upload_bytes_stream_sends_chunks_and_normal_close() {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_hdr_async(
+                stream,
+                |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                 mut resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                    let proto = req
+                        .headers()
+                        .get("Sec-WebSocket-Protocol")
+                        .unwrap()
+                        .clone();
+                    assert_eq!(proto.to_str().unwrap(), BYTES_PROTOCOL);
+                    resp.headers_mut().insert("Sec-WebSocket-Protocol", proto);
+                    Ok(resp)
+                },
+            )
+            .await
+            .unwrap();
+
+            let hello = ws.next().await.unwrap().unwrap().into_data();
+            assert_eq!(hello.len(), 17);
+            assert_eq!(hello[0], 1);
+
+            let mut welcome = [0u8; 32];
+            welcome[0] = 0x81;
+            welcome[1..17].copy_from_slice(&[0x55u8; 16]);
+            welcome[20..24].copy_from_slice(&60_000u32.to_le_bytes());
+            welcome[24..32].copy_from_slice(&1u64.to_le_bytes());
+            ws.send(Message::Binary(welcome.to_vec().into()))
+                .await
+                .unwrap();
+
+            let mut received = Vec::new();
+            while let Some(msg_res) = ws.next().await {
+                match msg_res {
+                    Ok(Message::Binary(b)) => received.extend_from_slice(&b),
+                    Ok(Message::Close(frame)) => {
+                        assert_eq!(frame.map(|f| f.code), Some(CloseCode::Normal));
+                        let _ = ws.flush().await;
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+            while let Some(Ok(_)) = ws.next().await {}
+            received
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("hello.txt");
+        std::fs::write(&src, b"UPLOAD_PAYLOAD_OK").unwrap();
+        let ticket = URL_SAFE_NO_PAD.encode([0x44u8; 16]);
+        let sent = upload_bytes_stream_from_file(
+            &RexEndpoint::parse(&format!("ws://{addr}")).unwrap(),
+            &ticket,
+            &src,
+            17,
+        )
+        .await
+        .unwrap();
+        assert_eq!(sent, 17);
+        assert_eq!(srv.await.unwrap(), b"UPLOAD_PAYLOAD_OK");
+    }
+
+    #[test]
+    fn macos_runtime_dir_and_local_socket_path_resolution() {
+        assert_eq!(
+            resolve_runtime_dir_with(None, Some("/Users/britton"), 501, true),
+            PathBuf::from("/Users/britton/Library/Caches/rex-niri")
+        );
+        assert_eq!(
+            resolve_runtime_dir_with(None, Some("/home/britton"), 1000, false),
+            PathBuf::from("/run/user/1000")
+        );
+        assert_eq!(
+            resolve_local_socket_path_with(None, Some("/Users/britton"), 501, true),
+            PathBuf::from("/Users/britton/Library/Application Support/rex/server.sock")
+        );
+        assert_eq!(
+            resolve_local_socket_path_with(
+                Some("/run/user/1000"),
+                Some("/home/britton"),
+                1000,
+                false
+            ),
+            PathBuf::from("/run/user/1000/rex/server.sock")
+        );
     }
 }

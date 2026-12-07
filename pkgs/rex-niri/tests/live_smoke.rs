@@ -5,7 +5,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use rex_niri::endpoint::{
     RexEndpoint, connect_control, download_bytes_stream_to_file, local_socket_path,
-    open_data_stream,
+    open_data_stream, upload_file_to_block,
 };
 use rex_niri::validate::generate_uuid_v4;
 use rex_niri::wire::{ApcParser, DATA_PROTOCOL, SnapshotSkipper, StreamPart};
@@ -151,6 +151,20 @@ async fn live_disposable_session_format_data_handshake_and_detach() {
             download_bytes_stream_to_file(&endpoint, &dl_ticket, &dst_file, 1024 * 1024).await?;
         assert_eq!(written, b"REX_BYTES_SMOKE_PAYLOAD\n".len());
         assert_eq!(std::fs::read(&dst_file)?, b"REX_BYTES_SMOKE_PAYLOAD\n");
+
+        // Verify OSC 7577 ProgramResumeRecords RPC works on the live block.
+        let _resume_records = client
+            .call(terminal::ProgramResumeRecords::new().on(&session_id, &block_id))
+            .await?;
+
+        // Two-way file upload over com.superlogical.terminal.upload_begin + rex.data.bytes.v1.
+        let upload_src = tmp_dir.path().join("upload_sample.txt");
+        let upload_payload = b"REX_UPLOAD_SMOKE_OK\n";
+        std::fs::write(&upload_src, upload_payload)?;
+        let sent =
+            upload_file_to_block(&endpoint, &session_id, &block_id, &upload_src, 1024 * 1024)
+                .await?;
+        assert_eq!(sent, upload_payload.len());
 
         // Trigger OSC 52 clipboard write and read back via ClipboardRead.
         client

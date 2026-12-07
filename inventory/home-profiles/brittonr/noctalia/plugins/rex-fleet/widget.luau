@@ -15,6 +15,7 @@ type PortInfo = {
   port: number,
   addr: string?,
   process: string?,
+  mesh_url: string?,
 }
 
 type SessionInfo = {
@@ -54,6 +55,8 @@ type StatusReport = {
 local commandTimeoutMs = 4000
 local maxTransientFailures = 3
 local maxPortsPerSession = 3
+local maxMeshPorts = 6
+local defaultPortMeshUrl = "http://127.0.0.1:18080"
 
 local report: StatusReport? = nil
 local errorText = ""
@@ -115,6 +118,51 @@ local function formatSession(s: SessionInfo): string
   return table.concat(parts, " ")
 end
 
+local function portMeshOrigin(url: string?): string?
+  if not url or url == "" then
+    return nil
+  end
+  return string.match(url, "^(https?://[^/]+)") or url
+end
+
+local function portMeshSummary(r: StatusReport): string?
+  local seen: { [number]: boolean } = {}
+  local ports: { string } = {}
+  local totalCount = 0
+  local meshOrigin: string? = nil
+
+  for _, host in r.hosts do
+    if host.reachable and host.sessions then
+      for _, sess in host.sessions do
+        if sess.ports then
+          for _, p in sess.ports do
+            if not meshOrigin then
+              meshOrigin = portMeshOrigin(p.mesh_url)
+            end
+            if not seen[p.port] then
+              seen[p.port] = true
+              totalCount += 1
+              if totalCount <= maxMeshPorts then
+                table.insert(ports, `:{p.port}`)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  if totalCount == 0 then
+    return nil
+  end
+  if totalCount > maxMeshPorts then
+    table.insert(ports, `+{totalCount - maxMeshPorts}`)
+  end
+
+  local baseUrl = meshOrigin or defaultPortMeshUrl
+  return `{baseUrl} ({table.concat(ports, ", ")})`
+end
+
 local function tooltipRows(r: StatusReport): { TooltipRow }
   local rows: { TooltipRow } = {}
 
@@ -144,6 +192,14 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
     key = "Fleet",
     value = `{reachableHosts}/{totalHosts} hosts, {openWindows}/{totalSessions} open`,
   })
+
+  local meshSummary = portMeshSummary(r)
+  if meshSummary then
+    table.insert(rows, {
+      key = "Port Mesh",
+      value = meshSummary,
+    })
+  end
 
   for _, host in r.hosts do
     local hostKey = if host["local"] then `{host.name} (local)` else host.name

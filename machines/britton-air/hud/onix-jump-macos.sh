@@ -67,6 +67,25 @@ omniwm_windows() {
 }
 
 rex_sessions() {
+  if command -v rex-niri >/dev/null; then
+    local status_json
+    if status_json="$(timeout 2 rex-niri status --json --timeout-ms 900 2>/dev/null)" &&
+      [ -n "$status_json" ] &&
+      printf '%s\n' "$status_json" | jq -e '.hosts | type == "array"' >/dev/null 2>&1; then
+      printf '%s\n' "$status_json" | jq -r '
+        .hosts[]?
+        | (.name // (if .local then "local" else "unknown" end)) as $host
+        | (if .local then "local" else $host end) as $arg_host
+        | .sessions[]?
+        | (if (.label // "") != "" then .label else (.id // "") end) as $label
+        | (if (.status // "") != "" then " [\(.status)]" else "" end) as $st
+        | (if (.open_in_niri // .open_in_wm // false) then " [open]" else "" end) as $open
+        | ["rex \($host): \($label)\($st)\($open)", "rex", $arg_host, (.id // "")]
+        | @tsv
+      ' || true
+      return 0
+    fi
+  fi
   command -v rex >/dev/null || return 0
   # Never autostart a server just to list it.
   timeout "$remote_timeout" rex --autostart=false --timeout "${remote_timeout}s" ls --json 2>/dev/null |
@@ -240,7 +259,9 @@ open_card() {
 case "$kind" in
 window) omniwmctl window focus "$arg1" ;;
 rex)
-  if [ -n "${arg1:-}" ]; then
+  if command -v rex-niri >/dev/null && [ -n "${arg1:-}" ] && [[ $arg1 != ssh://* ]]; then
+    rex-niri open "$arg1" ${arg2:+"$arg2"}
+  elif [ -n "${arg1:-}" ]; then
     terminal "$(command -v rex)" -S "$arg1"
   else
     terminal "$(command -v rex)"
