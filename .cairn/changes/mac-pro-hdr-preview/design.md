@@ -27,6 +27,18 @@ VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/asahi_icd.aarch64.json \
 
 HEVC decoding and H.264 encoding run on the CPU. Libplacebo uploads the decoded frames to the GPU for tone mapping and scaling. The caller needs access to the DRM render node, but not the `video` group, AVD devices, or an AVD slice. FFmpeg listing a hardware encoder does not mean this Mac's active driver supports it.
 
+### Scheduling with the SSH reviewer
+
+Run the preview separately from the deployed `mlx-review` login when it must sustain 60 fps. On Mac Pro generation 21, warming the cache and spacing requests four seconds apart did not qualify either tested reviewer workload. Two runs per mode used the same 1,200-frame 4K60 fixture and produced byte-identical 1080p BT.709 output.
+
+| Mode | Median preview fps | Steady-state two-second windows below 60 fps |
+| --- | ---: | ---: |
+| Preview alone | 74.46 | 0/114 |
+| Paced review, 9–74 reply tokens | 63.46 | 68/142 |
+| Paced review, 128 reply tokens | 52.99 | 118/179 |
+
+The windows exclude startup and drain. The short review passes a whole-clip average, not the steady-state target. Do not apply the earlier local 32-token pacing result to the deployed login, which allows 128 output tokens and now reuses complete prefill blocks only.
+
 ## Verification
 
 Use a synthetic 10-bit PQ fixture with a range of luma and chroma samples. Compare P010 hashes to software decode and the preset’s 1080p output to the same GPU tone mapper with a deliberate upload. Check the output pixels change when the PQ transfer is removed in a negative control. Verify BT.709 and removal of HDR side data by inspecting the output MP4 and decode every frame with stock FFmpeg. Measure decode plus tone map without encode; the CPU implementation is a performance reference, not a byte-parity reference. Confirm that activating the file does not change the boot inputs, firmware, executables, drivers, or routes.

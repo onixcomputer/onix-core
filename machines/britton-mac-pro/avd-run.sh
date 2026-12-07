@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Sourced as the body of a Nix writeShellApplication.
-if (( EUID != 0 )); then
+if ((EUID != 0)); then
   printf '%s\n' 'mac-pro-avd-run: a privileged operator is required' >&2
   exit 77
 fi
@@ -13,36 +13,36 @@ usage() {
     '       Use --shader-cache LIBPLACEBO_FILTER before the mode instead of passing -vf.' >&2
   exit 64
 }
-if (( $# == 0 )); then usage; fi
+if (($# == 0)); then usage; fi
 
 # r[impl onix.britton-mac-pro.avd-cpu-banks]
 cpuBank=0
 if [[ $1 == --cpu-bank ]]; then
   cpuBank=1
   shift
-  if (( $# == 0 )); then usage; fi
+  if (($# == 0)); then usage; fi
 fi
 
 # r[impl onix.britton-mac-pro.avd-shader-cache]
 shaderFilter=
 if [[ $1 == --shader-cache ]]; then
-  if (( $# < 3 )) || [[ $2 != libplacebo=?* || $2 == *shader_cache=* ]]; then usage; fi
+  if (($# < 3)) || [[ $2 != libplacebo=?* || $2 == *shader_cache=* ]]; then usage; fi
   shaderFilter=${2#libplacebo=}
   shift 2
 fi
 # r[impl onix.britton-mac-pro.av1-cpu-banks]
-if (( cpuBank )) && [[ $1 != --h264-preview && $1 != --av1-preview ]]; then usage; fi
+if ((cpuBank)) && [[ $1 != --h264-preview && $1 != --av1-preview ]]; then usage; fi
 
 # r[impl onix.britton-mac-pro.h264-preview-budget]
 if [[ $1 == --h264-preview ]]; then
   shift
-  if (( $# == 0 )); then usage; fi
+  if (($# == 0)); then usage; fi
   set -- "$@" -map 0:v:0 -an -c:v libx264 -preset veryfast -crf 23 -threads:v 12 \
     -movflags +frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1
 elif [[ $1 == --av1-preview ]]; then
   # r[impl onix.britton-mac-pro.av1-preview]
   shift
-  if (( $# == 0 )); then usage; fi
+  if (($# == 0)); then usage; fi
   set -- "$@" -map 0:v:0 -an -c:v libsvtav1 -preset 6 -crf 37 -svtav1-params lp=4 \
     -pix_fmt yuv420p -f matroska pipe:1
 fi
@@ -57,7 +57,7 @@ for engine in 0 1; do
     state=$(systemctl show --property=LoadState --value "$unit")
     if [[ $state == not-found ]]; then
       serviceOptions=()
-      if (( cpuBank )); then
+      if ((cpuBank)); then
         serviceOptions+=(-p "AllowedCPUs=${avdBankCpus[engine]}")
       fi
       if [[ -n $shaderFilter ]]; then
@@ -79,7 +79,7 @@ for engine in 0 1; do
     fi
   else
     status=$?
-    (( status == 75 )) || exit "$status"
+    ((status == 75)) || exit "$status"
   fi
   exec {lock}>&-
 done

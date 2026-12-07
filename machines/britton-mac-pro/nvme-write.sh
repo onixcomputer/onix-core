@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Sourced as the body of a Nix writeShellApplication.
-if (( $# != 1 )); then
+if (($# != 1)); then
   echo 'Usage: mac-pro-nvme-write DESTINATION < REGULAR_FILE' >&2
   exit 64
 fi
@@ -34,17 +34,17 @@ trap 'exit 143' TERM
 
 # Leave only the last partial Asahi page to buffered I/O.
 page=16384
-tail=$(( size % page ))
-aligned=$(( size - tail ))
-if (( aligned > 0 )); then
+tail=$((size % page))
+aligned=$((size - tail))
+if ((aligned > 0)); then
   dd of="$tmp" bs=64M iflag=fullblock,count_bytes count="$aligned" oflag=direct,nofollow status=none
 fi
-if (( tail > 0 )); then
+if ((tail > 0)); then
   dd of="$tmp" bs="$page" iflag=fullblock,count_bytes count="$tail" oflag=append,nofollow conv=notrunc status=none
 fi
 [[ $(stat -c %s -- "$tmp") == "$size" ]] || reject 'input ended before the expected length'
 sync -d -- "$tmp"
-if (( tail > 0 )); then
+if ((tail > 0)); then
   fadvise --advice dontneed -- "$tmp"
 fi
 ln -T -- "$tmp" "$name"
