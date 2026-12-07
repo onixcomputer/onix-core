@@ -2,6 +2,7 @@
 #
 # Returns a record of named sections. The Nix wrapper joins them
 # into programs.fish.interactiveShellInit.
+let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").hosts) in
 {
   functions
     | { _ : String }
@@ -36,9 +37,22 @@
         end
       "%,
 
+      _clip_copy = m%"
+        function _clip_copy --description 'Copy stdin to the clipboard: Wayland, macOS, else OSC 52 to the terminal'
+          if set -q WAYLAND_DISPLAY; and command -q wl-copy
+            wl-copy
+          else if command -q pbcopy
+            pbcopy
+          else
+            # OSC 52 reaches the local terminal's clipboard across SSH.
+            printf '\e]52;c;%s\a' (base64 | string join '') > /dev/tty
+          end
+        end
+      "%,
+
       cc = m%"
         function cc
-          bat $argv | wl-copy
+          bat $argv | _clip_copy
         end
       "%,
 
@@ -51,7 +65,7 @@
             set p $argv[1]
           end
           set p (realpath "$p")
-          echo "$p" | wl-copy 2>/dev/null
+          echo "$p" | _clip_copy 2>/dev/null
           echo "$p"
         end
       "%,
@@ -273,6 +287,18 @@
           bind -M insert \e\[A _atuin_bind_up
           bind -M insert \eOA _atuin_bind_up
         end
+      "%,
+
+      fleet_completions = m%"
+        complete -c fleet-attach -f
+        complete -c fleet-attach -s h -l help -d 'Show usage'
+        complete -c fleet-attach -s l -l list -d 'List Herdr sessions on every fleet host'
+        complete -c fleet-attach -s s -l ssh -x -a '%{fleet_hosts}' -d 'Plain SSH shell'
+        complete -c fleet-attach -n '__fish_is_nth_token 1' -a '%{fleet_hosts}' -d 'Fleet host'
+        complete -c fx -w fleet-attach
+        complete -c onix-doctor -f
+        complete -c onix-doctor -l json -d 'Print one JSON document'
+        complete -c onix-doctor -s h -l help -d 'Show usage'
       "%,
     },
 }
