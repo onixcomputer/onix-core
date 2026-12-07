@@ -10,7 +10,7 @@ The Noctalia profile already ships the `brittonr/fleet-cockpit` bar widget, its 
 
 **Choice:** Three files form the interface with other tools, all under `$XDG_STATE_HOME` (default `~/.local/state`):
 
-- `onix-deck/cards/*.json`: one card per file, `{"schema_version":1,"id","kind","title","summary":[…],"severity","project","created_at","proof_status","diff_path","worktree_path","actions":{"approve_cmd":[…],"jump_target"}}`, with `kind` one of `speculative-fix|kiln-decision|swarm-gate|sketch-cairn|health-alert`, `severity` one of `info|warn|critical`, and `proof_status` one of `verified|pending|failed|none`.
+- `onix-deck/cards/*.json`: one card per file, `{"schema_version":1,"id","kind","title","summary":[…],"severity","project","created_at","proof_status","diff_path","worktree_path","actions":{"approve_cmd":[…],"jump_target"}}`, with optional `diff_sha256`, `kind` one of `speculative-fix|kiln-decision|swarm-gate|sketch-cairn|health-alert|taste-rule` (`kiln-decision` reserved for live Kiln cards without `approve_cmd`), `severity` one of `info|warn|critical`, and `proof_status` one of `verified|pending|failed|none`.
 - `onix-flow/state.json`: `{"schema_version":1,"active","since","until","reason"}`, with `reason` `manual` or `focus`.
 - `onix-mneme/taste-events.jsonl`: one `{"schema_version":1,"ts","action","card_id","project","kind","note","diff_summary"}` line per approve, reject or override.
 

@@ -4,7 +4,7 @@
 
 ### Requirement: Card aggregation
 
-r[onix.deck.aggregate] `onix-deck` MUST collect pending cards concurrently from staged card files in `$XDG_STATE_HOME/onix-deck/cards/*.json`, open Kiln decisions (`kiln-fleet decisions`), FAIL/PASS/gate announcements (`swarm-news read bots.announce --last 15`), and `onix-doctor --json` warnings and failures. Each remote source MUST be bounded by a timeout of at most 2 s by default and MUST degrade on its own when it times out, fails or is not installed. Cards MUST follow the shared card schema (`schema_version` 1, `id`, `kind` in `speculative-fix|kiln-decision|swarm-gate|sketch-cairn|health-alert`, `title`, `summary`, `severity` in `info|warn|critical`, `project`, RFC 3339 `created_at`, `proof_status` in `verified|pending|failed|none`, `diff_path`, `worktree_path`, `actions.approve_cmd` as an argv list, `actions.jump_target`). Archived and snoozed cards MUST NOT be pending.
+r[onix.deck.aggregate] `onix-deck` MUST collect pending cards concurrently from staged card files in `$XDG_STATE_HOME/onix-deck/cards/*.json`, open Kiln decisions (`kiln-fleet decisions`), FAIL/PASS/gate announcements (`swarm-news read bots.announce --last 15`), and `onix-doctor --json` warnings and failures. Each remote source MUST be bounded by a timeout of at most 2 s by default and MUST degrade on its own when it times out, fails or is not installed. Cards MUST follow the shared card schema (`schema_version` 1, `id`, `kind` in `speculative-fix|kiln-decision|swarm-gate|sketch-cairn|health-alert|taste-rule`, `title`, `summary`, `severity` in `info|warn|critical`, `project`, RFC 3339 `created_at`, `proof_status` in `verified|pending|failed|none`, optional `diff_path`, `diff_sha256`, `worktree_path`, `actions.approve_cmd` as an argv list, `actions.jump_target`). Local card files MUST NOT use `kind: "kiln-decision"` (reserved for the live Kiln source), and `kiln-decision` cards MUST NOT carry `approve_cmd`. When any source fails (`sources.*.ok == false`), `onix-deck` MUST NOT report "inbox zero" and MUST surface the source error count. Archived and snoozed cards MUST NOT be pending.
 
 #### Scenario: Fixture cards listed
 
@@ -43,7 +43,7 @@ r[onix.deck.actions.dry_run]
 - WHEN `onix-deck --approve ID --dry-run` runs
 - THEN it MUST print the command it would run and change no file
 
-r[onix.deck.approve_argv] An `approve_cmd` MUST run as an argv list without a shell, only after explicit confirmation (`y` in the TUI, `--yes` on the command line), and in `worktree_path` when that directory exists. A non-zero exit MUST keep the card pending.
+r[onix.deck.approve_argv] An `approve_cmd` MUST run as an argv list without a shell, only after explicit confirmation displaying the full untruncated argv, working directory and any `diff_path`/`diff_sha256` identity (`y` in the TUI, `--yes` on the command line), and in `worktree_path` when that directory exists. A `diff_path` that is not a regular file or does not match a pinned `diff_sha256` MUST block execution, and a non-zero exit MUST keep the card pending.
 
 #### Scenario: Approve without confirmation
 
@@ -65,7 +65,7 @@ r[onix.deck.taste.reject]
 
 ### Requirement: Flow shield state
 
-r[onix.flow.state] `onix-flow on [--minutes N] [--reason manual|focus]` MUST write `{"schema_version":1,"active":true,"since","until","reason"}` to `$XDG_STATE_HOME/onix-flow/state.json`, turn on Noctalia Do Not Disturb when it was off, and refresh the cockpit widget. `onix-flow off` MUST set `active` to false and restore Do Not Disturb only if the shield turned it on. `onix-flow toggle`, bound to `Mod+Shift+F`, MUST switch between them, and `onix-flow status [--json]` MUST report the state and the queued card count. A shield whose `until` has passed MUST read as off.
+r[onix.flow.state] `onix-flow on [--minutes N] [--reason manual|focus]` MUST arm the expiry timer before changing DND or committing state for timed shields (aborting cleanly if timer arming fails), turn on Noctalia Do Not Disturb only when it was off (preserving preexisting user-enabled DND), write `{"schema_version":1,"active":true,"since","until","reason"}` to `$XDG_STATE_HOME/onix-flow/state.json`, and refresh the cockpit widget. `onix-flow off` MUST set `active` to false and restore Do Not Disturb only if the shield turned it on, retaining the restoration marker until IPC acknowledges restoration. Every invocation (`on`, `off`, `toggle`, `status`) MUST reconcile expired shields and any pending DND restoration marker. `onix-flow toggle`, bound to `Mod+Shift+F`, MUST switch between them, and `onix-flow status [--json]` MUST report the state and the queued card count. A shield whose `until` has passed MUST read as off.
 
 #### Scenario: Timed shield expires
 

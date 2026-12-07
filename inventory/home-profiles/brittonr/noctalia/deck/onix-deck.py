@@ -34,6 +34,19 @@ Jump targets: kiln (Kiln cockpit), rex[:HOST], herdr:SESSION,
 herdr:SSH-TARGET/SESSION, window:NIRI-ID, repo:PATH, a directory, or an
 http(s) URL. Without one, Enter opens a terminal in worktree_path.
 
+Cards are schema_version 1 objects with id, kind (speculative-fix,
+kiln-decision, swarm-gate, sketch-cairn, health-alert, taste-rule), title,
+summary (a non-empty list of strings), severity, project, created_at and
+proof_status, plus optional diff_path, diff_sha256, worktree_path and
+actions {approve_cmd, jump_target}. Local card ids use [A-Za-z0-9._-] (at
+most 128, starting alphanumeric), so they never collide with the
+origin-prefixed ids of Kiln, swarm and doctor cards. kiln-decision cards come
+only from the live Kiln source and never carry approve_cmd; a local file that
+claims the kind is rejected. Before an approve_cmd runs, the deck shows its
+full argv, working directory and the diff's sha256 and needs explicit
+confirmation (y in the TUI, --yes on the command line); a diff_path that is
+not a regular file, or no longer matches a pinned diff_sha256, blocks it.
+
 Environment:
   ONIX_DECK_TERMINAL        terminal for --spawn and jumps (kitty)
   ONIX_DECK_SOURCE_TIMEOUT  seconds allowed for each remote source (2)
@@ -48,6 +61,7 @@ import concurrent.futures
 import curses
 import datetime
 import email.utils
+import fcntl
 import hashlib
 import json
 import os
@@ -55,16 +69,26 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 
 SCHEMA_VERSION = 1
-KINDS = ("speculative-fix", "kiln-decision", "swarm-gate", "sketch-cairn", "health-alert")
+KINDS = ("speculative-fix", "kiln-decision", "swarm-gate", "sketch-cairn", "health-alert", "taste-rule")
 SEVERITIES = ("critical", "warn", "info")
 PROOF_STATUSES = ("verified", "pending", "failed", "none")
 SOURCES = ("local", "kiln", "swarm", "doctor")
+# Remote sources emit exactly one kind each; Kiln decisions come only from Kiln.
+SOURCE_KINDS = {"kiln": "kiln-decision", "swarm": "swarm-gate", "doctor": "health-alert"}
+# Local ids carry no ':', so a card file can never shadow (or, by being
+# archived, hide) a Kiln, swarm or doctor card, whose ids are "<kind>:<ref>".
+LOCAL_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+ORIGIN_ID_RE = re.compile(r"(?=.{3,128}\Z)[a-z][a-z-]*:[A-Za-z0-9._:@<>+=/-]+\Z")
+SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
+# onix-taste rejects journal lines whose fields exceed these UTF-8 byte counts.
+TASTE_LIMITS = {"card_id": 128, "project": 128, "kind": 64, "note": 2000, "diff_summary": 4000}
 # Remote sources are cached so frequent callers (the bar widget polls every
 # 20 seconds) do not hit Kiln, the swarm server or the fleet on every call.
 CACHE_TTL_SECONDS = {"kiln": 15, "swarm": 60, "doctor": 300}
@@ -202,44 +226,93 @@ class CardError(ValueError):
     pass
 
 
+def required_string(raw, field):
+    value = raw.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise CardError(f"card has no {field}")
+    return value
+
+
+def optional_string(raw, field):
+    value = raw.get(field)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise CardError(f"{field} must be a string")
+    return value
+
+
+def origin_id(kind, ref):
+    """Namespace a remote reference as "<kind>:<ref>", hashing unusual refs."""
+    candidate = f"{kind}:{ref}"
+    if ORIGIN_ID_RE.match(candidate):
+        return candidate
+    return f"{kind}:sha256-{hashlib.sha256(str(ref).encode()).hexdigest()[:32]}"
+
+
 def normalize_card(raw, source, source_ref=None, path=None):
-    """Validate a card against the shared schema and fill optional fields."""
+    """Validate a card against the shared v1 schema.
+
+    `source` and `source_ref` come from the loader, never from the card, so a
+    local file cannot pose as a Kiln decision or point at one.
+    """
+    if source not in SOURCES:
+        raise CardError(f"unknown source {source!r}")
     if not isinstance(raw, dict):
         raise CardError("card is not a JSON object")
-    if raw.get("schema_version") != SCHEMA_VERSION:
-        raise CardError(f"unsupported schema_version {raw.get('schema_version')!r}")
+    version = raw.get("schema_version")
+    if type(version) is not int or version != SCHEMA_VERSION:
+        raise CardError(f"unsupported schema_version {version!r}")
     card_id = raw.get("id")
-    if not isinstance(card_id, str) or not card_id:
-        raise CardError("card has no id")
+    id_pattern = LOCAL_ID_RE if source == "local" else ORIGIN_ID_RE
+    if not isinstance(card_id, str) or not id_pattern.match(card_id):
+        raise CardError(f"invalid card id {card_id!r}")
     kind = raw.get("kind")
-    if kind not in KINDS:
+    if not isinstance(kind, str) or kind not in KINDS:
         raise CardError(f"unknown kind {kind!r}")
-    title = raw.get("title")
-    if not isinstance(title, str) or not title:
-        raise CardError("card has no title")
-    summary = raw.get("summary", [])
-    if isinstance(summary, str):
-        summary = [summary]
-    if not isinstance(summary, list) or not all(isinstance(line, str) for line in summary):
-        raise CardError("summary must be a list of strings")
-    severity = raw.get("severity", "info")
-    if severity not in SEVERITIES:
-        raise CardError(f"unknown severity {severity!r}")
-    proof = raw.get("proof_status", "none")
-    if proof not in PROOF_STATUSES:
-        raise CardError(f"unknown proof_status {proof!r}")
-    actions = raw.get("actions") or {}
-    if not isinstance(actions, dict):
-        raise CardError("actions must be an object")
-    approve_cmd = actions.get("approve_cmd") or []
-    if not isinstance(approve_cmd, list) or not all(isinstance(arg, str) for arg in approve_cmd):
-        raise CardError("actions.approve_cmd must be an argv list of strings")
-    jump_target = actions.get("jump_target") or ""
-    if not isinstance(jump_target, str):
-        raise CardError("actions.jump_target must be a string")
+    if source == "local" and kind == "kiln-decision":
+        raise CardError("kind kiln-decision is reserved for live Kiln decisions")
+    if source in SOURCE_KINDS and kind != SOURCE_KINDS[source]:
+        raise CardError(f"{source} cards must have kind {SOURCE_KINDS[source]}")
+    title = required_string(raw, "title")
+    summary = raw.get("summary")
+    if not isinstance(summary, list) or not summary or not all(isinstance(line, str) for line in summary):
+        raise CardError("summary must be a non-empty list of strings")
+    severity = raw.get("severity")
+    if not isinstance(severity, str) or severity not in SEVERITIES:
+        raise CardError(f"severity {severity!r} is not one of {', '.join(SEVERITIES)}")
+    project = required_string(raw, "project")
     created_at = raw.get("created_at")
     if parse_time(created_at) is None:
         raise CardError(f"created_at {created_at!r} is not RFC 3339")
+    proof = raw.get("proof_status")
+    if not isinstance(proof, str) or proof not in PROOF_STATUSES:
+        raise CardError(f"proof_status {proof!r} is not one of {', '.join(PROOF_STATUSES)}")
+    diff_path = optional_string(raw, "diff_path")
+    diff_sha256 = optional_string(raw, "diff_sha256")
+    if diff_sha256 and not SHA256_RE.match(diff_sha256):
+        raise CardError("diff_sha256 must be 64 lower-case hex digits")
+    if diff_sha256 and not diff_path:
+        raise CardError("diff_sha256 needs a diff_path")
+    worktree_path = optional_string(raw, "worktree_path")
+    actions = raw.get("actions")
+    if actions is None:
+        actions = {}
+    if not isinstance(actions, dict):
+        raise CardError("actions must be an object")
+    approve_cmd = actions.get("approve_cmd")
+    if approve_cmd is None:
+        approve_cmd = []
+    if not isinstance(approve_cmd, list) or not all(isinstance(arg, str) for arg in approve_cmd):
+        raise CardError("actions.approve_cmd must be an argv list of strings")
+    if approve_cmd and not approve_cmd[0]:
+        raise CardError("actions.approve_cmd has an empty program name")
+    jump_target = optional_string(actions, "jump_target")
+    if kind == "kiln-decision":
+        if approve_cmd:
+            raise CardError("kiln-decision cards cannot carry approve_cmd")
+        if not isinstance(source_ref, str) or not source_ref.strip():
+            raise CardError("kiln-decision card has no decision reference")
     card = {
         "schema_version": SCHEMA_VERSION,
         "id": card_id,
@@ -247,11 +320,12 @@ def normalize_card(raw, source, source_ref=None, path=None):
         "title": title,
         "summary": summary,
         "severity": severity,
-        "project": str(raw.get("project") or ""),
+        "project": project,
         "created_at": created_at,
         "proof_status": proof,
-        "diff_path": str(raw.get("diff_path") or ""),
-        "worktree_path": str(raw.get("worktree_path") or ""),
+        "diff_path": diff_path,
+        "diff_sha256": diff_sha256,
+        "worktree_path": worktree_path,
         "actions": {"approve_cmd": approve_cmd, "jump_target": jump_target},
         "source": source,
     }
@@ -260,6 +334,17 @@ def normalize_card(raw, source, source_ref=None, path=None):
     if path is not None:
         card["_path"] = path
     return card
+
+
+def is_kiln_decision(card):
+    """True only for a decision the live Kiln source loaded, with its reference."""
+    ref = card.get("source_ref")
+    return all((
+        card.get("source") == "kiln",
+        card.get("kind") == "kiln-decision",
+        isinstance(ref, str) and bool(ref.strip()),
+        not card["actions"]["approve_cmd"],
+    ))
 
 
 def public_card(card):
@@ -359,7 +444,7 @@ def source_kiln():
             summary.append(f"attempt {identity_text(decision['attempt'])}")
         raw = {
             "schema_version": SCHEMA_VERSION,
-            "id": f"kiln-decision:{identity}",
+            "id": origin_id("kiln-decision", identity),
             "kind": "kiln-decision",
             "title": " ".join(question.split())[:120],
             "summary": summary,
@@ -418,9 +503,10 @@ def source_swarm():
         summary = [line[:240] for line in body_lines[:3]]
         if article.get("from"):
             summary.append(f"from {article['from']}")
+        summary = summary or [subject[:240] or "swarm event"]
         raw = {
             "schema_version": SCHEMA_VERSION,
-            "id": f"swarm-gate:{ref}",
+            "id": origin_id("swarm-gate", ref),
             "kind": "swarm-gate",
             "title": subject[:120] or "swarm event",
             "summary": summary,
@@ -451,10 +537,10 @@ def source_doctor():
         raw = {
             "schema_version": SCHEMA_VERSION,
             # The day keeps a dismissal from hiding tomorrow's recurrence.
-            "id": f"health-alert:{host}:{name}:{status}:{day}",
+            "id": origin_id("health-alert", f"{host}:{name}:{status}:{day}"),
             "kind": "health-alert",
             "title": f"{host}: {name} {'FAIL' if status == 'fail' else 'warning'}",
-            "summary": [str(check.get("detail") or "")],
+            "summary": [str(check.get("detail") or f"{name}: {status}")],
             "severity": "critical" if status == "fail" else "warn",
             "project": host,
             "created_at": rfc3339(now_utc()),
@@ -480,8 +566,18 @@ def cached_source(name, refresh):
     if path and not refresh:
         entry = read_json(path, None)
         if isinstance(entry, dict) and time.time() - entry.get("fetched_at", 0) < ttl:
-            status = dict(entry.get("status", {}), cached=True)
-            return entry.get("cards", []), status
+            # The cache is a file too: re-validate every card under this
+            # source, so it cannot smuggle in commands or other kinds.
+            try:
+                raw_cards = entry.get("cards", [])
+                if not isinstance(raw_cards, list):
+                    raise TypeError("cached cards is not a list")
+                cards = [normalize_card(card, name, source_ref=card.get("source_ref"))
+                         for card in raw_cards]
+            except (CardError, AttributeError, TypeError):
+                cards = None
+            if cards is not None:
+                return cards, dict(entry.get("status", {}), cached=True)
     try:
         cards, status = SOURCE_FUNCTIONS[name]()
     except subprocess.TimeoutExpired:
@@ -556,13 +652,49 @@ def gather(sources=SOURCES, refresh=False):
 
 # --- Actions -----------------------------------------------------------------
 
+def regular_file(path):
+    """True when path itself (not a symlink target) is a regular file."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def open_regular(path):
+    """Open a regular file for reading without following a final symlink."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise OSError(f"{path} is not a regular file")
+    return descriptor
+
+
+def file_sha256(path):
+    """sha256 of the regular file at path, or None."""
+    try:
+        descriptor = open_regular(path)
+    except OSError:
+        return None
+    digest = hashlib.sha256()
+    try:
+        while True:
+            chunk = os.read(descriptor, 1 << 20)
+            if not chunk:
+                return digest.hexdigest()
+            digest.update(chunk)
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+
+
 def diff_summary(card):
     path = card.get("diff_path")
-    if not path or not os.path.isfile(path):
+    if not path:
         return ""
     files, added, removed = 0, 0, 0
     try:
-        with open(path, encoding="utf-8", errors="replace") as diff:
+        with open(open_regular(path), encoding="utf-8", errors="replace") as diff:
             for line in diff:
                 if line.startswith("+++ "):
                     files += 1
@@ -575,24 +707,46 @@ def diff_summary(card):
     return f"{files} file(s), +{added} -{removed}"
 
 
-def record_taste(card, action, note):
-    event = {
+def bounded_utf8(text, limit):
+    """Cut text to at most `limit` UTF-8 bytes without splitting a character."""
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text
+    return data[:limit].decode("utf-8", errors="ignore")
+
+
+def taste_event(card, action, note):
+    """One journal event within onix-taste's limits, so it is never skipped.
+
+    Bounds card_id, kind, project, note and diff_summary to onix-taste's UTF-8
+    byte limits and guarantees non-empty identifiers (project falls back to
+    "general").
+    """
+    card_id = bounded_utf8(str(card.get("id") or "").strip(), TASTE_LIMITS["card_id"]).strip() or "unknown"
+    project = bounded_utf8(str(card.get("project") or "").strip(), TASTE_LIMITS["project"]).strip() or "general"
+    kind = bounded_utf8(str(card.get("kind") or "").strip(), TASTE_LIMITS["kind"]).strip() or "unknown"
+    return {
         "schema_version": SCHEMA_VERSION,
         "ts": rfc3339(now_utc()),
         "action": action,
-        "card_id": card["id"],
-        "project": card["project"],
-        "kind": card["kind"],
-        "note": note,
-        "diff_summary": diff_summary(card),
+        "card_id": card_id,
+        "project": project,
+        "kind": kind,
+        "note": bounded_utf8((note or "").strip(), TASTE_LIMITS["note"]),
+        "diff_summary": bounded_utf8(diff_summary(card), TASTE_LIMITS["diff_summary"]),
     }
+
+
+def record_taste(card, action, note):
+    event = taste_event(card, action, note)
     path = taste_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     line = json.dumps(event, sort_keys=True, ensure_ascii=False) + "\n"
-    # One O_APPEND write per event keeps concurrent writers line-atomic.
+    # Match onix-taste's flock + O_APPEND write so concurrent writers stay atomic.
     descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     try:
-        os.write(descriptor, line.encode())
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        os.write(descriptor, line.encode("utf-8"))
     finally:
         os.close(descriptor)
 
@@ -607,10 +761,65 @@ def archive(card, action, note):
 
 
 class Outcome:
-    def __init__(self, ok, message, resolved):
+    def __init__(self, ok, message, resolved, refused=False):
         self.ok = ok
         self.message = message
         self.resolved = resolved
+        # The operator did not confirm an approve_cmd; nothing ran.
+        self.refused = refused
+
+
+def shown(text):
+    """Text safe to show on a terminal: control and format characters escaped."""
+    return "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+                   for char in str(text))
+
+
+def approve_plan(card):
+    """Describe exactly what approving `card` runs.
+
+    Returns {lines, problem, digest, cwd}: `problem` blocks execution and
+    `digest` is the diff's sha256 as shown (None without a diff_path).
+    """
+    argv = card["actions"]["approve_cmd"]
+    worktree = card["worktree_path"]
+    cwd = worktree if worktree and os.path.isdir(worktree) else None
+    lines = [
+        f"card     {shown(card['id'])} ({card['kind']}, source {card['source']}, proof {card['proof_status']})",
+        f"title    {shown(card['title'])}",
+        f"command  {shown(shlex.join(argv))}",
+        f"argv     {len(argv)} element(s), run without a shell:",
+    ]
+    lines.extend(f"  [{index}] {json.dumps(arg, ensure_ascii=True)}" for index, arg in enumerate(argv))
+    if cwd:
+        lines.append(f"cwd      {shown(cwd)}")
+    else:
+        missing = f"; worktree_path {shown(worktree)} is not a directory" if worktree else ""
+        lines.append(f"cwd      {shown(os.getcwd())} (the deck's own directory{missing})")
+    problem, digest = None, None
+    diff = card["diff_path"]
+    if diff:
+        digest = file_sha256(diff)
+        if digest is None:
+            problem = f"diff_path {shown(diff)} is not a readable regular file"
+            lines.append(f"diff     {shown(diff)} (NOT a readable regular file)")
+        else:
+            lines.append(f"diff     {shown(diff)}")
+            lines.append(f"sha256   {digest}")
+            pinned = card["diff_sha256"]
+            if not pinned:
+                lines.append("pinned   none: the card does not pin the diff's sha256")
+            elif pinned == digest:
+                lines.append(f"pinned   {pinned} (matches)")
+            else:
+                problem = f"diff_path no longer matches the card's diff_sha256 {pinned}"
+                lines.append(f"pinned   {pinned} (MISMATCH)")
+            changes = diff_summary(card)
+            if changes:
+                lines.append(f"changes  {changes}")
+    if card["proof_status"] != "verified":
+        lines.append(f"WARNING  proof_status is {card['proof_status']}")
+    return {"lines": lines, "problem": problem, "digest": digest, "cwd": cwd}
 
 
 def kiln_answer(card, text, dry_run):
@@ -630,13 +839,17 @@ def kiln_answer(card, text, dry_run):
     return Outcome(True, "answered Kiln decision", True)
 
 
-def resolve(card, action, note, dry_run, run_approve=None):
+def resolve(card, action, note, dry_run, run_approve=None, confirm=None):
     """Apply approve/reject/override to one card.
 
-    run_approve(argv, cwd) executes an approve_cmd and returns its exit
-    status; it is only called for approvals of cards that carry one.
+    A kiln-decision is answered through kiln-fleet, and only when the live
+    Kiln source loaded it with a decision reference; it never runs a command.
+    Any other card's approve_cmd runs through run_approve(argv, cwd) only
+    after confirm(plan_lines) returns True for the complete plan.
     """
-    if card["kind"] == "kiln-decision" and card.get("source_ref"):
+    if card["kind"] == "kiln-decision" or card["source"] == "kiln":
+        if not is_kiln_decision(card):
+            return Outcome(False, "refusing a Kiln card without a live decision reference; nothing run", False)
         text = note
         if action == "reject":
             text = "reject: " + note if note else "reject"
@@ -645,11 +858,17 @@ def resolve(card, action, note, dry_run, run_approve=None):
             return outcome
     elif action == "approve" and card["actions"]["approve_cmd"]:
         argv = card["actions"]["approve_cmd"]
-        cwd = card["worktree_path"] if os.path.isdir(card["worktree_path"]) else None
+        plan = approve_plan(card)
+        if plan["problem"]:
+            return Outcome(False, f"{plan['problem']}; nothing run, card kept", False)
         if dry_run:
-            return Outcome(True, "dry-run: would run " + shlex.join(argv) + (f" in {cwd}" if cwd else ""), True)
+            return Outcome(True, "\n".join(["dry-run: would run " + shown(shlex.join(argv))] + plan["lines"]), True)
+        if confirm is None or not confirm(plan["lines"]):
+            return Outcome(False, "approve not confirmed; nothing run, card kept", False, refused=True)
+        if card["diff_path"] and file_sha256(card["diff_path"]) != plan["digest"]:
+            return Outcome(False, "diff_path changed after confirmation; nothing run, card kept", False)
         try:
-            status = run_approve(argv, cwd)
+            status = run_approve(argv, plan["cwd"])
         except OSError as error:
             return Outcome(False, f"approve command failed to start: {error}", False)
         if status != 0:
@@ -677,7 +896,7 @@ def jump_argv(card):
     worktree = card["worktree_path"]
     if not target:
         if worktree and os.path.isdir(worktree):
-            return [TERMINAL, "--directory", worktree]
+            return [TERMINAL, "--directory", os.path.abspath(worktree)]
         return None
     scheme, _, rest = target.partition(":")
     if target.startswith(("http://", "https://")):
@@ -685,31 +904,48 @@ def jump_argv(card):
     if scheme == "kiln":
         if shutil.which("kiln-cockpit-gui"):
             return ["kiln-cockpit-gui"]
-        server = os.environ.get("KILN_FLEET_SERVER")
-        return ["xdg-open", server] if server else None
+        server = os.environ.get("KILN_FLEET_SERVER") or ""
+        return ["xdg-open", server] if server.startswith(("http://", "https://")) else None
     if scheme == "rex":
-        return [TERMINAL, "rex", "-S", rest] if rest else [TERMINAL, "rex"]
+        if not rest:
+            return [TERMINAL, "rex"]
+        if rest.startswith("-"):
+            return None
+        return [TERMINAL, "rex", "-S", rest]
     if scheme == "herdr":
-        machine, slash, session = rest.partition("/")
-        if slash:
+        sep = "/" if "/" in rest else "#" if "#" in rest else ""
+        if sep:
+            machine, _, session = rest.partition(sep)
+            if not machine or not session or machine.startswith("-") or session.startswith("-"):
+                return None
             return [TERMINAL, "herdr", "--remote", machine, "--session", session]
+        if not rest or rest.startswith("-"):
+            return None
         return [TERMINAL, "herdr", "session", "attach", rest]
     if scheme == "window":
+        if not rest.isdigit():
+            return None
         return ["niri", "msg", "action", "focus-window", "--id", rest]
     if scheme == "repo":
-        return [TERMINAL, "--directory", os.path.expanduser(rest)]
-    if target.startswith(("/", "~")) and os.path.isdir(os.path.expanduser(target)):
-        return [TERMINAL, "--directory", os.path.expanduser(target)]
+        path = os.path.abspath(os.path.expanduser(rest))
+        if not rest or not os.path.isdir(path):
+            return None
+        return [TERMINAL, "--directory", path]
+    if target.startswith(("/", "~")):
+        path = os.path.abspath(os.path.expanduser(target))
+        if os.path.isdir(path):
+            return [TERMINAL, "--directory", path]
     return None
 
 
 def diff_argv(card):
     path = card["diff_path"]
-    if path and os.path.isfile(path):
+    if path and regular_file(path):
+        # "--" keeps a path that starts with "-" from reading as an option.
         if shutil.which("bat"):
-            return ["bat", "--paging=always", "--language=diff", path], None
-        pager = os.environ.get("PAGER") or "less"
-        return shlex.split(pager) + [path], None
+            return ["bat", "--paging=always", "--language=diff", "--", path], None
+        pager_argv = shlex.split(os.environ.get("PAGER") or "") or ["less"]
+        return pager_argv + ["--", path], None
     worktree = card["worktree_path"]
     if worktree and os.path.isdir(worktree) and shutil.which("tuicr"):
         return ["tuicr", "--working-tree"], worktree
@@ -758,13 +994,15 @@ class Deck:
         self.screen.erase()
         height, width = self.screen.getmaxyx()
         dry = "  [dry-run]" if self.args.dry_run else ""
-        self.put(0, 0, f" onix-deck  {len(self.cards)} card(s){dry}", curses.A_BOLD)
+        err_count = len(source_errors(self.statuses))
+        err_tag = f"  [{err_count} source error(s)]" if err_count else ""
+        self.put(0, 0, f" onix-deck  {len(self.cards)} card(s){err_tag}{dry}", curses.A_BOLD)
         list_rows = max(3, min(len(self.cards), (height - 4) // 2))
         top = min(max(0, self.index - list_rows + 1), max(0, len(self.cards) - list_rows))
         for offset, card in enumerate(self.cards[top:top + list_rows]):
             position = top + offset
             marker = {"critical": "!!", "warn": " !", "info": " ·"}[card["severity"]]
-            line = f"{marker} {card['kind']:<15} {card['title']}"
+            line = f"{marker} {card['kind']:<15} {shown(card['title'])}"
             age = age_label(card["created_at"])
             attr = self.color(card["severity"])
             if position == self.index:
@@ -774,24 +1012,24 @@ class Deck:
         card = self.cards[self.index]
         self.put(row, 0, "─" * (width - 1))
         row += 1
-        details = [f"{card['title']}"]
-        details.append(f"project {card['project'] or '-'} · source {card['source']} · proof {card['proof_status']} · {card['created_at']}")
-        details.extend("  " + line for line in card["summary"])
+        details = [shown(card["title"])]
+        details.append(f"project {shown(card['project'] or '-')} · source {card['source']} · proof {card['proof_status']} · {card['created_at']}")
+        details.extend("  " + shown(line) for line in card["summary"])
         if card["diff_path"]:
-            details.append(f"diff     {card['diff_path']}")
+            details.append(f"diff     {shown(card['diff_path'])}")
         if card["worktree_path"]:
-            details.append(f"worktree {card['worktree_path']}")
+            details.append(f"worktree {shown(card['worktree_path'])}")
         if card["actions"]["approve_cmd"]:
-            details.append("approve  $ " + shlex.join(card["actions"]["approve_cmd"]))
+            details.append("approve  $ " + shown(shlex.join(card["actions"]["approve_cmd"])))
         if card["actions"]["jump_target"]:
-            details.append(f"jump     {card['actions']['jump_target']}")
+            details.append(f"jump     {shown(card['actions']['jump_target'])}")
         for number, line in enumerate(details):
             if row >= height - 2:
                 break
             self.put(row, 0, line, curses.A_BOLD if number == 0 else 0)
             row += 1
         if self.message:
-            self.put(height - 2, 0, self.message, self.color("accent"))
+            self.put(height - 2, 0, shown(self.message), self.color("accent"))
         self.put(height - 1, 0, " j/k move  a approve  r reject  v voice  o override  d diff  ⏎ jump  s snooze  g refresh  q quit",
                  curses.A_DIM)
         self.screen.refresh()
@@ -824,10 +1062,6 @@ class Deck:
                     text += key
         finally:
             curses.curs_set(0)
-
-    def confirm(self, question):
-        answer = self.prompt(f"{question} [y/N] ")
-        return answer is not None and answer.strip().lower() in ("y", "yes")
 
     def voice_note(self):
         earwig = shutil.which("earwig")
@@ -895,11 +1129,24 @@ class Deck:
 
     def run_approve(self, argv, cwd):
         def execute():
-            print("$ " + shlex.join(argv) + (f"   (in {cwd})" if cwd else ""), flush=True)
+            print("$ " + shown(shlex.join(argv)) + (f"   (in {shown(cwd)})" if cwd else ""), flush=True)
             status = run_attached(argv, cwd)
             input(f"\nexit {status} — press Enter to return to the deck ")
             return status
         return self.suspended(execute)
+
+    def confirm_plan(self, plan):
+        """Show the full plan on the plain terminal, untruncated, and ask."""
+        def ask():
+            print("\nonix-deck: approving runs exactly this command:\n")
+            for line in plan:
+                print("  " + line)
+            try:
+                answer = input("\nRun it? [y/N] ")
+            except EOFError:
+                return False
+            return answer.strip().lower() in ("y", "yes")
+        return self.suspended(ask)
 
     def drop_current(self):
         del self.cards[self.index]
@@ -907,25 +1154,22 @@ class Deck:
 
     def act(self, action, note):
         card = self.cards[self.index]
-        outcome = resolve(card, action, note, self.args.dry_run, self.run_approve)
-        self.message = outcome.message
+        outcome = resolve(card, action, note, self.args.dry_run, self.run_approve, self.confirm_plan)
+        self.message = outcome.message.splitlines()[0]
         if outcome.resolved:
             self.drop_current()
 
     def approve(self):
         card = self.cards[self.index]
-        if card["kind"] == "kiln-decision":
+        if card["kind"] == "kiln-decision" or card["source"] == "kiln":
+            if not is_kiln_decision(card):
+                self.message = "refusing a Kiln card without a live decision reference"
+                return
             answer = self.prompt("answer › ", default="approve")
             if answer is None or not answer.strip():
                 return
             self.act("approve", answer.strip())
             return
-        argv = card["actions"]["approve_cmd"]
-        if argv:
-            warning = "proof FAILED — " if card["proof_status"] == "failed" else ""
-            if not self.confirm(f"{warning}run {shlex.join(argv)[:80]}?"):
-                self.message = "approve cancelled"
-                return
         self.act("approve", "")
 
     def reject(self, voice_first=False):
@@ -1016,20 +1260,34 @@ class Deck:
                 self.refresh()
 
 
+def source_errors(statuses):
+    """Names of the sources that failed, mapped to their errors."""
+    return {name: status.get("error") or "failed"
+            for name, status in statuses.items() if not status.get("ok", True)}
+
+
+def empty_deck_text(statuses):
+    """Say "inbox zero" only when every source answered."""
+    errors = source_errors(statuses)
+    if not errors:
+        return "inbox zero"
+    return f"no pending cards, but {len(errors)} source(s) failed: {', '.join(sorted(errors))}"
+
+
 def run_tui(args):
     cards, statuses, _ = gather(args.sources, refresh=args.refresh)
     if not cards:
-        print("onix-deck: inbox zero")
-        return 0
+        print("onix-deck: " + empty_deck_text(statuses))
+        return 1 if source_errors(statuses) else 0
     os.environ.setdefault("ESCDELAY", "25")
 
     def session(screen):
         deck = Deck(screen, cards, statuses, args)
         deck.loop()
-        return len(deck.cards)
+        return len(deck.cards), deck.statuses
 
-    remaining = curses.wrapper(session)
-    print(f"onix-deck: {remaining} card(s) left" if remaining else "onix-deck: inbox zero")
+    remaining, statuses = curses.wrapper(session)
+    print(f"onix-deck: {remaining} card(s) left" if remaining else "onix-deck: " + empty_deck_text(statuses))
     return 0
 
 
@@ -1043,28 +1301,31 @@ def print_list(cards, statuses, snoozed, as_json, total=None):
             "count": len(cards),
             "total": len(cards) if total is None else total,
             "snoozed": snoozed,
+            "source_errors": len(source_errors(statuses)),
             "sources": statuses,
             "cards": [public_card(card) for card in cards],
         }, indent=2, ensure_ascii=False))
         return
     if not cards:
-        print("inbox zero")
+        print(empty_deck_text(statuses))
     for card in cards:
-        project = f" [{card['project']}]" if card["project"] else ""
-        print(f"{card['severity']:<8} {card['kind']:<15} {card['title']}{project} ({age_label(card['created_at'])})")
-    for name, status in statuses.items():
-        if status.get("error"):
-            print(f"source {name}: {status['error']}", file=sys.stderr)
+        project = f" [{shown(card['project'])}]"
+        print(f"{card['severity']:<8} {card['kind']:<15} {shown(card['title'])}{project} ({age_label(card['created_at'])})")
+    for name, error in source_errors(statuses).items():
+        print(f"source {name}: {error}", file=sys.stderr)
 
 
-def print_count(cards, as_json):
+def print_count(cards, statuses, as_json):
+    errors = source_errors(statuses)
     if not as_json:
         print(len(cards))
+        for name, error in errors.items():
+            print(f"source {name}: {error}", file=sys.stderr)
         return
     counts = {severity: 0 for severity in SEVERITIES}
     for card in cards:
         counts[card["severity"]] += 1
-    print(json.dumps(dict(count=len(cards), **counts)))
+    print(json.dumps(dict(count=len(cards), source_errors=len(errors), **counts)))
 
 
 def find_card(cards, card_id):
@@ -1092,22 +1353,32 @@ def run_action(args):
     if action in ("reject", "override") and not note:
         print(f"onix-deck: --{action} needs --note", file=sys.stderr)
         return 2
-    if action == "approve" and card["kind"] == "kiln-decision" and not note:
+    if action == "approve" and is_kiln_decision(card) and not note:
         note = "approve"
-    if action == "approve" and card["actions"]["approve_cmd"] and not (args.yes or args.dry_run):
-        print("onix-deck: approving runs " + shlex.join(card["actions"]["approve_cmd"]) + "; pass --yes", file=sys.stderr)
-        return 2
-    outcome = resolve(card, action, note, args.dry_run, run_attached)
+
+    def confirm(plan):
+        print("onix-deck: approving runs exactly this command:", file=sys.stderr)
+        for line in plan:
+            print("  " + line, file=sys.stderr)
+        if not args.yes:
+            print("onix-deck: pass --yes to run it", file=sys.stderr)
+        return args.yes
+
+    outcome = resolve(card, action, note, args.dry_run, run_attached, confirm)
     print(outcome.message, file=sys.stdout if outcome.ok else sys.stderr)
+    if outcome.refused:
+        return 2
     return 0 if outcome.ok else 1
 
 
 def spawn(args):
-    cards, _, _ = gather(args.sources, refresh=args.refresh)
+    cards, statuses, _ = gather(args.sources, refresh=args.refresh)
     if not cards:
+        text = empty_deck_text(statuses)
         if shutil.which("notify-send"):
-            detach(["notify-send", "-a", "onix-deck", "-u", "low", "onix-deck", "Inbox zero"])
-        print("onix-deck: inbox zero")
+            urgency = "normal" if source_errors(statuses) else "low"
+            detach(["notify-send", "-a", "onix-deck", "-u", urgency, "onix-deck", text])
+        print("onix-deck: " + text)
         return 0
     deck = os.environ.get("ONIX_DECK_SELF") or shutil.which("onix-deck") or os.path.abspath(sys.argv[0])
     argv = [TERMINAL, "--class", "onix-deck", "--title", "onix-deck", deck]
@@ -1161,7 +1432,7 @@ def main(argv):
         if args.since is not None:
             cards = [card for card in cards if parse_time(card["created_at"]) >= args.since]
         if args.count:
-            print_count(cards, args.json)
+            print_count(cards, statuses, args.json)
         else:
             print_list(cards, statuses, snoozed, args.json, total)
         return 0
