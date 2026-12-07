@@ -92,6 +92,7 @@ if ! card="$(printf '%s' "$context" | jq \
       base_rev: $base_rev,
       patch_sha256: $patch_sha256,
       diff_path: $diff,
+      diff_sha256: (if $diff != "" and $patch_sha256 != "" then $patch_sha256 else "" end),
       worktree_path: $worktree,
       actions: {
         approve_cmd: (if $proof == "verified" and $base_rev != "" and $patch_sha256 != ""
@@ -109,12 +110,13 @@ if ! card="$(printf '%s' "$context" | jq \
 fi
 
 # Contract check for the shared Decision Card schema (schema_version 1) plus
-# pinned base_rev and patch_sha256 fields for digest-bound approval.
+# pinned base_rev, patch_sha256, and diff_sha256 fields for digest-bound approval.
 if ! printf '%s' "$card" | jq -e '
   def nonempty_string: type == "string" and length > 0;
-  (keys == (["actions", "base_rev", "created_at", "diff_path", "id", "kind",
-             "patch_sha256", "project", "proof_status", "schema_version",
-             "severity", "summary", "title", "worktree_path"]))
+  (keys == (["actions", "base_rev", "created_at", "diff_path", "diff_sha256",
+             "id", "kind", "patch_sha256", "project", "proof_status",
+             "schema_version", "severity", "summary", "title",
+             "worktree_path"]))
   and .schema_version == 1
   and (.id | nonempty_string and test("^[a-z0-9][a-z0-9_-]{3,63}$"))
   and .kind == "speculative-fix"

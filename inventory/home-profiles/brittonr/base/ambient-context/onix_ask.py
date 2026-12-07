@@ -166,12 +166,18 @@ def build_envelope(ctx, intent):
             f"Intent: {intent}\n")
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect refused ({msg})", headers, fp)
+
+
 def _http_json(url, payload=None, headers=None, timeout=None):
     limit = _timeout_secs() if timeout is None else timeout
     data = json.dumps(payload).encode() if payload is not None else None
     request = urllib.request.Request(url, data=data, headers={
         "Content-Type": "application/json", **(headers or {})})
-    with urllib.request.urlopen(request, timeout=limit) as response:
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    with opener.open(request, timeout=limit) as response:
         return json.loads(response.read().decode())
 
 

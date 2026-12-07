@@ -62,26 +62,31 @@ epoch_def='
 # shellcheck disable=SC2016
 normalize='
   def string_list: type == "array" and all(.[]; type == "string");
+  def nonblank_str: type == "string" and test("\\S");
   # Python `x or default`: every falsy value takes the default.
   def or_default($d): if . == null or . == false or . == 0 or . == "" or . == [] or . == {} then $d else . end;
-  # Python `raw.get(key, default)`: only a missing key takes the default.
-  def get($key; $d): if has($key) then .[$key] else $d end;
   # json.load rejects a file holding more than one document.
   select(length == 1) | .[0]
   | select(type == "object" and .schema_version == 1)
-  | select((.id | type) == "string" and .id != "")
-  | select(.kind | IN("speculative-fix", "kiln-decision", "swarm-gate", "sketch-cairn", "health-alert", "taste-rule"))
-  | select((.title | type) == "string" and .title != "")
-  | (get("summary"; []) | if type == "string" then [.] else . end) as $summary
-  | select($summary | string_list)
-  | get("severity"; "info") as $severity
-  | select($severity | IN("critical", "warn", "info"))
-  | get("proof_status"; "none") as $proof
-  | select($proof | IN("verified", "pending", "failed", "none"))
+  | select((.id | type) == "string" and (.id | test("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")))
+  # Mirror onix-deck.py (B1): local files may never claim kind "kiln-decision".
+  | select(.kind | IN("speculative-fix", "swarm-gate", "sketch-cairn", "health-alert", "taste-rule"))
+  | select(.title | nonblank_str)
+  | select((.summary | type) == "array" and (.summary | length) > 0 and (.summary | string_list))
+  | select(.severity | IN("critical", "warn", "info"))
+  | select(.project | nonblank_str)
+  | select(.proof_status | IN("verified", "pending", "failed", "none"))
+  | (.diff_path // "") as $diff_path
+  | select($diff_path | type == "string")
+  | (.diff_sha256 // "") as $diff_sha256
+  | select($diff_sha256 | type == "string")
+  | select($diff_sha256 == "" or (($diff_sha256 | test("^[0-9a-f]{64}$")) and ($diff_path | nonblank_str)))
+  | (.worktree_path // "") as $worktree_path
+  | select($worktree_path | type == "string")
   | (.actions | or_default({})) as $actions
   | select($actions | type == "object")
   | ($actions.approve_cmd | or_default([])) as $approve
-  | select($approve | string_list)
+  | select(($approve | string_list) and (($approve | length) == 0 or ($approve[0] | nonblank_str)))
   | ($actions.jump_target | or_default("")) as $jump
   | select($jump | type == "string")
   | (.created_at | epoch) as $created
@@ -91,14 +96,15 @@ normalize='
       id,
       kind,
       title,
-      summary: $summary,
-      severity: $severity,
-      project: (.project | or_default("") | tostring),
+      summary: .summary,
+      severity,
+      project,
       created_at,
       created_epoch: $created,
-      proof_status: $proof,
-      diff_path: (.diff_path | or_default("") | tostring),
-      worktree_path: (.worktree_path | or_default("") | tostring),
+      proof_status,
+      diff_path: $diff_path,
+      diff_sha256: $diff_sha256,
+      worktree_path: $worktree_path,
       actions: {approve_cmd: $approve, jump_target: $jump},
       source: "local",
       path: $path
