@@ -27,7 +27,8 @@ runtime_dir="${XDG_RUNTIME_DIR:-/tmp}/onix-voice-capture"
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/onix-capture"
 pid_file="$runtime_dir/recorder.pid"
 wav_file="$runtime_dir/capture.wav"
-mkdir -p -m 700 "$runtime_dir" "$state_dir"
+mkdir -p "$runtime_dir" "$state_dir"
+chmod 700 "$runtime_dir" "$state_dir"
 
 notify() {
   notify-send -a "Capture" -u "${2:-low}" "Capture" "$1" || true
