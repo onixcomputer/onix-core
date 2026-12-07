@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Collect current breakage on this host as one JSON document on stdout:
-# failed system (and, when reachable, user) units with their journal tails,
-# plus failing flake evaluation gates. Failures that already have an attempt
-# marker or a Decision Card are skipped, so each failure instance is diagnosed
-# once. Exit status is 0 whether or not anything is broken; it is nonzero only
-# when probing itself cannot run.
+# failed system (and, when reachable, user) units with their redacted, bounded
+# journal tails, plus failing flake evaluation gates against a pinned Git
+# revision (`git+file://<repo>?rev=<HEAD>`, never `path:`). Failures that
+# already have a Decision Card or a terminal/active attempt record are skipped;
+# transient-error attempts back off and retry once their retry window elapses.
+# Exit status is 0 whether or not anything is broken; it is nonzero only when
+# probing itself cannot run.
 set -euo pipefail
+umask 077
 
 usage() {
   cat <<'EOF'
@@ -26,6 +29,7 @@ cards_dir="${SPECULATIVE_CARDS_DIR:-$state_root/onix-deck/cards}"
 host="${SPECULATIVE_HOST:-$(uname -n)}"
 eval_timeout="${SPECULATIVE_EVAL_TIMEOUT:-900}"
 max_log_lines=40
+max_log_bytes=16384
 probe_systemd=1
 include_seen=0
 eval_attrs=()
@@ -50,6 +54,12 @@ done
 case "$max_log_lines" in
   '' | *[!0-9]*) echo "speculative-probe-failures: --max-log-lines must be a number" >&2; exit 2 ;;
 esac
+
+if command -v speculative-redact >/dev/null 2>&1; then
+  redact_cmd=(speculative-redact --max-line-chars 512)
+else
+  redact_cmd=(bash "$(dirname "${BASH_SOURCE[0]}")/speculative-redact.sh" --max-line-chars 512)
+fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -90,8 +100,11 @@ probe_units() {
   while IFS= read -r unit; do
     [ -n "$unit" ] || continue
     invocation="$(systemctl "$scope" show --property=InvocationID --value "$unit" 2>/dev/null || true)"
-    log_file="$work/log-$source_name-$unit"
-    journalctl "$scope" --unit="$unit" --lines="$max_log_lines" --no-pager --output=cat >"$log_file" 2>/dev/null || true
+    log_file="$work/log-$source_name-$(fingerprint "$unit")"
+    (journalctl "$scope" --unit="$unit" --lines="$max_log_lines" --no-pager --output=cat 2>/dev/null || true) \
+      | head -c "$max_log_bytes" \
+      | "${redact_cmd[@]}" \
+      | tail -n "$max_log_lines" >"$log_file"
     emit_record "$source_name" "$unit" "$unit is in the failed state" "$source_name|$unit|$invocation" "$log_file"
   done < <(printf '%s' "$units_json" | jq -r '.[].unit')
 }
@@ -103,17 +116,26 @@ if [ "$probe_systemd" -eq 1 ]; then
   fi
 fi
 
+repo_abs=""
 repo_head=""
+if [ -d "$repo" ]; then
+  repo_abs="$(cd "$repo" && pwd -P)"
+  if git -C "$repo_abs" rev-parse --verify HEAD >/dev/null 2>&1; then
+    repo_head="$(git -C "$repo_abs" rev-parse HEAD)"
+  fi
+fi
+
 if [ "${#eval_attrs[@]}" -gt 0 ]; then
-  if [ ! -d "$repo" ]; then
-    echo "speculative-probe-failures: repository $repo is missing" >&2
+  if [ -z "$repo_abs" ] || [ -z "$repo_head" ]; then
+    echo "speculative-probe-failures: repository $repo is missing or has no HEAD commit" >&2
     exit 1
   fi
-  repo_head="$(git -C "$repo" rev-parse HEAD)"
 fi
+
 for attr in "${eval_attrs[@]}"; do
   err_file="$work/eval-$(fingerprint "$attr")"
-  if timeout "$eval_timeout" nix eval --raw "path:$repo#$attr" >/dev/null 2>"$err_file"; then
+  flake="git+file://${repo_abs}?rev=${repo_head}"
+  if timeout "$eval_timeout" nix eval --raw "$flake#$attr" >/dev/null 2>"$err_file"; then
     continue
   fi
   tail_file="$err_file.tail"
@@ -121,16 +143,51 @@ for attr in "${eval_attrs[@]}"; do
   # trace, whose `at <file>:<line>` lines locate the fault for diagnosis.
   awk '/^evaluation warning:/ { warning = 1; next }
        warning && /^                    / { next }
-       { warning = 0; print }' "$err_file" | tail -n "$max_log_lines" >"$tail_file"
+       { warning = 0; print }' "$err_file" \
+    | tail -n "$max_log_lines" \
+    | head -c "$max_log_bytes" \
+    | "${redact_cmd[@]}" >"$tail_file"
   # Fingerprint the error statements, not the trace or the revision: trace
   # line numbers and HEAD move with unrelated commits, the statement does not.
   error_lines="$(grep -E '^[[:space:]]*error:' "$err_file" | sort -u || true)"
   emit_record nix-eval "$attr" "nix eval of $attr failed" "nix-eval|$attr|$error_lines" "$tail_file"
 done
 
+now_epoch="$(date +%s)"
+
 seen() {
-  local fp="$1" id="speculative-${1:0:16}"
-  [ -e "$state_dir/attempts/$fp.json" ] || [ -e "$cards_dir/$id.json" ]
+  local fp="$1" id="speculative-${1:0:16}" marker status retry_after
+  if [ -e "$cards_dir/$id.json" ]; then
+    return 0
+  fi
+  marker="$state_dir/attempts/$fp.json"
+  if [ ! -f "$marker" ] || [ -L "$marker" ]; then
+    return 1
+  fi
+  status="$(jq -r '.status // empty' "$marker" 2>/dev/null || true)"
+  retry_after="$(jq -r '.retry_after_epoch // 0' "$marker" 2>/dev/null || echo 0)"
+  case "$retry_after" in
+    '' | *[!0-9]*) retry_after=0 ;;
+  esac
+  case "$status" in
+    transient-error)
+      [ "$now_epoch" -lt "$retry_after" ]
+      ;;
+    pending)
+      if [ "$retry_after" -gt 0 ]; then
+        [ "$now_epoch" -lt "$retry_after" ]
+      else
+        return 0
+      fi
+      ;;
+    verified | rejected | applied)
+      return 0
+      ;;
+    *)
+      # Legacy attempt file without status: treat as seen.
+      return 0
+      ;;
+  esac
 }
 
 fresh="$work/fresh.jsonl"
@@ -147,7 +204,7 @@ done <"$records"
 
 jq -cs \
   --arg host "$host" \
-  --arg repo "$repo" \
+  --arg repo "${repo_abs:-$repo}" \
   --arg repo_head "$repo_head" \
   --arg probed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson skipped "$skipped" \
@@ -157,6 +214,7 @@ jq -cs \
     host: $host,
     repo: $repo,
     repo_head: (if $repo_head == "" then null else $repo_head end),
+    base_rev: (if $repo_head == "" then null else $repo_head end),
     probed_at: $probed_at,
     has_failures: (length > 0),
     skipped_seen: $skipped,

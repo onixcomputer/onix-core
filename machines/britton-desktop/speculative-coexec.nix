@@ -35,14 +35,9 @@ let
   # The flake's `lattice` input (feb16b91) predates `run --allow-local-effects`
   # (lattice d41d2f54), so its headless runs fail every shell node. Run the
   # operator's current Lattice build until that pin moves past d41d2f54;
-  # speculative-coexec-run refuses a build without the flag.
+  # services gate on ConditionFileIsExecutable and speculative-coexec-run skips
+  # cleanly (exit 0) when missing or too old.
   latticeExecutable = "${operatorHome}/.local/bin/lattice";
-
-  # Underclass serves its pool on loopback with this per-host proxy key, which
-  # the operator account may read.
-  underclassKeyFile =
-    lib.attrByPath [ "underclass" "files" "proxy-key" "path" ] ""
-      config.clan.core.vars.generators;
 
   workflowEtcDir = "onix/workflows/speculative";
   workflowDir = "/etc/${workflowEtcDir}";
@@ -58,6 +53,10 @@ let
       text = builtins.readFile ./speculative-coexec/${name}.sh;
     };
 
+  redact = helper "speculative-redact" [
+    pkgs.gawk
+    pkgs.gnused
+  ];
   stageSandbox = helper "speculative-stage-sandbox" [
     pkgs.branchfs
     pkgs.coreutils
@@ -68,6 +67,7 @@ let
     systemd
   ];
   helpers = {
+    inherit redact;
     probe = helper "speculative-probe-failures" [
       nix
       pkgs.coreutils
@@ -75,6 +75,7 @@ let
       pkgs.gitMinimal
       pkgs.gnugrep
       pkgs.jq
+      redact
       systemd
     ];
     stage = stageSandbox;
@@ -86,6 +87,7 @@ let
       pkgs.gnugrep
       pkgs.gnused
       pkgs.jq
+      redact
     ];
     verify = helper "speculative-verify" [
       nix
@@ -93,15 +95,23 @@ let
       pkgs.gitMinimal
       pkgs.gnused
       pkgs.jq
+      redact
       stageSandbox
     ];
     emitCard = helper "speculative-emit-card" [
       pkgs.coreutils
       pkgs.jq
     ];
+    applyCard = helper "speculative-apply-card" [
+      pkgs.coreutils
+      pkgs.gitMinimal
+      pkgs.jq
+      stageSandbox
+    ];
     prewarm = helper "speculative-prewarm" [
       nix
       pkgs.coreutils
+      pkgs.gitMinimal
       pkgs.jq
       pkgs.util-linux
     ];
@@ -136,8 +146,12 @@ let
     {
       inherit description;
       after = [ "nix-daemon.socket" ];
-      # A host without the operator's checkout has nothing to fix or prewarm.
-      unitConfig.ConditionPathIsDirectory = repo;
+      # A host without the operator's checkout or a Lattice executable has
+      # nothing to run; ConditionFileIsExecutable avoids failed timer runs.
+      unitConfig = {
+        ConditionPathIsDirectory = repo;
+        ConditionFileIsExecutable = latticeExecutable;
+      };
       path = helperPackages ++ [
         nix
         pkgs.bash
@@ -199,7 +213,10 @@ in
     timeout = "90min";
     environment = {
       SPECULATIVE_EVAL_ATTRS = "nixosConfigurations.${hostName}.config.system.build.toplevel.drvPath";
-      SPECULATIVE_UNDERCLASS_KEY_FILE = underclassKeyFile;
+      # Keep unattended speculative diagnosis local-only by default (Qwen3.8-27B
+      # on loopback). External provider egress requires explicit opt-in.
+      SPECULATIVE_LLM_BACKENDS = "qwen";
+      SPECULATIVE_ALLOW_PROVIDER_EGRESS = "0";
     };
   };
   systemd.timers.speculative-coexec = {

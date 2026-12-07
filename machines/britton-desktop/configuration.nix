@@ -848,6 +848,7 @@ in
     };
   };
 
+  programs.fuse.enable = true;
   programs.fuse.userAllowOther = true;
 
   # The hm-desktop Home Manager profile set (inventory/core/users.ncl) still

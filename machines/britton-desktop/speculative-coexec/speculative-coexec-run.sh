@@ -3,6 +3,7 @@
 # headlessly. This is the single adapter between systemd and Lattice; the
 # stages themselves are the workflow's nodes.
 set -euo pipefail
+umask 077
 
 usage() {
   cat <<'EOF'
@@ -30,16 +31,23 @@ if [ -z "$workflow" ] || [ -z "$config" ]; then
   exit 2
 fi
 
-if ! command -v "$lattice" >/dev/null 2>&1; then
-  echo "speculative-coexec-run: Lattice executable $lattice not found" >&2
-  exit 1
+if [[ "$lattice" == */* ]]; then
+  if [ ! -x "$lattice" ]; then
+    echo "speculative-coexec-run: [skip] Lattice executable $lattice not found or not executable" >&2
+    exit 0
+  fi
+elif ! command -v "$lattice" >/dev/null 2>&1; then
+  echo "speculative-coexec-run: [skip] Lattice executable $lattice not found on PATH" >&2
+  exit 0
 fi
+
 # Headless shell nodes need run-scoped local-effect authority, which Lattice
 # grants only through `run --allow-local-effects` (OnixResearch/lattice
-# d41d2f54, 2026-12-02). Older builds fail every shell node, so refuse them.
+# d41d2f54, 2026-12-02). Older builds fail every shell node, so skip cleanly
+# instead of failing periodic systemd timer runs.
 if ! "$lattice" run --help 2>/dev/null | grep -q -- '--allow-local-effects'; then
-  echo "speculative-coexec-run: $lattice predates run --allow-local-effects; it cannot run shell nodes headlessly" >&2
-  exit 1
+  echo "speculative-coexec-run: [skip] $lattice predates run --allow-local-effects; skipping headless run" >&2
+  exit 0
 fi
 
 name="$(basename "$workflow" .ncl)"

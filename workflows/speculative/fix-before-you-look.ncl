@@ -1,6 +1,6 @@
 # Fix before you look: find what broke on this host, stage an isolated
 # copy-on-write sandbox, ask a local model for a minimal patch, prove it in the
-# sandbox, and leave a Decision Card so the operator only has to press Enter.
+# sandbox, and leave a Decision Card so the operator can review and press `a` to approve.
 #
 # probe-failures -> [has failures] -> stage-sandbox -> diagnose-and-patch
 #   -> verify-patch -> [proof verified] -> emit-decision-card

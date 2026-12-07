@@ -4,6 +4,10 @@
 # toplevel stays rooted under the GC-root directory until the next prewarm of
 # that host replaces it, so the auto-GC cannot collect it before the deploy.
 #
+# Uses a pinned `git+file://<repo>?rev=<sha>` flake reference by default (never
+# `path:`), so untracked/private files in the working tree are never copied into
+# /nix/store and prewarm roots match the deployer's pinned Git source.
+#
 # NixOS hosts are built locally with remote builders disabled. A darwin host
 # cannot build here, so its derivation is instantiated and rooted instead,
 # which is the input the Mac's deploy copies over and builds.
@@ -12,6 +16,7 @@
 # can collect every host; `--summarize` reads the collected results (a Lattice
 # collect-merge array or a plain array) and exits 1 when any host failed.
 set -euo pipefail
+umask 077
 
 usage() {
   cat <<'EOF'
@@ -19,7 +24,7 @@ usage: speculative-prewarm --host NAME [--kind nixos|darwin] [--flake REF]
                            [--gcroot-dir DIR] [--timeout SECONDS]
        speculative-prewarm --summarize [--state-dir DIR]
 
-Environment: SPECULATIVE_REPO (the flake defaults to path:$SPECULATIVE_REPO),
+Environment: SPECULATIVE_REPO (the flake defaults to git+file://$SPECULATIVE_REPO?rev=<HEAD>),
 SPECULATIVE_STATE_DIR, SPECULATIVE_PREWARM_TIMEOUT.
 EOF
 }
@@ -55,6 +60,7 @@ log() {
 
 if [ "$summarize" -eq 1 ]; then
   mkdir -p "$state_dir/prewarm"
+  chmod 0700 "$state_dir" "$state_dir/prewarm"
   summary="$(jq --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
     [ .[] | if type == "object" and has("value")
             then (.value | if type == "string" then fromjson else . end)
@@ -66,7 +72,10 @@ if [ "$summarize" -eq 1 ]; then
         results: $results,
         failed: [ $results[] | select(.status == "failed") | .host ]
       }')"
-  printf '%s\n' "$summary" >"$state_dir/prewarm/last.json"
+  tmp="$(mktemp "$state_dir/prewarm/.last.json.XXXXXX")"
+  printf '%s\n' "$summary" >"$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$state_dir/prewarm/last.json"
   printf '%s\n' "$summary"
   if [ "$(printf '%s' "$summary" | jq '.failed | length')" -gt 0 ]; then
     log "prewarm failed for: $(printf '%s' "$summary" | jq -r '.failed | join(", ")')"
@@ -86,9 +95,10 @@ case "$kind" in
   nixos | darwin) ;;
   *) log "unknown host kind: $kind"; exit 2 ;;
 esac
-flake="${flake:-path:$repo}"
+
 gcroot_dir="${gcroot_dir:-$state_dir/gcroots}"
-mkdir -p "$gcroot_dir"
+mkdir -p "$state_dir" "$gcroot_dir"
+chmod 0700 "$state_dir" "$gcroot_dir"
 
 # Keep the closure being built from tripping this host's min-free auto-GC.
 NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG
@@ -100,39 +110,70 @@ trap 'rm -rf "$work"' EXIT
 started="$(date +%s)"
 status=0
 low_priority=(nice -n 19 ionice -c 3)
+base_rev=""
 
 if [ "$kind" = nixos ]; then
   attr="nixosConfigurations.$host.config.system.build.toplevel"
   root="$gcroot_dir/$host"
-  "${low_priority[@]}" timeout "$build_timeout" \
-    nix build --print-out-paths --out-link "$root" --option builders '' "$flake#$attr" \
-    >"$work/out" 2>"$work/err" || status=$?
   ok_status=built
   path_key=out_path
 else
   attr="darwinConfigurations.$host.config.system.build.toplevel"
   root="$gcroot_dir/$host.drv"
-  "${low_priority[@]}" timeout "$build_timeout" \
-    nix-instantiate --add-root "$root" --indirect \
-    --expr "(builtins.getFlake \"$flake\").$attr" \
-    >"$work/out" 2>"$work/err" || status=$?
   ok_status=instantiated
   path_key=drv_path
+fi
+
+if [ -z "$flake" ]; then
+  if [ ! -d "$repo" ]; then
+    echo "repository $repo is missing" >"$work/err"
+    status=1
+  elif ! repo_abs="$(cd "$repo" && pwd -P)" || ! base_rev="$(git -C "$repo_abs" rev-parse --verify HEAD 2>"$work/err")"; then
+    [ -s "$work/err" ] || echo "unable to resolve HEAD in $repo" >"$work/err"
+    status=1
+  else
+    flake="git+file://${repo_abs}?rev=${base_rev}"
+  fi
+else
+  case "$flake" in
+    *\"* | *$'\n'* | *$'\r'*)
+      echo "refusing flake reference with quotes or newlines" >"$work/err"
+      status=2
+      ;;
+  esac
+fi
+
+if [ "$status" -eq 0 ]; then
+  if [ "$kind" = nixos ]; then
+    "${low_priority[@]}" timeout "$build_timeout" \
+      nix build --print-out-paths --out-link "$root" --option builders '' "$flake#$attr" \
+      >"$work/out" 2>"$work/err" || status=$?
+  else
+    "${low_priority[@]}" timeout "$build_timeout" \
+      nix-instantiate --add-root "$root" --indirect \
+      --expr "(builtins.getFlake \"$flake\").$attr" \
+      >"$work/out" 2>"$work/err" || status=$?
+  fi
 fi
 seconds=$(($(date +%s) - started))
 
 if [ "$status" -eq 0 ]; then
   jq -cn --arg host "$host" --arg kind "$kind" --arg attr "$attr" --arg status "$ok_status" \
     --arg key "$path_key" --arg path "$(tail -n 1 "$work/out")" --arg root "$root" \
+    --arg flake "$flake" --arg base_rev "$base_rev" \
     --argjson seconds "$seconds" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     '{host: $host, kind: $kind, attr: $attr, status: $status, ($key): $path,
+      flake: $flake, base_rev: (if $base_rev == "" then null else $base_rev end),
       gcroot: $root, seconds: $seconds, finished_at: $at}'
 else
   log "$host: $attr failed with status $status"
   tail -n "$max_log_lines" "$work/err" >"$work/tail"
   jq -cn --arg host "$host" --arg kind "$kind" --arg attr "$attr" --argjson exit "$status" \
+    --arg flake "$flake" --arg base_rev "$base_rev" \
     --argjson seconds "$seconds" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --rawfile log "$work/tail" \
     '{host: $host, kind: $kind, attr: $attr, status: "failed", exit: $exit,
+      flake: (if $flake == "" then null else $flake end),
+      base_rev: (if $base_rev == "" then null else $base_rev end),
       seconds: $seconds, finished_at: $at,
       log_tail: ($log | split("\n") | map(select(length > 0)))}'
 fi
