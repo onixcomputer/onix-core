@@ -13,12 +13,14 @@
 #              --env ONIX_SKETCH_PROJECT=onixcomputer/onix-core
 #
 # Inputs come from the environment (`lattice run --env KEY=VAL`):
-#   ONIX_SKETCH_SOURCE   region | latest-rnote | clipboard | file:PATH (latest-rnote)
-#   ONIX_SKETCH_VOICE    1 to record a spoken intent with pw-record + earwig
-#   ONIX_SKETCH_NOTE     typed intent
-#   ONIX_SKETCH_PROJECT  target repository, org/repo (onixcomputer/onix-core)
-#   ONIX_SKETCH_DRY_RUN  1 to compile with the offline template, no vision model
-#   ONIX_VISION_URL      OpenAI-compatible chat completions endpoint
+#   ONIX_SKETCH_SESSION_ID     optional validated single-component session ID
+#   ONIX_SKETCH_SOURCE         region | latest-rnote | clipboard | file:PATH (latest-rnote)
+#   ONIX_SKETCH_VOICE          1 to record a spoken intent with pw-record + earwig
+#   ONIX_SKETCH_NOTE           typed intent
+#   ONIX_SKETCH_PROJECT        target repository, org/repo (onixcomputer/onix-core)
+#   ONIX_SKETCH_DRY_RUN        1 to compile with the offline template, no vision model
+#   ONIX_VISION_URL            OpenAI-compatible chat completions endpoint (loopback by default)
+#   ONIX_VISION_ALLOW_REMOTE   1 to permit external (non-loopback) vision origins
 
 let Port = { id | Number, label | String, type_tag | String } in
 let Node = { id | Number, label | String, x | Number, y | Number, input_ports | Array Port, output_ports | Array Port } in

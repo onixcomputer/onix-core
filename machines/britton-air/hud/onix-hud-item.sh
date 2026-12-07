@@ -5,10 +5,12 @@
 #
 # sketchybar runs it with NAME (the item), SENDER (the event) and, for
 # mouse.clicked, BUTTON. Colours follow a calm palette: nothing turns red
-# unless something failed, and nothing at all is loud while Flow Shield is on.
+# unless something is critical, and while Flow Shield is on only a critical
+# card or a failed doctor check breaks through (as on aspen3).
 #
-#   cockpit    ◇ nothing pending · ◆ N attention (amber) or critical (red) ·
-#              ⛨ Flow Shield. Left click opens onix-deck-macos when cards or
+#   cockpit    ◇ nothing pending · ◆ N attention (amber) or critical (red,
+#              shown even under Flow Shield) · ⛨ Flow Shield with nothing
+#              critical. Left click opens onix-deck-macos when cards or
 #              Kiln decisions are pending, otherwise onix-jump-macos; right
 #              click toggles Flow Shield.
 #   workspace  the focused AeroSpace workspace (FOCUSED_WORKSPACE from
@@ -52,7 +54,8 @@ cockpit() {
 
   local report level attention icon color label
   report=$(fleet-cockpit-macos --json 2>/dev/null || echo '{"level":"ok","attention":0}')
-  level=$(jq -r '.level // "ok"' <<<"$report")
+  # Critical cards and failed doctor checks outrank the shield.
+  level=$(jq -r 'if .critical == true or (.deck.critical // 0) > 0 then "critical" else .level // "ok" end' <<<"$report")
   attention=$(jq -r '.attention // 0' <<<"$report")
   label=""
   case "$level" in
@@ -63,7 +66,11 @@ cockpit() {
   critical)
     icon="◆"
     color=$red
-    label=$attention
+    if [ "$attention" -gt 0 ] 2>/dev/null; then
+      label=$attention
+    else
+      label="!"
+    fi
     ;;
   attention)
     icon="◆"

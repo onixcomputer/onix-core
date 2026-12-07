@@ -71,12 +71,22 @@ let
   onix-sketch-swarm = pkgs.writeShellApplication {
     name = "onix-sketch-swarm";
     runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
       pkgs.jq
       pkgs.libnotify
       sketch-capture
       sketch-compile
     ];
-    text = builtins.readFile ./sketch-to-swarm/onix-sketch-swarm.sh;
+    text = ''
+      if [ -z "''${ONIX_SKETCH_WORKFLOW:-}" ]; then
+        if [ -r /etc/onix/workflows/multimodal/sketch-to-cairn.ncl ]; then
+          export ONIX_SKETCH_WORKFLOW=/etc/onix/workflows/multimodal/sketch-to-cairn.ncl
+        else
+          export ONIX_SKETCH_WORKFLOW=${../../workflows/multimodal/sketch-to-cairn.ncl}
+        fi
+      fi
+    '' + builtins.readFile ./sketch-to-swarm/onix-sketch-swarm.sh;
   };
 in
 {

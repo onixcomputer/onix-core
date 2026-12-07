@@ -44,14 +44,14 @@ in
 
   systemd.user = lib.mkIf isLinux {
     services.onix-taste-distill = {
-      Unit.Description = "Distill new taste events into mneme rules";
+      Unit.Description = "Distill new taste events into mneme rules and emit decision cards";
       Service = {
         Type = "oneshot";
         # mneme is user-installed under ~/.local/bin.
         Environment = [
           "PATH=%h/.local/bin:${config.home.profileDirectory}/bin:/run/current-system/sw/bin"
         ];
-        ExecStart = "${lib.getExe onix-taste} distill --if-new";
+        ExecStart = "${lib.getExe onix-taste} sync --if-new";
         Nice = 10;
         TimeoutStartSec = "5min";
       };

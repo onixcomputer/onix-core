@@ -19,8 +19,8 @@
 # clipboard | file:PATH) decides; it defaults to latest-rnote.
 #
 # The sketch is normalized to a PNG of at most $ONIX_SKETCH_MAX_EDGE (2048)
-# pixels per side at $ONIX_SKETCH_STATE/<id>/sketch.png (default
-# $XDG_STATE_HOME/onix-sketch). --voice records up to
+# pixels per side at $ONIX_SKETCH_STATE/sessions/<id>/sketch.png (default
+# $XDG_STATE_HOME/onix-sketch/sessions/<id>/sketch.png). --voice records up to
 # $ONIX_SKETCH_VOICE_SECONDS (20) seconds with pw-record and transcribes it
 # with `earwig transcribe`. When the Mneme vault exists
 # ($ONIX_SKETCH_MNEME_ROOT, default ~/.local/share/mneme) the PNG is also
@@ -31,6 +31,7 @@
 # the input of `sketch-compile compile --capture -`.
 
 state_root="${ONIX_SKETCH_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/onix-sketch}"
+sessions_root="$state_root/sessions"
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}/onix-sketch"
 voice_pid_file="$runtime_dir/voice.pid"
 max_edge="${ONIX_SKETCH_MAX_EDGE:-2048}"
@@ -138,12 +139,28 @@ fi
 case "$page" in *[!0-9]* | 0) die "--page must be a positive integer" ;; esac
 case "$voice_seconds" in "" | *[!0-9]* | 0) die "--voice-seconds must be a positive integer" ;; esac
 
-id="$(date -u +%Y%m%dT%H%M%SZ)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
-session="$state_root/$id"
+if [ -n "${ONIX_SKETCH_SESSION_ID:-}" ]; then
+  id="$ONIX_SKETCH_SESSION_ID"
+  if [[ ! "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$ ]] || [[ "$id" == *".."* ]]; then
+    die "invalid ONIX_SKETCH_SESSION_ID '$id'"
+  fi
+else
+  id="$(date -u +%Y%m%dT%H%M%SZ)-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
+fi
+
+[ ! -L "$state_root" ] || die "refusing symlink state root $state_root"
+[ ! -L "$sessions_root" ] || die "refusing symlink sessions root $sessions_root"
+[ ! -L "$runtime_dir" ] || die "refusing symlink runtime dir $runtime_dir"
+session="$sessions_root/$id"
+[ ! -L "$session" ] || die "refusing symlink session dir $session"
+if [ -n "${ONIX_SKETCH_SESSION_ID:-}" ] && [ -e "$session" ]; then
+  die "session $id already exists"
+fi
 work="$session/work"
 mkdir -p "$work" "$runtime_dir"
-chmod 700 "$state_root" "$session" "$runtime_dir"
+chmod 700 "$state_root" "$sessions_root" "$session" "$runtime_dir"
 sketch="$session/sketch.png"
+[ ! -L "$sketch" ] || die "refusing symlink $sketch"
 
 newest_sketch() {
   local dir found=""
@@ -234,6 +251,7 @@ esac
 # Normalize to PNG, bounded so the base64 payload stays small for the model.
 magick "$raster" -auto-orient -resize "${max_edge}x${max_edge}>" "PNG:$sketch" ||
   die "could not convert $raster to PNG"
+chmod 600 "$sketch"
 
 record_voice() {
   local wav="$session/voice.wav"
@@ -275,7 +293,7 @@ mneme_json="null"
 if [ "$use_mneme" = 1 ] && command -v mneme >/dev/null && [ -d "$mneme_root/working" ]; then
   key="onix-sketch-$(sha256sum "$sketch" | cut -c1-32)"
   caption="$(printf '%s' "${intent:-Sketch $id}" | tr '\n' ' ' | cut -c1-120)"
-  if mneme image import --scope "$mneme_scope" --actor "$USER" \
+  if mneme image import --scope "$mneme_scope" --actor "${USER:-brittonr}" \
     --idempotency-key "$key" --caption "$caption" \
     "$mneme_root" "$sketch" >"$session/mneme.json" 2>"$session/mneme.log"; then
     mneme_json="$(jq -c . "$session/mneme.json")"
@@ -285,7 +303,7 @@ if [ "$use_mneme" = 1 ] && command -v mneme >/dev/null && [ -d "$mneme_root/work
 fi
 
 rm -rf "$work"
-jq -cn \
+capture_json="$(jq -cn \
   --arg id "$id" \
   --arg dir "$session" \
   --arg image "$sketch" \
@@ -303,4 +321,10 @@ jq -cn \
     intent: $intent, note: $note,
     voice: (if $voice == "" then null else {wav: $voice, transcript: $transcript} end),
     project: (if $project == "" then null else $project end),
-    mneme: $mneme, created_at: $created}' | tee "$session/capture.json"
+    mneme: $mneme, created_at: $created}')"
+capture_tmp="$(mktemp "$session/.capture.json.XXXXXX")"
+chmod 600 "$capture_tmp"
+printf '%s\n' "$capture_json" >"$capture_tmp"
+[ ! -L "$session/capture.json" ] || die "refusing symlink $session/capture.json"
+mv -f "$capture_tmp" "$session/capture.json"
+printf '%s\n' "$capture_json"

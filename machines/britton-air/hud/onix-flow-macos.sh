@@ -7,20 +7,44 @@
 #   onix-flow-macos toggle
 #   onix-flow-macos status [--json]
 #
-# State lives in $XDG_STATE_HOME/onix-flow/state.json:
+# State lives in $XDG_STATE_HOME/onix-flow/state.json, aspen3's contract:
 #   {"schema_version":1,"active":true,"since":"RFC3339","until":null,"reason":"manual|focus"}
 # While it is active (and `until` has not passed) the menu bar HUD shows a calm
-# shield instead of attention badges. Turning it off prints a three-line
-# Return Brief of the Decision Cards that arrived meanwhile and posts it as a
-# macOS notification. Every change triggers `onix_flow_change` in sketchybar so
-# the HUD redraws at once.
+# shield instead of attention badges; critical cards and failed doctor checks
+# still show. `on` while the shield is up keeps its `since` and only changes
+# `until` and `reason`. `off` records `active: false` with `until` set to the
+# moment the shield ended (its `until` when that already passed) and keeps
+# `since`, then prints a three-line Return Brief of the cards that arrived
+# meanwhile and of older ones still waiting, and posts it as a macOS
+# notification; when the shield was already off it says so and changes
+# nothing. `status --json` prints {schema_version, active, since, until,
+# reason, queued} like aspen3's onix-flow, `queued` being the pending cards.
+# Cards are read through onix-deck-pending-macos, so snoozed, archived and
+# malformed cards never count. Every change triggers `onix_flow_change` in
+# sketchybar so the HUD redraws at once.
 #
 # r[impl onix.britton-air.flow-shield]
 
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 flow_dir="$state_home/onix-flow"
 flow_file="$flow_dir/state.json"
-cards_dir="$state_home/onix-deck/cards"
+
+# RFC 3339 (fractional seconds and Z or ±HH:MM offset optional) to epoch seconds.
+# shellcheck disable=SC2016
+epoch_def='
+  def epoch:
+    if type != "string" then null
+    else (capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})[Tt ](?<t>[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(?<z>[Zz]|[+-][0-9]{2}:?[0-9]{2})?$") // null)
+      | if . == null then null
+        else (try ((.d + "T" + .t + "Z") | fromdateiso8601) catch null) as $local
+          | if $local == null then null
+            elif .z == null or .z == "Z" or .z == "z" then $local
+            else (.z | sub(":"; "")) as $z
+              | ($z[0:1] | if . == "-" then -1 else 1 end) as $sign
+              | $local - $sign * (($z[1:3] | tonumber) * 3600 + ($z[3:5] | tonumber) * 60)
+            end
+        end
+    end;'
 
 die() {
   printf 'onix-flow-macos: %s\n' "$*" >&2
@@ -43,18 +67,31 @@ current_state() {
   if [ -s "$flow_file" ] && jq -e 'type == "object"' "$flow_file" >/dev/null 2>&1; then
     raw=$(cat "$flow_file")
   fi
-  jq -c '
-    def epoch: if type == "string"
-      then (sub("\\.[0-9]+"; "") | sub("(\\+00:00|\\+0000)$"; "Z") | try fromdateiso8601 catch null)
-      else null end;
+  jq -c "$epoch_def"'
     (.until | epoch) as $until
     | {
         schema_version: 1,
+        recorded: (.active == true),
         active: ((.active == true) and ($until == null or $until > now)),
         since: (.since // null),
         until: (.until // null),
         reason: (.reason // "manual")
       }' <<<"$raw"
+}
+
+# The pending cards as onix-deck counts them; empty when the helper fails.
+pending_cards() {
+  local deck=""
+  if command -v onix-deck-pending-macos >/dev/null 2>&1; then
+    deck=$(onix-deck-pending-macos 2>/dev/null || true)
+  elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -r "${BASH_SOURCE[0]%/*}/onix-deck-pending-macos.sh" ]; then
+    deck=$(bash "${BASH_SOURCE[0]%/*}/onix-deck-pending-macos.sh" 2>/dev/null || true)
+  fi
+  if jq -e 'type == "object" and (.cards | type == "array")' >/dev/null 2>&1 <<<"$deck"; then
+    printf '%s\n' "$deck"
+  else
+    echo '{"total":0,"critical":0,"snoozed":0,"invalid":0,"cards":[]}'
+  fi
 }
 
 write_state() {
@@ -80,22 +117,20 @@ end run
 EOF
 }
 
-# Cards created at or after the epoch in $1, as {count, critical, titles}.
+# The pending cards split at the epoch in $1:
+# {count, critical, titles, total, older} where count/critical/titles cover
+# the cards created at or after it and older counts the rest.
 cards_since() {
-  local since=$1 file
-  {
-    for file in "$cards_dir"/*.json; do
-      [ -e "$file" ] || continue
-      jq -c 'select(type == "object" and .schema_version == 1)
-        | {title: (.title // .id // "untitled card"), severity: (.severity // "info"), created_at: (.created_at // null)}' \
-        "$file" 2>/dev/null || true
-    done
-  } | jq -s -c --argjson since "$since" '
-    def epoch: if type == "string"
-      then (sub("\\.[0-9]+"; "") | sub("(\\+00:00|\\+0000)$"; "Z") | try fromdateiso8601 catch null)
-      else null end;
-    map(select((.created_at | epoch) as $t | $t != null and $t >= $since))
-    | {count: length, critical: (map(select(.severity == "critical")) | length), titles: (map(.title) | .[0:2])}'
+  pending_cards | jq -c --argjson since "$1" '
+    .cards as $all
+    | ($all | map(select(.created_epoch >= $since))) as $new
+    | {
+        count: ($new | length),
+        critical: ($new | map(select(.severity == "critical")) | length),
+        titles: ($new | map(.title) | .[0:2]),
+        total: ($all | length),
+        older: (($all | length) - ($new | length))
+      }'
 }
 
 flow_on() {
@@ -119,42 +154,50 @@ flow_on() {
     shift
   done
   case "$reason" in manual | focus) ;; *) die "--reason must be manual or focus" ;; esac
-  [[ -z $minutes || $minutes =~ ^[1-9][0-9]*$ ]] || die "--minutes must be a positive whole number"
+  [[ -z $minutes || ($minutes =~ ^[1-9][0-9]{0,3}$ && $minutes -le 1440) ]] ||
+    die "--minutes takes a whole number from 1 to 1440"
 
-  write_state "$(jq -n -c --arg reason "$reason" --arg minutes "$minutes" '
+  # Re-enabling a shield that is still up keeps its start, as on aspen3.
+  local state
+  state=$(current_state)
+  write_state "$(jq -c --arg reason "$reason" --arg minutes "$minutes" '
     (now | floor) as $now
     | {
         schema_version: 1,
         active: true,
-        since: ($now | todate),
+        since: (if .active and (.since | type) == "string" then .since else ($now | todate) end),
         until: (if $minutes == "" then null else ($now + ($minutes | tonumber) * 60 | todate) end),
         reason: $reason
-      }')"
+      }' <<<"$state")"
   refresh_hud
-  if [ -n "$minutes" ]; then
-    echo "Flow Shield on for ${minutes} min"
-  else
-    echo "Flow Shield on"
-  fi
+  current_state | jq -r '"Flow Shield on since \(.since)\(if .until then " until \(.until)" else "" end)"'
 }
 
 flow_off() {
-  local state since_epoch brief
+  local state brief
   state=$(current_state)
-  since_epoch=$(jq -r '.since | if type == "string"
-    then (sub("\\.[0-9]+"; "") | sub("(\\+00:00|\\+0000)$"; "Z") | try fromdateiso8601 catch 0)
-    else 0 end | floor' <<<"$state")
-  write_state "$(jq -c '.active = false | .since = (now | floor | todate) | .until = null' <<<"$state")"
+  if [ "$(jq -r .recorded <<<"$state")" != true ]; then
+    echo "Flow Shield is already off"
+    return 0
+  fi
+  # An elapsed shield ended at its `until`, not when it was noticed.
+  state=$(jq -c "$epoch_def"'
+    (now | floor) as $now
+    | ((.since | epoch) // $now) as $since
+    | ([(.until | epoch) // $now, $now] | min) as $ended
+    | . + {since: (.since // ($since | todate)), since_epoch: $since, ended_epoch: $ended, ended: ($ended | todate)}' <<<"$state")
+  write_state "$(jq -c '{schema_version: 1, active: false, since, until: .ended, reason}' <<<"$state")"
   refresh_hud
 
-  brief=$(cards_since "$since_epoch" | jq -r --argjson since "$since_epoch" '
-    (((now - $since) / 60) | floor) as $mins
+  brief=$(cards_since "$(jq -r .since_epoch <<<"$state")" | jq -r --argjson state "$state" '
+    ((($state.ended_epoch - $state.since_epoch) / 60) | floor | if . < 0 then 0 else . end) as $mins
     | [
-        (if $since > 0 then "• Flow lasted \($mins / 60 | floor)h \($mins % 60)m" else "• Flow Shield was not on" end),
-        (if .count == 0 then "• No Decision Cards arrived"
-         else "• \(.count) Decision Card(s) arrived\(if .critical > 0 then ", \(.critical) critical" else "" end)" end),
-        (if .count == 0 then "• Nothing is waiting for you"
-         else "• Next: \(.titles | join("; "))" end)
+        "• Flow lasted \($mins / 60 | floor)h \($mins % 60)m",
+        (if .count == 0 then "• No new Decision Cards arrived"
+         else "• \(.count) new Decision Card(s)\(if .critical > 0 then ", \(.critical) critical" else "" end), \(.total) pending in all" end),
+        (if .count > 0 then "• Next: \(.titles | join("; "))"
+         elif .older > 0 then "• \(.older) older card(s) still waiting"
+         else "• Nothing is waiting for you" end)
       ]
     | join("\n")')
   printf 'Return Brief\n%s\n' "$brief"
@@ -162,20 +205,15 @@ flow_off() {
 }
 
 flow_status() {
-  local state count=0 file
+  local state queued
   state=$(current_state)
-  for file in "$cards_dir"/*.json; do
-    [ -e "$file" ] || continue
-    if jq -e 'type == "object" and .schema_version == 1' "$file" >/dev/null 2>&1; then
-      count=$((count + 1))
-    fi
-  done
+  queued=$(pending_cards | jq -r .total)
   if [ "${1:-}" = --json ]; then
-    jq -c --argjson cards "$count" '. + {queued_cards: $cards}' <<<"$state"
+    jq -c --argjson queued "$queued" '{schema_version: 1, active, since, until, reason, queued: $queued}' <<<"$state"
   else
-    jq -r --argjson cards "$count" '
-      if .active then "Flow Shield on since \(.since)\(if .until then " until \(.until)" else "" end) (\(.reason)); \($cards) card(s) queued"
-      else "Flow Shield off; \($cards) card(s) queued" end' <<<"$state"
+    jq -r --argjson queued "$queued" '
+      if .active then "Flow Shield on since \(.since)\(if .until then " until \(.until)" else "" end) (\(.reason)); \($queued) card(s) queued"
+      else "Flow Shield off; \($queued) card(s) queued" end' <<<"$state"
   fi
 }
 
@@ -186,10 +224,11 @@ on)
   ;;
 off) flow_off ;;
 toggle)
+  shift
   if [ "$(current_state | jq -r .active)" = true ]; then
     flow_off
   else
-    flow_on
+    flow_on "$@"
   fi
   ;;
 status)

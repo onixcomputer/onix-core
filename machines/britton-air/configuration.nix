@@ -331,11 +331,11 @@ in
           address = tailnet.aspen1;
           user = "brittonr";
         };
-        # Only root (restricted, no PTY) and service users accept the
-        # operator key on the Mac Pro.
+        # Unprivileged account for interactive sessions and liquid-compute
+        # offloads/builds (never run offload or mirror sync as root).
         britton-mac-pro = tailnetSshHost {
           address = tailnet.britton-mac-pro;
-          user = "root";
+          user = "brittonr";
         };
         cproof-brittonr = {
           HostName = "cproof-brittonr.local";

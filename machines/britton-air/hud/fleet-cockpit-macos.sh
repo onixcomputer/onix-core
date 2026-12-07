@@ -5,7 +5,8 @@
 #
 # One bounded (well under a second) snapshot of what needs attention:
 #   - Flow Shield            $XDG_STATE_HOME/onix-flow/state.json
-#   - pending Decision Cards $XDG_STATE_HOME/onix-deck/cards/*.json
+#   - pending Decision Cards onix-deck-pending-macos (valid, unarchived,
+#                            unsnoozed cards under $XDG_STATE_HOME/onix-deck)
 #   - open Kiln decisions    GET $KILN_FLEET_SERVER/v1/decisions, 1 s cap
 #   - onix-doctor warnings   the cached `onix-doctor --json` report; a stale
 #                            cache is refreshed in the background, so the
@@ -14,7 +15,9 @@
 #   - the focused AeroSpace workspace
 #
 # The JSON form feeds the sketchybar cockpit item; the default form is a human
-# summary. Levels: shield (Flow Shield on: no badge), ok, attention, critical.
+# summary. Levels: critical (a critical card or a failed doctor check, even
+# under Flow Shield, as on aspen3), shield (Flow Shield on, nothing critical:
+# no badge), attention, ok.
 #
 # Environment:
 #   KILN_FLEET_SERVER            Kiln base URL (http://100.110.43.11:8095)
@@ -29,7 +32,6 @@ doctor_ttl="${FLEET_COCKPIT_DOCTOR_TTL:-120}"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
 flow_file="$state_home/onix-flow/state.json"
-cards_dir="$state_home/onix-deck/cards"
 doctor_cache="$cache_home/onix-hud/doctor.json"
 
 format=text
@@ -90,12 +92,25 @@ fi
 
 # --- Flow Shield and Decision Cards -----------------------------------------
 
+# shellcheck disable=SC2016
+epoch_def='
+  def epoch:
+    if type != "string" then null
+    else (capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})[Tt ](?<t>[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(?<z>[Zz]|[+-][0-9]{2}:?[0-9]{2})?$") // null)
+      | if . == null then null
+        else (try ((.d + "T" + .t + "Z") | fromdateiso8601) catch null) as $local
+          | if $local == null then null
+            elif .z == null or .z == "Z" or .z == "z" then $local
+            else (.z | sub(":"; "")) as $z
+              | ($z[0:1] | if . == "-" then -1 else 1 end) as $sign
+              | $local - $sign * (($z[1:3] | tonumber) * 3600 + ($z[3:5] | tonumber) * 60)
+            end
+        end
+    end;'
+
 flow_json='{"active":false,"since":null,"until":null,"reason":null}'
 if [ -s "$flow_file" ] && jq -e 'type == "object"' "$flow_file" >/dev/null 2>&1; then
-  flow_json=$(jq -c '
-    def epoch: if type == "string"
-      then (sub("\\.[0-9]+"; "") | sub("(\\+00:00|\\+0000)$"; "Z") | try fromdateiso8601 catch null)
-      else null end;
+  flow_json=$(jq -c "$epoch_def"'
     (.until | epoch) as $until
     | {
         active: ((.active == true) and ($until == null or $until > now)),
@@ -105,19 +120,30 @@ if [ -s "$flow_file" ] && jq -e 'type == "object"' "$flow_file" >/dev/null 2>&1;
       }' "$flow_file")
 fi
 
-: >"$scratch/cards"
-for file in "$cards_dir"/*.json; do
-  [ -e "$file" ] || continue
-  jq -c 'select(type == "object" and .schema_version == 1)
-    | {id: (.id // null), title: (.title // .id // "untitled card"), severity: (.severity // "info"), project: (.project // null)}' \
-    "$file" >>"$scratch/cards" 2>/dev/null || true
-done
+# The same pending view onix-deck has: valid v1 cards only, deduplicated, and
+# neither archived nor snoozed. Fall back to the sibling script when invoked
+# directly from a source checkout without Nix PATH wrappers.
+deck_pending() {
+  if command -v onix-deck-pending-macos >/dev/null 2>&1; then
+    onix-deck-pending-macos
+  elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -r "${BASH_SOURCE[0]%/*}/onix-deck-pending-macos.sh" ]; then
+    bash "${BASH_SOURCE[0]%/*}/onix-deck-pending-macos.sh"
+  else
+    return 1
+  fi
+}
+deck_json=$(deck_pending 2>/dev/null || true)
+if ! jq -e 'type == "object" and (.cards | type == "array")' >/dev/null 2>&1 <<<"$deck_json"; then
+  deck_json='{"total":0,"critical":0,"snoozed":0,"invalid":0,"cards":[]}'
+fi
 
 # --- Power and workspace -------------------------------------------------------
 
 power_json='{"source":"unknown","percent":null,"offload":"local"}'
 if command -v onix-offload >/dev/null 2>&1; then
   power_json=$(onix-offload --status --json 2>/dev/null || echo "$power_json")
+elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -r "${BASH_SOURCE[0]%/*}/onix-offload.sh" ]; then
+  power_json=$(bash "${BASH_SOURCE[0]%/*}/onix-offload.sh" --status --json 2>/dev/null || echo "$power_json")
 fi
 
 workspace=""
@@ -142,30 +168,37 @@ fi
 
 report="$(
   jq -n -c \
-    --slurpfile cards "$scratch/cards" \
+    --argjson deck "$deck_json" \
     --argjson flow "$flow_json" \
     --argjson doctor "$doctor_json" \
     --argjson kiln "$kiln_json" \
     --argjson power "$power_json" \
     --arg workspace "$workspace" '
     ($doctor.checks | map(select(.status == "warn" or .status == "fail"))) as $doctor_alerts
-    | ($cards | map(select(.severity == "critical")) | length) as $critical_cards
+    | ($deck.cards | map({id, kind, title, severity, project})) as $cards
+    | $deck.critical as $critical_cards
+    | ($doctor.status == "fail" or ($doctor_alerts | any(.status == "fail"))) as $doctor_failed
     | [
         (if ($cards | length) > 0 then "\($cards | length) Decision Card(s) pending" else empty end),
         (if ($kiln.open_decisions // 0) > 0 then "\($kiln.open_decisions) Kiln decision(s) waiting for you" else empty end),
-        ($doctor_alerts[] | "\(.name): \(.detail)")
+        ($doctor_alerts[] | "\(.name): \(.detail)"),
+        (if $doctor.status == "fail" and ($doctor_alerts | length) == 0 then "onix-doctor failed" else empty end)
       ] as $alerts
+    # As on aspen3, the shield mutes everything except critical cards and
+    # failures.
+    | ($critical_cards > 0 or $doctor_failed) as $critical
     | {
         level: (
-          if $flow.active then "shield"
-          elif $critical_cards > 0 or ($doctor_alerts | any(.status == "fail")) then "critical"
+          if $critical then "critical"
+          elif $flow.active then "shield"
           elif ($alerts | length) > 0 then "attention"
           else "ok" end),
-        attention: (($cards | length) + ($kiln.open_decisions // 0) + ($doctor_alerts | length)),
+        critical: $critical,
+        attention: (($cards | length) + ($kiln.open_decisions // 0) + ($doctor_alerts | length) + (if $doctor.status == "fail" and ($doctor_alerts | length) == 0 then 1 else 0 end)),
         pending: (($cards | length) + ($kiln.open_decisions // 0)),
         alerts: $alerts,
         flow_shield: $flow,
-        deck: {count: ($cards | length), critical: $critical_cards, cards: $cards},
+        deck: {count: ($cards | length), critical: $critical_cards, snoozed: $deck.snoozed, invalid: $deck.invalid, cards: $cards},
         kiln: $kiln,
         doctor: {status: $doctor.status, warnings: $doctor_alerts},
         power: $power,
@@ -179,12 +212,13 @@ if [ "$format" = json ]; then
 fi
 
 jq -r '
-  (if .flow_shield.active then "Flow Shield on since \(.flow_shield.since) — badges muted"
+  (if .flow_shield.active and .critical then "Flow Shield on, but \(.attention) item(s) need attention — critical"
+   elif .flow_shield.active then "Flow Shield on since \(.flow_shield.since) — badges muted"
    elif .level == "ok" then "Nothing needs attention"
    else "\(.attention) item(s) need attention" end),
   (.alerts[] | "  ! \(.)"),
   "  Kiln:    \(if .kiln.reachable then "\(.kiln.open_decisions) open decision(s)" else .kiln.reason end)",
-  "  Deck:    \(.deck.count) card(s)\(if .deck.critical > 0 then ", \(.deck.critical) critical" else "" end)",
+  "  Deck:    \(.deck.count) card(s)\(if .deck.critical > 0 then ", \(.deck.critical) critical" else "" end)\(if .deck.snoozed > 0 then ", \(.deck.snoozed) snoozed" else "" end)",
   "  Doctor:  \(.doctor.status)",
   "  Power:   \(.power.source)\(if .power.percent then " \(.power.percent)%" else "" end), offload \(.power.offload)",
   (if .workspace then "  Space:   \(.workspace)" else empty end)

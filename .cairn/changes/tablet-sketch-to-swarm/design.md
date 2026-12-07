@@ -8,7 +8,7 @@ aspen3 runs Niri and Noctalia, has a Wacom-class stylus, ships Rnote and Xournal
 
 ### 1. Three atomic stages joined by one JSON line each
 
-**Choice:** `sketch-capture` prints a capture manifest, `sketch-compile compile --capture -` reads it and prints a compile result, and `sketch-compile card --result -` reads that and prints the card. The Lattice DAG wires the same commands stdout → stdin, and `onix-sketch-swarm` runs them in the same order with per-stage error messages.
+**Choice:** `sketch-capture` prints a capture manifest, `sketch-compile compile --capture -` reads it and prints a compile result, and `sketch-compile card --result -` reads that and prints the card. The Lattice DAG wires the same commands stdout → stdin, and `onix-sketch-swarm` imports and runs `workflows/multimodal/sketch-to-cairn.ncl` via `lattice run --allow-local-effects` when available, with a clean direct-CLI fallback.
 
 **Rationale:** Every stage can be rerun alone from the files it left in the session directory (`capture.json`, `compile.json`), the DAG and the CLI cannot drift apart, and no stage has to parse another's logs. Inputs reach the DAG through `lattice run --env`, which the capture and compile stages read (`ONIX_SKETCH_SOURCE`, `ONIX_SKETCH_VOICE`, `ONIX_SKETCH_NOTE`, `ONIX_SKETCH_PROJECT`, `ONIX_SKETCH_DRY_RUN`).
 
@@ -24,17 +24,17 @@ aspen3 runs Niri and Noctalia, has a Wacom-class stylus, ships Rnote and Xournal
 
 **Rationale:** The model never writes files or Markdown structure, so a sloppy answer still yields a change that Cairn can parse. The template keeps tests and offline use free of network and model state. A failed request fails the run and keeps the capture instead of silently substituting the template.
 
-### 4. The diff is what gets approved
+### 4. The reviewed bundle digest is what gets promoted
 
-**Choice:** Compile writes `change.diff`, a Git patch that creates `.cairn/changes/<name>/…` and, for pipelines, `workflows/<name>.ncl`. The card's `diff_path` names it and `worktree_path` names the planned worktree. `sketch-compile promote --staging <session>` resolves the canonical checkout (`~/git/<org>/<repo>`, or `~/git/<repo>` whose origin matches), runs `onix-worktree-gc new <org/repo> sketch-<id> --roots <checkout> --json`, switches to `sketch/<id>`, runs `git apply --index` and commits. It records `promoted.json` and refuses a second promotion.
+**Choice:** Compile confines every session strictly under `~/.local/state/onix-sketch/sessions/<id>` (rejecting traversal IDs, arbitrary directories, and symlinks), writes `change.diff`, and computes a deterministic `artifact_sha256` over `project`, `base_rev`, `change_name`, `change.diff`, and all staged Cairn/DAG files. The card's `approve_cmd` pins `sketch-compile promote --session <id> --expected-project <project> --expected-sha256 <sha256>`. `promote` re-computes the digest on disk, fails closed on any drift, verifies the canonical checkout's `origin` remote and the returned worktree's path and git ownership, applies `change.diff` on `sketch/<id>`, commits, and rolls back only its own attempt on failure.
 
-**Rationale:** The reviewer inspects exactly the bytes that land. The canonical checkout is never modified, nothing is pushed, and the commit is an ordinary branch a worker or Britton can continue from.
+**Rationale:** The reviewer inspects the exact immutable digest that lands. The canonical checkout is never modified, nothing is pushed, and mutated staged files cannot slip into promotion.
 
-### 5. Starter Lattice DAGs fail closed
+### 5. Starter Lattice DAGs are inert and fail closed
 
-**Choice:** For a pipeline, the generated `workflow.ncl` uses the plain shell-node schema of the Lattice examples, one node per stage chained stdout → stdin. A stage without a command runs `echo 'stage … has no command yet' >&2; exit 1`.
+**Choice:** For a pipeline, the generated `workflow.ncl` uses the plain shell-node schema of the Lattice examples, one node per stage chained stdout → stdin. Every generated stage emits an inert fail-closed stub describing the stage (`printf ... >&2; exit 1`) and never embeds raw model-supplied shell commands. Offline runs reuse `capture.json`'s `created_at` timestamp for deterministic diffs.
 
-**Rationale:** The DAG passes `lattice import --check` as generated, and a run cannot report success for stages nobody implemented yet.
+**Rationale:** The DAG passes `lattice import --check` as generated, never executes untrusted model shell strings, and fails closed until a human replaces the stubs with approved commands.
 
 ### 6. Tablet entry points
 
@@ -51,9 +51,9 @@ aspen3 runs Niri and Noctalia, has a Wacom-class stylus, ships Rnote and Xournal
 
 ## Alternatives Considered
 
-### Run the DAG from `onix-sketch-swarm`
+### Always require Lattice without a CLI fallback
 
-Rejected for now. It would require importing the workflow into each user's Lattice store before the first tap. The CLI and DAG share the same stage commands, so the DAG can take over the entry point once the store is provisioned.
+Rejected. `onix-sketch-swarm` runs the reviewed `sketch-to-cairn.ncl` workflow via `lattice run --allow-local-effects` whenever Lattice is present, and falls back to chaining the identical three stage binaries directly when Lattice is unavailable.
 
 ### Let the model write the Markdown directly
 

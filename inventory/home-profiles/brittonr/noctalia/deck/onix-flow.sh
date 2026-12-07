@@ -7,23 +7,28 @@
 #   onix-flow status [--json]
 #
 # `on` records the shield in $XDG_STATE_HOME/onix-flow/state.json, turns on
-# Noctalia's Do Not Disturb and refreshes the fleet-cockpit widget, which then
-# shows a calm shield instead of a red badge unless something is critical.
-# With --minutes the shield ends by itself through a transient systemd user
-# timer; status treats an elapsed shield as off even without that timer.
+# Noctalia's Do Not Disturb (only if it was off, preserving preexisting
+# user-enabled DND) and refreshes the fleet-cockpit widget, which then shows a
+# calm shield instead of a red badge unless something is critical.
+# With --minutes the expiry timer is armed through systemd-run BEFORE changing
+# DND or committing state; if arming fails, the timed shield aborts cleanly.
+# Every invocation reconciles elapsed shields and any unacknowledged DND
+# restoration marker before acting.
 #
-# `off` clears the shield, restores Do Not Disturb if the shield turned it on,
-# and writes a three-bullet Return Brief of the cards queued in onix-deck
-# since the shield went up. A local OpenAI-compatible model writes the brief
-# when it answers in time; otherwise a deterministic summary is used. --deck
-# then opens onix-deck when cards are waiting.
+# `off` clears the shield, restores Do Not Disturb only if the shield turned it
+# on (keeping the restoration marker until IPC acknowledges the restore), and
+# writes a three-bullet Return Brief of the cards queued in onix-deck since the
+# shield went up. A local OpenAI-compatible model writes the brief when it
+# answers in time; otherwise a deterministic summary is used. --deck then opens
+# onix-deck when cards are waiting.
 #
 # Environment:
-#   ONIX_FLOW_LLM_URL      chat completions endpoint
-#                          (http://127.0.0.1:8080/v1/chat/completions; empty disables)
-#   ONIX_FLOW_LLM_MODEL    model name sent to it (qwen3.8-27b)
-#   ONIX_FLOW_LLM_API_KEY  bearer token, when the endpoint needs one
-#   ONIX_FLOW_LLM_TIMEOUT  seconds allowed for the model (3)
+#   ONIX_FLOW_LLM_URL           chat completions endpoint
+#                               (http://127.0.0.1:8080/v1/chat/completions; empty disables)
+#   ONIX_FLOW_LLM_ALLOW_REMOTE  set to 1 to allow non-localhost LLM URLs (default: 0)
+#   ONIX_FLOW_LLM_MODEL         model name sent to it (qwen3.8-27b)
+#   ONIX_FLOW_LLM_API_KEY       bearer token, when the endpoint needs one
+#   ONIX_FLOW_LLM_TIMEOUT       seconds allowed for the model (3)
 
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 state_dir="$state_home/onix-flow"
@@ -74,7 +79,7 @@ effective_active() {
 write_state() {
   mkdir -p "$state_dir"
   local temp
-  temp="$(mktemp "$state_dir/.state.XXXXXX")"
+  temp="$(umask 077 && mktemp "$state_dir/.state.XXXXXX")"
   printf '%s\n' "$1" >"$temp"
   mv -f "$temp" "$state_file"
 }
@@ -93,6 +98,39 @@ notify() {
   notify-send -a "Flow" -u "${3:-low}" "$1" "$2" >/dev/null 2>&1 || true
 }
 
+# True when we flipped DND from off -> on and still owe an acknowledged restore.
+dnd_restore_needed() {
+  [ -f "$dnd_prior_file" ] || return 1
+  local prior
+  prior="$(cat "$dnd_prior_file" 2>/dev/null || true)"
+  if [ "$prior" = off ]; then
+    return 0
+  fi
+  rm -f "$dnd_prior_file"
+  return 1
+}
+
+write_dnd_prior() {
+  mkdir -p "$state_dir"
+  local temp
+  temp="$(umask 077 && mktemp "$state_dir/.dnd-prior.XXXXXX")"
+  printf 'off\n' >"$temp"
+  mv -f "$temp" "$dnd_prior_file"
+}
+
+# Restore DND only when we turned it on; keep the marker until IPC succeeds.
+restore_dnd() {
+  if ! dnd_restore_needed; then
+    return 0
+  fi
+  if noctalia_msg notification-dnd-set off >/dev/null; then
+    rm -f "$dnd_prior_file"
+    return 0
+  fi
+  echo "onix-flow: could not restore Do Not Disturb; keeping restoration marker" >&2
+  return 1
+}
+
 stop_timer() {
   command -v systemctl >/dev/null || return 0
   systemctl --user stop "$expire_unit.timer" "$expire_unit.service" >/dev/null 2>&1 || true
@@ -100,15 +138,34 @@ stop_timer() {
 }
 
 start_timer() {
-  # $1: minutes until the shield drops by itself.
+  # $1: minutes until the shield drops by itself. Fails non-zero if arming fails.
   local self
   self="$(readlink -f "$0")"
-  if ! command -v systemd-run >/dev/null ||
-    ! systemd-run --user --quiet --collect --unit="$expire_unit" \
-      --on-active="${1}m" --timer-property=AccuracySec=15s \
-      --setenv=XDG_STATE_HOME="$state_home" --setenv=PATH="$PATH" \
-      "$self" off --expired >/dev/null 2>&1; then
-    echo "onix-flow: no auto-off timer; the shield reads as off after its end time" >&2
+  command -v systemd-run >/dev/null || return 1
+  systemd-run --user --quiet --collect --unit="$expire_unit" \
+    --on-active="${1}m" --timer-property=AccuracySec=15s \
+    --setenv=XDG_STATE_HOME="$state_home" --setenv=PATH="$PATH" \
+    "$self" off --expired >/dev/null 2>&1
+}
+
+# Clear any elapsed shield and retry any pending DND restoration.
+reconcile_state() {
+  local state active expired_at
+  state="$(read_state)"
+  active="$(jq -r '.active' <<<"$state")"
+  if [ "$active" = true ] && [ "$(effective_active "$state")" != true ]; then
+    expired_at="$(jq -r '.until // empty' <<<"$state")"
+    [ -n "$expired_at" ] || expired_at="$(now_rfc3339)"
+    write_state "$(jq -c --arg ended "$expired_at" '.schema_version = 1 | .active = false | .until = $ended' <<<"$state")"
+    stop_timer
+    restore_dnd || true
+    refresh_cockpit
+    return 0
+  fi
+  if [ "$active" != true ] && dnd_restore_needed; then
+    if restore_dnd; then
+      refresh_cockpit
+    fi
   fi
 }
 
@@ -183,12 +240,31 @@ fallback_brief() {
   ' <<<"$1"
 }
 
+validate_llm_url() {
+  local url="$1"
+  local local_re='^http://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?(/.*)?$'
+  local remote_re='^https?://[^/?#@[:space:]]+(:[0-9]{1,5})?(/.*)?$'
+  case "$url" in
+    "" | *[[:space:]]* | *[[:cntrl:]]*) return 1 ;;
+  esac
+  if [ "${ONIX_FLOW_LLM_ALLOW_REMOTE:-0}" = "1" ]; then
+    [[ "$url" =~ $remote_re ]]
+    return
+  fi
+  [[ "$url" =~ $local_re ]]
+}
+
 llm_brief() {
   # $1: deck JSON, $2: shield start, $3: shield end. Prints exactly three
   # bullets or fails.
   [ -n "$llm_url" ] || return 1
   command -v curl >/dev/null || return 1
-  local payload response bullets
+  if ! validate_llm_url "$llm_url"; then
+    echo "onix-flow: refusing ONIX_FLOW_LLM_URL outside localhost (set ONIX_FLOW_LLM_ALLOW_REMOTE=1 to allow)" >&2
+    return 1
+  fi
+  local payload response bullets proto="=http"
+  [ "${ONIX_FLOW_LLM_ALLOW_REMOTE:-0}" != "1" ] || proto="=http,https"
   payload="$(jq -c --arg model "$llm_model" --arg start "$2" --arg end "$3" '{
     model: $model,
     temperature: 0.2,
@@ -200,12 +276,31 @@ llm_brief() {
         + (.cards[:40] | map({title, kind, severity, project, proof_status, summary: (.summary[0] // "")}) | tojson))}
     ]
   }' <<<"$1")" || return 1
-  local headers=(-H "Content-Type: application/json")
-  if [ -n "${ONIX_FLOW_LLM_API_KEY:-}" ]; then
-    headers+=(-H "Authorization: Bearer $ONIX_FLOW_LLM_API_KEY")
-  fi
-  response="$(curl -sS --fail --max-time "$llm_timeout" "${headers[@]}" \
-    --data-binary "$payload" "$llm_url" 2>/dev/null)" || return 1
+  response="$(
+    header_file=""
+    trap '[ -z "$header_file" ] || rm -f "$header_file"' EXIT
+    curl_args=(
+      -sS --fail
+      --max-time "$llm_timeout"
+      --max-redirs 0
+      --proto "$proto"
+      -H "Content-Type: application/json"
+    )
+    if [ -n "${ONIX_FLOW_LLM_API_KEY:-}" ]; then
+      hdr_dir="$state_dir"
+      if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+        hdr_dir="$XDG_RUNTIME_DIR"
+      else
+        mkdir -p "$state_dir"
+      fi
+      header_file="$(umask 077 && mktemp "$hdr_dir/onix-flow-hdr.XXXXXX")"
+      api_key="${ONIX_FLOW_LLM_API_KEY//$'\r'/}"
+      api_key="${api_key//$'\n'/}"
+      printf 'Authorization: Bearer %s\n' "$api_key" >"$header_file"
+      curl_args+=(-H "@$header_file")
+    fi
+    printf '%s' "$payload" | curl "${curl_args[@]}" --data-binary @- "$llm_url" 2>/dev/null
+  )" || return 1
   # Reasoning models may wrap their thinking in <think> tags; drop it.
   bullets="$(jq -r '.choices[0].message.content // empty' <<<"$response" 2>/dev/null |
     awk '
@@ -247,7 +342,9 @@ cmd_on() {
     *) die_usage "--reason takes manual or focus" ;;
   esac
 
-  local state since until="null" was_active
+  reconcile_state
+
+  local state since until="null" was_active dnd_flipped=false
   state="$(read_state)"
   was_active="$(effective_active "$state")"
   if [ "$was_active" = true ]; then
@@ -257,22 +354,68 @@ cmd_on() {
   if [ -n "$minutes" ]; then
     until="\"$(date -u -d "@$(($(date +%s) + minutes * 60))" +%Y-%m-%dT%H:%M:%SZ)\""
   fi
-  write_state "$(jq -n -c --arg since "$since" --argjson until "$until" --arg reason "$reason" \
-    '{schema_version: 1, active: true, since: $since, until: $until, reason: $reason}')"
 
-  if [ "$was_active" != true ]; then
-    # Remember Do Not Disturb as it was, so `off` only undoes its own change.
-    local prior
-    prior="$(noctalia_msg notification-dnd-status || true)"
-    case "$prior" in
-      on | off) printf '%s\n' "$prior" >"$dnd_prior_file" ;;
-      *) rm -f "$dnd_prior_file" ;;
-    esac
-    [ "$prior" != off ] || noctalia_msg notification-dnd-set on >/dev/null || true
+  # For timed activation, arm the auto-off timer BEFORE touching DND or state.
+  if [ -n "$minutes" ]; then
+    if ! command -v systemd-run >/dev/null; then
+      echo "onix-flow: systemd-run is unavailable; refusing timed shield without auto-off timer" >&2
+      return 1
+    fi
+    stop_timer
+    if ! start_timer "$minutes"; then
+      echo "onix-flow: failed to arm auto-off timer; aborting timed shield" >&2
+      return 1
+    fi
+  else
+    stop_timer
   fi
 
-  stop_timer
-  [ -z "$minutes" ] || start_timer "$minutes"
+  if [ "$was_active" != true ]; then
+    # Remember DND only when we actually flip it from off -> on, preserving
+    # preexisting user-enabled DND.
+    local prior=""
+    if command -v noctalia >/dev/null; then
+      prior="$(noctalia_msg notification-dnd-status || true)"
+    fi
+    if dnd_restore_needed; then
+      if [ "$prior" = off ]; then
+        if ! noctalia_msg notification-dnd-set on >/dev/null; then
+          [ -z "$minutes" ] || stop_timer
+          echo "onix-flow: failed to enable Do Not Disturb; aborting" >&2
+          return 1
+        fi
+      fi
+    else
+      case "$prior" in
+        off)
+          if ! noctalia_msg notification-dnd-set on >/dev/null; then
+            [ -z "$minutes" ] || stop_timer
+            echo "onix-flow: failed to enable Do Not Disturb; aborting" >&2
+            return 1
+          fi
+          write_dnd_prior
+          dnd_flipped=true
+          ;;
+        on)
+          rm -f "$dnd_prior_file"
+          ;;
+        *)
+          rm -f "$dnd_prior_file"
+          ;;
+      esac
+    fi
+  fi
+
+  if ! write_state "$(jq -n -c --arg since "$since" --argjson until "$until" --arg reason "$reason" \
+    '{schema_version: 1, active: true, since: $since, until: $until, reason: $reason}')"; then
+    [ -z "$minutes" ] || stop_timer
+    if [ "$dnd_flipped" = true ]; then
+      restore_dnd || true
+    fi
+    echo "onix-flow: failed to persist flow state; rolled back" >&2
+    return 1
+  fi
+
   refresh_cockpit
   if [ -n "$minutes" ]; then
     echo "flow shield on since $since until $(jq -r . <<<"$until")"
@@ -295,6 +438,14 @@ cmd_off() {
   local state since ended
   state="$(read_state)"
   if [ "$(jq -r '.active' <<<"$state")" != true ]; then
+    if dnd_restore_needed; then
+      if restore_dnd; then
+        refresh_cockpit
+        echo "flow shield is off (Do Not Disturb restored)"
+        return 0
+      fi
+      return 1
+    fi
     echo "flow shield is already off"
     return 0
   fi
@@ -305,17 +456,14 @@ cmd_off() {
   since="$(jq -r '.since // empty' <<<"$state")"
   [ -n "$since" ] || since="$(now_rfc3339)"
   ended="$(now_rfc3339)"
-  if [ "$expired" = true ]; then
+  if [ "$expired" = true ] || [ "$(effective_active "$state")" != true ]; then
     ended="$(jq -r '.until // empty' <<<"$state")"
     [ -n "$ended" ] || ended="$(now_rfc3339)"
   fi
   write_state "$(jq -c --arg ended "$ended" '.schema_version = 1 | .active = false | .until = $ended' <<<"$state")"
   [ "$expired" = true ] || stop_timer
 
-  if [ "$(cat "$dnd_prior_file" 2>/dev/null || true)" = off ]; then
-    noctalia_msg notification-dnd-set off >/dev/null || true
-  fi
-  rm -f "$dnd_prior_file"
+  restore_dnd || true
   refresh_cockpit
 
   local cards minutes brief source=local
@@ -349,6 +497,7 @@ cmd_status() {
     "") ;;
     *) die_usage "unknown argument for status: $1" ;;
   esac
+  reconcile_state
   local state active queued
   state="$(read_state)"
   active="$(effective_active "$state")"
@@ -382,6 +531,7 @@ cmd_toggle() {
     esac
     shift
   done
+  reconcile_state
   if [ "$(effective_active "$(read_state)")" = true ]; then
     cmd_off "${deck_args[@]}"
   else
