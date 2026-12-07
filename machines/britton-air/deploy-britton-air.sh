@@ -88,7 +88,7 @@ if ((claim && ! dry_run)) && [[ -z ${DEPLOY_BRITTON_AIR_CLAIMED:-} ]]; then
   exec kiln-fleet hold \
     --scope "$claim_scope" \
     --tool deploy-britton-air \
-    --session "deploy-britton-air on $(hostname), pid $$" \
+    --session "deploy-britton-air-$(hostname)-$$" \
     --purpose "deploy ${machine} from $(git -C "$flake" rev-parse --short HEAD 2>/dev/null || echo "$flake")" \
     --lease-minutes "$claim_lease_minutes" \
     -- env DEPLOY_BRITTON_AIR_CLAIMED=1 "${BASH_SOURCE[0]}" "${original_args[@]}"
