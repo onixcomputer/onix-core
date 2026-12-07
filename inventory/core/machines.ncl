@@ -179,9 +179,6 @@ let { Machines, .. } = import "contracts.ncl" in
         "xdg-portal",
         "prometheus",
         "monitoring",
-        "homepage-server",
-        "static-test",
-        "static-demo",
         "tailnet-brittonr",
         "openpgp",
         "password-manager",
@@ -197,7 +194,9 @@ let { Machines, .. } = import "contracts.ncl" in
         "amd-gpu",
         "gaming",
         "swarm-news",
-        "aspen-direct-stream",
+        # aspen3 hosts molten-vm-a3-1, one of the three voters of the
+        # production Raft cohort (inventory/tags/molten-raft-cohort.json);
+        # dropping these tags would break the cohort's quorum.
         "cloud-hypervisor-host",
         "molten-raft-cohort-host",
       ],
@@ -212,8 +211,11 @@ let { Machines, .. } = import "contracts.ncl" in
       deploy.buildHost = "brittonr@britton-desktop",
     },
 
-    # ========== Desktop ==========
+    # ========== Headless compute/control-plane server ==========
 
+    # britton-desktop runs Kiln, Underclass, the Qwen P150x2 service, swarms,
+    # Radicle, RustFS, Kache, Molten VMs and Nix builds. It has no graphical
+    # session; aspen3 is the daily driver.
     britton-desktop = {
       name = "britton-desktop",
       system = "x86_64-linux",
@@ -222,18 +224,9 @@ let { Machines, .. } = import "contracts.ncl" in
         "boot-partition-gc",
         "ssd-optimization",
         "perf-tuning",
-        "printing",
         "dev",
         "omnibin",
-        "desktop",
-        "laptop-input",
-        "greeter",
-        "audio",
-        "pro-audio",
-        "xdg-portal",
         "tenstorrent",
-        "creative",
-        "media",
         "prometheus",
         "monitoring",
         "homepage-server",
@@ -246,8 +239,6 @@ let { Machines, .. } = import "contracts.ncl" in
         "password-manager",
         "cross-compile",
         "udev-rules",
-        "gaming",
-        # "cloud-hypervisor-host",
         "taskwarrior",
         "initrd-ssh",
         "remote-builders",
@@ -432,7 +423,8 @@ let { Machines, .. } = import "contracts.ncl" in
       machineClass = "darwin",
       addresses.lan = "192.168.1.60",
       tags = [],
-      deploy.targetHost = "root@192.168.1.60",
+      # Tailscale address (brittonrs-macbook-air), reachable off the home LAN.
+      deploy.targetHost = "root@100.70.100.40",
     },
 
     # ========== Native Apple Silicon NixOS ==========

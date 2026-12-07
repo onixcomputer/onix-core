@@ -7,25 +7,6 @@
   ...
 }:
 let
-  bluetoothAudioCodecs = [
-    "ldac"
-    "aac"
-    "sbc_xq"
-    "sbc"
-  ];
-  bluetoothAudioRoles = [
-    "a2dp_sink"
-    "a2dp_source"
-    "bap_sink"
-    "bap_source"
-    "hsp_hs"
-    "hsp_ag"
-    "hfp_hf"
-    "hfp_ag"
-  ];
-  ldacQualityMode = "hq";
-  withModuleCertificates = import ../../lib/with-module-certificates.nix { inherit pkgs; };
-
   # r[impl onix.radicle_replica.personal_persistence]
   # r[impl onix.radicle_replica.personal_listener]
   personalRadicleUserName = "brittonr";
@@ -324,7 +305,6 @@ in
     ../../modules/kiln-fleet/coordinator.nix
     ../../modules/kiln-factory/default.nix
     ../../modules/slurm
-    inputs.earwig.nixosModules.default
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/drift-rustfs/nixos.nix
     inputs.tenstorrent-nix.nixosModules.default
@@ -345,6 +325,32 @@ in
       message = "the served Qwen package must evaluate to the admitted build ${qwen38AdmittedPath}";
     }
   ];
+
+  # nixpkgs.config merges by attribute, so one module's
+  # permittedInsecurePackages replaces another's: hermes-gateway's olm entry
+  # loses to the RustFS modules' minio-client entry. The removed creative tag
+  # admitted these through its predicate; keep exactly the same admissions:
+  # libolm for hermes-matrix-gateway (acceptInsecureLibolm), the Electron and
+  # LibreWolf builds the hm-desktop GUI profiles still install, and every
+  # module-scoped exact-version entry. The predicate receives mkDerivation
+  # attributes, which may carry only pname and version.
+  nixpkgs.config.allowInsecurePredicate =
+    let
+      admitted = [
+        "olm-3.2.16"
+        "electron-39.8.10"
+        "librewolf"
+        "librewolf-151.0.2-1"
+        "librewolf-unwrapped-151.0.2-1"
+        "libsoup-2.74.3"
+      ];
+      nameWithVersion =
+        pkg: pkg.name or (if pkg ? pname && pkg ? version then "${pkg.pname}-${pkg.version}" else "");
+    in
+    pkg:
+    builtins.elem (nameWithVersion pkg) (
+      admitted ++ (config.nixpkgs.config.permittedInsecurePackages or [ ])
+    );
 
   hardware = {
     # r[impl onix.tenstorrent.p150x2_qwen.deployment]
@@ -369,11 +375,6 @@ in
     # AMD 9950X3D: microcode updates + P-State active mode.
     # Active mode lets firmware rank cores across the asymmetric CCDs.
     cpu.amd.updateMicrocode = true;
-
-    bluetooth.settings.General = {
-      Experimental = true;
-      FastConnectable = true;
-    };
   };
 
   networking = {
@@ -406,6 +407,22 @@ in
   systemd.slices.user.sliceConfig.MemoryLow = "6G";
   systemd.services."user@".serviceConfig.MemoryLow = "6G";
 
+  # Headless control plane on a 60 GiB host. Bulk work (Nix builds and the
+  # Kiln-dispatched agent session) runs in agents.slice, bounded below the
+  # host's RAM and weighted below other services. system.slice carries the
+  # protection that the control-plane units below claim: cgroup v2 caps a
+  # child's memory.low at its ancestors' protection, as with user.slice above.
+  systemd.slices.agents = {
+    description = "Bounded slice for builds and dispatched agents";
+    sliceConfig = {
+      CPUWeight = 50;
+      IOWeight = 50;
+      MemoryHigh = "32G";
+      MemoryMax = "40G";
+    };
+  };
+  systemd.slices.system.sliceConfig.MemoryLow = "4G";
+
   nix.settings = {
     # Enable experimental features for uid-range support and Nix build cgroups.
     experimental-features = [
@@ -414,11 +431,10 @@ in
     ];
     auto-allocate-uids = true;
 
-    # Desktop-safe local Nix budget for the Ryzen 9 9950X3D:
-    # 4 concurrent derivations × 4 build cores = 16 build threads, leaving
-    # half of the 32 hardware threads schedulable for the compositor, browser,
-    # editor, shells, and background services. Increase only for intentional
-    # batch/off-hours builds or remote-builder-only workflows.
+    # Local Nix budget for the Ryzen 9 9950X3D: 4 concurrent derivations × 4
+    # build cores = 16 build threads, leaving half of the 32 hardware threads
+    # for Kiln, Underclass, the model services and SSH sessions. Increase only
+    # for intentional batch/off-hours builds or remote-builder-only workflows.
     max-jobs = 4;
     cores = 4;
     use-cgroups = true;
@@ -433,7 +449,12 @@ in
   };
 
   boot = {
-    kernelParams = [ "amd_pstate=active" ];
+    kernelParams = [
+      "amd_pstate=active"
+      # Cap the ZFS ARC at 10 GiB. Uncapped, it grew to most of the 60 GiB
+      # and pushed services and builds into swap.
+      "zfs.zfs_arc_max=10737418240"
+    ];
     kernel.sysctl."kernel.perf_event_paranoid" = -1;
     kernelPackages = pkgs.linuxPackages_6_18;
     kernelPatches = [
@@ -442,9 +463,6 @@ in
         patch = ../../patches/linux-btusb-foxconn-mt7925-e13a.patch;
       }
     ];
-    # DisplayLink support for Wayland (evdi module)
-    extraModulePackages = [ (withModuleCertificates config.boot.kernelPackages.evdi) ];
-    kernelModules = [ "evdi" ];
     loader = {
       timeout = 1;
       grub = {
@@ -474,20 +492,6 @@ in
     # Keep stock scheduling while isolating sched_ext warnings on enp13s0's IRQ thread.
     scx-loader.enable = false;
 
-    # Override greeter session for niri
-    greetd.settings.default_session.command = "${pkgs.tuigreet}/bin/tuigreet --time --cmd /etc/profiles/per-user/brittonr/bin/niri-session";
-
-    # r[impl onix.britton_desktop.earwig.session]
-    earwig = {
-      enable = true;
-      # Niri owns the shortcuts; do not grant applications raw keyboard access.
-      keyboardAccess = false;
-      settings.hotkey = {
-        key = "";
-        portal = false;
-      };
-    };
-
     # Qualcomm EDL mode access
     udev.extraRules = ''
       SUBSYSTEM=="usb", ATTRS{idVendor}=="05c6", ATTRS{idProduct}=="9008", MODE="0666"
@@ -500,32 +504,6 @@ in
       SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9", MODE="0660", TAG+="uaccess"
       KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0fd9", MODE="0660", TAG+="uaccess"
     '';
-
-    pipewire.wireplumber.extraConfig = {
-      "10-bluez-airpods" = {
-        "monitor.bluez.properties" = {
-          "bluez5.codecs" = bluetoothAudioCodecs;
-          "bluez5.dummy-avrcp-player" = true;
-          "bluez5.enable-sbc-xq" = true;
-          "bluez5.hfphsp-backend" = "native";
-          "bluez5.roles" = bluetoothAudioRoles;
-        };
-      };
-      "11-bluez-ldac-quality" = {
-        "monitor.bluez.rules" = [
-          {
-            matches = [
-              {
-                "device.name" = "~bluez_card.*";
-              }
-            ];
-            actions.update-props."bluez5.a2dp.ldac.quality" = ldacQualityMode;
-          }
-        ];
-      };
-    };
-
-    printing.enable = true;
 
     # r[impl onix.radicle_ci.seaglass_kiln]
     # r[impl onix.radicle_ci.seaglass_execute]
@@ -766,19 +744,6 @@ in
         };
       };
 
-      # DisplayLink Manager service
-      dlm = {
-        description = "DisplayLink Manager Service";
-        after = [ "display-manager.service" ];
-        wantedBy = [ "multi-user.target" ];
-        serviceConfig = {
-          ExecStart = "${pkgs.displaylink}/bin/DisplayLinkManager";
-          Restart = "always";
-          RestartSec = 5;
-          LogsDirectory = "displaylink";
-        };
-      };
-
       # r[impl onix.tenstorrent.concurrent_models.supra]
       # The 51M router is materially faster on CPU and leaves physical card 1
       # available for the larger vLLM service.
@@ -833,13 +798,34 @@ in
         };
       };
 
-      # Keep daemon-managed builds below interactive desktop work. Nix builds are
-      # also capped by nix.settings max-jobs/cores above; these cgroup weights and
-      # memory pressure guard protect the compositor/session when builds are busy.
+      # Builds run in agents.slice below the control-plane services. Nix
+      # builds are also capped by nix.settings max-jobs/cores above.
       nix-daemon.serviceConfig = {
+        Slice = "agents.slice";
         CPUWeight = 25;
         IOWeight = 25;
-        MemoryHigh = "140G";
+        MemoryHigh = "16G";
+      };
+
+      # Kiln-dispatched agents run in this session's panes.
+      herdr-kiln.serviceConfig.Slice = "agents.slice";
+
+      # Control-plane units keep memory and CPU when agents and builds are busy.
+      sshd.serviceConfig = {
+        MemoryLow = "256M";
+        CPUWeight = 200;
+      };
+      tailscaled.serviceConfig = {
+        MemoryLow = "256M";
+        CPUWeight = 200;
+      };
+      underclass.serviceConfig = {
+        MemoryLow = "1G";
+        CPUWeight = 200;
+      };
+      kiln-fleet.serviceConfig = {
+        MemoryLow = "1G";
+        CPUWeight = 200;
       };
     };
 
@@ -854,10 +840,14 @@ in
 
   programs.fuse.userAllowOther = true;
 
-  home-manager.users.brittonr.home.packages = with pkgs; [
-    # r[impl onix.agentaps.install]
-    agentaps
-    librepods
+  # The hm-desktop Home Manager profile set (inventory/core/users.ncl) still
+  # carries the GUI profiles. Their dconf settings need the dconf D-Bus service
+  # and their xdg.portal config needs these links; the removed desktop and
+  # xdg-portal tags used to provide both. No portal service or session runs.
+  programs.dconf.enable = true;
+  environment.pathsToLink = [
+    "/share/applications"
+    "/share/xdg-desktop-portal"
   ];
 
   environment.etc."tenstorrent/README.md".text = lib.mkAfter ''
@@ -923,22 +913,17 @@ in
     bpftrace
     branchfs
     imagemagick
-    nirius
-    prismlauncher
-    displaylink
     llamaCpuPkg
     ttBenchmarkCommand
     ttWkv7OwnerControl
     # r[verify onix.tenstorrent.native_runtime.rwkv7_p150x2.production_observation]
     rwkv7P150x2Runtime
     rwkv7P150x2Evidence
-    opendeck
     self.packages.${pkgs.stdenv.hostPlatform.system}.ttsim
     # Keep the wrapped Herdr base on the accepted llm-agents provider.
     # r[impl onix.britton-desktop.herdr.wrapper.install]
     # r[impl onix.britton-desktop.herdr.wrapper.install.provider]
     herdr
-    inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-deploy
     inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-worktree-gc
   ];

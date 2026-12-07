@@ -17,6 +17,11 @@ let
   userHome = "/home/brittonr";
   staleTargetDays = 7;
   staleWorktreeTargetDays = 3;
+  # Once datapool fills past this capacity, prune with the shorter windows
+  # below so build output is reclaimed before the pool runs out of space.
+  datapoolPressurePercent = 85;
+  pressureStaleTargetDays = 2;
+  pressureStaleWorktreeTargetDays = 1;
   zfs = "${config.boot.zfs.package}/bin/zfs";
 
   cargoTargetPruner = pkgs.writeShellApplication {
@@ -28,6 +33,7 @@ let
       gnugrep
       procps
       util-linux
+      config.boot.zfs.package
     ];
     text = ''
       set -eu
@@ -37,6 +43,13 @@ let
       shared_target="$user_home/.cargo-target"
       stale_days=${toString staleTargetDays}
       stale_worktree_days=${toString staleWorktreeTargetDays}
+
+      capacity="$(zpool list -H -o capacity datapool 2>/dev/null | tr -d '%' || true)"
+      if [ -n "$capacity" ] && [ "$capacity" -ge ${toString datapoolPressurePercent} ]; then
+        echo "cargo-target-prune: datapool at ''${capacity}% capacity, using pressure windows"
+        stale_days=${toString pressureStaleTargetDays}
+        stale_worktree_days=${toString pressureStaleWorktreeTargetDays}
+      fi
       lock_file="$user_home/.local/state/cargo-target-prune.lock"
 
       mkdir -p "$(dirname "$lock_file")"
@@ -79,7 +92,7 @@ let
 
       while IFS= read -r -d "" target_dir; do
         prune_target "$target_dir" 1 "$stale_days"
-      done < <(find "$git_root" -xdev -type d -name target -prune -print0)
+      done < <(find "$git_root" -xdev -type d \( -name target -o -name .cargo-target \) -prune -print0)
 
       for target_dir in "$user_home"/.cargo-target-*; do
         if [ -d "$target_dir" ]; then
@@ -87,11 +100,16 @@ let
         fi
       done
 
-      for worktree_root in "$user_home/.gemini/antigravity-cli/worktrees" "$user_home/.herdr/worktrees"; do
+      # Agent worktrees build into `target` or, with CARGO_TARGET_DIR set by
+      # the harness, `.cargo-target`. CACHEDIR.TAG still gates every removal.
+      for worktree_root in \
+        "$user_home/.gemini/antigravity-cli/worktrees" \
+        "$user_home/.herdr/worktrees" \
+        "$user_home/.local/state/worktrees"; do
         if [ -d "$worktree_root" ]; then
           while IFS= read -r -d "" target_dir; do
             prune_target "$target_dir" 0 "$stale_worktree_days"
-          done < <(find "$worktree_root" -xdev -type d -name target -prune -print0)
+          done < <(find "$worktree_root" -xdev -type d \( -name target -o -name .cargo-target \) -prune -print0)
         fi
       done
 
@@ -176,13 +194,14 @@ in
     };
   };
 
+  # Every six hours, so the pressure windows above act before datapool fills.
   systemd.timers.cargo-target-prune = {
-    description = "Daily stale Cargo target cleanup";
+    description = "Stale Cargo target cleanup";
     wantedBy = [ "timers.target" ];
     timerConfig = {
-      OnCalendar = "daily";
+      OnCalendar = "00/6:00";
       Persistent = true;
-      RandomizedDelaySec = "2h";
+      RandomizedDelaySec = "30m";
       Unit = "cargo-target-prune.service";
     };
   };
