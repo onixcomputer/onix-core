@@ -94,10 +94,15 @@ in
   imports = [
     ../../inventory/tags/common/herdr-iroh.nix
     ../../modules/kiln-fleet/agent-host.nix
+    # aspen3 stays a Slurm compute node: modules/slurm/lib.nix lists it in
+    # the cluster's node set and `compute` partition, so dropping the worker
+    # here would leave the controller with a permanently DOWN node.
     ../../modules/slurm
     ./disko.nix
     ./optional-usb-nvme.nix
+    ./power-profile.nix
     ./storage.nix
+    ./tablet-mode.nix
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/meshtop
     inputs.earwig.nixosModules.default
@@ -391,10 +396,14 @@ in
   home-manager.users.brittonr = {
     systemd.user.settings.Manager.DefaultLimitMEMLOCK = toString amdNpuMemlockBytes;
 
-    # r[onix.aspen3.power.idle]
-    # aspen3 doubles as a local LLM host; keep the session from auto-suspending
-    # while still allowing screen dimming and DPMS power-off.
-    onix.idle.suspend.enable = false;
+    # r[impl onix.aspen3.power.idle]
+    # aspen3 is the portable daily driver: dim, then power off the displays,
+    # and suspend after the idle timeout only on battery. On AC or USB-C
+    # power it stays reachable for remote builds, Slurm jobs and inference.
+    onix.idle.suspend = {
+      enable = true;
+      onBatteryOnly = true;
+    };
 
     # ptyZZZ web terminal: server-side-emulated shells streamed as HTML over
     # SSE. ptyZZZ runs the ptys, http-nu (nixpkgs) serves the page and the

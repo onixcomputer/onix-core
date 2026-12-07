@@ -1,0 +1,15 @@
+{
+  "settings": {
+    "status-command": {
+      "label": "Status command",
+      "description": "Executable that prints the fleet-cockpit-status JSON report when called with --json."
+    },
+    "click-command": {
+      "label": "Click command",
+      "description": "Executable started on left click. Leave empty to disable."
+    },
+    "poll-interval": {
+      "label": "Poll interval (seconds)"
+    }
+  }
+}

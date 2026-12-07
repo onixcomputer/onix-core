@@ -10,6 +10,7 @@
 #   dim                           : screen dims via brightnessctl
 #   lock                          : DPMS off (screen power down; historical timeout name)
 #   suspend                       : system suspends when onix.idle.suspend.enable is true
+#                                   (only on battery when onix.idle.suspend.onBatteryOnly is set)
 {
   pkgs,
   lib,
@@ -29,6 +30,33 @@ let
   dpmsTimeout = lockTimeout;
   suspendTimeout = config.timeouts.suspend;
   idleSuspendEnabled = config.onix.idle.suspend.enable;
+  suspendOnBatteryOnly = config.onix.idle.suspend.onBatteryOnly;
+
+  # Suspend unless an external supply (mains adapter or USB-C PD source) is
+  # online. A missing or unreadable `online` attribute counts as offline, so
+  # a battery-only machine still suspends; any online adapter keeps the
+  # session awake for remote builds and inference.
+  idle-suspend-on-battery = pkgs.writeShellApplication {
+    name = "idle-suspend-on-battery";
+    runtimeInputs = [ pkgs.systemd ];
+    text = ''
+      power_supply_root="''${IDLE_SUSPEND_POWER_SUPPLY_ROOT:-/sys/class/power_supply}"
+      for supply in "$power_supply_root"/*; do
+        [ -r "$supply/type" ] || continue
+        case "$(cat "$supply/type")" in
+          Mains | USB | USB_C | USB_PD) ;;
+          *) continue ;;
+        esac
+        if [ "$(cat "$supply/online" 2>/dev/null || echo 0)" = 1 ]; then
+          echo "idle suspend skipped: $(basename "$supply") is online" >&2
+          exit 0
+        fi
+      done
+      exec systemctl suspend
+    '';
+  };
+  suspendCommand =
+    if suspendOnBatteryOnly then lib.getExe idle-suspend-on-battery else "systemctl suspend";
 
   # Launch screensaver in a fullscreen terminal window.
   # The window-rule in niri.nix matches app-id "screensaver" and
@@ -62,23 +90,37 @@ let
   };
 in
 {
-  # r[onix.aspen3.power.idle]
-  options.onix.idle.suspend.enable = lib.mkOption {
-    type = lib.types.bool;
-    default = true;
-    description = ''
-      Whether the Noctalia swayidle service should suspend the system after the
-      configured idle suspend timeout. Disable this on machines that must stay
-      reachable for remote builds, model downloads, or inference services while
-      still allowing screen dimming and DPMS power-off.
-    '';
+  options.onix.idle.suspend = {
+    # r[onix.aspen3.power.idle]
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Whether the Noctalia swayidle service should suspend the system after the
+        configured idle suspend timeout. Disable this on machines that must stay
+        reachable for remote builds, model downloads, or inference services while
+        still allowing screen dimming and DPMS power-off.
+      '';
+    };
+
+    # r[onix.aspen3.power.idle.battery_only]
+    onBatteryOnly = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Skip the idle suspend while any mains or USB power supply reports
+        itself online, so an externally powered laptop only dims and powers
+        off its displays. Has no effect unless `onix.idle.suspend.enable` is set.
+      '';
+    };
   };
 
   config = {
     home.packages = [
       pkgs.swayidle
       pkgs.pipes-rs
-    ];
+    ]
+    ++ lib.optional (idleSuspendEnabled && suspendOnBatteryOnly) idle-suspend-on-battery;
 
     # swayidle as a systemd user service
     systemd.user.services.swayidle = {
@@ -110,8 +152,8 @@ in
             "timeout ${toString dpmsTimeout} 'niri msg action power-off-monitors'"
           ]
           ++ lib.optionals idleSuspendEnabled [
-            # Suspend
-            "timeout ${toString suspendTimeout} 'systemctl suspend'"
+            # Suspend (on battery only when onBatteryOnly is set)
+            "timeout ${toString suspendTimeout} '${suspendCommand}'"
           ]
         );
         Restart = "on-failure";

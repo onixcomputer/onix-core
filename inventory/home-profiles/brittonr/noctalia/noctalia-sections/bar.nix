@@ -1,183 +1,115 @@
-# Bar settings for noctalia-shell
-config: {
+# Bar settings for Noctalia v5: named bars under `bar.<name>` list widget
+# names per section; `widget.<name>` gives a name its type and settings
+# (a name without an entry is used as the widget type with defaults).
+config:
+let
+  oskEnabled = config.onix.osk.enable;
+in
+{
   bar = {
-    barType = "simple";
-    inherit (config.bar)
-      position
-      floating
-      density
-      displayMode
-      showCapsule
-      outerCorners
-      ;
-    capsuleOpacity = 1;
-    capsuleColorKey = "none";
-    backgroundOpacity = config.opacity.bars;
-    useSeparateOpacity = false;
-    monitors = [ ];
-    showOutline = false;
-    marginVertical = 4;
-    marginHorizontal = 4;
-    frameThickness = 8;
-    frameRadius = 12;
-    hideOnOverview = false;
-    autoHideDelay = 500;
-    autoShowDelay = 150;
-    screenOverrides = [ ];
-    widgets = {
-      left = [
-        {
-          id = "Launcher";
-          icon = "rocket";
-          iconColor = "none";
-        }
-        {
-          id = "Workspace";
-          hideUnoccupied = true;
-          labelMode = "index";
-          characterCount = 2;
-          colorizeIcons = false;
-          emptyColor = "secondary";
-          enableScrollWheel = true;
-          focusedColor = "primary";
-          followFocusedScreen = false;
-          groupedBorderOpacity = 1;
-          iconScale = 0.8;
-          occupiedColor = "secondary";
-          pillSize = 0.6;
-          showApplications = false;
-          showBadge = true;
-          showLabelsOnlyWhenOccupied = true;
-          unfocusedIconsOpacity = 1;
-        }
-        {
-          id = "ActiveWindow";
-          colorizeIcons = false;
-          hideMode = "hidden";
-          maxWidth = 145;
-          scrollingMode = "hover";
-          showIcon = true;
-          textColor = "none";
-          useFixedWidth = false;
-        }
+    order = [ "main" ];
+
+    main = {
+      inherit (config.bar) position;
+      thickness = config.bar.height + 4;
+      background_opacity = config.opacity.bars;
+      auto_hide = config.bar.displayMode == "auto_hide";
+      margin_edge = if config.bar.floating then 4 else 0;
+      margin_ends = 0;
+      radius = 12;
+      capsule = config.bar.showCapsule;
+      start = [
+        "launcher"
+        "workspaces"
+        "active_window"
       ];
       center = [
-        {
-          id = "Clock";
-          formatHorizontal = config.bar.clockFormat;
-          formatVertical = "HH mm - dd MM";
-          tooltipFormat = config.bar.clockFormat;
-          clockColor = "none";
-          customFont = "";
-          useCustomFont = false;
-        }
-        {
-          id = "MediaMini";
-          compactMode = false;
-          compactShowAlbumArt = true;
-          compactShowVisualizer = false;
-          hideMode = "hidden";
-          hideWhenIdle = false;
-          maxWidth = 350;
-          panelShowAlbumArt = true;
-          panelShowVisualizer = true;
-          scrollingMode = "always";
-          showAlbumArt = true;
-          showArtistFirst = true;
-          showProgressRing = true;
-          showVisualizer = false;
-          textColor = "none";
-          useFixedWidth = false;
-          visualizerType = "linear";
-        }
+        "clock"
+        "media"
       ];
-      right = [
-        {
-          id = "SystemMonitor";
-          compactMode = false;
-          diskPath = "/";
-          iconColor = "none";
-          showCpuFreq = true;
-          showCpuTemp = true;
-          showCpuUsage = true;
-          showDiskAvailable = false;
-          showDiskUsage = true;
-          showDiskUsageAsPercent = true;
-          showGpuTemp = true;
-          showLoadAverage = false;
-          showMemoryAsPercent = true;
-          showMemoryUsage = true;
-          showNetworkStats = true;
-          showSwapUsage = false;
-          textColor = "none";
-          useMonospaceFont = true;
-          usePadding = false;
-        }
-        {
-          id = "Tray";
-          blacklist = [ ];
-          chevronColor = "none";
-          colorizeIcons = false;
-          drawerEnabled = true;
-          hidePassive = false;
-          pinned = [ ];
-        }
-        {
-          id = "Network";
-          displayMode = "onhover";
-          iconColor = "none";
-          textColor = "none";
-        }
-        { id = "plugin:tailscale"; }
-        { id = "plugin:privacy-indicator"; }
-        { id = "plugin:screen-recorder"; }
-        {
-          id = "Bluetooth";
-          displayMode = "onhover";
-          iconColor = "none";
-          textColor = "none";
-        }
-        {
-          id = "Battery";
-          warningThreshold = config.power.battery.warning;
-          deviceNativePath = "__default__";
-          displayMode = "graphic-clean";
-          hideIfIdle = false;
-          hideIfNotDetected = true;
-          showNoctaliaPerformance = false;
-          showPowerProfiles = false;
-        }
-        {
-          id = "Volume";
-          displayMode = "onhover";
-          iconColor = "none";
-          middleClickCommand = "pwvucontrol || pavucontrol";
-          textColor = "none";
-        }
-        {
-          id = "Brightness";
-          displayMode = "onhover";
-          iconColor = "none";
-          textColor = "none";
-        }
-        {
-          id = "NotificationHistory";
-          hideWhenZero = false;
-          hideWhenZeroUnread = false;
-          iconColor = "none";
-          showUnreadBadge = true;
-          unreadBadgeColor = "primary";
-        }
-        {
-          id = "ControlCenter";
-          colorizeDistroLogo = false;
-          colorizeSystemIcon = "none";
-          customIconPath = "";
-          enableColorization = false;
-          icon = "noctalia";
-          useDistroLogo = false;
-        }
-      ];
+      end = [
+        "cpu"
+        "ram"
+        "disk"
+        "tray"
+        "network"
+        "privacy"
+        "fleet-cockpit"
+        "bluetooth"
+        "battery"
+        "volume"
+        "brightness"
+        "notifications"
+      ]
+      ++ (if oskEnabled then [ "osk" ] else [ ])
+      ++ [ "control-center" ];
     };
+
+    # The v4-shaped `bar.widgets.*` keys used to be read as a v5 bar named
+    # "widgets", and Settings saved overrides for it to the state-dir
+    # settings.toml. Keep that leftover bar off so it never doubles `main`.
+    widgets.enabled = false;
   };
+
+  widget = {
+    workspaces = {
+      label_source = "id";
+      max_label_chars = 2;
+      labels_only_when_occupied = true;
+      hide_when_empty = true;
+      focused_color = "primary";
+      occupied_color = "secondary";
+      empty_color = "secondary";
+    };
+
+    active_window.max_length = 145;
+
+    clock = {
+      format = "{:%a %b %d  %H:%M}";
+      tooltip_format = "{:%A, %B %d, %Y}";
+    };
+
+    media = {
+      max_length = 350;
+      artist_first = true;
+      title_scroll = "always";
+    };
+
+    cpu = {
+      type = "sysmon";
+      stat = "cpu_usage";
+    };
+    ram = {
+      type = "sysmon";
+      stat = "ram_pct";
+    };
+    disk = {
+      type = "sysmon";
+      stat = "disk_used_pct";
+      path = "/";
+    };
+
+    # Quiet glyph until something needs attention; see plugins/fleet-cockpit.
+    fleet-cockpit.type = "brittonr/fleet-cockpit:cockpit";
+
+    battery = {
+      display_mode = "graphic";
+      device = "auto";
+    };
+
+    volume.actions.middle = "exec pwvucontrol || pavucontrol";
+  }
+  // (
+    if oskEnabled then
+      {
+        osk = {
+          type = "custom_button";
+          glyph = "keyboard";
+          tooltip = "On-screen keyboard";
+          actions.left = "exec onix-osk toggle";
+        };
+      }
+    else
+      { }
+  );
 }
