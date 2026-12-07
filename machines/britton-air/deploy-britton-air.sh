@@ -164,7 +164,7 @@ fi
 
 if [[ -n $secret_generators ]]; then
   command -v clan >/dev/null || {
-    echo 'clan not found; run from `nix develop` to upload secret vars' >&2
+    echo "clan not found; run from 'nix develop' to upload secret vars" >&2
     exit 1
   }
   log "uploading secret vars (${secret_generators}) to ${upload_dir}"
