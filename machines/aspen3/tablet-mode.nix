@@ -71,6 +71,9 @@ let
   };
 in
 {
+  # Pen sketch + voice -> staged Cairn change and onix-deck Decision Card.
+  imports = [ ./sketch-to-swarm.nix ];
+
   # The cover's PRODUCT is "<vendor>/<product>/<bcdDevice>" without leading zeros.
   services.udev.extraRules = ''
     ACTION=="add|remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{PRODUCT}=="${lib.removePrefix "0" coverVendor}/${coverProduct}/*", RUN+="${systemctl} --no-block start ${serviceName}.service"
