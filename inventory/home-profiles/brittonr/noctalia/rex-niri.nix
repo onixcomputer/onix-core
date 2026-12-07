@@ -1,0 +1,77 @@
+# Terminal-agnostic Rex-to-Niri bridge:
+#   rex-niri / rex-attach  local + remote Rex session attachments in Niri tiles
+#   rex-fleet-tunnels      persistent SSH tunnels into $XDG_RUNTIME_DIR/rex-fleet
+#   rex-niri-daemon        desktop prompts (rex.ui.*), URL open, and OSC 7501 alerts
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  rexNiri = pkgs.callPackage ../../../../pkgs/rex-niri { };
+
+  servicePath = "PATH=/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
+in
+{
+  options.onix.rexNiri.packages = lib.mkOption {
+    type = lib.types.attrsOf lib.types.package;
+    internal = true;
+    readOnly = true;
+    default = {
+      rex-niri = rexNiri;
+    };
+    description = "Rex-to-Niri bridge package, shared with Noctalia plugin and cockpit wiring.";
+  };
+
+  config = {
+    home.packages = [ rexNiri ];
+
+    home.sessionVariables.REX_NIRI_TERMINAL = config.apps.terminal.command;
+
+    systemd.user.services.rex-fleet-tunnels = {
+      Unit = {
+        Description = "Rex fleet persistent SSH tunnel supervisor";
+        After = [
+          "network-online.target"
+          "rex.service"
+        ];
+      };
+      Service = {
+        Type = "simple";
+        ExecStart = "${lib.getExe' rexNiri "rex-niri"} tunnels";
+        Environment = [ servicePath ];
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+      Install = {
+        WantedBy = [ "default.target" ];
+      };
+    };
+
+    systemd.user.services.rex-niri-daemon = {
+      Unit = {
+        Description = "Rex-to-Niri desktop bridge daemon";
+        After = [
+          "graphical-session.target"
+          "rex.service"
+          "rex-fleet-tunnels.service"
+        ];
+        PartOf = [ "graphical-session.target" ];
+      };
+      Service = {
+        Type = "simple";
+        ExecStart = "${lib.getExe' rexNiri "rex-niri"} daemon";
+        Environment = [
+          servicePath
+          "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
+        ];
+        Restart = "on-failure";
+        RestartSec = 3;
+      };
+      Install = {
+        WantedBy = [ "graphical-session.target" ];
+      };
+    };
+  };
+}

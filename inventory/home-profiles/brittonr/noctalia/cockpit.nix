@@ -39,6 +39,7 @@ let
   onix-jump = pkgs.writeShellApplication {
     name = "onix-jump";
     runtimeInputs = [
+      config.onix.rexNiri.packages.rex-niri
       pkgs.coreutils
       pkgs.findutils
       pkgs.fuzzel

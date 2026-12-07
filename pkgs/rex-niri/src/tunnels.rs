@@ -1,0 +1,470 @@
+//! Persistent SSH Unix-socket tunnel supervisor for `rex-niri tunnels`.
+
+use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use rexrs::ClientKind;
+use rexrs::api::hosts;
+use serde::Deserialize;
+use tokio::process::Command;
+use tokio::sync::watch;
+
+use crate::endpoint::{
+    RexEndpoint, connect_control, fleet_dir, fleet_socket_path, local_socket_path,
+};
+use crate::validate::{
+    SshEndpoint, is_local_host_label, parse_ssh_endpoint, validate_host_label,
+    validate_remote_socket_path,
+};
+
+const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelSpec {
+    pub label: String,
+    pub local_sock: PathBuf,
+    pub ssh: SshEndpoint,
+}
+
+#[derive(Debug, Deserialize)]
+struct CliHostsList {
+    #[serde(default)]
+    hosts: Vec<CliHostEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CliHostEntry {
+    label: String,
+    #[serde(default)]
+    endpoints: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RemoteServerStatus {
+    #[serde(default)]
+    endpoint: Option<String>,
+    #[serde(default)]
+    listeners: Vec<RemoteListener>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RemoteListener {
+    #[serde(default)]
+    transport: String,
+    #[serde(default)]
+    endpoint: String,
+    #[serde(default)]
+    addresses: Vec<String>,
+}
+
+/// Ensures `$XDG_RUNTIME_DIR/rex-fleet` exists with strict mode `0700`.
+pub fn ensure_fleet_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("failed to create fleet dir {}", dir.display()))?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+        .with_context(|| format!("failed to chmod 0700 {}", dir.display()))?;
+    Ok(())
+}
+
+/// Safely removes a stale Unix socket file before binding or during shutdown.
+pub fn remove_stale_socket(path: &Path) {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && !meta.is_dir()
+    {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Extracts validated `TunnelSpec` entries from a list of `(label, endpoints)` pairs.
+pub fn extract_ssh_tunnels(
+    entries: impl IntoIterator<Item = (String, Vec<String>)>,
+    fleet_path: &Path,
+) -> Vec<TunnelSpec> {
+    let mut specs = Vec::new();
+    for (label, endpoints) in entries {
+        if is_local_host_label(&label, "") || validate_host_label(&label).is_err() {
+            continue;
+        }
+        let Some(ssh) = endpoints.iter().find_map(|ep| parse_ssh_endpoint(ep).ok()) else {
+            continue;
+        };
+        let local_sock = fleet_path.join(format!("{label}.sock"));
+        specs.push(TunnelSpec {
+            label,
+            local_sock,
+            ssh,
+        });
+    }
+    specs.sort_by(|a, b| a.label.cmp(&b.label));
+    specs
+}
+
+/// Discovers SSH hosts from the local Rex control socket, falling back to `rex hosts list --json`.
+async fn discover_ssh_tunnels(fleet_path: &Path) -> Vec<TunnelSpec> {
+    let local_sock = local_socket_path();
+    if local_sock.exists()
+        && let Ok(mut client) = connect_control(
+            &RexEndpoint::Unix(local_sock),
+            ClientKind::Other,
+            "rex-niri-tunnels",
+            Duration::from_secs(2),
+        )
+        .await
+    {
+        let res = client.call(hosts::List::new()).await;
+        let _ = client.close().await;
+        if let Ok(list) = res {
+            let pairs = list.hosts.into_iter().map(|h| (h.label, h.endpoints));
+            return extract_ssh_tunnels(pairs, fleet_path);
+        }
+    }
+
+    let Ok(Ok(output)) = tokio::time::timeout(
+        Duration::from_secs(3),
+        Command::new("rex")
+            .args(["--autostart=false", "hosts", "list", "--json"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output(),
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let Ok(parsed) = serde_json::from_slice::<CliHostsList>(&output.stdout) else {
+        return Vec::new();
+    };
+    let pairs = parsed.hosts.into_iter().map(|h| (h.label, h.endpoints));
+    extract_ssh_tunnels(pairs, fleet_path)
+}
+
+/// Parses the output of our fixed remote socket probe script.
+pub fn parse_remote_socket_probe(stdout: &str) -> Option<String> {
+    let (json_part, candidates_part) = stdout.split_once("SOCK_CANDIDATES").unwrap_or((stdout, ""));
+
+    let json_trimmed = json_part.trim();
+    if !json_trimmed.is_empty()
+        && let Ok(status) = serde_json::from_str::<RemoteServerStatus>(json_trimmed)
+    {
+        for listener in &status.listeners {
+            if listener.transport == "unix"
+                && let Some(addr) = listener.addresses.first()
+                && validate_remote_socket_path(addr).is_ok()
+            {
+                return Some(addr.clone());
+            }
+            if let Some(path) = listener.endpoint.strip_prefix("unix://")
+                && validate_remote_socket_path(path).is_ok()
+            {
+                return Some(path.to_owned());
+            }
+        }
+        if let Some(ep) = status.endpoint.as_deref()
+            && let Some(path) = ep.strip_prefix("unix://")
+            && validate_remote_socket_path(path).is_ok()
+        {
+            return Some(path.to_owned());
+        }
+    }
+
+    for line in candidates_part.lines() {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && validate_remote_socket_path(trimmed).is_ok() {
+            return Some(trimmed.to_owned());
+        }
+    }
+    None
+}
+
+async fn resolve_remote_socket(ssh: &SshEndpoint) -> Result<String> {
+    if let Some(explicit) = &ssh.remote_socket {
+        validate_remote_socket_path(explicit)?;
+        return Ok(explicit.clone());
+    }
+
+    const REMOTE_PROBE_SCRIPT: &str = r#"if command -v rex >/dev/null 2>&1; then rex server status --autostart=false --json 2>/dev/null || true; fi; printf '\nSOCK_CANDIDATES\n'; for p in "${XDG_RUNTIME_DIR:-}/rex/server.sock" "/run/user/$(id -u)/rex/server.sock" "$HOME/Library/Application Support/rex/server.sock"; do [ -S "$p" ] && printf '%s\n' "$p" && break; done"#;
+
+    let mut cmd = Command::new("ssh");
+    cmd.args([
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "ControlMaster=no",
+    ]);
+    if let Some(port) = ssh.port {
+        cmd.args(["-p", &port.to_string()]);
+    }
+    cmd.arg(ssh.destination());
+    cmd.arg(REMOTE_PROBE_SCRIPT);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let output = tokio::time::timeout(Duration::from_secs(8), cmd.output())
+        .await
+        .context("ssh remote socket probe timed out")??;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!(
+            "ssh probe failed for {}: {}",
+            ssh.destination(),
+            stderr.trim()
+        );
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_remote_socket_probe(&stdout).ok_or_else(|| {
+        anyhow::anyhow!(
+            "could not locate remote Rex Unix socket on {}",
+            ssh.destination()
+        )
+    })
+}
+
+/// Builds the exact `ssh -N ... -L <local>:<remote> <dest>` command arguments.
+pub fn build_ssh_tunnel_args(spec: &TunnelSpec, remote_sock: &str) -> Result<Vec<String>> {
+    validate_remote_socket_path(remote_sock)?;
+    let local_str = spec.local_sock.to_string_lossy();
+    anyhow::ensure!(
+        !local_str.contains(':'),
+        "local socket path must not contain ':'"
+    );
+    let forward = format!("{local_str}:{remote_sock}");
+    let mut args = vec![
+        "-N".to_owned(),
+        "-o".to_owned(),
+        "BatchMode=yes".to_owned(),
+        "-o".to_owned(),
+        "StrictHostKeyChecking=yes".to_owned(),
+        "-o".to_owned(),
+        "ExitOnForwardFailure=yes".to_owned(),
+        "-o".to_owned(),
+        "ServerAliveInterval=15".to_owned(),
+        "-o".to_owned(),
+        "ServerAliveCountMax=3".to_owned(),
+        "-o".to_owned(),
+        "ControlMaster=no".to_owned(),
+    ];
+    if let Some(port) = spec.ssh.port {
+        args.push("-p".to_owned());
+        args.push(port.to_string());
+    }
+    args.push("-L".to_owned());
+    args.push(forward);
+    args.push(spec.ssh.destination());
+    Ok(args)
+}
+
+async fn run_single_tunnel(spec: TunnelSpec, mut shutdown: watch::Receiver<bool>) {
+    let mut backoff = Duration::from_secs(1);
+
+    loop {
+        if *shutdown.borrow() {
+            break;
+        }
+
+        let started = Instant::now();
+        let outcome = async {
+            let remote_sock = resolve_remote_socket(&spec.ssh).await?;
+            remove_stale_socket(&spec.local_sock);
+            let args = build_ssh_tunnel_args(&spec, &remote_sock)?;
+            let mut child = Command::new("ssh")
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .kill_on_drop(true)
+                .spawn()
+                .context("failed to spawn ssh tunnel")?;
+
+            tokio::select! {
+                status = child.wait() => {
+                    let st = status?;
+                    remove_stale_socket(&spec.local_sock);
+                    bail!("ssh tunnel for {} exited with {st}", spec.label);
+                }
+                _ = shutdown.changed() => {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    remove_stale_socket(&spec.local_sock);
+                    Ok(())
+                }
+            }
+        }
+        .await;
+
+        if outcome.is_ok() || *shutdown.borrow() {
+            break;
+        }
+
+        if let Err(err) = outcome {
+            eprintln!("rex-niri tunnels: {err:#}");
+        }
+
+        if started.elapsed() >= Duration::from_secs(30) {
+            backoff = Duration::from_secs(1);
+        } else {
+            backoff = (backoff * 2).min(MAX_BACKOFF);
+        }
+
+        tokio::select! {
+            _ = tokio::time::sleep(backoff) => {}
+            _ = shutdown.changed() => break,
+        }
+    }
+
+    remove_stale_socket(&spec.local_sock);
+}
+
+/// Runs the persistent SSH tunnel supervisor until `SIGTERM` or `SIGINT`.
+pub async fn run_tunnels_supervisor() -> Result<()> {
+    let fleet = fleet_dir();
+    ensure_fleet_dir(&fleet)?;
+
+    // Validate host socket dir path matches expected helper.
+    let _ = fleet_socket_path("local-check");
+
+    let (global_tx, global_rx) = watch::channel(false);
+    let mut tasks: HashMap<String, (TunnelSpec, watch::Sender<bool>, tokio::task::JoinHandle<()>)> =
+        HashMap::new();
+
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let mut interval = tokio::time::interval(REFRESH_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {
+                let desired = discover_ssh_tunnels(&fleet).await;
+                let mut desired_map: HashMap<String, TunnelSpec> =
+                    desired.into_iter().map(|s| (s.label.clone(), s)).collect();
+
+                // Stop removed or changed tunnels.
+                let existing_keys: Vec<String> = tasks.keys().cloned().collect();
+                for key in existing_keys {
+                    let keep = desired_map
+                        .get(&key)
+                        .is_some_and(|spec| tasks.get(&key).is_some_and(|(cur, _, _)| cur == spec));
+                    if !keep && let Some((_, stop_tx, handle)) = tasks.remove(&key) {
+                        let _ = stop_tx.send(true);
+                        let _ = handle.await;
+                    }
+                }
+
+                // Start new tunnels.
+                for (key, spec) in desired_map.drain() {
+                    if let std::collections::hash_map::Entry::Vacant(entry) = tasks.entry(key) {
+                        let (stop_tx, stop_rx) = watch::channel(false);
+                        let spec_clone = spec.clone();
+                        let handle = tokio::spawn(run_single_tunnel(spec_clone, stop_rx));
+                        entry.insert((spec, stop_tx, handle));
+                    }
+                }
+            }
+            _ = sigterm.recv() => break,
+            _ = sigint.recv() => break,
+        }
+    }
+
+    let _ = global_tx.send(true);
+    drop(global_rx);
+    for (_, (_, stop_tx, handle)) in tasks.drain() {
+        let _ = stop_tx.send(true);
+        let _ = handle.await;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_only_valid_ssh_hosts() {
+        let dir = PathBuf::from("/run/user/1000/rex-fleet");
+        let specs = extract_ssh_tunnels(
+            [
+                (
+                    "aspen1".to_owned(),
+                    vec!["ssh://britton@aspen1.local".to_owned()],
+                ),
+                ("bad/label".to_owned(), vec!["ssh://foo".to_owned()]),
+                ("tcpbox".to_owned(), vec!["tcp://10.0.0.5:7000".to_owned()]),
+                (
+                    "aspen2".to_owned(),
+                    vec!["ssh://aspen2:2222/tmp/rex.sock".to_owned()],
+                ),
+            ],
+            &dir,
+        );
+        assert_eq!(specs.len(), 2);
+        assert_eq!(specs[0].label, "aspen1");
+        assert_eq!(specs[0].local_sock, dir.join("aspen1.sock"));
+        assert_eq!(specs[1].label, "aspen2");
+        assert_eq!(specs[1].ssh.port, Some(2222));
+        assert_eq!(specs[1].ssh.remote_socket.as_deref(), Some("/tmp/rex.sock"));
+    }
+
+    #[test]
+    fn parses_remote_socket_probe_json_and_fallback() {
+        let json_out = r#"{
+  "endpoint": "unix:///run/user/1000/rex/server.sock",
+  "listeners": [
+    {
+      "endpoint": "unix:///run/user/1000/rex/server.sock",
+      "addresses": ["/run/user/1000/rex/server.sock"],
+      "transport": "unix"
+    }
+  ]
+}
+SOCK_CANDIDATES
+"#;
+        assert_eq!(
+            parse_remote_socket_probe(json_out).as_deref(),
+            Some("/run/user/1000/rex/server.sock")
+        );
+
+        let fallback_out =
+            "\nSOCK_CANDIDATES\n/Users/britton/Library/Application Support/rex/server.sock\n";
+        assert_eq!(
+            parse_remote_socket_probe(fallback_out).as_deref(),
+            Some("/Users/britton/Library/Application Support/rex/server.sock")
+        );
+    }
+
+    #[test]
+    fn builds_hardened_ssh_tunnel_args() {
+        let spec = TunnelSpec {
+            label: "aspen1".to_owned(),
+            local_sock: PathBuf::from("/run/user/1000/rex-fleet/aspen1.sock"),
+            ssh: parse_ssh_endpoint("ssh://britton@aspen1.local:2222").unwrap(),
+        };
+        let args = build_ssh_tunnel_args(&spec, "/run/user/1000/rex/server.sock").unwrap();
+        assert!(args.contains(&"BatchMode=yes".to_owned()));
+        assert!(args.contains(&"StrictHostKeyChecking=yes".to_owned()));
+        assert!(args.contains(&"ExitOnForwardFailure=yes".to_owned()));
+        assert!(args.contains(&"ControlMaster=no".to_owned()));
+        assert!(args.contains(
+            &"/run/user/1000/rex-fleet/aspen1.sock:/run/user/1000/rex/server.sock".to_owned()
+        ));
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("britton@aspen1.local")
+        );
+    }
+}

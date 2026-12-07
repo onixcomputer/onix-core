@@ -27,6 +27,7 @@
 
     # Noctalia-specific
     ./noctalia-config.nix
+    ./rex-niri.nix
     ./plugins.nix
     ./niri.nix
     ./screenshot.nix

@@ -35,6 +35,7 @@ in
         "network"
         "privacy"
         "fleet-cockpit"
+        "rex-fleet"
         "bluetooth"
         "battery"
         "volume"
@@ -91,6 +92,7 @@ in
 
     # Quiet glyph until something needs attention; see plugins/fleet-cockpit.
     fleet-cockpit.type = "brittonr/fleet-cockpit:cockpit";
+    rex-fleet.type = "brittonr/rex-fleet:fleet";
 
     battery = {
       display_mode = "graphic";

@@ -44,10 +44,29 @@ niri_windows() {
 }
 
 rex_sessions() {
+  if command -v rex-niri >/dev/null; then
+    local status_json
+    if status_json="$(timeout 2 rex-niri status --json --timeout-ms 900 2>/dev/null)" &&
+      [ -n "$status_json" ] &&
+      printf '%s\n' "$status_json" | jq -e '.hosts | type == "array"' >/dev/null 2>&1; then
+      printf '%s\n' "$status_json" | jq -r '
+        .hosts[]?
+        | (.name // (if .local then "local" else "unknown" end)) as $host
+        | (if .local then "local" else $host end) as $arg_host
+        | .sessions[]?
+        | (if (.label // "") != "" then .label else (.id // "") end) as $label
+        | (if (.status // "") != "" then " [\(.status)]" else "" end) as $st
+        | (if (.open_in_niri // false) then " [open]" else "" end) as $open
+        | ["rex \($host): \($label)\($st)\($open)", "rex", $arg_host, (.id // "")]
+        | @tsv
+      ' || true
+      return 0
+    fi
+  fi
   command -v rex >/dev/null || return 0
   # Never autostart a server just to list it.
   timeout "$remote_timeout" rex --autostart=false --timeout "${remote_timeout}s" ls --json 2>/dev/null |
-    jq -r '.sessions[]? | ["rex local: \(.label // .session_id)", "rex", ""] | @tsv' || true
+    jq -r '.sessions[]? | ["rex local: \(.label // .session_id)", "rex", "local", (.session_id // "")] | @tsv' || true
   timeout "$remote_timeout" rex --autostart=false hosts list --json 2>/dev/null |
     jq -r '.hosts[]?.label // empty' >"$scratch/rex-hosts" || true
   local host
@@ -55,7 +74,7 @@ rex_sessions() {
     [ -n "$host" ] || continue
     (
       timeout "$remote_timeout" rex --autostart=false -S "$host" --timeout "${remote_timeout}s" ls --json 2>/dev/null |
-        jq -r --arg host "$host" '.sessions[]? | ["rex \($host): \(.label // .session_id)", "rex", $host] | @tsv' || true
+        jq -r --arg host "$host" '.sessions[]? | ["rex \($host): \(.label // .session_id)", "rex", $host, (.session_id // "")] | @tsv' || true
     ) &
   done <"$scratch/rex-hosts"
   wait
@@ -147,7 +166,9 @@ open_cockpit() {
 case "$kind" in
   window) niri msg action focus-window --id "$arg1" ;;
   rex)
-    if [ -n "${arg1:-}" ]; then
+    if command -v rex-niri >/dev/null; then
+      setsid -f rex-niri open "${arg1:-local}" ${arg2:+"$arg2"} >/dev/null 2>&1
+    elif [ -n "${arg1:-}" ] && [ "$arg1" != "local" ]; then
       setsid -f "$terminal" rex -S "$arg1" >/dev/null 2>&1
     else
       setsid -f "$terminal" rex >/dev/null 2>&1

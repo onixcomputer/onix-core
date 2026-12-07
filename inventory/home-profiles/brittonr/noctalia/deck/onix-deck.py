@@ -30,7 +30,7 @@ Keys: j/k or arrows move, a approve, r reject with a note (Tab records a
 voice note with Earwig), v voice reject, o override, d inspect the diff,
 Enter jump, s snooze 60m, g refresh, q quit.
 
-Jump targets: kiln (Kiln cockpit), rex[:HOST], herdr:SESSION,
+Jump targets: kiln (Kiln cockpit), rex[:HOST[/SESSION]], herdr:SESSION,
 herdr:SSH-TARGET/SESSION, window:NIRI-ID, repo:PATH, a directory, or an
 http(s) URL. Without one, Enter opens a terminal in worktree_path.
 
@@ -907,11 +907,18 @@ def jump_argv(card):
         server = os.environ.get("KILN_FLEET_SERVER") or ""
         return ["xdg-open", server] if server.startswith(("http://", "https://")) else None
     if scheme == "rex":
-        if not rest:
-            return [TERMINAL, "rex"]
-        if rest.startswith("-"):
-            return None
-        return [TERMINAL, "rex", "-S", rest]
+        host, sep, session = rest.partition("/")
+        if sep:
+            host = host or "local"
+            if not session or host.startswith("-") or session.startswith("-"):
+                return None
+        else:
+            host = rest or "local"
+            if host.startswith("-"):
+                return None
+        if shutil.which("rex-niri"):
+            return ["rex-niri", "open", host, session] if sep else ["rex-niri", "open", host]
+        return [TERMINAL, "rex"] if host == "local" else [TERMINAL, "rex", "-S", host]
     if scheme == "herdr":
         sep = "/" if "/" in rest else "#" if "#" in rest else ""
         if sep:

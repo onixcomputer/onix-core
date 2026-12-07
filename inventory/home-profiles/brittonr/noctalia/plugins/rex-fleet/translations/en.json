@@ -1,0 +1,12 @@
+{
+  "settings": {
+    "rex-niri-command": {
+      "label": "rex-niri command",
+      "description": "Executable called for fleet status (--json) and the left-click session picker."
+    },
+    "poll-interval": {
+      "label": "Poll interval (seconds)",
+      "description": "How often to poll rex-niri status --json in seconds."
+    }
+  }
+}

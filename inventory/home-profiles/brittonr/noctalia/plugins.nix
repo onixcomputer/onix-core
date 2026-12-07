@@ -15,6 +15,7 @@
 let
   cockpit = config.onix.cockpit.packages;
   deck = config.onix.deck.packages;
+  rexNiri = config.onix.rexNiri.packages;
 
   localPlugins = pkgs.runCommand "noctalia-plugins-brittonr" { } ''
     cp -r ${./plugins} "$out"
@@ -23,6 +24,8 @@ let
       --replace-fail @fleetCockpitStatus@ ${lib.getExe cockpit.fleet-cockpit-status} \
       --replace-fail @onixJump@ ${lib.getExe cockpit.onix-jump} \
       --replace-fail @onixDeck@ ${lib.getExe deck.onix-deck}
+    substituteInPlace "$out/rex-fleet/plugin.toml" \
+      --replace-fail @rexNiri@ ${lib.getExe' rexNiri.rex-niri "rex-niri"}
   '';
 
   sshAskpassPkg =
@@ -39,6 +42,7 @@ in
     auto_update = "none";
     enabled = [
       "brittonr/fleet-cockpit"
+      "brittonr/rex-fleet"
       "mic92/rbw-provider"
       "mic92/ssh-askpass"
     ];

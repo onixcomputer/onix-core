@@ -1,0 +1,33 @@
+id          = "brittonr/rex-fleet"
+name        = "Rex Fleet"
+version     = "1.0.0"
+plugin_api  = 24
+min_noctalia = "5.0.0"
+author      = "brittonr"
+license     = "MIT"
+icon        = "terminal"
+description = "Live Rex terminal fleet status across hosts and Niri windows, with a fuzzel session picker."
+tags        = ["Bar", "System"]
+
+# Home Manager substitutes the store path of rex-niri.
+[[setting]]
+key             = "rexNiriCommand"
+type            = "string"
+label_key       = "settings.rex-niri-command.label"
+description_key = "settings.rex-niri-command.description"
+default         = "@rexNiri@"
+
+[[setting]]
+key             = "pollInterval"
+type            = "int"
+label_key       = "settings.poll-interval.label"
+description_key = "settings.poll-interval.description"
+default         = 10
+min             = 2
+max             = 300
+
+# Left click launches the fuzzel fleet picker, right click refreshes.
+# IPC: noctalia msg plugin brittonr/rex-fleet:fleet all refresh
+[[widget]]
+id    = "fleet"
+entry = "widget.luau"
