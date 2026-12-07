@@ -444,6 +444,7 @@ pub async fn capture_and_save_host_snapshot(
         Duration::from_secs(5),
     )
     .await?;
+    let _ = client.call(session::AttachAll::new("session")).await;
     let snap = capture_host_snapshot(&mut client, host_name).await;
     let _ = tokio::time::timeout(Duration::from_millis(150), client.close()).await;
     let snap = snap?;

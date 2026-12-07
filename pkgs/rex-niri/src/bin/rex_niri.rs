@@ -1223,6 +1223,9 @@ async fn run_pour(args: PourArgs) -> Result<()> {
         .ok_or_else(|| {
             rex_niri::status::session_not_found_err(&src_session_query, &src_list.sessions)
         })?;
+    let _ = src_client
+        .call(session::Attach::new(&src_sess.session_id))
+        .await;
     let snap = capture_session_snapshot(&mut src_client, &src_sess).await;
     let _ = tokio::time::timeout(Duration::from_millis(150), src_client.close()).await;
 

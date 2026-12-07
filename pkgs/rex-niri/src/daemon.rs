@@ -1354,7 +1354,9 @@ async fn run_host_session(
     update_host_cache(ctx, state.to_probe_result(host_name)).await;
     ctx.noctalia_notify.notify_one();
 
-    if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await {
+    if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
+        && !snap.sessions.is_empty()
+    {
         let _ = save_host_snapshot(&snap);
     }
 
@@ -1438,13 +1440,17 @@ async fn run_host_session(
             }
             _ = snapshot_tick.tick() => {
                 snapshot_dirty = false;
-                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await {
+                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
+                    && !snap.sessions.is_empty()
+                {
                     let _ = save_host_snapshot(&snap);
                 }
             }
             _ = snapshot_debounce.tick(), if snapshot_dirty => {
                 snapshot_dirty = false;
-                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await {
+                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
+                    && !snap.sessions.is_empty()
+                {
                     let _ = save_host_snapshot(&snap);
                 }
             }
