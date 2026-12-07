@@ -56,6 +56,9 @@ in
       Restart = "always";
       RestartSec = restartDelay;
       UMask = "0077";
+      MemoryHigh = "2G";
+      MemoryMax = "4G";
+      OOMScoreAdjust = 400;
     };
 
     Install.WantedBy = [ "default.target" ];
