@@ -1,5 +1,6 @@
-//! Desktop integration daemon (`rex-niri daemon`): prompts via fuzzel, URL opening,
-//! rate-limited OSC 7501 desktop notifications, and Noctalia widget refresh triggers.
+//! Desktop integration daemon (`rex-niri daemon`): serialized fuzzel prompts with
+//! origin attribution, trust-gated URL opening, rate-limited OSC 7501 desktop
+//! notifications, live daemon-cached fleet status, and Noctalia widget refresh triggers.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -9,25 +10,35 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use rexrs::ClientKind;
-use rexrs::api::{client, session};
+use rexrs::api::{client, hosts, session};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
-use tokio::sync::{Mutex, Notify, mpsc, oneshot, watch};
+use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
 
 use crate::endpoint::{
-    RexEndpoint, connect_control, fleet_dir, list_fleet_sockets, local_socket_path,
+    RexEndpoint, connect_control, daemon_status_cache_path, fleet_dir, list_fleet_sockets,
+    local_hostname, local_socket_path,
+};
+use crate::status::{
+    HostProbeResult, SessionStatus, probe_session_status, write_daemon_status_cache,
 };
 use crate::terminal_launcher::{LaunchCommand, spawn_detached};
-use crate::validate::{normalize_program_state, sanitize_ui_text, validate_open_url};
+use crate::validate::{
+    highest_program_state, is_remote_open_allowed, normalize_program_state, sanitize_ui_text,
+    validate_open_url,
+};
 
 const SOCKET_SCAN_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_RECONNECT_BACKOFF: Duration = Duration::from_secs(30);
 const NOTIFY_COOLDOWN: Duration = Duration::from_secs(30);
 const NOCTALIA_DEBOUNCE: Duration = Duration::from_millis(400);
+const CACHE_DEBOUNCE: Duration = Duration::from_millis(150);
+const CACHE_HEARTBEAT: Duration = Duration::from_secs(20);
 const DEFAULT_PROMPT_TIMEOUT_MS: u64 = 60_000;
 const MIN_PROMPT_TIMEOUT_MS: u64 = 1_000;
 const MAX_PROMPT_TIMEOUT_MS: u64 = 3_600_000;
+const REMOTE_OPEN_CONFIRM_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone)]
 struct ParsedPrompt {
@@ -99,10 +110,33 @@ impl NotifyState {
         self.last_sent.insert(rate_key, now);
         true
     }
+
+    /// Removes state tracking for a destroyed session so maps remain bounded.
+    fn remove_session(&mut self, host: &str, session_id: &str) {
+        self.last_state
+            .remove(&(host.to_owned(), session_id.to_owned()));
+        self.last_sent
+            .retain(|(h, s, _), _| !(h == host && s == session_id));
+    }
 }
 
-/// Parses a `client_prompt_requested` payload into a sanitized prompt spec and bounded deadline.
-fn parse_prompt_spec(payload: &Value) -> Option<ParsedPrompt> {
+/// Formats a host-attributed prompt title so remote hosts cannot spoof local desktop prompts.
+fn attributed_prompt_title(host_name: &str, raw_title: Option<&str>) -> String {
+    let host_clean = sanitize_ui_text(host_name, 32);
+    let host_tag = if host_clean.is_empty() {
+        "local".to_owned()
+    } else {
+        host_clean
+    };
+    let clean_title = raw_title
+        .map(|s| sanitize_ui_text(s, 84))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Rex Prompt".to_owned());
+    format!("[{host_tag}] {clean_title}")
+}
+
+/// Parses a `client_prompt_requested` payload into a sanitized, host-attributed prompt spec.
+fn parse_prompt_spec(host_name: &str, payload: &Value) -> Option<ParsedPrompt> {
     let call_id = payload.get("call_id")?.as_str()?.to_owned();
     let timeout_ms = payload
         .get("timeout_ms")
@@ -115,12 +149,7 @@ fn parse_prompt_spec(payload: &Value) -> Option<ParsedPrompt> {
     let timeout = Duration::from_millis(timeout_ms);
     let prompt = payload.get("prompt")?;
     let kind = prompt.get("kind")?.as_str()?;
-    let title = prompt
-        .get("title")
-        .and_then(Value::as_str)
-        .map(|s| sanitize_ui_text(s, 100))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Rex Prompt".to_owned());
+    let title = attributed_prompt_title(host_name, prompt.get("title").and_then(Value::as_str));
 
     let spec = match kind {
         "input" => {
@@ -212,7 +241,16 @@ fn parse_prompt_spec(payload: &Value) -> Option<ParsedPrompt> {
     })
 }
 
-/// Evaluates a `client_perform_requested` payload and returns a `client.reply`.
+/// Builds a `not_supported` reply for a `client_call_requested` event.
+pub fn unsupported_call_reply(payload: &Value) -> Option<client::Reply> {
+    let call_id = payload.get("call_id")?.as_str()?;
+    Some(client::Reply::new(call_id).error(client::ReplyError::new(
+        "not_supported",
+        "cross-server client.call is not supported by rex-niri",
+    )))
+}
+
+/// Synchronous `client_perform_requested` evaluator for local/already-authorized contexts.
 pub fn handle_perform_payload(payload: &Value) -> Option<client::Reply> {
     let call_id = payload.get("call_id")?.as_str()?;
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
@@ -230,18 +268,7 @@ pub fn handle_perform_payload(payload: &Value) -> Option<client::Reply> {
                 }
             };
             match validate_open_url(raw_url) {
-                Ok(safe_url) => {
-                    let cmd = LaunchCommand {
-                        program: "xdg-open".to_owned(),
-                        args: vec![safe_url],
-                    };
-                    match spawn_detached(&cmd) {
-                        Ok(()) => Some(client::Reply::new(call_id).result(Value::Null)),
-                        Err(err) => Some(client::Reply::new(call_id).error(
-                            client::ReplyError::new("internal", format!("xdg-open failed: {err}")),
-                        )),
-                    }
-                }
+                Ok(safe_url) => spawn_xdg_open(call_id, safe_url),
                 Err(err) => Some(
                     client::Reply::new(call_id)
                         .error(client::ReplyError::new("refused", err.to_string())),
@@ -255,13 +282,139 @@ pub fn handle_perform_payload(payload: &Value) -> Option<client::Reply> {
     }
 }
 
-/// Launches `fuzzel --dmenu` for a prompt, enforcing `timeout` and `cancel`.
+fn spawn_xdg_open(call_id: &str, safe_url: String) -> Option<client::Reply> {
+    let cmd = LaunchCommand {
+        program: "xdg-open".to_owned(),
+        args: vec![safe_url],
+    };
+    match spawn_detached(&cmd) {
+        Ok(()) => Some(client::Reply::new(call_id).result(Value::Null)),
+        Err(err) => Some(client::Reply::new(call_id).error(client::ReplyError::new(
+            "internal",
+            format!("xdg-open failed: {err}"),
+        ))),
+    }
+}
+
+/// Evaluates `client_perform_requested` with host-aware trust enforcement:
+/// - `local` and hosts listed in `REX_NIRI_ALLOW_REMOTE_OPEN` open immediately.
+/// - Other remote hosts require an interactive `fuzzel` confirmation showing `[<host>]` and URL.
+pub async fn handle_perform_payload_for_host(
+    host_name: &str,
+    payload: &Value,
+    fuzzel_lock: Option<&Arc<Semaphore>>,
+) -> Option<client::Reply> {
+    let call_id = payload.get("call_id")?.as_str()?;
+    let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
+    let args = payload.get("args").unwrap_or(&Value::Null);
+
+    match action {
+        "client.url.open" | "open" => {
+            let raw_url = match args.get("url").and_then(Value::as_str) {
+                Some(u) => u,
+                None => {
+                    return Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                        "bad_request",
+                        "missing url argument",
+                    )));
+                }
+            };
+            let safe_url = match validate_open_url(raw_url) {
+                Ok(u) => u,
+                Err(err) => {
+                    return Some(
+                        client::Reply::new(call_id)
+                            .error(client::ReplyError::new("refused", err.to_string())),
+                    );
+                }
+            };
+
+            let allow_env = std::env::var("REX_NIRI_ALLOW_REMOTE_OPEN").ok();
+            let allowed_direct =
+                is_remote_open_allowed(host_name, &local_hostname(), allow_env.as_deref());
+            if !allowed_direct {
+                let confirmed = confirm_remote_url_open(host_name, &safe_url, fuzzel_lock).await;
+                if !confirmed {
+                    return Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                        "refused",
+                        format!("declined opening remote URL from {host_name}"),
+                    )));
+                }
+            }
+            spawn_xdg_open(call_id, safe_url)
+        }
+        _ => Some(client::Reply::new(call_id).error(client::ReplyError::new(
+            "not_supported",
+            format!("action {action:?} is not supported by rex-niri"),
+        ))),
+    }
+}
+
+async fn confirm_remote_url_open(
+    host_name: &str,
+    safe_url: &str,
+    fuzzel_lock: Option<&Arc<Semaphore>>,
+) -> bool {
+    let (_permit, _unused) = match fuzzel_lock {
+        Some(sem) => match tokio::time::timeout(REMOTE_OPEN_CONFIRM_TIMEOUT, sem.acquire()).await {
+            Ok(Ok(p)) => (Some(p), ()),
+            _ => return false,
+        },
+        None => (None, ()),
+    };
+
+    let host_clean = sanitize_ui_text(host_name, 32);
+    let url_display = sanitize_ui_text(safe_url, 140);
+    let mut cmd = Command::new("fuzzel");
+    cmd.args([
+        "--dmenu",
+        "--index",
+        "--only-match",
+        &format!("--prompt=[{host_clean}] Open URL? "),
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .kill_on_drop(true);
+
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    let stdin_writer = child.stdin.take().map(|mut stdin| {
+        let input = format!("Open {url_display}\nCancel\n");
+        tokio::spawn(async move {
+            let _ = stdin.write_all(input.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        })
+    });
+
+    let approved = match tokio::time::timeout(REMOTE_OPEN_CONFIRM_TIMEOUT, child.wait_with_output())
+        .await
+    {
+        Ok(Ok(out)) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim() == "0",
+        _ => false,
+    };
+    if let Some(handle) = stdin_writer {
+        handle.abort();
+    }
+    approved
+}
+
+/// Launches `fuzzel --dmenu` for a prompt, serialized by `fuzzel_lock`, enforcing `timeout` and `cancel`.
 /// Returns `None` when cancelled externally (`client_prompt_ended`) or expired on `timeout`.
 async fn run_fuzzel_prompt(
     spec: PromptSpec,
     timeout: Duration,
     mut cancel: oneshot::Receiver<()>,
+    fuzzel_lock: Arc<Semaphore>,
 ) -> Option<Value> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let _permit = tokio::select! {
+        _ = &mut cancel => return None,
+        _ = tokio::time::sleep_until(deadline) => return None,
+        permit = fuzzel_lock.acquire() => permit.ok()?,
+    };
+
     match spec {
         PromptSpec::Input {
             title,
@@ -286,7 +439,7 @@ async fn run_fuzzel_prompt(
             };
             tokio::select! {
                 _ = &mut cancel => None,
-                _ = tokio::time::sleep(timeout) => None,
+                _ = tokio::time::sleep_until(deadline) => None,
                 res = child.wait_with_output() => {
                     match res {
                         Ok(out) if out.status.success() => {
@@ -332,7 +485,7 @@ async fn run_fuzzel_prompt(
 
             let result = tokio::select! {
                 _ = &mut cancel => None,
-                _ = tokio::time::sleep(timeout) => None,
+                _ = tokio::time::sleep_until(deadline) => None,
                 res = child.wait_with_output() => {
                     match res {
                         Ok(out) if out.status.success() => {
@@ -426,7 +579,38 @@ async fn noctalia_refresh_worker(notify: Arc<Notify>, mut shutdown: watch::Recei
     }
 }
 
-fn daemon_keymap() -> client::Keymap {
+async fn cache_writer_worker(
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    cache_notify: Arc<Notify>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let cache_path = daemon_status_cache_path();
+    let mut heartbeat = tokio::time::interval(CACHE_HEARTBEAT);
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            _ = cache_notify.notified() => {
+                tokio::select! {
+                    _ = tokio::time::sleep(CACHE_DEBOUNCE) => {}
+                    _ = shutdown.changed() => break,
+                }
+            }
+            _ = heartbeat.tick() => {}
+            _ = shutdown.changed() => break,
+        }
+        let snapshot: Vec<HostProbeResult> = {
+            let guard = fleet_cache.lock().await;
+            guard.values().cloned().collect()
+        };
+        if !snapshot.is_empty() {
+            let _ = write_daemon_status_cache(&cache_path, snapshot);
+        }
+    }
+}
+
+/// Declares desktop actions offered by `rex-niri daemon` and `rex-attach` (`client.url.open`).
+pub fn daemon_keymap() -> client::Keymap {
     let open_url = client::InspectResponseAction::new("client.url.open")
         .kind("client")
         .title("Open URL")
@@ -442,20 +626,48 @@ fn daemon_keymap() -> client::Keymap {
     client::Keymap::new().actions([open_url])
 }
 
+#[derive(Clone)]
+struct SharedDaemonCtx {
+    notify_state: Arc<Mutex<NotifyState>>,
+    noctalia_notify: Arc<Notify>,
+    fuzzel_lock: Arc<Semaphore>,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    cache_notify: Arc<Notify>,
+}
+
+async fn update_host_cache(ctx: &SharedDaemonCtx, entry: HostProbeResult) {
+    {
+        let mut guard = ctx.fleet_cache.lock().await;
+        guard.insert(entry.name.clone(), entry);
+    }
+    ctx.cache_notify.notify_one();
+}
+
 async fn run_host_daemon(
     host_name: String,
     sock_path: PathBuf,
-    notify_state: Arc<Mutex<NotifyState>>,
-    noctalia_notify: Arc<Notify>,
+    ctx: SharedDaemonCtx,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let mut backoff = Duration::from_secs(1);
+    let is_local = host_name == "local";
 
     loop {
         if *shutdown.borrow() {
             break;
         }
         if !sock_path.exists() {
+            update_host_cache(
+                &ctx,
+                HostProbeResult {
+                    name: host_name.clone(),
+                    local: is_local,
+                    reachable: false,
+                    sessions: Vec::new(),
+                    configured_remote_hosts: Vec::new(),
+                },
+            )
+            .await;
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(2)) => continue,
                 _ = shutdown.changed() => break,
@@ -464,12 +676,17 @@ async fn run_host_daemon(
 
         let started = Instant::now();
         let endpoint = RexEndpoint::Unix(sock_path.clone());
-        let session_res = run_host_session(
-            &host_name,
-            &endpoint,
-            &notify_state,
-            &noctalia_notify,
-            &mut shutdown,
+        let session_res = run_host_session(&host_name, &endpoint, &ctx, &mut shutdown).await;
+
+        update_host_cache(
+            &ctx,
+            HostProbeResult {
+                name: host_name.clone(),
+                local: is_local,
+                reachable: false,
+                sessions: Vec::new(),
+                configured_remote_hosts: Vec::new(),
+            },
         )
         .await;
 
@@ -492,13 +709,99 @@ async fn run_host_daemon(
     }
 }
 
+struct HostSessionState {
+    local: bool,
+    configured_remote_hosts: Vec<String>,
+    sessions: BTreeMap<String, SessionStatus>,
+    /// `(session_id, block_id) -> record_id -> (state, message)`
+    block_statuses: HashMap<(String, String), HashMap<String, (String, String)>>,
+}
+
+impl HostSessionState {
+    fn to_probe_result(&self, host_name: &str) -> HostProbeResult {
+        HostProbeResult {
+            name: host_name.to_owned(),
+            local: self.local,
+            reachable: true,
+            sessions: self.sessions.values().cloned().collect(),
+            configured_remote_hosts: self.configured_remote_hosts.clone(),
+        }
+    }
+
+    fn recompute_session_status(&mut self, session_id: &str) {
+        let Some(sess) = self.sessions.get_mut(session_id) else {
+            return;
+        };
+        let mut all_states: Vec<&str> = Vec::new();
+        let mut best_msg: Option<(u8, String)> = None;
+
+        for blk in &mut sess.blocks {
+            let mut blk_states: Vec<&str> = Vec::new();
+            if let Some(records) = self
+                .block_statuses
+                .get(&(session_id.to_owned(), blk.id.clone()))
+            {
+                for (state, msg) in records.values() {
+                    let norm = normalize_program_state(state);
+                    blk_states.push(norm);
+                    all_states.push(norm);
+                    let prio = match norm {
+                        "blocked" => 2,
+                        "error" => 1,
+                        _ => 0,
+                    };
+                    if prio > 0 && best_msg.as_ref().is_none_or(|(p, _)| prio > *p) {
+                        let clean = sanitize_ui_text(msg, 120);
+                        best_msg = Some((
+                            prio,
+                            if clean.is_empty() {
+                                norm.to_owned()
+                            } else {
+                                clean
+                            },
+                        ));
+                    }
+                }
+            }
+            blk.status = highest_program_state(blk_states).to_owned();
+        }
+        // Also cover any block_id not yet present in `sess.blocks`.
+        for ((sid, bid), records) in &self.block_statuses {
+            if sid == session_id && !sess.blocks.iter().any(|b| &b.id == bid) {
+                for (state, msg) in records.values() {
+                    let norm = normalize_program_state(state);
+                    all_states.push(norm);
+                    let prio = match norm {
+                        "blocked" => 2,
+                        "error" => 1,
+                        _ => 0,
+                    };
+                    if prio > 0 && best_msg.as_ref().is_none_or(|(p, _)| prio > *p) {
+                        let clean = sanitize_ui_text(msg, 120);
+                        best_msg = Some((
+                            prio,
+                            if clean.is_empty() {
+                                norm.to_owned()
+                            } else {
+                                clean
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        sess.status = highest_program_state(all_states).to_owned();
+        sess.attention_message = best_msg.map(|(_, m)| m);
+    }
+}
+
 async fn run_host_session(
     host_name: &str,
     endpoint: &RexEndpoint,
-    notify_state: &Arc<Mutex<NotifyState>>,
-    noctalia_notify: &Arc<Notify>,
+    ctx: &SharedDaemonCtx,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<()> {
+    let is_local = host_name == "local";
     let mut client = connect_control(
         endpoint,
         ClientKind::App,
@@ -509,48 +812,100 @@ async fn run_host_session(
     let attached = client.call(session::AttachAll::new("all")).await?;
     let _ = client.call(daemon_keymap()).await;
 
-    let mut session_labels: HashMap<String, String> = attached
-        .sessions
-        .into_iter()
-        .map(|s| {
-            let label = if s.label.trim().is_empty() {
-                s.session_id.clone()
-            } else {
-                s.label
-            };
-            (s.session_id, label)
-        })
-        .collect();
+    let configured_remote_hosts = if is_local {
+        client
+            .call(hosts::List::new())
+            .await
+            .map(|r| r.hosts.into_iter().map(|h| h.label).collect())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
 
-    let (reply_tx, mut reply_rx) = mpsc::channel::<DaemonMsg>(32);
+    let mut state = HostSessionState {
+        local: is_local,
+        configured_remote_hosts,
+        sessions: BTreeMap::new(),
+        block_statuses: HashMap::new(),
+    };
+
+    for s in attached.sessions {
+        let label = if s.label.trim().is_empty() {
+            s.session_id.clone()
+        } else {
+            s.label
+        };
+        let (status, msg, blocks) = probe_session_status(&mut client, &s.session_id).await;
+        state.sessions.insert(
+            s.session_id.clone(),
+            SessionStatus {
+                id: s.session_id,
+                label,
+                status,
+                open_in_niri: false,
+                niri_window_id: None,
+                blocks,
+                attention_message: msg,
+            },
+        );
+    }
+
+    update_host_cache(ctx, state.to_probe_result(host_name)).await;
+    ctx.noctalia_notify.notify_one();
+
+    let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<DaemonMsg>();
     let mut active_prompts: HashMap<String, oneshot::Sender<()>> = HashMap::new();
+    let mut pending_session_refresh: Vec<String> = Vec::new();
 
     loop {
         while let Some(ev) = client.drain_events().next() {
+            let mut cache_dirty = false;
             handle_daemon_event(
                 host_name,
                 ev,
-                &mut session_labels,
+                &mut state,
                 &mut active_prompts,
                 &reply_tx,
-                notify_state,
-                noctalia_notify,
+                ctx,
+                &mut cache_dirty,
+                &mut pending_session_refresh,
             )
             .await;
+            if cache_dirty {
+                update_host_cache(ctx, state.to_probe_result(host_name)).await;
+            }
+        }
+
+        if !pending_session_refresh.is_empty() {
+            let to_refresh = std::mem::take(&mut pending_session_refresh);
+            for sid in to_refresh {
+                if let Some(sess) = state.sessions.get_mut(&sid) {
+                    let (status, msg, blocks) = probe_session_status(&mut client, &sid).await;
+                    sess.status = status;
+                    sess.attention_message = msg;
+                    sess.blocks = blocks;
+                }
+            }
+            update_host_cache(ctx, state.to_probe_result(host_name)).await;
         }
 
         tokio::select! {
             ev_res = client.next_event() => {
                 let ev = ev_res?;
+                let mut cache_dirty = false;
                 handle_daemon_event(
                     host_name,
                     ev,
-                    &mut session_labels,
+                    &mut state,
                     &mut active_prompts,
                     &reply_tx,
-                    notify_state,
-                    noctalia_notify,
+                    ctx,
+                    &mut cache_dirty,
+                    &mut pending_session_refresh,
                 ).await;
+                if cache_dirty {
+                    update_host_cache(ctx, state.to_probe_result(host_name)).await;
+                }
             }
             Some(msg) = reply_rx.recv() => {
                 match msg {
@@ -573,29 +928,34 @@ async fn run_host_session(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_daemon_event(
     host_name: &str,
     event: rexrs::Event,
-    session_labels: &mut HashMap<String, String>,
+    state: &mut HostSessionState,
     active_prompts: &mut HashMap<String, oneshot::Sender<()>>,
-    reply_tx: &mpsc::Sender<DaemonMsg>,
-    notify_state: &Arc<Mutex<NotifyState>>,
-    noctalia_notify: &Arc<Notify>,
+    reply_tx: &mpsc::UnboundedSender<DaemonMsg>,
+    ctx: &SharedDaemonCtx,
+    cache_dirty: &mut bool,
+    pending_session_refresh: &mut Vec<String>,
 ) {
     match event.name.as_str() {
         "client_prompt_requested" => {
-            if let Some(parsed) = parse_prompt_spec(&event.payload) {
+            if let Some(parsed) = parse_prompt_spec(host_name, &event.payload) {
                 let (cancel_tx, cancel_rx) = oneshot::channel();
                 active_prompts.insert(parsed.call_id.clone(), cancel_tx);
                 let tx = reply_tx.clone();
                 let call_id = parsed.call_id;
+                let fuzzel_lock = Arc::clone(&ctx.fuzzel_lock);
                 tokio::spawn(async move {
-                    let result = run_fuzzel_prompt(parsed.spec, parsed.timeout, cancel_rx).await;
+                    let result =
+                        run_fuzzel_prompt(parsed.spec, parsed.timeout, cancel_rx, fuzzel_lock)
+                            .await;
                     let reply = result.map(|val| client::Reply::new(call_id.clone()).result(val));
-                    let _ = tx.send(DaemonMsg::PromptFinished { call_id, reply }).await;
+                    let _ = tx.send(DaemonMsg::PromptFinished { call_id, reply });
                 });
             } else if let Some(call_id) = event.payload.get("call_id").and_then(Value::as_str) {
-                let _ = reply_tx.try_send(DaemonMsg::Reply(client::Reply::new(call_id).error(
+                let _ = reply_tx.send(DaemonMsg::Reply(client::Reply::new(call_id).error(
                     client::ReplyError::new("not_supported", "unsupported prompt"),
                 )));
             }
@@ -608,8 +968,21 @@ async fn handle_daemon_event(
             }
         }
         "client_perform_requested" => {
-            if let Some(reply) = handle_perform_payload(&event.payload) {
-                let _ = reply_tx.try_send(DaemonMsg::Reply(reply));
+            let host = host_name.to_owned();
+            let payload = event.payload;
+            let tx = reply_tx.clone();
+            let fuzzel_lock = Arc::clone(&ctx.fuzzel_lock);
+            tokio::spawn(async move {
+                if let Some(reply) =
+                    handle_perform_payload_for_host(&host, &payload, Some(&fuzzel_lock)).await
+                {
+                    let _ = tx.send(DaemonMsg::Reply(reply));
+                }
+            });
+        }
+        "client_call_requested" => {
+            if let Some(reply) = unsupported_call_reply(&event.payload) {
+                let _ = reply_tx.send(DaemonMsg::Reply(reply));
             }
         }
         "session_created" => {
@@ -621,8 +994,21 @@ async fn handle_daemon_event(
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(id)
                     .to_owned();
-                session_labels.insert(id.to_owned(), label);
-                noctalia_notify.notify_one();
+                state.sessions.insert(
+                    id.to_owned(),
+                    SessionStatus {
+                        id: id.to_owned(),
+                        label,
+                        status: "idle".to_owned(),
+                        open_in_niri: false,
+                        niri_window_id: None,
+                        blocks: Vec::new(),
+                        attention_message: None,
+                    },
+                );
+                pending_session_refresh.push(id.to_owned());
+                *cache_dirty = true;
+                ctx.noctalia_notify.notify_one();
             }
         }
         "session_label_changed" => {
@@ -638,8 +1024,11 @@ async fn handle_daemon_event(
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(id)
                     .to_owned();
-                session_labels.insert(id.to_owned(), label);
-                noctalia_notify.notify_one();
+                if let Some(sess) = state.sessions.get_mut(id) {
+                    sess.label = label;
+                }
+                *cache_dirty = true;
+                ctx.noctalia_notify.notify_one();
             }
         }
         "session_destroyed" => {
@@ -648,8 +1037,34 @@ async fn handle_daemon_event(
                 .as_deref()
                 .or_else(|| event.payload.get("session_id").and_then(Value::as_str))
             {
-                session_labels.remove(id);
-                noctalia_notify.notify_one();
+                state.sessions.remove(id);
+                state.block_statuses.retain(|(sid, _), _| sid != id);
+                {
+                    let mut guard = ctx.notify_state.lock().await;
+                    guard.remove_session(host_name, id);
+                }
+                *cache_dirty = true;
+                ctx.noctalia_notify.notify_one();
+            }
+        }
+        "block_created" | "block_closed" => {
+            if let Some(sid) = event
+                .session_id
+                .as_deref()
+                .or_else(|| event.payload.get("session_id").and_then(Value::as_str))
+            {
+                if event.name == "block_closed"
+                    && let Some(bid) = event.payload.get("block_id").and_then(Value::as_str)
+                {
+                    state
+                        .block_statuses
+                        .remove(&(sid.to_owned(), bid.to_owned()));
+                }
+                if !pending_session_refresh.iter().any(|s| s == sid) {
+                    pending_session_refresh.push(sid.to_owned());
+                }
+                *cache_dirty = true;
+                ctx.noctalia_notify.notify_one();
             }
         }
         "block_event" => {
@@ -663,18 +1078,37 @@ async fn handle_daemon_event(
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            let sess_id = event.session_id.as_deref().unwrap_or("");
+            let block_id = event
+                .payload
+                .get("block_id")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let body = &event.payload["payload"];
+
             match ev_name {
+                "title_changed" => {
+                    if let Some(sess) = state.sessions.get_mut(sess_id)
+                        && let Some(blk) = sess.blocks.iter_mut().find(|b| b.id == block_id)
+                    {
+                        blk.title = body
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .map(|t| sanitize_ui_text(t, 80))
+                            .unwrap_or_default();
+                        *cache_dirty = true;
+                    }
+                }
                 "program_status_changed" => {
-                    let body = &event.payload["payload"];
                     let rec = &body["record"];
-                    let state = normalize_program_state(
+                    let rec_id = body
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let st = normalize_program_state(
                         rec.get("state").and_then(Value::as_str).unwrap_or(""),
                     );
-                    let sess_id = event.session_id.as_deref().unwrap_or("unknown");
-                    let sess_label = session_labels
-                        .get(sess_id)
-                        .map(String::as_str)
-                        .unwrap_or(sess_id);
                     let msg = rec
                         .get("msg")
                         .and_then(Value::as_str)
@@ -683,17 +1117,53 @@ async fn handle_daemon_event(
                         .or_else(|| rec.get("app").and_then(Value::as_str))
                         .unwrap_or("");
 
+                    if !sess_id.is_empty() && !block_id.is_empty() {
+                        state
+                            .block_statuses
+                            .entry((sess_id.to_owned(), block_id.to_owned()))
+                            .or_default()
+                            .insert(rec_id, (st.to_owned(), msg.to_owned()));
+                        state.recompute_session_status(sess_id);
+                        *cache_dirty = true;
+                    }
+
+                    let sess_label = state
+                        .sessions
+                        .get(sess_id)
+                        .map(|s| s.label.as_str())
+                        .unwrap_or(if sess_id.is_empty() {
+                            "unknown"
+                        } else {
+                            sess_id
+                        });
+
                     let should_notify = {
-                        let mut guard = notify_state.lock().await;
-                        guard.should_notify(host_name, sess_id, state, Instant::now())
+                        let mut guard = ctx.notify_state.lock().await;
+                        guard.should_notify(host_name, sess_id, st, Instant::now())
                     };
                     if should_notify {
-                        send_desktop_notification(host_name, sess_label, state, msg);
+                        send_desktop_notification(host_name, sess_label, st, msg);
                     }
-                    noctalia_notify.notify_one();
+                    ctx.noctalia_notify.notify_one();
                 }
                 "program_status_removed" => {
-                    noctalia_notify.notify_one();
+                    if !sess_id.is_empty()
+                        && !block_id.is_empty()
+                        && let Some(records) = state
+                            .block_statuses
+                            .get_mut(&(sess_id.to_owned(), block_id.to_owned()))
+                    {
+                        if let Some(ids) = body.get("ids").and_then(Value::as_array) {
+                            for id in ids.iter().filter_map(Value::as_str) {
+                                records.remove(id);
+                            }
+                        } else {
+                            records.clear();
+                        }
+                        state.recompute_session_status(sess_id);
+                        *cache_dirty = true;
+                    }
+                    ctx.noctalia_notify.notify_one();
                 }
                 _ => {}
             }
@@ -704,12 +1174,22 @@ async fn handle_daemon_event(
 
 /// Runs the `rex-niri daemon` event supervisor across local and fleet Rex sockets.
 pub async fn run_daemon() -> Result<()> {
-    let notify_state = Arc::new(Mutex::new(NotifyState::new()));
-    let noctalia_notify = Arc::new(Notify::new());
+    let ctx = SharedDaemonCtx {
+        notify_state: Arc::new(Mutex::new(NotifyState::new())),
+        noctalia_notify: Arc::new(Notify::new()),
+        fuzzel_lock: Arc::new(Semaphore::new(1)),
+        fleet_cache: Arc::new(Mutex::new(BTreeMap::new())),
+        cache_notify: Arc::new(Notify::new()),
+    };
     let (global_tx, global_rx) = watch::channel(false);
 
     let refresh_handle = tokio::spawn(noctalia_refresh_worker(
-        Arc::clone(&noctalia_notify),
+        Arc::clone(&ctx.noctalia_notify),
+        global_rx.clone(),
+    ));
+    let cache_handle = tokio::spawn(cache_writer_worker(
+        Arc::clone(&ctx.fleet_cache),
+        Arc::clone(&ctx.cache_notify),
         global_rx.clone(),
     ));
 
@@ -738,6 +1218,9 @@ pub async fn run_daemon() -> Result<()> {
                     if !keep && let Some((_, stop_tx, handle)) = workers.remove(&name) {
                         let _ = stop_tx.send(true);
                         let _ = handle.await;
+                        let mut guard = ctx.fleet_cache.lock().await;
+                        guard.remove(&name);
+                        ctx.cache_notify.notify_one();
                     }
                 }
 
@@ -747,8 +1230,7 @@ pub async fn run_daemon() -> Result<()> {
                         let handle = tokio::spawn(run_host_daemon(
                             entry.key().clone(),
                             path.clone(),
-                            Arc::clone(&notify_state),
-                            Arc::clone(&noctalia_notify),
+                            ctx.clone(),
                             stop_rx,
                         ));
                         entry.insert((path, stop_tx, handle));
@@ -767,6 +1249,8 @@ pub async fn run_daemon() -> Result<()> {
         let _ = handle.await;
     }
     let _ = refresh_handle.await;
+    let _ = cache_handle.await;
+    let _ = std::fs::remove_file(daemon_status_cache_path());
     Ok(())
 }
 
@@ -775,7 +1259,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_input_and_pick_prompts_safely() {
+    fn parses_input_and_pick_prompts_safely_with_host_attribution() {
         let input = json!({
             "call_id": "c1",
             "timeout_ms": 99_999_999u64,
@@ -786,12 +1270,12 @@ mod tests {
                 "value": "main"
             }
         });
-        let parsed = parse_prompt_spec(&input).unwrap();
+        let parsed = parse_prompt_spec("instantfill-vm", &input).unwrap();
         assert_eq!(parsed.call_id, "c1");
         assert_eq!(parsed.timeout, Duration::from_millis(MAX_PROMPT_TIMEOUT_MS));
         assert!(matches!(
             parsed.spec,
-            PromptSpec::Input { ref title, .. } if title == "Branch[31m name"
+            PromptSpec::Input { ref title, .. } if title == "[instantfill-vm] Branch[31m name"
         ));
 
         let pick = json!({
@@ -807,13 +1291,14 @@ mod tests {
                 ]
             }
         });
-        let parsed_pick = parse_prompt_spec(&pick).unwrap();
+        let parsed_pick = parse_prompt_spec("local", &pick).unwrap();
         assert_eq!(
             parsed_pick.timeout,
             Duration::from_millis(MIN_PROMPT_TIMEOUT_MS)
         );
         match parsed_pick.spec {
-            PromptSpec::Pick { items, .. } => {
+            PromptSpec::Pick { title, items, .. } => {
+                assert_eq!(title, "[local] Choose target");
                 assert_eq!(items.len(), 2);
                 assert_eq!(items[0].id, "item-1");
                 assert_eq!(items[0].display, "aspen1 — NixOS [up]");
@@ -834,7 +1319,7 @@ mod tests {
     }
 
     #[test]
-    fn perform_rejects_disallowed_urls() {
+    fn perform_rejects_disallowed_urls_and_unsupported_calls() {
         let bad = json!({
             "call_id": "p1",
             "action": "client.url.open",
@@ -850,10 +1335,15 @@ mod tests {
         });
         let reply = handle_perform_payload(&unknown).unwrap();
         assert_eq!(reply.error.unwrap().code, "not_supported");
+
+        let call_req = json!({ "call_id": "call-1", "method": "session.list" });
+        let reply = unsupported_call_reply(&call_req).unwrap();
+        assert_eq!(reply.call_id, "call-1");
+        assert_eq!(reply.error.unwrap().code, "not_supported");
     }
 
     #[test]
-    fn notify_limiter_deduplicates_and_rate_limits() {
+    fn notify_limiter_deduplicates_rate_limits_and_prunes() {
         let mut limiter = NotifyState::new();
         let t0 = Instant::now();
         assert!(limiter.should_notify("local", "s1", "blocked", t0));
@@ -865,5 +1355,9 @@ mod tests {
         // After cooldown elapses, a fresh transition to blocked fires again.
         assert!(!limiter.should_notify("local", "s1", "working", t0 + Duration::from_secs(31)));
         assert!(limiter.should_notify("local", "s1", "blocked", t0 + Duration::from_secs(35)));
+        // Pruning clears state so a recreated session starts clean.
+        limiter.remove_session("local", "s1");
+        assert!(limiter.last_state.is_empty());
+        assert!(limiter.last_sent.is_empty());
     }
 }

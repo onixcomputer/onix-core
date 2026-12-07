@@ -1,26 +1,30 @@
 //! Bounded concurrent Rex fleet status probing and Niri window correlation.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
-use std::time::Duration;
+use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, hosts, session, terminal};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
 use crate::endpoint::{
-    RexEndpoint, connect_control, fleet_dir, list_fleet_sockets, local_hostname, local_socket_path,
+    RexEndpoint, connect_control, daemon_status_cache_path, fleet_dir, list_fleet_sockets,
+    local_hostname, local_socket_path,
 };
 use crate::niri::{NiriWindow, find_window_by_app_ids, list_windows};
 use crate::validate::{
-    app_id, highest_program_state, is_local_host_label, normalize_program_state, sanitize_ui_text,
-    status_glyph,
+    app_id, block_app_id, highest_program_state, is_local_host_label, normalize_program_state,
+    sanitize_ui_text, status_glyph,
 };
 
 pub const DEFAULT_STATUS_TIMEOUT_MS: u64 = 900;
+const DAEMON_CACHE_MAX_AGE_MS: u64 = 45_000;
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FleetStatus {
     pub hosts: Vec<HostStatus>,
     pub total_hosts: usize,
@@ -31,7 +35,7 @@ pub struct FleetStatus {
     pub blocked: Vec<BlockedAlert>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HostStatus {
     pub name: String,
     pub local: bool,
@@ -39,19 +43,33 @@ pub struct HostStatus {
     pub sessions: Vec<SessionStatus>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BlockStatus {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    pub status: String,
+    #[serde(default)]
+    pub open_in_niri: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub niri_window_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionStatus {
     pub id: String,
     pub label: String,
     pub status: String,
     pub open_in_niri: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub niri_window_id: Option<u64>,
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<BlockStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attention_message: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BlockedAlert {
     pub host: String,
     pub session: String,
@@ -59,30 +77,95 @@ pub struct BlockedAlert {
     pub message: String,
 }
 
-#[derive(Debug, Clone)]
-struct HostProbeResult {
-    name: String,
-    local: bool,
-    reachable: bool,
-    sessions: Vec<SessionStatus>,
-    configured_remote_hosts: Vec<String>,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostProbeResult {
+    pub name: String,
+    pub local: bool,
+    pub reachable: bool,
+    pub sessions: Vec<SessionStatus>,
+    #[serde(default)]
+    pub configured_remote_hosts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DaemonStatusCache {
+    updated_at_ms: u64,
+    hosts: Vec<HostProbeResult>,
+}
+
+pub fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Atomically writes the daemon's cached fleet snapshot (`0600`) for instant `rex-niri status` reads.
+pub fn write_daemon_status_cache(path: &Path, hosts: Vec<HostProbeResult>) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let payload = DaemonStatusCache {
+        updated_at_ms: now_epoch_ms(),
+        hosts,
+    };
+    let bytes = serde_json::to_vec(&payload)?;
+    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn read_fresh_daemon_cache(path: &Path, max_age_ms: u64) -> Option<Vec<HostProbeResult>> {
+    let raw = std::fs::read(path).ok()?;
+    let parsed: DaemonStatusCache = serde_json::from_slice(&raw).ok()?;
+    let now = now_epoch_ms();
+    if now.saturating_sub(parsed.updated_at_ms) > max_age_ms {
+        return None;
+    }
+    Some(parsed.hosts)
 }
 
 /// Collects fleet status concurrently within the default 900ms wall-clock budget.
 pub async fn collect_fleet_status() -> FleetStatus {
-    collect_fleet_status_with_timeout(DEFAULT_STATUS_TIMEOUT_MS).await
+    collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await
 }
 
 /// Collects fleet status concurrently within `overall_timeout_ms` wall-clock budget.
 pub async fn collect_fleet_status_with_timeout(overall_timeout_ms: u64) -> FleetStatus {
+    collect_fleet_status_with_options(overall_timeout_ms, false).await
+}
+
+/// Collects fleet status, using the fresh daemon cache unless `force_live` is set,
+/// while always querying Niri live for up-to-date window correlation.
+pub async fn collect_fleet_status_with_options(
+    overall_timeout_ms: u64,
+    force_live: bool,
+) -> FleetStatus {
     let overall_ms = overall_timeout_ms.max(100);
     let overall = Duration::from_millis(overall_ms);
     let per_host = Duration::from_millis((overall_ms * 4 / 5).clamp(80, 700));
     let niri_budget = Duration::from_millis((overall_ms * 3 / 4).clamp(80, 650));
 
+    let hostname = local_hostname();
+
+    if !force_live
+        && let Some(cached_hosts) =
+            read_fresh_daemon_cache(&daemon_status_cache_path(), DAEMON_CACHE_MAX_AGE_MS)
+    {
+        let windows = list_windows(niri_budget).await;
+        return assemble_fleet_status(cached_hosts, &windows, &hostname);
+    }
+
     let local_sock = local_socket_path();
     let fleet_socks = list_fleet_sockets(&fleet_dir());
-    let hostname = local_hostname();
 
     let niri_fut = list_windows(niri_budget);
     let hosts_fut = probe_all_hosts(local_sock, fleet_socks, overall, per_host);
@@ -183,6 +266,7 @@ async fn probe_single_host(
                 status: "idle".to_owned(),
                 open_in_niri: false,
                 niri_window_id: None,
+                blocks: Vec::new(),
                 attention_message: None,
             }
         })
@@ -190,9 +274,10 @@ async fn probe_single_host(
 
     let _ = tokio::time::timeout_at(deadline, async {
         for sess in &mut sessions {
-            let (status, msg) = probe_session_status(&mut client, &sess.id).await;
+            let (status, msg, blocks) = probe_session_status(&mut client, &sess.id).await;
             sess.status = status;
             sess.attention_message = msg;
+            sess.blocks = blocks;
         }
     })
     .await;
@@ -207,53 +292,67 @@ async fn probe_single_host(
     }
 }
 
-async fn probe_session_status(
+pub async fn probe_session_status(
     client: &mut rexrs::AsyncRexClient<crate::endpoint::WsTransport>,
     session_id: &str,
-) -> (String, Option<String>) {
+) -> (String, Option<String>, Vec<BlockStatus>) {
     let Ok(view) = client.call(session::View::new(session_id)).await else {
-        return ("idle".to_owned(), None);
+        return ("idle".to_owned(), None, Vec::new());
     };
     let block_ids = collect_view_block_ids(&view);
     if block_ids.is_empty() {
-        return ("idle".to_owned(), None);
+        return ("idle".to_owned(), None, Vec::new());
     }
 
     let mut states = Vec::new();
     let mut best_msg: Option<(u8, String)> = None;
+    let mut blocks = Vec::with_capacity(block_ids.len());
     for block_id in block_ids {
-        let Ok(status_resp) = client
+        let mut block_states = Vec::new();
+        if let Ok(status_resp) = client
             .call(terminal::ProgramStatus::new().on(session_id, &block_id))
             .await
-        else {
-            continue;
-        };
-        for rec in status_resp.records {
-            let norm = normalize_program_state(&rec.state);
-            states.push(norm);
-            let prio = match norm {
-                "blocked" => 2,
-                "error" => 1,
-                _ => 0,
-            };
-            if prio > 0 {
-                let raw_msg = rec
-                    .msg
-                    .as_deref()
-                    .or(rec.title.as_deref())
-                    .or(rec.effective_app.as_deref())
-                    .or(rec.app.as_deref())
-                    .unwrap_or(norm);
-                let clean = sanitize_ui_text(raw_msg, 120);
-                if best_msg.as_ref().is_none_or(|(p, _)| prio > *p) {
-                    best_msg = Some((prio, clean));
+        {
+            for rec in status_resp.records {
+                let norm = normalize_program_state(&rec.state);
+                states.push(norm);
+                block_states.push(norm);
+                let prio = match norm {
+                    "blocked" => 2,
+                    "error" => 1,
+                    _ => 0,
+                };
+                if prio > 0 {
+                    let raw_msg = rec
+                        .msg
+                        .as_deref()
+                        .or(rec.title.as_deref())
+                        .or(rec.effective_app.as_deref())
+                        .or(rec.app.as_deref())
+                        .unwrap_or(norm);
+                    let clean = sanitize_ui_text(raw_msg, 120);
+                    if best_msg.as_ref().is_none_or(|(p, _)| prio > *p) {
+                        best_msg = Some((prio, clean));
+                    }
                 }
             }
         }
+        let title = client
+            .call(terminal::Title::new().on(session_id, &block_id))
+            .await
+            .map(|t| sanitize_ui_text(&t.title, 80))
+            .unwrap_or_default();
+        blocks.push(BlockStatus {
+            id: block_id,
+            title,
+            status: highest_program_state(block_states).to_owned(),
+            open_in_niri: false,
+            niri_window_id: None,
+        });
     }
 
     let summary = highest_program_state(states).to_owned();
-    (summary, best_msg.map(|(_, m)| m))
+    (summary, best_msg.map(|(_, m)| m), blocks)
 }
 
 /// Extracts candidate block IDs from a `session.view`, placing the active window's focused block first.
@@ -324,7 +423,7 @@ pub async fn quick_resolve_session(
             endpoint,
             ClientKind::Other,
             "rex-niri-resolve",
-            Duration::from_millis(250),
+            Duration::from_millis(500),
         )
         .await
         .ok()?;
@@ -332,7 +431,7 @@ pub async fn quick_resolve_session(
         let _ = client.close().await;
         find_matching_session(&list.sessions, session_arg)
     };
-    tokio::time::timeout(Duration::from_millis(350), fut)
+    tokio::time::timeout(Duration::from_millis(750), fut)
         .await
         .ok()
         .flatten()
@@ -411,7 +510,7 @@ fn assemble_fleet_status(
     let mut out_hosts = Vec::with_capacity(hosts.len());
     let mut reachable_hosts = 0usize;
     let mut total_sessions = 0usize;
-    let mut open_windows = 0usize;
+    let mut matched_window_ids = HashSet::new();
     let mut blocked = Vec::new();
 
     for mut host in hosts {
@@ -420,6 +519,9 @@ fn assemble_fleet_status(
         }
         for sess in &mut host.sessions {
             total_sessions += 1;
+            sess.open_in_niri = false;
+            sess.niri_window_id = None;
+
             let mut candidates = vec![
                 app_id(&host.name, &sess.label),
                 app_id(&host.name, &sess.id),
@@ -431,8 +533,31 @@ fn assemble_fleet_status(
             if let Some(win) = find_window_by_app_ids(windows, &candidates) {
                 sess.open_in_niri = true;
                 sess.niri_window_id = Some(win.id);
-                open_windows += 1;
+                matched_window_ids.insert(win.id);
             }
+
+            for blk in &mut sess.blocks {
+                blk.open_in_niri = false;
+                blk.niri_window_id = None;
+                let mut blk_candidates = vec![
+                    block_app_id(&host.name, &sess.label, &blk.id),
+                    block_app_id(&host.name, &sess.id, &blk.id),
+                ];
+                if host.local && !local_hostname.is_empty() {
+                    blk_candidates.push(block_app_id(local_hostname, &sess.label, &blk.id));
+                    blk_candidates.push(block_app_id(local_hostname, &sess.id, &blk.id));
+                }
+                if let Some(win) = find_window_by_app_ids(windows, &blk_candidates) {
+                    blk.open_in_niri = true;
+                    blk.niri_window_id = Some(win.id);
+                    sess.open_in_niri = true;
+                    if sess.niri_window_id.is_none() {
+                        sess.niri_window_id = Some(win.id);
+                    }
+                    matched_window_ids.insert(win.id);
+                }
+            }
+
             if matches!(sess.status.as_str(), "blocked" | "error") {
                 blocked.push(BlockedAlert {
                     host: host.name.clone(),
@@ -454,6 +579,7 @@ fn assemble_fleet_status(
     }
 
     let total_hosts = out_hosts.len();
+    let open_windows = matched_window_ids.len();
     let attention_count = blocked.len();
 
     FleetStatus {
@@ -538,6 +664,22 @@ mod tests {
                     status: "working".to_owned(),
                     open_in_niri: false,
                     niri_window_id: None,
+                    blocks: vec![
+                        BlockStatus {
+                            id: "block:01a25207-1791-73d5-80d6-aab57ac6064f".to_owned(),
+                            title: "~/g/redox".to_owned(),
+                            status: "working".to_owned(),
+                            open_in_niri: false,
+                            niri_window_id: None,
+                        },
+                        BlockStatus {
+                            id: "block:01a25207-17ca-7e2f-8a23-0c02a3f9f5ff".to_owned(),
+                            title: "~/g/vein".to_owned(),
+                            status: "idle".to_owned(),
+                            open_in_niri: false,
+                            niri_window_id: None,
+                        },
+                    ],
                     attention_message: None,
                 }],
                 configured_remote_hosts: vec![
@@ -555,32 +697,53 @@ mod tests {
                     status: "blocked".to_owned(),
                     open_in_niri: false,
                     niri_window_id: None,
+                    blocks: Vec::new(),
                     attention_message: Some("Waiting for permission".to_owned()),
                 }],
                 configured_remote_hosts: Vec::new(),
             },
         ];
-        let windows = vec![NiriWindow {
-            id: 42,
-            app_id: Some("rex.local.redox".to_owned()),
-            title: None,
-            is_focused: false,
-        }];
+        let windows = vec![
+            NiriWindow {
+                id: 42,
+                app_id: Some("rex.local.redox".to_owned()),
+                title: None,
+                is_focused: false,
+            },
+            NiriWindow {
+                id: 43,
+                app_id: Some("rex.local.redox.a3f9f5ff".to_owned()),
+                title: None,
+                is_focused: false,
+            },
+        ];
 
-        let fleet = assemble_fleet_status(probed, &windows, "britton-desktop");
+        let fleet = assemble_fleet_status(probed.clone(), &windows, "britton-desktop");
         assert_eq!(fleet.total_hosts, 3);
         assert_eq!(fleet.reachable_hosts, 2);
         assert_eq!(fleet.total_sessions, 2);
-        assert_eq!(fleet.open_windows, 1);
+        assert_eq!(fleet.open_windows, 2);
         assert_eq!(fleet.attention_count, 1);
         assert_eq!(fleet.hosts[0].name, "local");
         assert!(fleet.hosts[0].sessions[0].open_in_niri);
         assert_eq!(fleet.hosts[0].sessions[0].niri_window_id, Some(42));
+        assert!(fleet.hosts[0].sessions[0].blocks[1].open_in_niri);
+        assert_eq!(
+            fleet.hosts[0].sessions[0].blocks[1].niri_window_id,
+            Some(43)
+        );
         assert_eq!(fleet.blocked[0].host, "instantfill-vm");
         assert_eq!(fleet.blocked[0].status, "blocked");
         assert_eq!(fleet.blocked[0].message, "Waiting for permission");
         assert!(!fleet.hosts[2].reachable);
         assert_eq!(fleet.hosts[2].name, "offline-box");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("daemon-status.json");
+        write_daemon_status_cache(&cache, probed).unwrap();
+        let loaded = read_fresh_daemon_cache(&cache, 60_000).unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].sessions[0].blocks.len(), 2);
     }
 
     #[test]

@@ -3,12 +3,21 @@
 -- agents across hosts as an attention badge, shows open/total sessions when
 -- healthy, and opens the fuzzel fleet picker on left click.
 
+type BlockInfo = {
+  id: string,
+  title: string?,
+  status: string?,
+  open_in_niri: boolean?,
+  niri_window_id: number?,
+}
+
 type SessionInfo = {
   id: string,
   label: string?,
   status: string?,
   open_in_niri: boolean?,
   niri_window_id: number?,
+  blocks: { BlockInfo }?,
 }
 
 type HostInfo = {
@@ -36,9 +45,11 @@ type StatusReport = {
 }
 
 local commandTimeoutMs = 4000
+local maxTransientFailures = 3
 
 local report: StatusReport? = nil
 local errorText = ""
+local consecutiveErrors = 0
 local running = false
 local nextPoll = 0
 
@@ -58,6 +69,9 @@ end
 local function formatSession(s: SessionInfo): string
   local name = if s.label and s.label ~= "" then s.label else s.id
   local parts: { string } = { name }
+  if s.blocks and #s.blocks > 1 then
+    table.insert(parts, `({#s.blocks} panes)`)
+  end
   if s.status and s.status ~= "" then
     table.insert(parts, `[{s.status}]`)
   end
@@ -69,6 +83,13 @@ end
 
 local function tooltipRows(r: StatusReport): { TooltipRow }
   local rows: { TooltipRow } = {}
+
+  if errorText ~= "" then
+    table.insert(rows, {
+      key = "Stale",
+      value = errorText,
+    })
+  end
 
   if r.blocked then
     for _, item in r.blocked do
@@ -179,8 +200,13 @@ local function refresh()
     end
 
     if errorText ~= "" then
-      report = nil
+      consecutiveErrors += 1
+      if consecutiveErrors >= maxTransientFailures then
+        report = nil
+      end
       noctalia.log("rex-fleet: " .. errorText)
+    else
+      consecutiveErrors = 0
     end
     render()
   end, commandTimeoutMs)
@@ -196,6 +222,13 @@ function onClick()
   local command = cfgString("rexNiriCommand")
   if command ~= "" then
     noctalia.runAsync({ command, "picker" })
+  end
+end
+
+function onMiddleClick()
+  local command = cfgString("rexNiriCommand")
+  if command ~= "" then
+    noctalia.runAsync({ command, "open", "--new", "local" })
   end
 end
 

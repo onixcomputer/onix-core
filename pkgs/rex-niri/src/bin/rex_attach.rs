@@ -9,15 +9,16 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use futures_util::StreamExt;
 use rexrs::ClientKind;
-use rexrs::api::{BlockMethod, Layout, data, session, terminal};
+use rexrs::api::{BlockMethod, Layout, client, data, session, terminal};
 use serde_json::Value;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
+use rex_niri::daemon::{daemon_keymap, handle_perform_payload_for_host, unsupported_call_reply};
 use rex_niri::endpoint::{connect_control, open_data_stream, resolve_attach_endpoint};
 use rex_niri::status::{collect_view_block_ids, find_matching_session, session_not_found_err};
-use rex_niri::tty::{RawModeGuard, query_winsize};
+use rex_niri::tty::{RawModeGuard, TerminalSize, query_winsize};
 use rex_niri::validate::{format_osc2_title, highest_program_state, normalize_program_state};
 use rex_niri::wire::{ApcParser, DATA_PROTOCOL, SnapshotSkipper, StreamPart};
 
@@ -97,6 +98,24 @@ fn write_stdout_bytes(bytes: &[u8]) -> io::Result<()> {
     let mut out = io::stdout().lock();
     out.write_all(bytes)?;
     out.flush()
+}
+
+fn build_resize_request(ws: TerminalSize) -> terminal::Resize {
+    let cols = u64::from(ws.cols);
+    let rows = u64::from(ws.rows);
+    let mut req = terminal::Resize::new(cols, rows);
+    if ws.width_px > 0 && ws.height_px > 0 {
+        let cell_w = u64::from(ws.width_px) / cols;
+        let cell_h = u64::from(ws.height_px) / rows;
+        if cell_w > 0 && cell_h > 0 {
+            req = req.cell_width_px(cell_w).cell_height_px(cell_h);
+        }
+    }
+    req
+}
+
+fn contains_osc_title(vt: &[u8]) -> bool {
+    vt.windows(4).any(|w| w == b"\x1b]0;" || w == b"\x1b]2;")
 }
 
 fn emit_osc2(host: &str, session_label: &str, statuses: &HashMap<String, String>, title: &str) {
@@ -227,15 +246,22 @@ fn drain_valid_utf8(buf: &mut Vec<u8>) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn process_stream_chunk(
     chunk: &[u8],
+    emit_output: bool,
     skipper: &mut SnapshotSkipper,
     apc_parser: &mut ApcParser,
     client: &mut rexrs::AsyncRexClient<rex_niri::endpoint::WsTransport>,
     session_id: &str,
     block_id: &str,
+    host_label: &str,
+    session_label: &str,
+    statuses: &HashMap<String, String>,
+    current_title: &str,
 ) -> Result<bool> {
     let mut buf = chunk.to_vec();
+    let mut deferred_meta: Vec<Value> = Vec::new();
     loop {
         let post = if !skipper.is_finished() {
             match skipper.push(&buf)? {
@@ -246,6 +272,11 @@ async fn process_stream_chunk(
             buf
         };
         if post.is_empty() {
+            for meta in deferred_meta.drain(..) {
+                if handle_apc_metadata(&meta, skipper, client, session_id, block_id).await? {
+                    return Ok(true);
+                }
+            }
             return Ok(false);
         }
 
@@ -253,7 +284,14 @@ async fn process_stream_chunk(
         let mut next_buf: Option<Vec<u8>> = None;
         for (idx, part) in parts.iter().enumerate() {
             match part {
-                StreamPart::Output(vt) => write_stdout_bytes(vt)?,
+                StreamPart::Output(vt) => {
+                    if emit_output {
+                        write_stdout_bytes(vt)?;
+                        if contains_osc_title(vt) {
+                            emit_osc2(host_label, session_label, statuses, current_title);
+                        }
+                    }
+                }
                 StreamPart::Metadata(meta) => {
                     let was_finished = skipper.is_finished();
                     if handle_apc_metadata(meta, skipper, client, session_id, block_id).await? {
@@ -262,8 +300,9 @@ async fn process_stream_chunk(
                     if was_finished && !skipper.is_finished() {
                         let mut tail = Vec::new();
                         for rem in &parts[idx + 1..] {
-                            if let StreamPart::Output(b) = rem {
-                                tail.extend_from_slice(b);
+                            match rem {
+                                StreamPart::Output(b) => tail.extend_from_slice(b),
+                                StreamPart::Metadata(m) => deferred_meta.push(m.clone()),
                             }
                         }
                         next_buf = Some(tail);
@@ -274,7 +313,14 @@ async fn process_stream_chunk(
         }
         match next_buf {
             Some(tail) if !tail.is_empty() => buf = tail,
-            _ => return Ok(false),
+            _ => {
+                for meta in deferred_meta.drain(..) {
+                    if handle_apc_metadata(&meta, skipper, client, session_id, block_id).await? {
+                        return Ok(true);
+                    }
+                }
+                return Ok(false);
+            }
         }
     }
 }
@@ -295,6 +341,10 @@ async fn run_attach(cli: Cli) -> Result<()> {
         Duration::from_secs(8),
     )
     .await?;
+
+    // Declare desktop actions (client.url.open) because rex-attach owns the attached block and
+    // `rex open` / `BROWSER=rex-open` routes directly to the block owner.
+    let _ = client.call(daemon_keymap()).await;
 
     let (session_id, initial_label, created_block_id) = if let Some(new_label) = cli.new {
         let mut layout = Layout::shell();
@@ -439,6 +489,28 @@ async fn run_attach(cli: Cli) -> Result<()> {
         return Ok(());
     }
 
+    // Process any metadata APCs in `initial_tail` without emitting its raw VT bytes, because
+    // `fetch_vt_restore` below captures the full current screen state (including `initial_tail`).
+    if !initial_tail.is_empty()
+        && process_stream_chunk(
+            &initial_tail,
+            false,
+            &mut skipper,
+            &mut apc_parser,
+            &mut client,
+            &session_id,
+            &block_id,
+            &host_label,
+            &session_label,
+            &statuses,
+            &current_title,
+        )
+        .await?
+    {
+        let _ = tokio::time::timeout(Duration::from_secs(1), client.close()).await;
+        return Ok(());
+    }
+
     // Enter raw mode before writing VT restore sequences so error/signal paths always reset modes.
     let _raw_guard = RawModeGuard::enter()?;
 
@@ -448,32 +520,15 @@ async fn run_attach(cli: Cli) -> Result<()> {
     }
     emit_osc2(&host_label, &session_label, &statuses, &current_title);
 
-    if !initial_tail.is_empty()
-        && process_stream_chunk(
-            &initial_tail,
-            &mut skipper,
-            &mut apc_parser,
-            &mut client,
-            &session_id,
-            &block_id,
-        )
-        .await?
-    {
-        let _ = tokio::time::timeout(Duration::from_secs(1), client.close()).await;
-        return Ok(());
-    }
-
-    // Send initial terminal size now that the live stream is ready to deliver redraws.
+    // Send initial terminal size (including cell pixel geometry) now that the live stream is ready.
     if let Some(ws) = query_winsize() {
         let _ = client
-            .call(
-                terminal::Resize::new(u64::from(ws.cols), u64::from(ws.rows))
-                    .on(&session_id, &block_id),
-            )
+            .call(build_resize_request(ws).on(&session_id, &block_id))
             .await;
     }
 
     let (mut stdin_rx, _stdin_handle) = spawn_stdin_reader()?;
+    let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<client::Reply>();
     let mut should_detach = false;
 
     loop {
@@ -486,6 +541,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
                 &mut session_label,
                 &mut current_title,
                 &mut statuses,
+                &reply_tx,
             ) {
                 should_detach = true;
                 break;
@@ -501,11 +557,16 @@ async fn run_attach(cli: Cli) -> Result<()> {
                     Some(Ok(Message::Binary(bytes))) => {
                         if process_stream_chunk(
                             &bytes,
+                            true,
                             &mut skipper,
                             &mut apc_parser,
                             &mut client,
                             &session_id,
                             &block_id,
+                            &host_label,
+                            &session_label,
+                            &statuses,
+                            &current_title,
                         ).await? {
                             should_detach = true;
                             break;
@@ -527,6 +588,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
                             &mut session_label,
                             &mut current_title,
                             &mut statuses,
+                            &reply_tx,
                         ) {
                             break;
                         }
@@ -534,6 +596,9 @@ async fn run_attach(cli: Cli) -> Result<()> {
                     Err(rexrs::Error::Closed { .. }) => break,
                     Err(err) => return Err(err.into()),
                 }
+            }
+            Some(reply) = reply_rx.recv() => {
+                let _ = client.call(reply).await;
             }
             Some(mut input) = stdin_rx.recv() => {
                 while input.len() < 4096 {
@@ -550,10 +615,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
             _ = sigwinch.recv() => {
                 if let Some(ws) = query_winsize() {
                     let _ = client
-                        .call(
-                            terminal::Resize::new(u64::from(ws.cols), u64::from(ws.rows))
-                                .on(&session_id, &block_id),
-                        )
+                        .call(build_resize_request(ws).on(&session_id, &block_id))
                         .await;
                 }
             }
@@ -606,6 +668,7 @@ async fn handle_apc_metadata(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_control_event(
     event: rexrs::Event,
     target_session_id: &str,
@@ -614,7 +677,31 @@ fn handle_control_event(
     session_label: &mut String,
     current_title: &mut String,
     statuses: &mut HashMap<String, String>,
+    reply_tx: &mpsc::UnboundedSender<client::Reply>,
 ) -> bool {
+    // Client-scoped requests (`client_perform_requested` / `client_call_requested`) arrive
+    // without a session_id or with an arbitrary session_id; handle them before session filtering.
+    match event.name.as_str() {
+        "client_perform_requested" => {
+            let host = host_label.to_owned();
+            let payload = event.payload;
+            let tx = reply_tx.clone();
+            tokio::spawn(async move {
+                if let Some(reply) = handle_perform_payload_for_host(&host, &payload, None).await {
+                    let _ = tx.send(reply);
+                }
+            });
+            return false;
+        }
+        "client_call_requested" => {
+            if let Some(reply) = unsupported_call_reply(&event.payload) {
+                let _ = reply_tx.send(reply);
+            }
+            return false;
+        }
+        _ => {}
+    }
+
     if event.session_id.as_deref() != Some(target_session_id)
         && event.payload.get("session_id").and_then(Value::as_str) != Some(target_session_id)
     {
@@ -727,5 +814,35 @@ mod tests {
         buf.extend_from_slice(&rocket[2..]);
         assert_eq!(drain_valid_utf8(&mut buf), "🚀");
         assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn builds_resize_with_cell_pixel_dimensions() {
+        let req = build_resize_request(TerminalSize {
+            cols: 120,
+            rows: 40,
+            width_px: 1200,
+            height_px: 800,
+        });
+        assert_eq!(req.columns, 120);
+        assert_eq!(req.rows, 40);
+        assert_eq!(req.cell_width_px, Some(10));
+        assert_eq!(req.cell_height_px, Some(20));
+
+        let no_px = build_resize_request(TerminalSize {
+            cols: 80,
+            rows: 24,
+            width_px: 0,
+            height_px: 0,
+        });
+        assert_eq!(no_px.cell_width_px, None);
+        assert_eq!(no_px.cell_height_px, None);
+    }
+
+    #[test]
+    fn detects_osc_title_sequences() {
+        assert!(contains_osc_title(b"hello\x1b]2;~/g/mc\x07world"));
+        assert!(contains_osc_title(b"\x1b]0;shell\x1b\\"));
+        assert!(!contains_osc_title(b"\x1b[32mgreen text\x1b[0m"));
     }
 }

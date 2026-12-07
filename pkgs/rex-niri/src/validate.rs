@@ -56,6 +56,46 @@ pub fn app_id(host: &str, session: &str) -> String {
     format!("rex.{host_slug}.{session_slug}")
 }
 
+/// Computes a deterministic Wayland `app_id` scoped to a specific block/pane:
+/// `rex.<host-slug>.<session-slug>.<short-block-slug>`.
+pub fn block_app_id(host: &str, session: &str, block: &str) -> String {
+    let base = app_id(host, session);
+    let clean: String = block
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let short = if clean.len() > 8 {
+        &clean[clean.len() - 8..]
+    } else if clean.is_empty() {
+        "pane"
+    } else {
+        clean.as_str()
+    };
+    format!("{base}.{short}")
+}
+
+/// Returns true if `host` is allowed to open desktop URLs (`client.url.open`) without
+/// an interactive confirmation prompt.
+///
+/// Local hosts are always allowed. Remote hosts require an explicit match in
+/// `REX_NIRI_ALLOW_REMOTE_OPEN` (comma-separated host labels, or `*`).
+pub fn is_remote_open_allowed(host: &str, local_hostname: &str, allow_env: Option<&str>) -> bool {
+    if is_local_host_label(host, local_hostname) {
+        return true;
+    }
+    let Some(raw) = allow_env else {
+        return false;
+    };
+    for entry in raw.split(',') {
+        let trimmed = entry.trim();
+        if trimmed == "*" || (!trimmed.is_empty() && trimmed.eq_ignore_ascii_case(host)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Returns true when `host` refers to the local machine.
 pub fn is_local_host_label(host: &str, local_hostname: &str) -> bool {
     let trimmed = host.trim();
@@ -322,6 +362,37 @@ mod tests {
             "rex.aspen-1-local.my-session-2"
         );
         assert_eq!(app_id("...", "///"), "rex.local.default");
+        assert_eq!(
+            block_app_id(
+                "local",
+                "noble",
+                "block:01a25207-17ca-7e2f-8a23-0c02a3f9f5ff"
+            ),
+            "rex.local.noble.a3f9f5ff"
+        );
+        assert_eq!(block_app_id("local", "noble", "b2"), "rex.local.noble.b2");
+    }
+
+    #[test]
+    fn remote_open_policy_requires_opt_in_for_remote_hosts() {
+        assert!(is_remote_open_allowed("local", "aspen3", None));
+        assert!(is_remote_open_allowed("aspen3", "aspen3", None));
+        assert!(!is_remote_open_allowed("instantfill-vm", "aspen3", None));
+        assert!(is_remote_open_allowed(
+            "britton-desktop",
+            "aspen3",
+            Some("aspen1, britton-desktop")
+        ));
+        assert!(!is_remote_open_allowed(
+            "instantfill-vm",
+            "aspen3",
+            Some("aspen1, britton-desktop")
+        ));
+        assert!(is_remote_open_allowed(
+            "instantfill-vm",
+            "aspen3",
+            Some("*")
+        ));
     }
 
     #[test]

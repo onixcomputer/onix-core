@@ -12,7 +12,7 @@ use rexrs::api::{Layout, session};
 use rex_niri::endpoint::{RexEndpoint, connect_control, local_hostname, resolve_attach_endpoint};
 use rex_niri::niri::{find_window_by_app_ids, focus_window, list_windows};
 use rex_niri::status::{
-    DEFAULT_STATUS_TIMEOUT_MS, collect_fleet_status_with_timeout, format_human_status,
+    DEFAULT_STATUS_TIMEOUT_MS, collect_fleet_status_with_options, format_human_status,
     quick_resolve_session,
 };
 use rex_niri::terminal_launcher::{
@@ -20,7 +20,7 @@ use rex_niri::terminal_launcher::{
     spawn_detached,
 };
 use rex_niri::validate::{
-    app_id, is_local_host_label, sanitize_ui_text, status_glyph, validate_host_label,
+    app_id, block_app_id, is_local_host_label, sanitize_ui_text, status_glyph, validate_host_label,
 };
 
 #[derive(Debug, Parser)]
@@ -81,6 +81,9 @@ struct StatusArgs {
     /// Bounded overall probe timeout in milliseconds.
     #[arg(long, default_value_t = DEFAULT_STATUS_TIMEOUT_MS, value_name = "MS")]
     timeout_ms: u64,
+    /// Bypass the daemon status cache and probe all Rex sockets directly.
+    #[arg(long)]
+    live: bool,
 }
 
 #[derive(Debug, Args)]
@@ -197,6 +200,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
 
     reject_leading_dash(session_arg.as_deref(), "session")?;
 
+    let is_new_request = new_label.is_some();
     let endpoint_res = resolve_attach_endpoint(None, Some(&canon_host));
 
     // Resolve or pre-create the target session so app_id matches status.rs 100%.
@@ -259,28 +263,32 @@ async fn run_open(args: OpenArgs) -> Result<()> {
             let mut candidates = Vec::new();
             let mut slug = session_arg.clone().unwrap_or_else(|| "default".to_owned());
             let mut attach_sess = session_arg.clone();
+            let make_id = |h: &str, s: &str| match args.block.as_deref() {
+                Some(blk) => block_app_id(h, s, blk),
+                None => app_id(h, s),
+            };
 
             if let Some(ref sess) = resolved {
                 attach_sess = Some(sess.session_id.clone());
                 let label_non_empty = sess.label.trim();
                 if !label_non_empty.is_empty() {
                     slug = label_non_empty.to_owned();
-                    candidates.push(app_id(&canon_host, label_non_empty));
+                    candidates.push(make_id(&canon_host, label_non_empty));
                     if is_local && !hostname.is_empty() {
-                        candidates.push(app_id(&hostname, label_non_empty));
+                        candidates.push(make_id(&hostname, label_non_empty));
                     }
                 } else {
                     slug = sess.session_id.clone();
                 }
-                candidates.push(app_id(&canon_host, &sess.session_id));
+                candidates.push(make_id(&canon_host, &sess.session_id));
                 if is_local && !hostname.is_empty() {
-                    candidates.push(app_id(&hostname, &sess.session_id));
+                    candidates.push(make_id(&hostname, &sess.session_id));
                 }
             }
             if let Some(raw_sess) = session_arg.as_deref() {
-                candidates.push(app_id(&canon_host, raw_sess));
+                candidates.push(make_id(&canon_host, raw_sess));
                 if is_local && !hostname.is_empty() {
-                    candidates.push(app_id(&hostname, raw_sess));
+                    candidates.push(make_id(&hostname, raw_sess));
                 }
             }
 
@@ -296,7 +304,10 @@ async fn run_open(args: OpenArgs) -> Result<()> {
         }
     }
 
-    let target_app_id = app_id(&canon_host, &slug_source);
+    let target_app_id = match (!is_new_request, attach_block.as_deref()) {
+        (true, Some(blk)) => block_app_id(&canon_host, &slug_source, blk),
+        _ => app_id(&canon_host, &slug_source),
+    };
 
     let attach = AttachInvocation {
         host: canon_host,
@@ -321,7 +332,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
 }
 
 async fn run_status(args: StatusArgs) -> Result<()> {
-    let status = collect_fleet_status_with_timeout(args.timeout_ms).await;
+    let status = collect_fleet_status_with_options(args.timeout_ms, args.live).await;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&status)?);
     } else {
@@ -336,6 +347,7 @@ enum PickerTarget {
         host: String,
         session_id: String,
         session_label: String,
+        block_id: Option<String>,
     },
     New {
         host: String,
@@ -343,7 +355,7 @@ enum PickerTarget {
 }
 
 async fn run_picker(args: PickerArgs) -> Result<()> {
-    let status = collect_fleet_status_with_timeout(DEFAULT_STATUS_TIMEOUT_MS).await;
+    let status = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
     let mut rows = Vec::new();
     let mut targets = Vec::new();
 
@@ -352,20 +364,47 @@ async fn run_picker(args: PickerArgs) -> Result<()> {
             continue;
         }
         for sess in &host.sessions {
-            let glyph = status_glyph(&sess.status);
-            let open_tag = if sess.open_in_niri { " [open]" } else { "" };
-            let line = format!(
-                "{glyph} {}: {} [{}]{open_tag}",
-                sanitize_ui_text(&host.name, 48),
-                sanitize_ui_text(&sess.label, 64),
-                sess.status
-            );
-            rows.push(line);
-            targets.push(PickerTarget::Open {
-                host: host.name.clone(),
-                session_id: sess.id.clone(),
-                session_label: sess.label.clone(),
-            });
+            if sess.blocks.len() > 1 {
+                for (pane_idx, blk) in sess.blocks.iter().enumerate() {
+                    let glyph = status_glyph(&blk.status);
+                    let open_tag = if blk.open_in_niri { " [open]" } else { "" };
+                    let title_suffix = if blk.title.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {}", sanitize_ui_text(&blk.title, 48))
+                    };
+                    let line = format!(
+                        "{glyph} {}: {} / pane {}{title_suffix} [{}]{open_tag}",
+                        sanitize_ui_text(&host.name, 48),
+                        sanitize_ui_text(&sess.label, 48),
+                        pane_idx + 1,
+                        blk.status
+                    );
+                    rows.push(line);
+                    targets.push(PickerTarget::Open {
+                        host: host.name.clone(),
+                        session_id: sess.id.clone(),
+                        session_label: sess.label.clone(),
+                        block_id: Some(blk.id.clone()),
+                    });
+                }
+            } else {
+                let glyph = status_glyph(&sess.status);
+                let open_tag = if sess.open_in_niri { " [open]" } else { "" };
+                let line = format!(
+                    "{glyph} {}: {} [{}]{open_tag}",
+                    sanitize_ui_text(&host.name, 48),
+                    sanitize_ui_text(&sess.label, 64),
+                    sess.status
+                );
+                rows.push(line);
+                targets.push(PickerTarget::Open {
+                    host: host.name.clone(),
+                    session_id: sess.id.clone(),
+                    session_label: sess.label.clone(),
+                    block_id: None,
+                });
+            }
         }
     }
 
@@ -420,6 +459,7 @@ async fn run_picker(args: PickerArgs) -> Result<()> {
             host,
             session_id,
             session_label,
+            block_id,
         } => {
             let arg = if session_id.is_empty() {
                 session_label.clone()
@@ -428,7 +468,7 @@ async fn run_picker(args: PickerArgs) -> Result<()> {
             };
             run_open(OpenArgs {
                 terminal: args.terminal,
-                block: None,
+                block: block_id.clone(),
                 new: None,
                 cwd: None,
                 host: host.clone(),

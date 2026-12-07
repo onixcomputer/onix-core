@@ -122,6 +122,11 @@ pub fn fleet_socket_path(host: &str) -> Result<PathBuf> {
     Ok(fleet_dir().join(format!("{host}.sock")))
 }
 
+/// Returns `$XDG_RUNTIME_DIR/rex-fleet/daemon-status.json` for daemon-cached fleet status.
+pub fn daemon_status_cache_path() -> PathBuf {
+    fleet_dir().join("daemon-status.json")
+}
+
 /// Returns the current system hostname.
 pub fn local_hostname() -> String {
     gethostname::gethostname().to_string_lossy().into_owned()
@@ -315,7 +320,11 @@ impl AsyncTransport for WsTransport {
     }
 
     async fn close(&mut self) -> rexrs::Result<()> {
-        match self.socket.close(None).await {
+        let normal_close = tungstenite::protocol::CloseFrame {
+            code: tungstenite::protocol::frame::coding::CloseCode::Normal,
+            reason: tungstenite::Utf8Bytes::from_static(""),
+        };
+        match self.socket.close(Some(normal_close)).await {
             Ok(())
             | Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {}
             Err(err) => return Err(rexrs::Error::transport(err)),

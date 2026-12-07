@@ -277,6 +277,7 @@ pub fn build_ssh_tunnel_args(spec: &TunnelSpec, remote_sock: &str) -> Result<Vec
 
 async fn run_single_tunnel(spec: TunnelSpec, mut shutdown: watch::Receiver<bool>) {
     let mut backoff = Duration::from_secs(1);
+    let mut last_error: Option<String> = None;
 
     loop {
         if *shutdown.borrow() {
@@ -296,6 +297,10 @@ async fn run_single_tunnel(spec: TunnelSpec, mut shutdown: watch::Receiver<bool>
                 .kill_on_drop(true)
                 .spawn()
                 .context("failed to spawn ssh tunnel")?;
+
+            if last_error.take().is_some() {
+                eprintln!("rex-niri tunnels: tunnel for {} recovered", spec.label);
+            }
 
             tokio::select! {
                 status = child.wait() => {
@@ -318,7 +323,11 @@ async fn run_single_tunnel(spec: TunnelSpec, mut shutdown: watch::Receiver<bool>
         }
 
         if let Err(err) = outcome {
-            eprintln!("rex-niri tunnels: {err:#}");
+            let msg = format!("{err:#}");
+            if last_error.as_deref() != Some(msg.as_str()) {
+                eprintln!("rex-niri tunnels: {msg}");
+                last_error = Some(msg);
+            }
         }
 
         if started.elapsed() >= Duration::from_secs(30) {
@@ -344,7 +353,6 @@ pub async fn run_tunnels_supervisor() -> Result<()> {
     // Validate host socket dir path matches expected helper.
     let _ = fleet_socket_path("local-check");
 
-    let (global_tx, global_rx) = watch::channel(false);
     let mut tasks: HashMap<String, (TunnelSpec, watch::Sender<bool>, tokio::task::JoinHandle<()>)> =
         HashMap::new();
 
@@ -387,8 +395,6 @@ pub async fn run_tunnels_supervisor() -> Result<()> {
         }
     }
 
-    let _ = global_tx.send(true);
-    drop(global_rx);
     for (_, (_, stop_tx, handle)) in tasks.drain() {
         let _ = stop_tx.send(true);
         let _ = handle.await;
