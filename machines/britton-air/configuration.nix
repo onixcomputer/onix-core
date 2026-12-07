@@ -11,17 +11,46 @@ let
   herdrAppPackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.herdr-app;
   ompPackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp;
 
+  # Tailnet addresses of the hosts the laptop reaches. Tailscale routes them
+  # on home Wi-Fi, a hotspot or travel alike, so nothing below depends on the
+  # LAN or on mDNS.
+  tailnet = {
+    britton-desktop = "100.110.43.11";
+    aspen3 = "100.108.13.4";
+    aspen1 = "100.100.103.95";
+    britton-mac-pro = "100.106.23.67";
+  };
+
+  # The laptop's existing known_hosts entry for the desktop is keyed by its
+  # mDNS name; keep that as the host-key alias whatever address is dialed.
+  desktopHostKeyAlias = "britton-desktop.local";
+
+  sshHostKeys = import ../../lib/ssh-host-keys.nix { inherit lib; };
+
+  # r[impl onix.britton-air.underclass-tailnet]
   # The laptop shares britton-desktop's Underclass pool over the same SSH
   # tunnel as aspen3. The pool's proxy key stays on the desktop and is read
   # over SSH by the OMP provider when it starts.
   # macOS's local-network policy blocks the Nix store OpenSSH from a
-  # LaunchAgent, so use the system SSH. The desktop's mDNS name is unreliable
-  # from launchd; target its LAN address and keep the name as the host-key
-  # alias. The remote `cat` resolves through the desktop's PATH.
+  # LaunchAgent, so use the system SSH. Both dial the desktop's tailnet
+  # address and bypass connection multiplexing, so a stale ControlMaster can
+  # never hang the key read or fork the tunnel away from launchd.
+  # The remote `cat` resolves through the desktop's PATH.
+  desktopSshOptions = [
+    "BatchMode=yes"
+    "StrictHostKeyChecking=yes"
+    "ConnectTimeout=10"
+    "ControlMaster=no"
+    "ControlPath=none"
+    "HostName=${tailnet.britton-desktop}"
+    "HostKeyAlias=${desktopHostKeyAlias}"
+  ];
   underclassProviderConfig = pkgs.writeText "omp-underclass-provider.json" (
     builtins.toJSON {
       baseUrl = "http://127.0.0.1:8080/v1";
-      apiKey = "!/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 -o HostName=192.168.1.252 -o HostKeyAlias=britton-desktop.local britton-desktop cat /run/secrets/vars/per-machine/britton-desktop/underclass/proxy-key";
+      apiKey = "!/usr/bin/ssh ${
+        lib.concatMapStringsSep " " (option: "-o ${option}") desktopSshOptions
+      } britton-desktop cat /run/secrets/vars/per-machine/britton-desktop/underclass/proxy-key";
     }
   );
   underclassExtension = pkgs.runCommand "omp-underclass-provider" { } ''
@@ -29,6 +58,28 @@ let
     cp ${../../modules/llm-agents/underclass.ts} $out/index.ts
     cp ${underclassProviderConfig} $out/provider.json
   '';
+
+  # r[impl onix.britton-air.tailnet-ssh]
+  # Interactive SSH to the fleet over the tailnet, multiplexed so repeated
+  # sessions (git, rsync, herdr) reuse one authenticated connection.
+  tailnetSshHost =
+    {
+      address,
+      user,
+      hostKeyAlias ? null,
+    }:
+    {
+      HostName = address;
+      User = user;
+      IdentityFile = "~/.ssh/framework";
+      IdentitiesOnly = true;
+      ServerAliveInterval = 30;
+      ServerAliveCountMax = 3;
+      ControlMaster = "auto";
+      ControlPath = "~/.ssh/cm-%r@%h:%p";
+      ControlPersist = "10m";
+    }
+    // lib.optionalAttrs (hostKeyAlias != null) { HostKeyAlias = hostKeyAlias; };
 in
 {
   imports = [
@@ -46,7 +97,8 @@ in
     # Package pinning through nixpkgs-multiverse (see AGENTS.md)
     inputs.multiverse.darwinModules.default
 
-    ../../modules/swarm-news/client.nix
+    # AeroSpace bindings projected from the shared keymap.ncl.
+    ./keymap-macos.nix
   ];
 
   # A swarm member without clan vars: iroh-news makes its own key, approved
@@ -116,26 +168,67 @@ in
     };
   };
 
-  # Prevent sleep when plugged in (keep available as remote builder)
-  power.sleep.computer = "never";
-  power.sleep.display = 15; # display off after 15 min, but machine stays awake
-
-  # Closing the lid on a MacBook forces sleep regardless of the
-  # power.sleep.computer = "never" setting (which only sets the idle
-  # timer via systemsetup). `disablesleep 1` is the only pmset knob
-  # that prevents lid-close sleep. Required so the Mac stays
-  # reachable as a remote nix builder with the lid shut.
+  # r[impl onix.britton-air.laptop-power]
+  # A normal laptop: it is no longer a remote builder (britton-mac-pro builds
+  # aarch64-linux natively), so it may sleep on AC, on battery and with the
+  # lid shut. pmset settings persist across generations, so re-enable lid
+  # sleep explicitly where the old builder role had set `disablesleep 1`.
+  # Sleep is managed only through pmset here; nix-darwin's power.sleep uses
+  # systemsetup, which does not distinguish AC from battery.
   system.activationScripts.postActivation.text = ''
-    pmset -c disablesleep 1
-    pmset -c tcpkeepalive 1
-    pmset -b sleep 15
-    pmset -b displaysleep 5
+    pmset -a disablesleep 0
+    pmset -c sleep 30 displaysleep 10
+    pmset -b sleep 15 displaysleep 5
+
+    # Reclaim the retired linux-builder VM's disk image once its launchd
+    # daemon is gone. The VM was ephemeral, so nothing here is kept state.
+    if [ ! -e /Library/LaunchDaemons/org.nixos.linux-builder.plist ] \
+      && [ -d /var/lib/linux-builder ]; then
+      rm -rf /var/lib/linux-builder
+    fi
   '';
 
   # SSH — allow root login with key only (for clan deploys)
   services.openssh.extraConfig = ''
     PermitRootLogin prohibit-password
   '';
+
+  # r[impl onix.britton-air.tailnet-ssh]
+  # Pin the fleet's host keys (from Clan vars) under every name and tailnet
+  # address the laptop dials, so StrictHostKeyChecking=yes holds off-LAN.
+  programs.ssh.knownHosts = {
+    britton-desktop = {
+      hostNames = [
+        "britton-desktop"
+        desktopHostKeyAlias
+        tailnet.britton-desktop
+      ];
+      publicKey = sshHostKeys.requirePublicKey "britton-desktop";
+    };
+    aspen3 = {
+      hostNames = [
+        "aspen3"
+        "aspen3.clan"
+        tailnet.aspen3
+      ];
+      publicKey = sshHostKeys.requirePublicKey "aspen3";
+    };
+    aspen1 = {
+      hostNames = [
+        "aspen1"
+        "aspen1.local"
+        tailnet.aspen1
+      ];
+      publicKey = sshHostKeys.requirePublicKey "aspen1";
+    };
+    britton-mac-pro = {
+      hostNames = [
+        "britton-mac-pro"
+        tailnet.britton-mac-pro
+      ];
+      publicKey = sshHostKeys.requirePublicKey "britton-mac-pro";
+    };
+  };
 
   # Enable touch ID for sudo
   security.pam.services.sudo_local.touchIdAuth = true;
@@ -173,8 +266,11 @@ in
 
     home.file.".omp/agent/extensions/underclass".source = underclassExtension;
 
+    # r[impl onix.britton-air.underclass-tailnet]
     # Mesh-LLM's Underclass pool is loopback-only on britton-desktop. Keep the
-    # same local 8080 endpoint as aspen3 by forwarding it over SSH.
+    # same local 8080 endpoint as aspen3 by forwarding it over SSH. Off the
+    # tailnet the connection fails within ConnectTimeout and launchd retries
+    # every ThrottleInterval seconds instead of spinning.
     launchd.agents.underclass-ssh-tunnel = {
       enable = true;
       config = {
@@ -183,26 +279,25 @@ in
           "-4"
           "-T"
           "-N"
+        ]
+        ++ lib.concatMap (option: [
           "-o"
-          "BatchMode=yes"
-          "-o"
-          "StrictHostKeyChecking=yes"
+          option
+        ]) desktopSshOptions
+        ++ [
           "-o"
           "ExitOnForwardFailure=yes"
           "-o"
           "ServerAliveInterval=30"
           "-o"
           "ServerAliveCountMax=3"
-          "-o"
-          "HostName=192.168.1.252"
-          "-o"
-          "HostKeyAlias=britton-desktop.local"
           "-L"
           "127.0.0.1:8080:127.0.0.1:8080"
           "britton-desktop"
         ];
         RunAtLoad = true;
         KeepAlive = true;
+        ThrottleInterval = 30;
         WorkingDirectory = "/Users/brittonr";
         EnvironmentVariables = {
           HOME = "/Users/brittonr";
@@ -213,17 +308,30 @@ in
       };
     };
 
-    # Saved-machine targets shared with aspen3. The laptop reaches the two LAN
-    # Macs by their mDNS names; instantfill-vm stays the tailnet name and is
-    # reachable once Tailscale joins this host.
+    # Saved-machine targets shared with aspen3. Fleet hosts go over the
+    # tailnet; cproof-brittonr stays an mDNS name on the LAN, and
+    # instantfill-vm stays its tailnet name.
     programs.ssh = {
       enable = true;
       settings = {
-        britton-desktop = {
-          HostName = "britton-desktop.local";
-          User = "brittonr";
-          IdentityFile = "~/.ssh/framework";
-          IdentitiesOnly = true;
+        britton-desktop = tailnetSshHost {
+          address = tailnet.britton-desktop;
+          user = "brittonr";
+          hostKeyAlias = desktopHostKeyAlias;
+        };
+        aspen3 = tailnetSshHost {
+          address = tailnet.aspen3;
+          user = "brittonr";
+        };
+        aspen1 = tailnetSshHost {
+          address = tailnet.aspen1;
+          user = "brittonr";
+        };
+        # Only root (restricted, no PTY) and service users accept the
+        # operator key on the Mac Pro.
+        britton-mac-pro = tailnetSshHost {
+          address = tailnet.britton-mac-pro;
+          user = "root";
         };
         cproof-brittonr = {
           HostName = "cproof-brittonr.local";
@@ -241,35 +349,12 @@ in
     };
   };
 
-  # Linux builder VM for aarch64-linux builds on Apple Silicon
-  # Uses Apple Virtualization.framework via nix-darwin
+  # brittonr stays trusted for user-level builds and `nix copy` into the
+  # laptop's store; deploy-britton-air.sh itself copies as root.
   nix.settings.trusted-users = [
     "root"
     "brittonr"
     "@admin"
     "@wheel"
   ];
-
-  nix.linux-builder = {
-    enable = true;
-    ephemeral = true; # Wipe VM state on restart for clean build environment
-    maxJobs = 4;
-    # Default is [ "kvm" "benchmark" "big-parallel" ]; add nixos-test
-    # so NixOS VM integration tests can run here.
-    supportedFeatures = [
-      "kvm"
-      "benchmark"
-      "big-parallel"
-      "nixos-test"
-    ];
-    config = {
-      virtualisation = {
-        darwin-builder = {
-          diskSize = 40 * 1024; # 40 GB
-          memorySize = 8 * 1024; # 8 GB
-        };
-        cores = 6;
-      };
-    };
-  };
 }
