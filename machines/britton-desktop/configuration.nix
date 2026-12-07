@@ -848,8 +848,10 @@ in
     };
   };
 
-  programs.fuse.enable = true;
-  programs.fuse.userAllowOther = true;
+  programs.fuse = {
+    enable = true;
+    userAllowOther = true;
+  };
 
   # The hm-desktop Home Manager profile set (inventory/core/users.ncl) still
   # carries the GUI profiles. Their dconf settings need the dconf D-Bus service
