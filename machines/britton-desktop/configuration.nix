@@ -300,6 +300,7 @@ in
     ./build-storage.nix
     ./backup-scope.nix
     ./collie-serve.nix
+    ./speculative-coexec.nix
     ../../modules/swarm-news/site.nix
     ../../modules/kiln-fleet/agent-host.nix
     ../../modules/kiln-fleet/coordinator.nix
@@ -921,6 +922,9 @@ in
   environment.systemPackages = with pkgs; [
     bpftrace
     branchfs
+    # Required by mantle's FUSE sandboxes (`fusermount3`) and branchfs on a
+    # headless server once the `desktop` tag is removed.
+    fuse3
     imagemagick
     llamaCpuPkg
     ttBenchmarkCommand
