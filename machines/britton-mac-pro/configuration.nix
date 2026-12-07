@@ -1382,6 +1382,28 @@ let
         ${lib.getExe pkgs.rapidgzip} -d -c --verify -P "$jobs" -- "$1"
     '';
   };
+  # r[impl onix.britton-mac-pro.aarch64-builder]
+  # Authorize only the per-machine nix-builder-ssh keys of non-worker clients.
+  builderClientMachines = [
+    "britton-desktop"
+    "aspen3"
+    "bonsai"
+    "britton-fw"
+  ];
+  builderClientKeys = map (
+    machine:
+    "restrict ${lib.trim (builtins.readFile (../../vars/per-machine + "/${machine}/nix-builder-ssh/id_ed25519.pub/value"))}"
+  ) builderClientMachines;
+  # r[impl onix.britton-mac-pro.harmonia-substituter]
+  fleetSigningKeys = lib.flatten (
+    map (
+      machine:
+      let
+        keyPath = ../../vars/per-machine + "/${machine}/nix-signing-key/key.pub/value";
+      in
+      lib.optional (builtins.pathExists keyPath) (lib.trim (builtins.readFile keyPath))
+    ) (lib.attrNames (builtins.readDir ../../vars/per-machine))
+  );
 in
 {
   imports = [
@@ -1389,6 +1411,7 @@ in
     ../../inventory/tags/common/shared-nix.nix
     inputs.multiverse.nixosModules.default
     ../../modules/rex/shared.nix
+    ./mlx-serve.nix
   ];
   multiverse.lock = ../../multiverse.lock;
 
@@ -1875,10 +1898,17 @@ in
       KbdInteractiveAuthentication = false;
     };
     # r[impl onix.britton-mac-pro.review-login]
+    # r[impl onix.britton-mac-pro.aarch64-builder]
     extraConfig = ''
       Match User mlx-review
         AuthenticationMethods publickey
         ForceCommand ${lib.getExe reviewLogin}
+        DisableForwarding yes
+        PermitTTY no
+        PermitUserRC no
+      Match User nix-builder
+        AuthenticationMethods publickey
+        ForceCommand ${lib.getExe' pkgs.nixVersions.latest "nix-daemon"} --stdio
         DisableForwarding yes
         PermitTTY no
         PermitUserRC no
@@ -1887,7 +1917,10 @@ in
   };
   # Maintenance sessions do not need a logind seat or user manager.
   systemd.services.sshd.environment.XDG_SESSION_CLASS = "none";
-  users.groups.mlx-review = { };
+  users.groups = {
+    mlx-review = { };
+    nix-builder = { };
+  };
   users.users = {
     root.openssh.authorizedKeys.keys = [ "restrict ${operatorKey}" ];
     mlx-review = {
@@ -1896,6 +1929,13 @@ in
       extraGroups = [ "render" ];
       shell = lib.getExe reviewLogin;
       openssh.authorizedKeys.keys = [ "restrict ${operatorKey}" ];
+    };
+    # r[impl onix.britton-mac-pro.aarch64-builder]
+    nix-builder = {
+      isSystemUser = true;
+      group = "nix-builder";
+      shell = pkgs.bashInteractive;
+      openssh.authorizedKeys.keys = builderClientKeys;
     };
   };
   clan.core.deployment.requireExplicitUpdate = true;
@@ -1910,6 +1950,11 @@ in
       "flakes"
       "wasm-builtin"
     ];
+    # r[impl onix.britton-mac-pro.aarch64-builder]
+    trusted-users = [ "nix-builder" ];
+    # r[impl onix.britton-mac-pro.harmonia-substituter]
+    extra-substituters = [ "http://100.100.103.95:5000" ];
+    trusted-public-keys = fleetSigningKeys;
     # r[impl onix.britton-mac-pro.hardware-builds]
     # Six jobs can use up to 24 workers when they honor NIX_BUILD_CORES.
     max-jobs = 6;

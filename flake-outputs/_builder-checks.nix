@@ -59,6 +59,7 @@ let
           aspenKnownHost = cfg.programs.ssh.knownHosts.aspen1 or null;
           builderHosts = map (m: m.hostName) builders;
           leviathanKnownHost = cfg.programs.ssh.knownHosts.leviathan or null;
+          macProKnownHost = cfg.programs.ssh.knownHosts.britton-mac-pro or null;
           builders = map (m: {
             inherit (m)
               hostName
@@ -160,6 +161,8 @@ in
     leviathan_ssh_user = "${leviathanSshUser}"
     farm_workers = set(json.loads('${builtins.toJSON farmWorkers}'))
     farm_clients = set(json.loads('${builtins.toJSON farmClients}'))
+    mac_pro_consumers = {"britton-desktop", "aspen3", "bonsai", "britton-fw"}
+    mac_pro_host = "100.106.23.67"
 
     # Linux Nix 2.36 openSlotLock uses escapeUri(renderedUri) + '-' + slot.
     # Reserve all 20 uint64 digits, not just today's maxJobs; exercise actual
@@ -354,6 +357,37 @@ in
                     errors.append(
                         "negative: the Leviathan known-host entry must contain an Ed25519 key"
                     )
+
+        # r[verify onix.britton-mac-pro.remote-builder-target]
+        mac_pro_builders = [
+            builder
+            for builder in info["builders"]
+            if builder["hostName"] == mac_pro_host
+        ]
+        if name in mac_pro_consumers:
+            if len(mac_pro_builders) != 1:
+                errors.append(
+                    f"positive: {name} must have exactly one britton-mac-pro aarch64 builder"
+                )
+            else:
+                builder = mac_pro_builders[0]
+                if builder.get("systems") != ["aarch64-linux"]:
+                    errors.append(
+                        f"positive: {name} britton-mac-pro builder must advertise ['aarch64-linux']"
+                    )
+                if builder.get("protocol") != "ssh-ng":
+                    errors.append(f"positive: {name} britton-mac-pro builder must use ssh-ng")
+                if builder.get("sshUser") != "nix-builder":
+                    errors.append(f"positive: {name} britton-mac-pro builder must use sshUser nix-builder")
+                if not builder.get("sshKey"):
+                    errors.append(f"negative: {name} britton-mac-pro builder must not omit sshKey")
+            mac_known = info.get("macProKnownHost")
+            if mac_known is None or mac_pro_host not in mac_known.get("hostNames", []):
+                errors.append(f"positive: {name} must pin britton-mac-pro knownHosts for {mac_pro_host}")
+            elif not mac_known.get("publicKey", "").startswith("ssh-ed25519 "):
+                errors.append(f"negative: {name} britton-mac-pro knownHosts must contain an Ed25519 key")
+        elif mac_pro_builders:
+            errors.append(f"negative: {name} must not route to britton-mac-pro")
 
     if errors:
         for e in errors:

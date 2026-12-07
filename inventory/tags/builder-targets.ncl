@@ -25,5 +25,18 @@ let Contracts = (import "builder-target-contracts.ncl") machine_names in
       maxJobs = 16,
       supportedFeatures = ["big-parallel"],
     },
+    {
+      # r[impl onix.britton-mac-pro.remote-builder-target]
+      # Native Apple Silicon M2 Ultra (24 cores, 189 GiB RAM) over Tailscale.
+      # Farm workers (aspen1, aspen2) stay excluded to preserve non-recursion.
+      name = "britton-mac-pro",
+      sshHost = "100.106.23.67",
+      sshUser = "nix-builder",
+      systems = ["aarch64-linux"],
+      maxJobs = 6,
+      speedFactor = 10,
+      supportedFeatures = ["nixos-test", "benchmark", "big-parallel", "kvm"],
+      allowedConsumers = ["britton-desktop", "aspen3", "bonsai", "britton-fw"],
+    },
   ],
 } | Contracts.BuilderTargets
