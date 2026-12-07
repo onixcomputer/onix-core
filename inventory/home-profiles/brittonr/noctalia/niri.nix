@@ -285,6 +285,15 @@ let
                   shadow { off; }
               }
 
+              // onix-deck (deck.nix): a floating triage window that closes at inbox zero
+              window-rule {
+                  match app-id="^onix-deck$"
+                  open-floating true
+                  open-focused true
+                  default-column-width { proportion 0.5; }
+                  default-window-height { proportion 0.6; }
+              }
+
               xwayland-satellite {
                   // off
                   path "xwayland-satellite"

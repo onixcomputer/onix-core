@@ -14,13 +14,15 @@
 }:
 let
   cockpit = config.onix.cockpit.packages;
+  deck = config.onix.deck.packages;
 
   localPlugins = pkgs.runCommand "noctalia-plugins-brittonr" { } ''
     cp -r ${./plugins} "$out"
     chmod -R u+w "$out"
     substituteInPlace "$out/fleet-cockpit/plugin.toml" \
       --replace-fail @fleetCockpitStatus@ ${lib.getExe cockpit.fleet-cockpit-status} \
-      --replace-fail @onixJump@ ${lib.getExe cockpit.onix-jump}
+      --replace-fail @onixJump@ ${lib.getExe cockpit.onix-jump} \
+      --replace-fail @onixDeck@ ${lib.getExe deck.onix-deck}
   '';
 
   sshAskpassPkg =
