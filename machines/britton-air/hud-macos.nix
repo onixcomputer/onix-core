@@ -1,21 +1,19 @@
-# britton-air's twin HUD: a calm sketchybar menu bar mirroring aspen3's
-# Noctalia fleet cockpit, plus the palettes it opens.
+# britton-air's HUD helpers and palettes (paired with OmniWM's built-in
+# workspace bar and native macOS menu bar):
 #
-#   fleet-cockpit-macos  bounded attention report (feeds the cockpit item)
+#   fleet-cockpit-macos      bounded attention report (queries omniwmctl)
 #   onix-deck-pending-macos  the pending Decision Cards as onix-deck counts
-#                        them (valid, unarchived, unsnoozed), shared by the
-#                        cockpit, the Flow Shield and the palette
-#   onix-jump-macos      choose/fzf palette over windows, sessions, repos,
-#                        Kiln and Decision Cards
-#   onix-deck-macos      the same palette limited to what is pending
-#   onix-flow-macos      Flow Shield on/off/toggle/status
-#   onix-hud-item        the sketchybar plugin behind every item
-#   onix-doctor          the fleet health check (base profile's fleet-cli)
+#                            them (valid, unarchived, unsnoozed), shared by the
+#                            cockpit, the Flow Shield and the palette
+#   onix-jump-macos          choose/fzf palette over OmniWM windows, sessions,
+#                            repos, Kiln and Decision Cards
+#   onix-deck-macos          the same palette limited to what is pending
+#   onix-flow-macos          Flow Shield on/off/toggle/status
+#   onix-doctor              the fleet health check (base profile's fleet-cli)
 #
 # Flow Shield and Decision Cards share aspen3's files under
-# ~/.local/state/onix-flow and ~/.local/state/onix-deck. The scripts live in
-# ./hud so shellcheck sees them as ordinary files; keymap-macos.nix binds
-# onix-jump-macos (Alt+/) and onix-flow-macos toggle (Alt+Shift+F).
+# ~/.local/state/onix-flow and ~/.local/state/onix-deck. keymap-macos.nix binds
+# onix-jump-macos (Option+/) and onix-flow-macos toggle (Option+Shift+F).
 #
 # r[impl onix.britton-air.twin-hud]
 {
@@ -31,11 +29,9 @@ let
     inherit lib;
     inherit (inputs) self;
   };
-  aerospace = config.services.aerospace.package;
-  sketchybar = config.services.sketchybar.package;
+  omniwm = config.onix.omniwm.package;
   onix-offload = config.onix.liquidCompute.package;
   rex = inputs.rex.packages.${system}.rex;
-  barHeight = 32;
 
   # Rex servers and Kiln's Herdr sessions on the fleet, by tailnet SSH alias.
   # The Mac Pro runs the shared `rex` server behind its root-only key.
@@ -64,7 +60,7 @@ let
   fleet-cockpit-macos = pkgs.writeShellApplication {
     name = "fleet-cockpit-macos";
     runtimeInputs = [
-      aerospace
+      omniwm
       onix-offload
       pkgs.coreutils
       pkgs.curl
@@ -81,7 +77,7 @@ let
   onix-jump-macos = pkgs.writeShellApplication {
     name = "onix-jump-macos";
     runtimeInputs = [
-      aerospace
+      omniwm
       pkgs.choose-gui
       pkgs.coreutils
       pkgs.curl
@@ -115,25 +111,8 @@ let
       pkgs.coreutils
       pkgs.jq
       onix-deck-pending-macos
-      sketchybar
     ];
     text = builtins.readFile ./hud/onix-flow-macos.sh;
-  };
-
-  onix-hud-item = pkgs.writeShellApplication {
-    name = "onix-hud-item";
-    runtimeInputs = [
-      aerospace
-      fleet-cockpit-macos
-      onix-deck-macos
-      onix-flow-macos
-      onix-jump-macos
-      onix-offload
-      pkgs.coreutils
-      pkgs.jq
-      sketchybar
-    ];
-    text = builtins.readFile ./hud/onix-hud-item.sh;
   };
 
   # fleet-cli.nix evaluates fleet.ncl with the host's own wasm plugins, which
@@ -171,36 +150,16 @@ in
         onix-deck-macos
         onix-deck-pending-macos
         onix-flow-macos
-        onix-hud-item
         onix-jump-macos
         ;
     };
-    description = "HUD helper packages, shared with the AeroSpace key bindings.";
+    description = "HUD helper packages, shared with the OmniWM key bindings.";
   };
 
   config = {
-    services.sketchybar = {
-      enable = true;
-      config = ''
-        #!${pkgs.bash}/bin/bash
-        export ONIX_HUD_ITEM=${lib.getExe onix-hud-item}
-        export ONIX_HUD_BAR_HEIGHT=${toString barHeight}
-      ''
-      + builtins.readFile ./hud/sketchybarrc.sh;
-    };
-
-    # sketchybar takes the menu bar's place; the native one slides in on hover.
-    system.defaults.NSGlobalDomain._HIHideMenuBar = true;
-
-    services.aerospace.settings = {
-      # Tiled windows start below the bar.
-      gaps.outer.top = barHeight;
-      exec-on-workspace-change = [
-        "/bin/bash"
-        "-c"
-        "${lib.getExe sketchybar} --trigger aerospace_workspace_change FOCUSED_WORKSPACE=$AEROSPACE_FOCUSED_WORKSPACE"
-      ];
-    };
+    # Restore the native macOS menu bar now that SketchyBar is retired in favor
+    # of OmniWM's built-in workspace bar positioned below the menu bar.
+    system.defaults.NSGlobalDomain._HIHideMenuBar = false;
 
     home-manager.users.brittonr = {
       # Ambient context (`onix-ctx`, `onix-ask`, `onix-taste`) and its

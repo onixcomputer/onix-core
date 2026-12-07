@@ -103,9 +103,7 @@ write_state() {
 }
 
 refresh_hud() {
-  if command -v sketchybar >/dev/null 2>&1; then
-    sketchybar --trigger onix_flow_change >/dev/null 2>&1 || true
-  fi
+  return 0
 }
 
 notify() {

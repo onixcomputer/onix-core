@@ -147,8 +147,10 @@ elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -r "${BASH_SOURCE[0]%/*}/onix-offload.sh"
 fi
 
 workspace=""
-if command -v aerospace >/dev/null 2>&1; then
-  workspace=$(timeout 0.5 aerospace list-workspaces --focused 2>/dev/null | head -n 1 || true)
+if command -v omniwmctl >/dev/null 2>&1; then
+  workspace=$(timeout 0.5 omniwmctl query active-workspace --json 2>/dev/null |
+    jq -r '(.result.payload // .result // .).workspace | (.displayName // .rawName // "")' 2>/dev/null |
+    head -n 1 || true)
 fi
 
 # --- Kiln --------------------------------------------------------------------

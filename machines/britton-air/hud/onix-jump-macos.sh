@@ -60,10 +60,10 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/onix-jump-macos.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
 # Each source prints rows of: label <TAB> kind <TAB> arg1 [<TAB> arg2].
-aerospace_windows() {
-  command -v aerospace >/dev/null || return 0
-  timeout 1 aerospace list-windows --all --json 2>/dev/null |
-    jq -r '.[] | ["window \(."app-name" // "?") — \(."window-title" // "")", "window", (."window-id" | tostring)] | @tsv' || true
+omniwm_windows() {
+  command -v omniwmctl >/dev/null || return 0
+  timeout 1 omniwmctl query windows --json 2>/dev/null |
+    jq -r '(.result.payload // .result // .).windows[]? | ["window \(.app.name // "?") — \(.title // "")", "window", (.id | tostring)] | @tsv' || true
 }
 
 rex_sessions() {
@@ -137,7 +137,7 @@ decision_cards() {
 decision_cards >"$scratch/05-cards" &
 kiln_entries >"$scratch/40-kiln" &
 if [ "$scope" = all ]; then
-  aerospace_windows >"$scratch/10-windows" &
+  omniwm_windows >"$scratch/10-windows" &
   rex_sessions >"$scratch/20-rex" &
   herdr_sessions >"$scratch/30-herdr" &
   repositories >"$scratch/50-repos" &
@@ -238,7 +238,7 @@ open_card() {
 }
 
 case "$kind" in
-window) aerospace focus --window-id "$arg1" ;;
+window) omniwmctl window focus "$arg1" ;;
 rex)
   if [ -n "${arg1:-}" ]; then
     terminal "$(command -v rex)" -S "$arg1"
