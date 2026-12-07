@@ -2,20 +2,27 @@
 #
 # Usage: fleet-cockpit-status [--json]
 #
-# Every probe is local and cheap except Kiln, which runs concurrently under a
-# hard timeout and degrades to "unreachable" instead of blocking. The JSON
-# form feeds the Noctalia fleet-cockpit bar widget; the default form is a
-# human summary for terminals.
+# Every probe is local and cheap except Kiln and onix-deck, which run
+# concurrently under hard timeouts and degrade to "unreachable"/"unavailable"
+# instead of blocking. The JSON form feeds the Noctalia fleet-cockpit bar
+# widget; the default form is a human summary for terminals.
+#
+# While the onix-flow shield is up, level is "shielded" instead of
+# "attention" unless something is critical (a failed system unit or a
+# critical deck card), and the widget stays calm.
 #
 # Thresholds (environment overrides):
 #   FLEET_COCKPIT_DISK_PCT      alert when / or a ZFS pool is above this (80)
 #   FLEET_COCKPIT_SWAP_MIB      alert when swap in use exceeds this (4096)
 #   FLEET_COCKPIT_KILN_TIMEOUT  seconds allowed for the Kiln query (1)
+#   FLEET_COCKPIT_DECK_TIMEOUT  seconds allowed for onix-deck --count (3)
 
 disk_limit_pct="${FLEET_COCKPIT_DISK_PCT:-80}"
 swap_limit_mib="${FLEET_COCKPIT_SWAP_MIB:-4096}"
 kiln_timeout="${FLEET_COCKPIT_KILN_TIMEOUT:-1}"
+deck_timeout="${FLEET_COCKPIT_DECK_TIMEOUT:-3}"
 clipboard_unit="ssh-clipboard.service"
+flow_state="${XDG_STATE_HOME:-$HOME/.local/state}/onix-flow/state.json"
 
 format=text
 case "${1:-}" in
@@ -42,6 +49,14 @@ if [ -n "$kiln_bin" ]; then
   kiln_pid=$!
 else
   kiln_pid=""
+fi
+
+# onix-deck (deck.nix) answers from its per-source cache, so this stays cheap.
+if command -v onix-deck >/dev/null; then
+  timeout --kill-after=0.2 "$deck_timeout" onix-deck --count --json >"$scratch/deck" 2>/dev/null &
+  deck_pid=$!
+else
+  deck_pid=""
 fi
 
 failed_units() {
@@ -92,6 +107,24 @@ elif [ -z "$kiln_bin" ]; then
   kiln_json='{"reachable":false,"reason":"kiln-fleet not installed"}'
 fi
 
+if [ -n "$deck_pid" ]; then
+  wait "$deck_pid" 2>/dev/null || true
+fi
+deck_json='{"available":false,"count":0,"critical":0,"warn":0,"info":0}'
+if [ -s "$scratch/deck" ] && jq -e '.count | type == "number"' "$scratch/deck" >/dev/null 2>&1; then
+  deck_json="$(jq -c '{available: true, count, critical: (.critical // 0), warn: (.warn // 0), info: (.info // 0)}' "$scratch/deck")"
+fi
+
+# An elapsed shield reads as off even when its auto-off timer never ran.
+flow_json='{"active":false,"since":null,"until":null}'
+if [ -s "$flow_state" ] && jq -e 'type == "object"' "$flow_state" >/dev/null 2>&1; then
+  flow_json="$(jq -c --argjson now "$(date +%s)" '{
+    active: (.active == true and (.until == null or ((.until | fromdateiso8601? // 0) > $now))),
+    since: (.since // null),
+    until: (.until // null)
+  }' "$flow_state")"
+fi
+
 report="$(
   jq -n -c \
     --rawfile failed_system "$scratch/failed-system" \
@@ -102,7 +135,9 @@ report="$(
     --arg root_used_pct "${root_used_pct:-}" \
     --argjson disk_limit "$disk_limit_pct" \
     --argjson swap_limit "$swap_limit_mib" \
-    --argjson kiln "$kiln_json" '
+    --argjson kiln "$kiln_json" \
+    --argjson deck "$deck_json" \
+    --argjson flow "$flow_json" '
     def lines: split("\n") | map(select(length > 0));
     ($failed_system | lines) as $system
     | ($failed_user | lines) as $user
@@ -115,11 +150,22 @@ report="$(
         ($pools[] | select(.capacity_pct > $disk_limit) | "ZFS pool \(.name) is \(.capacity_pct)% full"),
         (if $swap_used_mib > $swap_limit then "swap holds \($swap_used_mib) MiB" else empty end),
         (if $clipboard == "failed" then "ssh-clipboard has failed" else empty end),
-        (if ($kiln.open_decisions // 0) > 0 then "\($kiln.open_decisions) Kiln decision(s) waiting for you" else empty end)
+        # The deck already carries open Kiln decisions; count them once.
+        (if $deck.available then
+           (if $deck.count > 0 then "\($deck.count) card(s) waiting in onix-deck" else empty end)
+         elif ($kiln.open_decisions // 0) > 0 then "\($kiln.open_decisions) Kiln decision(s) waiting for you"
+         else empty end)
       ] as $alerts
+    | (($system | length) > 0 or $deck.critical > 0) as $critical
     | {
-        level: (if ($alerts | length) > 0 then "attention" else "ok" end),
+        level: (if ($alerts | length) == 0 then "ok"
+                elif $flow.active and ($critical | not) then "shielded"
+                else "attention" end),
         alerts: $alerts,
+        critical: $critical,
+        flow_shield: $flow,
+        deck_count: (if $deck.available then $deck.count else null end),
+        deck: $deck,
         failed_units: {system: $system, user: $user},
         swap_used_mib: $swap_used_mib,
         root_used_pct: $root,
@@ -133,8 +179,12 @@ if [ "$format" = json ]; then
   printf '%s\n' "$report"
 else
   jq -r '
-    (if .level == "ok" then "OK: nothing needs attention" else "ATTENTION:" end),
+    (if .level == "ok" then "OK: nothing needs attention"
+     elif .level == "shielded" then "SHIELDED: flow shield holds \(.alerts | length) non-critical alert(s)"
+     else "ATTENTION:" end),
     (.alerts[] | "  - " + .),
+    (if .flow_shield.active then "flow shield on since \(.flow_shield.since)" + (if .flow_shield.until then " until \(.flow_shield.until)" else "" end) else "flow shield off" end),
+    (if .deck_count == null then "onix-deck unavailable" else "onix-deck \(.deck_count) card(s), \(.deck.critical) critical" end),
     "swap \(.swap_used_mib) MiB, / \(.root_used_pct // "?")%"
       + (if (.zpools | length) > 0 then ", " + (.zpools | map("\(.name) \(.capacity_pct)%") | join(", ")) else "" end),
     "ssh-clipboard \(.ssh_clipboard)",

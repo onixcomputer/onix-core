@@ -99,6 +99,10 @@ in
 
     # AeroSpace bindings projected from the shared keymap.ncl.
     ./keymap-macos.nix
+
+    # Twin menu bar HUD (sketchybar + choose) and battery-aware offload.
+    ./hud-macos.nix
+    ./liquid-compute.nix
   ];
 
   # A swarm member without clan vars: iroh-news makes its own key, approved

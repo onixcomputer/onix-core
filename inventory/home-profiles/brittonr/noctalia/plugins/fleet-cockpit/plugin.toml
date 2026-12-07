@@ -5,7 +5,7 @@ plugin_api  = 24
 author      = "brittonr"
 license     = "MIT"
 icon        = "radar"
-description = "One attention pill for failed units, disk, ZFS and swap headroom, ssh-clipboard and Kiln decisions."
+description = "One attention pill for failed units, disk, ZFS and swap headroom, ssh-clipboard, Kiln decisions and the onix-deck queue, calm while the flow shield is up."
 tags        = ["Bar", "System"]
 
 # Home Manager substitutes the store paths of the companion commands.
@@ -24,6 +24,13 @@ description_key = "settings.click-command.description"
 default         = "@onixJump@"
 
 [[setting]]
+key             = "deckCommand"
+type            = "string"
+label_key       = "settings.deck-command.label"
+description_key = "settings.deck-command.description"
+default         = "@onixDeck@"
+
+[[setting]]
 key       = "pollInterval"
 type      = "int"
 label_key = "settings.poll-interval.label"
@@ -31,7 +38,8 @@ default   = 20
 min       = 5
 max       = 600
 
-# Left click opens onix-jump, right click refreshes.
+# Left click opens onix-deck while cards wait (onix-jump otherwise), right
+# click refreshes.
 # IPC: noctalia msg plugin brittonr/fleet-cockpit:cockpit all refresh
 [[widget]]
 id    = "cockpit"

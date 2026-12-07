@@ -190,5 +190,11 @@ let resize_step = std.to_string (settings.layout.resizePercent * 1440 / 100) in
       bind "%{mod}+%{wm.terminal}" "exec-and-forget @terminal@",
       bind "%{mod}+%{wm.browser}" "exec-and-forget @browser@",
       bind "%{mod}+%{wm.sysmon}" "exec-and-forget @terminal@ --args @sysmon@",
+    ]
+    # --- Cockpit: aspen3's Mod+Slash palette and Mod+Shift+F Flow Shield ---
+    # r[impl onix.britton-air.cockpit-keys]
+    @ [
+      bind "%{mod}+Slash" "exec-and-forget @onix-jump@",
+      bind "%{mod}+Shift+F" "exec-and-forget @onix-flow@ toggle",
     ],
 }

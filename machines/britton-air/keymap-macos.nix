@@ -40,10 +40,13 @@ let
     table.${data.apps.${kind}}
       or (throw "keymap-macos: no macOS ${kind} mapping for apps.ncl's ${data.apps.${kind}}");
 
+  hud = config.onix.airHud.packages;
   subs = {
     "@terminal@" = "/usr/bin/open -na ${appFor "terminal" terminalBundles}";
     "@browser@" = "/usr/bin/open -na ${appFor "browser" browserBundles} || /usr/bin/open -na Safari";
     "@sysmon@" = lib.getExe pkgs.${data.apps.sysmon};
+    "@onix-jump@" = lib.getExe hud.onix-jump-macos;
+    "@onix-flow@" = lib.getExe hud.onix-flow-macos;
   };
   resolve = lib.replaceStrings (builtins.attrNames subs) (builtins.attrValues subs);
 

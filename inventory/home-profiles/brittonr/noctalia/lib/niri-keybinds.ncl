@@ -316,13 +316,17 @@ in
     { key = "%{mod}+Shift+%{wm.close}", spawn = ["record-stop"] },
   ],
 
-  # --- Cockpit: jump palette and capture (cockpit.nix) ---
-  # Mod+Slash sits next to the Mod+Shift+Slash hotkey overlay; Mod+C/Mod+Shift+C
-  # are otherwise unbound. Voice capture falls back to typing without Earwig.
+  # --- Cockpit: jump palette, capture, decision deck, flow shield ---
+  # (cockpit.nix, deck.nix). Mod+Slash sits next to the Mod+Shift+Slash hotkey
+  # overlay; Mod+C/Mod+Shift+C are otherwise unbound. Voice capture falls back
+  # to typing without Earwig. Mod+T is the theme toggle, so the deck takes the
+  # unbound Mod+D; Mod+Shift+F is unbound (Mod+F opens the file manager).
   cockpit | Array SpawnBinding = [
     { key = "%{mod}+Slash", spawn = ["onix-jump"], comment = "Jump to window, session, repo or Kiln" },
     { key = "%{mod}+C", spawn = ["onix-voice-capture"], comment = "Start/stop voice capture" },
     { key = "%{mod}+Shift+C", spawn = ["onix-voice-capture", "--type"], comment = "Typed capture" },
+    { key = "%{mod}+D", spawn = ["onix-deck", "--spawn"], comment = "Decision deck (closes at inbox zero)" },
+    { key = "%{mod}+Shift+F", spawn = ["onix-flow", "toggle", "--deck"], comment = "Toggle flow shield; Return Brief on exit" },
   ],
 
   # r[impl onix.aspen3.earwig.shortcuts]

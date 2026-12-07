@@ -1,13 +1,15 @@
 # Fleet & attention cockpit helpers.
 #
-#   fleet-cockpit-status  bounded attention report (feeds the bar plugin)
+#   fleet-cockpit-status  bounded attention report (feeds the bar plugin),
+#                         including the onix-deck queue and flow shield state
 #   onix-jump             one palette over windows, sessions, repos and Kiln
 #   onix-voice-capture    dictate or type a note, then route it to the
 #                         clipboard, Mneme or the swarm
 #
 # The scripts live in ./cockpit so shellcheck sees them as ordinary files;
-# plugins.nix wires fleet-cockpit-status and onix-jump into the bar plugin,
-# and lib/niri-keybinds.ncl binds onix-jump and onix-voice-capture.
+# plugins.nix wires fleet-cockpit-status, onix-jump and onix-deck (deck.nix)
+# into the bar plugin, and lib/niri-keybinds.ncl binds onix-jump,
+# onix-voice-capture, onix-deck and onix-flow.
 {
   config,
   lib,
@@ -25,6 +27,7 @@ let
   fleet-cockpit-status = pkgs.writeShellApplication {
     name = "fleet-cockpit-status";
     runtimeInputs = [
+      config.onix.deck.packages.onix-deck
       pkgs.coreutils
       pkgs.gawk
       pkgs.jq
