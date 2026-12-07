@@ -186,13 +186,13 @@ pub fn parse_remote_socket_probe(stdout: &str) -> Option<String> {
     None
 }
 
+const REMOTE_PROBE_SCRIPT: &str = r#"sh -c 'if command -v rex >/dev/null 2>&1; then rex server status --autostart=false --json 2>/dev/null || true; fi; echo ""; echo SOCK_CANDIDATES; for p in "${XDG_RUNTIME_DIR:-}/rex/server.sock" "/run/user/$(id -u)/rex/server.sock" "$HOME/Library/Application Support/rex/server.sock"; do [ -S "$p" ] && echo "$p" && break; done'"#;
+
 async fn resolve_remote_socket(ssh: &SshEndpoint) -> Result<String> {
     if let Some(explicit) = &ssh.remote_socket {
         validate_remote_socket_path(explicit)?;
         return Ok(explicit.clone());
     }
-
-    const REMOTE_PROBE_SCRIPT: &str = r#"if command -v rex >/dev/null 2>&1; then rex server status --autostart=false --json 2>/dev/null || true; fi; printf '\nSOCK_CANDIDATES\n'; for p in "${XDG_RUNTIME_DIR:-}/rex/server.sock" "/run/user/$(id -u)/rex/server.sock" "$HOME/Library/Application Support/rex/server.sock"; do [ -S "$p" ] && printf '%s\n' "$p" && break; done"#;
 
     let mut cmd = Command::new("ssh");
     cmd.args([
@@ -465,6 +465,22 @@ SOCK_CANDIDATES
         assert_eq!(
             args.last().map(String::as_str),
             Some("britton@aspen1.local")
+        );
+    }
+
+    #[test]
+    fn remote_probe_script_is_shell_agnostic() {
+        let inner = REMOTE_PROBE_SCRIPT
+            .strip_prefix("sh -c '")
+            .and_then(|s| s.strip_suffix('\''))
+            .expect("REMOTE_PROBE_SCRIPT must be wrapped in sh -c '...' for fish/zsh/bash");
+        assert!(
+            !inner.contains('\''),
+            "inner script must not contain single quotes"
+        );
+        assert!(
+            !inner.contains('\\'),
+            "inner script must not contain backslashes"
         );
     }
 }
