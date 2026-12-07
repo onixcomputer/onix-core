@@ -2,6 +2,9 @@
 # Noctalia fleet cockpit, plus the palettes it opens.
 #
 #   fleet-cockpit-macos  bounded attention report (feeds the cockpit item)
+#   onix-deck-pending-macos  the pending Decision Cards as onix-deck counts
+#                        them (valid, unarchived, unsnoozed), shared by the
+#                        cockpit, the Flow Shield and the palette
 #   onix-jump-macos      choose/fzf palette over windows, sessions, repos,
 #                        Kiln and Decision Cards
 #   onix-deck-macos      the same palette limited to what is pending
@@ -49,6 +52,15 @@ let
   pairs =
     attrs: lib.concatStringsSep " " (lib.mapAttrsToList (name: value: "${name}=${value}") attrs);
 
+  onix-deck-pending-macos = pkgs.writeShellApplication {
+    name = "onix-deck-pending-macos";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = builtins.readFile ./hud/onix-deck-pending-macos.sh;
+  };
+
   fleet-cockpit-macos = pkgs.writeShellApplication {
     name = "fleet-cockpit-macos";
     runtimeInputs = [
@@ -58,6 +70,7 @@ let
       pkgs.curl
       pkgs.findutils
       pkgs.jq
+      onix-deck-pending-macos
     ];
     text = ''
       export KILN_FLEET_SERVER="''${KILN_FLEET_SERVER:-${kiln.serverUrl}}"
@@ -77,6 +90,7 @@ let
       pkgs.gawk
       pkgs.herdr
       pkgs.jq
+      onix-deck-pending-macos
       rex
     ];
     text = ''
@@ -100,6 +114,7 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.jq
+      onix-deck-pending-macos
       sketchybar
     ];
     text = builtins.readFile ./hud/onix-flow-macos.sh;
@@ -154,6 +169,7 @@ in
       inherit
         fleet-cockpit-macos
         onix-deck-macos
+        onix-deck-pending-macos
         onix-flow-macos
         onix-hud-item
         onix-jump-macos
@@ -187,7 +203,13 @@ in
     };
 
     home-manager.users.brittonr = {
-      imports = [ fleetCli ];
+      # Ambient context (`onix-ctx`, `onix-ask`, `onix-taste`) and its
+      # taste-distill workflow, as on every brittonr profile; the module's
+      # systemd timer stays Linux-only.
+      imports = [
+        fleetCli
+        ../../inventory/home-profiles/brittonr/base/ambient-context.nix
+      ];
       home.packages = lib.attrValues config.onix.airHud.packages;
     };
   };

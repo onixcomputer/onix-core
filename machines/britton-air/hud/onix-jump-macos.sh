@@ -36,7 +36,6 @@ git_root="${ONIX_JUMP_GIT_ROOT:-$HOME/git}"
 remote_timeout="${ONIX_JUMP_REMOTE_TIMEOUT:-1}"
 kiln_url="${KILN_FLEET_SERVER:-http://100.110.43.11:8095}"
 console_url="${KILN_CONSOLE_URL:-https://britton-desktop.bison-tailor.ts.net:9443}"
-cards_dir="${XDG_STATE_HOME:-$HOME/.local/state}/onix-deck/cards"
 read -r -a fleet_rex <<<"${ONIX_FLEET_REX:-}"
 read -r -a fleet_herdr <<<"${ONIX_FLEET_HERDR:-}"
 
@@ -122,14 +121,17 @@ kiln_entries() {
       | @tsv' 2>/dev/null || true
 }
 
+# Pending cards only, as onix-deck-pending-macos (and onix-deck) see them.
 decision_cards() {
-  local file
-  for file in "$cards_dir"/*.json; do
-    [ -e "$file" ] || continue
-    jq -r --arg file "$file" 'select(type == "object" and .schema_version == 1)
-      | ["card [\(.severity // "info")] \(.title // .id // "untitled")\(if .project then " — \(.project)" else "" end)", "card", $file]
-      | @tsv' "$file" 2>/dev/null || true
-  done
+  local deck=""
+  if command -v onix-deck-pending-macos >/dev/null 2>&1; then
+    deck=$(onix-deck-pending-macos 2>/dev/null || true)
+  elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -r "${BASH_SOURCE[0]%/*}/onix-deck-pending-macos.sh" ]; then
+    deck=$(bash "${BASH_SOURCE[0]%/*}/onix-deck-pending-macos.sh" 2>/dev/null || true)
+  fi
+  jq -r '.cards[]?
+    | ["card [\(.severity)] \(.title)\(if .project != "" then " — \(.project)" else "" end)", "card", .path]
+    | @tsv' <<<"$deck" 2>/dev/null || true
 }
 
 decision_cards >"$scratch/05-cards" &
@@ -226,10 +228,10 @@ open_card() {
     elif [ -n "$worktree" ] && [ -d "$worktree" ]; then
       terminal --directory "$worktree"
     elif [ -n "$diff" ] && [ -f "$diff" ]; then
-      terminal /usr/bin/less -R "$diff"
+      terminal /usr/bin/less -R -- "$diff"
     else
       # shellcheck disable=SC2016 # $1 and $2 expand in the terminal's sh
-      terminal /bin/sh -c '"$1" -C . "$2" | /usr/bin/less -R' sh "$(command -v jq)" "$card"
+      terminal /bin/sh -c '"$1" -C . -- "$2" | /usr/bin/less -R' sh "$(command -v jq)" "$card"
     fi
     ;;
   esac
