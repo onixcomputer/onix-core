@@ -2,7 +2,7 @@
 
 ### Requirement: Sketch capture
 
-r[onix.aspen3.sketch_swarm.capture] `aspen3` MUST provide `sketch-capture`, which captures a screen region, an image, PDF, Xournal++ or Rnote file, the newest sketch export, or the clipboard image, stores it as a PNG of at most 2048 pixels per side at `~/.local/state/onix-sketch/<id>/sketch.png`, and prints a one-line JSON capture manifest. With `--voice` it MUST record a bounded voice note and add its Earwig transcript to the intent.
+r[onix.aspen3.sketch_swarm.capture] `aspen3` MUST provide `sketch-capture`, which captures a screen region, an image, PDF, Xournal++ or Rnote file, the newest sketch export, or the clipboard image, stores it as a PNG of at most 2048 pixels per side at `~/.local/state/onix-sketch/sessions/<id>/sketch.png`, and prints a one-line JSON capture manifest. With `--voice` it MUST record a bounded voice note and add its Earwig transcript to the intent.
 
 #### Scenario: File capture produces a manifest
 
@@ -19,7 +19,7 @@ r[onix.aspen3.sketch_swarm.capture] `aspen3` MUST provide `sketch-capture`, whic
 
 ### Requirement: Sketch compilation
 
-r[onix.aspen3.sketch_swarm.compile] `sketch-compile compile` MUST send the sketch as a PNG data URI and the intent to the OpenAI-compatible endpoint named by `$ONIX_VISION_URL` (default `http://127.0.0.1:8080/v1/chat/completions`), coerce the returned plan to its schema, and write `metadata.json`, `proposal.md`, `design.md`, `tasks.md` and `specs/<capability>/spec.md` into the staging directory, plus `change.diff`. When the plan lists two or more pipeline stages it MUST also write a `workflow.ncl` Lattice DAG that passes `lattice import --check`.
+r[onix.aspen3.sketch_swarm.compile] `sketch-compile compile` MUST confine all staged outputs to `~/.local/state/onix-sketch/sessions/<id>` (strictly validating `<id>` as a single path component and rejecting arbitrary directories or symlinks), bound image size before reading into memory, restrict vision requests to loopback origins unless `--allow-remote` or `ONIX_VISION_ALLOW_REMOTE=1` is set (redacting HTTP error bodies), coerce the returned plan to its schema, compute a deterministic `artifact_sha256` over the project, base revision, diff and staged files, and write `metadata.json`, `proposal.md`, `design.md`, `tasks.md` and `specs/<capability>/spec.md` plus `change.diff`. When the plan lists two or more pipeline stages it MUST also write an inert, fail-closed `workflow.ncl` Lattice DAG (never executing raw model-supplied shell commands) that passes `lattice import --check`.
 
 #### Scenario: Model reply becomes a Cairn change
 
@@ -46,18 +46,18 @@ r[onix.aspen3.sketch_swarm.offline] `sketch-compile compile --dry-run` (or `ONIX
 
 ### Requirement: Decision Card
 
-r[onix.aspen3.sketch_swarm.card] `sketch-compile card` MUST write `~/.local/state/onix-deck/cards/sketch-<id>.json` atomically with `schema_version` 1, `kind` `sketch-cairn`, `severity` `info`, `proof_status` `pending`, the target `project`, an RFC 3339 `created_at`, `diff_path`, `worktree_path`, and `actions.approve_cmd` as an argv list that promotes the change.
+r[onix.aspen3.sketch_swarm.card] `sketch-compile card` MUST strictly validate the session ID and staged digest, and write `~/.local/state/onix-deck/cards/sketch-<id>.json` atomically (`0600`) with `schema_version` 1, `kind` `sketch-cairn`, `severity` `info`, `proof_status` `pending`, the target `project`, an RFC 3339 `created_at`, `diff_path`, `worktree_path`, and `actions.approve_cmd` as an argv list pinning `--session`, `--expected-project`, and `--expected-sha256`.
 
 #### Scenario: Card follows the deck schema
 
 - GIVEN a compile result
 - WHEN `sketch-compile card --result -` runs
 - THEN the card file holds every field of the shared Decision Card schema
-- AND `actions.approve_cmd` is `sketch-compile promote --staging <session>`
+- AND `actions.approve_cmd` is `sketch-compile promote --session <id> --expected-project <project> --expected-sha256 <sha256>`
 
 ### Requirement: Promotion
 
-r[onix.aspen3.sketch_swarm.promote] `sketch-compile promote --staging <session>` MUST create a worktree of the target repository with `onix-worktree-gc new`, apply `change.diff` on a new `sketch/<id>` branch, and commit it there, without pushing or modifying the canonical checkout. It MUST refuse to promote the same session twice.
+r[onix.aspen3.sketch_swarm.promote] `sketch-compile promote --session <id> --expected-project <project> --expected-sha256 <sha256>` MUST derive the staging directory strictly beneath `~/.local/state/onix-sketch/sessions/<id>`, re-compute the bundle digest and fail closed on any project or artifact drift, verify canonical checkout origin and returned worktree ownership, create a worktree with `onix-worktree-gc new`, apply `change.diff` on a new `sketch/<id>` branch, and commit it there (rolling back only that attempt on failure), without pushing or modifying the canonical checkout. It MUST refuse to promote the same session twice.
 
 #### Scenario: Approved change lands on a branch
 
