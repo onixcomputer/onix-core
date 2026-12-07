@@ -91,7 +91,8 @@ let valid_cmd_heads = [
   "wm.cmd.moveWindowUp",
   "wm.cmd.moveWindowUpOrToWorkspaceUp",
   "wm.cmd.openCommandPalette",
-  "wm.cmd.resize",
+  "wm.cmd.setContainerPrimarySpan",
+  "wm.cmd.setWindowSecondarySpan",
   "wm.cmd.switchWorkspace",
   "wm.cmd.toggleColumnTabbed",
   "wm.cmd.toggleContainerFullPrimarySpan",
@@ -225,12 +226,12 @@ in
       bind "%{mod}+BracketLeft" "wm.cmd.consumeOrExpelWindowLeft()",
       bind "%{mod}+BracketRight" "wm.cmd.consumeOrExpelWindowRight()",
     ]
-    # --- Resizing ---
+    # --- Resizing (Niri primary/secondary spans, matching aspen3's +/-10%) ---
     @ [
-      bind "%{mod}+Minus" "wm.cmd.resize(\"horizontal\", \"shrink\")",
-      bind "%{mod}+Equal" "wm.cmd.resize(\"horizontal\", \"grow\")",
-      bind "%{mod}+Shift+Minus" "wm.cmd.resize(\"vertical\", \"shrink\")",
-      bind "%{mod}+Shift+Equal" "wm.cmd.resize(\"vertical\", \"grow\")",
+      bind "%{mod}+Minus" "wm.cmd.setContainerPrimarySpan(\"-%{std.to_string settings.layout.resizePercent}%\")",
+      bind "%{mod}+Equal" "wm.cmd.setContainerPrimarySpan(\"+%{std.to_string settings.layout.resizePercent}%\")",
+      bind "%{mod}+Shift+Minus" "wm.cmd.setWindowSecondarySpan(\"-%{std.to_string settings.layout.resizePercent}%\")",
+      bind "%{mod}+Shift+Equal" "wm.cmd.setWindowSecondarySpan(\"+%{std.to_string settings.layout.resizePercent}%\")",
     ]
     # --- Workspaces (1..10, move column to workspace like Niri) ---
     @ workspace_binds mod "switchWorkspace"

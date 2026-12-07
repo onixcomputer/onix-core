@@ -94,6 +94,17 @@ let
     }''
   ) workspaceIds;
 
+  # Explicitly unassign OmniWM's built-in hotkeys so init.luau is the sole
+  # shortcut owner (zero ConfigScriptShortcutConflicts popup / override
+  # warnings and no stray Option+* defaults). Setting `hotkeys` clears every
+  # static default (except undo/redo and presentation-local palette/overview
+  # keys); listing switchWorkspace.0..8 and moveToWorkspace.0..8 prevents
+  # reconcilingWorkspaceNumberBindings from re-adding Option+1..9 / Shift+1..9.
+  unassignedWorkspaceHotkeys = lib.concatMapStringsSep ",\n" (i: ''
+    { id = "switchWorkspace.${toString i}", binding = "Unassigned" },
+    { id = "moveToWorkspace.${toString i}", binding = "Unassigned" }''
+  ) (lib.range 0 8);
+
   # Onix accent (#ff6600) matching aspen3's Niri focus-ring and border.
   onixAccentLuau = "{ red = 1.0, green = 0.4, blue = 0.0, alpha = 1.0 }";
 
@@ -131,6 +142,9 @@ let
         width = ${toString data.layout.borderWidth},
         color = ${onixAccentLuau},
         darkColor = ${onixAccentLuau},
+      },
+      hotkeys = {
+    ${unassignedWorkspaceHotkeys},
       },
       niri = {
         containerPrimarySpanPresets = { ${presetsLuau} },
@@ -187,6 +201,9 @@ let
 
     ${luaBindings}
   '';
+
+  settingsLuauFile = pkgs.writeText "omniwm-settings.luau" settingsLuau;
+  initLuauFile = pkgs.writeText "omniwm-init.luau" initLuau;
 in
 {
   options.onix.omniwm.package = lib.mkOption {
@@ -229,9 +246,19 @@ in
       };
     };
 
-    home-manager.users.brittonr.xdg.configFile = {
-      "omniwm/settings.luau".text = settingsLuau;
-      "omniwm/init.luau".text = initLuau;
-    };
+    # Install settings.luau and init.luau as writable 0644 files (like
+    # niri.nix's config.kdl) rather than read-only /nix/store symlinks so
+    # OmniWM Settings UI toggles do not trip persistenceWriteBlocked errors.
+    home-manager.users.brittonr =
+      { lib, ... }:
+      {
+        home.activation.installOmniwmConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+          omni_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/omniwm"
+          mkdir -p "$omni_dir"
+          rm -f "$omni_dir/settings.luau" "$omni_dir/init.luau"
+          install -m 644 ${settingsLuauFile} "$omni_dir/settings.luau"
+          install -m 644 ${initLuauFile} "$omni_dir/init.luau"
+        '';
+      };
   };
 }
