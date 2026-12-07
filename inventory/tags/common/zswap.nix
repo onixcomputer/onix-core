@@ -1,22 +1,48 @@
-_: {
-  # zswap: compressed cache for swap pages in RAM.
-  # Compresses pages with lz4 before they hit disk swap, keeping more
-  # working set in memory. z3fold allocator packs 3 compressed pages
-  # per physical page.
+{ config, lib, ... }:
+let
+  useZram = config.zramSwap.enable;
+in
+{
+  # zswap is a compressed RAM writeback cache that intercepts swap-out BEFORE
+  # the swap device layer — including /dev/zram0. Enabling both zswap and
+  # zramSwap causes RAM-to-RAM double-compression and pins up to
+  # max_pool_percent (default 20% of RAM) in zswap when shrinker_enabled=N.
   #
-  # Complements zramSwap (srvos enables it via common module,
-  # ssd-optimization.nix configures size/algorithm per-machine):
-  # zram IS the swap device, zswap sits in front of any disk-backed
-  # swap. Both can coexist — zswap catches overflow before NVMe.
+  # - When zramSwap is enabled: disable zswap (boot param + live tmpfiles
+  #   sync) and enable the shrinker so any preexisting zswap pages drain
+  #   cleanly under pressure without waiting for a reboot.
+  # - When zramSwap is disabled (disk-backed swap only): enable zswap with
+  #   lz4 and shrinker_enabled=1 via kernelParams (zswap is built-in, not a
+  #   loadable module, so extraModprobeConfig options are ignored, and z3fold
+  #   was removed in Linux 6.15+ in favor of zsmalloc).
 
-  boot = {
-    kernelParams = [ "zswap.enabled=1" ];
-    kernelModules = [
-      "lz4"
-      "lz4_compress"
-    ];
-    extraModprobeConfig = ''
-      options zswap enabled=1 compressor=lz4 zpool=z3fold
-    '';
-  };
+  boot = lib.mkMerge [
+    (lib.mkIf useZram {
+      kernelParams = [
+        "zswap.enabled=0"
+      ];
+    })
+    (lib.mkIf (!useZram) {
+      kernelParams = [
+        "zswap.enabled=1"
+        "zswap.compressor=lz4"
+        "zswap.shrinker_enabled=1"
+      ];
+      kernelModules = [
+        "lz4"
+        "lz4_compress"
+      ];
+    })
+  ];
+
+  systemd.tmpfiles.rules = lib.mkMerge [
+    (lib.mkIf useZram [
+      "w- /sys/module/zswap/parameters/enabled - - - - 0"
+      "w- /sys/module/zswap/parameters/shrinker_enabled - - - - 1"
+    ])
+    (lib.mkIf (!useZram) [
+      "w- /sys/module/zswap/parameters/enabled - - - - 1"
+      "w- /sys/module/zswap/parameters/shrinker_enabled - - - - 1"
+    ])
+  ];
 }
