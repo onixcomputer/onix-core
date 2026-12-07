@@ -204,6 +204,8 @@ async fn resolve_remote_socket(ssh: &SshEndpoint) -> Result<String> {
         "ConnectTimeout=5",
         "-o",
         "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
     ]);
     if let Some(port) = ssh.port {
         cmd.args(["-p", &port.to_string()]);
@@ -258,6 +260,10 @@ pub fn build_ssh_tunnel_args(spec: &TunnelSpec, remote_sock: &str) -> Result<Vec
         "ServerAliveCountMax=3".to_owned(),
         "-o".to_owned(),
         "ControlMaster=no".to_owned(),
+        "-o".to_owned(),
+        "ControlPath=none".to_owned(),
+        "-o".to_owned(),
+        "StreamLocalBindUnlink=yes".to_owned(),
     ];
     if let Some(port) = spec.ssh.port {
         args.push("-p".to_owned());
@@ -459,6 +465,8 @@ SOCK_CANDIDATES
         assert!(args.contains(&"StrictHostKeyChecking=yes".to_owned()));
         assert!(args.contains(&"ExitOnForwardFailure=yes".to_owned()));
         assert!(args.contains(&"ControlMaster=no".to_owned()));
+        assert!(args.contains(&"ControlPath=none".to_owned()));
+        assert!(args.contains(&"StreamLocalBindUnlink=yes".to_owned()));
         assert!(args.contains(
             &"/run/user/1000/rex-fleet/aspen1.sock:/run/user/1000/rex/server.sock".to_owned()
         ));
