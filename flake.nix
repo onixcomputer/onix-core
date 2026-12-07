@@ -43,6 +43,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Native Linux Rune client for existing Rex servers. Keep its own nixpkgs
+    # and zig pins so upstream Cachix hits and Rust/Zig toolchain versions match.
+    rex-rune = {
+      url = "github:shuv1337/rex-rune/v0.16.5";
+    };
+
     devenv = {
       url = "github:cachix/devenv";
       inputs.nixpkgs.follows = "nixpkgs";

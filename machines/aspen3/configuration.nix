@@ -72,6 +72,8 @@ let
   # wrapped `herdr` terminal multiplexer above, so it keeps its own
   # ~/.config/herdr-app state and does not load the fleet plugin registry.
   herdrAppPackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.herdr-app;
+  # Native Linux Rune client for the personal Rex server (systemd user service `rex`).
+  rexRunePackage = inputs.rex-rune.packages.${pkgs.stdenv.hostPlatform.system}.rex-rune;
   # serve.nu + vendored fonts from the pinned ptyZZZ source; HERE-relative
   # paths resolve inside this store path. The line-height patch fixes the
   # demo's row geometry: the CSS used an 18px (1.2857em) line-height while
@@ -422,6 +424,7 @@ in
       pwvucontrol
       qpwgraph
       radicleDesktopPackage
+      rexRunePackage
       rnote
       wev
       xournalpp
