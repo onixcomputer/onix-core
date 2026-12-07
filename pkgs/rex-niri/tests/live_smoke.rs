@@ -3,7 +3,11 @@
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use rex_niri::endpoint::{RexEndpoint, connect_control, local_socket_path, open_data_stream};
+use rex_niri::endpoint::{
+    RexEndpoint, connect_control, download_bytes_stream_to_file, local_socket_path,
+    open_data_stream,
+};
+use rex_niri::validate::generate_uuid_v4;
 use rex_niri::wire::{ApcParser, DATA_PROTOCOL, SnapshotSkipper, StreamPart};
 use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, Layout, data, session, terminal};
@@ -110,6 +114,65 @@ async fn live_disposable_session_format_data_handshake_and_detach() {
             String::from_utf8_lossy(&captured).contains("REX_SMOKE_OK"),
             "did not observe REX_SMOKE_OK on data stream"
         );
+
+        // Verify OwnBlock / DisownBlock, Pwd, Ports, DownloadBegin + rex.data.bytes.v1, and ClipboardRead.
+        client
+            .call(session::OwnBlock::new(&session_id).block_ids([Some(block_id.clone())]))
+            .await?;
+        client
+            .call(session::DisownBlock::new(&session_id).block_ids([Some(block_id.clone())]))
+            .await?;
+
+        let _pwd = client
+            .call(terminal::Pwd::new().on(&session_id, &block_id))
+            .await?;
+        let ports = client
+            .call(terminal::Ports::new().on(&session_id, &block_id))
+            .await?;
+        assert!(!ports.status.is_empty());
+
+        // File download over rex.data.bytes.v1.
+        let tmp_dir = tempfile::tempdir()?;
+        let src_file = tmp_dir.path().join("sample.txt");
+        std::fs::write(&src_file, b"REX_BYTES_SMOKE_PAYLOAD\n")?;
+        let dl_uuid = generate_uuid_v4()?;
+        let dl = client
+            .call(
+                terminal::DownloadBegin::new(
+                    format!("download:{dl_uuid}"),
+                    src_file.to_string_lossy().into_owned(),
+                )
+                .on(&session_id, &block_id),
+            )
+            .await?;
+        let dl_ticket = dl.ticket.expect("download_begin ticket");
+        let dst_file = tmp_dir.path().join("downloaded.txt");
+        let written =
+            download_bytes_stream_to_file(&endpoint, &dl_ticket, &dst_file, 1024 * 1024).await?;
+        assert_eq!(written, b"REX_BYTES_SMOKE_PAYLOAD\n".len());
+        assert_eq!(std::fs::read(&dst_file)?, b"REX_BYTES_SMOKE_PAYLOAD\n");
+
+        // Trigger OSC 52 clipboard write and read back via ClipboardRead.
+        client
+            .call(
+                terminal::Write::new("printf '\\033]52;c;UkVYX0NMSVBfT0s=\\007'\n")
+                    .on(&session_id, &block_id),
+            )
+            .await?;
+        let mut clip_ok = false;
+        let clip_deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        while tokio::time::Instant::now() < clip_deadline {
+            if let Ok(clip) = client
+                .call(terminal::ClipboardRead::new().on(&session_id, &block_id))
+                .await
+                && clip.data == "REX_CLIP_OK"
+            {
+                clip_ok = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(clip_ok, "did not observe REX_CLIP_OK via ClipboardRead");
 
         // Verify clean detach leaves the session alive, then re-attach to destroy it cleanly.
         client.call(session::Detach::new(&session_id)).await?;

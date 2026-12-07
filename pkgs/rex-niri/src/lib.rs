@@ -3,6 +3,7 @@
 pub mod daemon;
 pub mod endpoint;
 pub mod niri;
+pub mod pids;
 pub mod status;
 pub mod terminal_launcher;
 pub mod tty;

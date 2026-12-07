@@ -5,6 +5,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
 
 pub const DATA_PROTOCOL: &str = "rex.data.terminal.v1";
+pub const BYTES_PROTOCOL: &str = "rex.data.bytes.v1";
 pub const DATA_PATH: &str = "/api/data";
 pub const GHOSTSNP_MAGIC: &[u8; 10] = b"GHOSTSNP\x01\x00";
 pub const TLV_TAG_FINISH: u16 = 6;

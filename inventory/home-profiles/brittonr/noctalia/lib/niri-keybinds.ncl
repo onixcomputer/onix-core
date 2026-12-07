@@ -329,6 +329,16 @@ in
     { key = "%{mod}+Shift+F", spawn = ["onix-flow", "toggle", "--deck"], comment = "Toggle flow shield; Return Brief on exit" },
   ],
 
+  # --- Rex fleet (rex-niri) ---
+  # Mod+Shift+Return is bound to local terminal-in-xcwd and Mod+Shift+R to
+  # niri reload, so Rex takes the unbound Mod+Control+Return, Mod+R, and
+  # Mod+Shift+A chords.
+  rex | Array SpawnBinding = [
+    { key = "%{mod}+Control+Return", spawn = ["rex-niri", "spawn-here"], comment = "New Rex tile on focused host + CWD" },
+    { key = "%{mod}+R", spawn = ["rex-niri", "picker"], comment = "Rex fleet / pane / port picker" },
+    { key = "%{mod}+Shift+A", spawn = ["rex-niri", "next-attention"], comment = "Jump to next blocked/error Rex agent" },
+  ],
+
   # r[impl onix.aspen3.earwig.shortcuts]
   # Rendered only on hosts that enable Earwig; Mod+Space remains the launcher.
   dictation | Array SpawnBinding = [

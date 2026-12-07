@@ -16,10 +16,13 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
 use rex_niri::daemon::{daemon_keymap, handle_perform_payload_for_host, unsupported_call_reply};
-use rex_niri::endpoint::{connect_control, open_data_stream, resolve_attach_endpoint};
+use rex_niri::endpoint::{RexEndpoint, connect_control, open_data_stream, resolve_attach_endpoint};
+use rex_niri::pids::{PidFileGuard, validate_app_id};
 use rex_niri::status::{collect_view_block_ids, find_matching_session, session_not_found_err};
 use rex_niri::tty::{RawModeGuard, TerminalSize, query_winsize};
-use rex_niri::validate::{format_osc2_title, highest_program_state, normalize_program_state};
+use rex_niri::validate::{
+    app_id, block_app_id, format_osc2_title, highest_program_state, normalize_program_state,
+};
 use rex_niri::wire::{ApcParser, DATA_PROTOCOL, SnapshotSkipper, StreamPart};
 
 #[derive(Debug, Parser)]
@@ -46,6 +49,9 @@ struct Cli {
     /// Working directory when creating a new session.
     #[arg(long)]
     cwd: Option<String>,
+    /// Explicit Niri Wayland `app_id` used to register `$XDG_RUNTIME_DIR/rex-fleet/pids/<app_id>.pid`.
+    #[arg(long)]
+    app_id: Option<String>,
 }
 
 async fn fetch_vt_restore(
@@ -330,6 +336,8 @@ async fn run_attach(cli: Cli) -> Result<()> {
     let mut sighup = signal(SignalKind::hangup())?;
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
+    let mut sigusr1 = signal(SignalKind::user_defined1())?;
+    let mut sigusr2 = signal(SignalKind::user_defined2())?;
 
     let (endpoint, host_label) =
         resolve_attach_endpoint(cli.endpoint.as_deref(), cli.host.as_deref())?;
@@ -405,11 +413,27 @@ async fn run_attach(cli: Cli) -> Result<()> {
         .map(str::to_owned)
         .unwrap_or(initial_label);
 
+    let explicit_block = cli.block.is_some();
     let block_id = cli
         .block
         .or(created_block_id)
         .or_else(|| collect_view_block_ids(&attached.view).into_iter().next())
         .ok_or_else(|| anyhow::anyhow!("session {session_id} has no terminal block"))?;
+
+    let effective_app_id = match cli
+        .app_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(explicit) => {
+            validate_app_id(explicit)?;
+            explicit.to_owned()
+        }
+        None if explicit_block => block_app_id(&host_label, &session_label, &block_id),
+        None => app_id(&host_label, &session_label),
+    };
+    let _pid_guard = PidFileGuard::create(&effective_app_id).ok();
 
     // Claim ownership so resize takes effect immediately.
     let _ = client
@@ -535,6 +559,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
         while let Some(ev) = client.drain_events().next() {
             if handle_control_event(
                 ev,
+                &endpoint,
                 &session_id,
                 &block_id,
                 &host_label,
@@ -582,6 +607,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
                     Ok(ev) => {
                         if handle_control_event(
                             ev,
+                            &endpoint,
                             &session_id,
                             &block_id,
                             &host_label,
@@ -618,6 +644,21 @@ async fn run_attach(cli: Cli) -> Result<()> {
                         .call(build_resize_request(ws).on(&session_id, &block_id))
                         .await;
                 }
+            }
+            _ = sigusr1.recv() => {
+                let _ = client
+                    .call(session::OwnBlock::new(&session_id).block_ids([Some(block_id.clone())]))
+                    .await;
+                if let Some(ws) = query_winsize() {
+                    let _ = client
+                        .call(build_resize_request(ws).on(&session_id, &block_id))
+                        .await;
+                }
+            }
+            _ = sigusr2.recv() => {
+                let _ = client
+                    .call(session::DisownBlock::new(&session_id).block_ids([Some(block_id.clone())]))
+                    .await;
             }
             _ = sighup.recv() => {
                 should_detach = true;
@@ -671,6 +712,7 @@ async fn handle_apc_metadata(
 #[allow(clippy::too_many_arguments)]
 fn handle_control_event(
     event: rexrs::Event,
+    endpoint: &RexEndpoint,
     target_session_id: &str,
     target_block_id: &str,
     host_label: &str,
@@ -684,10 +726,13 @@ fn handle_control_event(
     match event.name.as_str() {
         "client_perform_requested" => {
             let host = host_label.to_owned();
+            let ep = endpoint.clone();
             let payload = event.payload;
             let tx = reply_tx.clone();
             tokio::spawn(async move {
-                if let Some(reply) = handle_perform_payload_for_host(&host, &payload, None).await {
+                if let Some(reply) =
+                    handle_perform_payload_for_host(&host, &payload, None, Some(&ep)).await
+                {
                     let _ = tx.send(reply);
                 }
             });
@@ -798,10 +843,19 @@ mod tests {
         assert_eq!(bare.new.as_deref(), Some(""));
         assert_eq!(bare.cwd.as_deref(), Some("/tmp"));
 
-        let named =
-            Cli::try_parse_from(["rex-attach", "--host", "aspen1", "--new", "dev"]).unwrap();
+        let named = Cli::try_parse_from([
+            "rex-attach",
+            "--host",
+            "aspen1",
+            "--new",
+            "dev",
+            "--app-id",
+            "rex.aspen1.dev",
+        ])
+        .unwrap();
         assert_eq!(named.host.as_deref(), Some("aspen1"));
         assert_eq!(named.new.as_deref(), Some("dev"));
+        assert_eq!(named.app_id.as_deref(), Some("rex.aspen1.dev"));
     }
 
     #[test]

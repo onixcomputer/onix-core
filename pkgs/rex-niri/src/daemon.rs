@@ -8,25 +8,31 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result, ensure};
 use rexrs::ClientKind;
-use rexrs::api::{client, hosts, session};
+use rexrs::api::{BlockMethod, client, hosts, session, terminal};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
+use url::Url;
 
 use crate::endpoint::{
-    RexEndpoint, connect_control, daemon_status_cache_path, fleet_dir, list_fleet_sockets,
-    local_hostname, local_socket_path,
+    RexEndpoint, connect_control, daemon_status_cache_path, download_bytes_stream_to_file,
+    fleet_dir, list_fleet_sockets, local_hostname, local_socket_path, resolve_attach_endpoint,
+    rex_open_dir,
 };
+use crate::niri::run_niri_focus_watcher;
+use crate::pids::signal_app_id;
 use crate::status::{
-    HostProbeResult, SessionStatus, probe_session_status, write_daemon_status_cache,
+    HostProbeResult, PortInfo, SessionStatus, collect_view_block_ids, extract_ports_from_response,
+    find_matching_session, merge_ports, probe_session_status, write_daemon_status_cache,
 };
-use crate::terminal_launcher::{LaunchCommand, spawn_detached};
+use crate::terminal_launcher::{LaunchCommand, resolve_rex_niri_bin, spawn_detached};
 use crate::validate::{
-    highest_program_state, is_remote_open_allowed, normalize_program_state, sanitize_ui_text,
-    validate_open_url,
+    app_id, generate_uuid_v4, highest_program_state, is_local_host_label, is_remote_open_allowed,
+    normalize_program_state, parse_file_open_url, sanitize_download_filename, sanitize_ui_text,
+    validate_host_label, validate_open_url, validate_rex_id_token, validate_safe_download_filename,
 };
 
 const SOCKET_SCAN_INTERVAL: Duration = Duration::from_secs(5);
@@ -39,6 +45,10 @@ const DEFAULT_PROMPT_TIMEOUT_MS: u64 = 60_000;
 const MIN_PROMPT_TIMEOUT_MS: u64 = 1_000;
 const MAX_PROMPT_TIMEOUT_MS: u64 = 3_600_000;
 const REMOTE_OPEN_CONFIRM_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_FILE_OPEN_BYTES: usize = 100 * 1024 * 1024;
+const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
+const CLICKABLE_NOTIFY_TIMEOUT: Duration = Duration::from_secs(300);
+const WL_COPY_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 struct ParsedPrompt {
@@ -275,11 +285,145 @@ pub fn handle_perform_payload(payload: &Value) -> Option<client::Reply> {
                 ),
             }
         }
+        "client.niri.focus" => match build_niri_focus_command("local", payload, args) {
+            Ok(cmd) => match spawn_detached(&cmd) {
+                Ok(()) => Some(client::Reply::new(call_id).result(Value::Null)),
+                Err(err) => Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                    "internal",
+                    format!("rex-niri open failed: {err}"),
+                ))),
+            },
+            Err((code, msg)) => {
+                Some(client::Reply::new(call_id).error(client::ReplyError::new(code, msg)))
+            }
+        },
         _ => Some(client::Reply::new(call_id).error(client::ReplyError::new(
             "not_supported",
             format!("action {action:?} is not supported by rex-niri"),
         ))),
     }
+}
+
+fn parse_niri_focus_request(
+    host_name: &str,
+    payload: &Value,
+    args: &Value,
+) -> std::result::Result<(String, String, Option<String>), (&'static str, String)> {
+    let hostname = local_hostname();
+    let canon_host = if is_local_host_label(host_name, &hostname) {
+        "local".to_owned()
+    } else {
+        validate_host_label(host_name).map_err(|e| ("refused", e.to_string()))?;
+        host_name.to_owned()
+    };
+
+    let session_id = args
+        .get("session_id")
+        .and_then(Value::as_str)
+        .or_else(|| payload.get("session_id").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(("bad_request", "missing session_id argument".to_owned()))?;
+    validate_rex_id_token(session_id, "session_id").map_err(|e| ("bad_request", e.to_string()))?;
+
+    let block_id = args
+        .get("block_id")
+        .and_then(Value::as_str)
+        .or_else(|| payload.get("block_id").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(blk) = block_id {
+        validate_rex_id_token(blk, "block_id").map_err(|e| ("bad_request", e.to_string()))?;
+    }
+
+    Ok((
+        canon_host,
+        session_id.to_owned(),
+        block_id.map(str::to_owned),
+    ))
+}
+
+fn build_niri_focus_command(
+    host_name: &str,
+    payload: &Value,
+    args: &Value,
+) -> std::result::Result<LaunchCommand, (&'static str, String)> {
+    let (canon_host, session_id, block_id) = parse_niri_focus_request(host_name, payload, args)?;
+    let mut cmd_args = vec![
+        "open".to_owned(),
+        canon_host,
+        session_id,
+        "--existing-only".to_owned(),
+    ];
+    if let Some(blk) = block_id {
+        cmd_args.push("--block".to_owned());
+        cmd_args.push(blk);
+    }
+    Ok(LaunchCommand {
+        program: resolve_rex_niri_bin(),
+        args: cmd_args,
+    })
+}
+
+async fn verify_focus_target_exists(
+    host_name: &str,
+    endpoint: Option<&RexEndpoint>,
+    session_query: &str,
+    block_id: Option<&str>,
+) -> std::result::Result<String, (&'static str, String)> {
+    let resolved_ep = match endpoint {
+        Some(ep) => ep.clone(),
+        None => resolve_attach_endpoint(None, Some(host_name))
+            .map(|(e, _)| e)
+            .map_err(|e| ("unavailable", e.to_string()))?,
+    };
+    let fut = async {
+        let mut client = connect_control(
+            &resolved_ep,
+            ClientKind::Other,
+            "rex-niri-focus-check",
+            Duration::from_secs(2),
+        )
+        .await
+        .map_err(|e| ("unavailable", e.to_string()))?;
+
+        let res = async {
+            let list = client
+                .call(session::List::new())
+                .await
+                .map_err(|e| ("unavailable", e.to_string()))?;
+            let matched =
+                find_matching_session(&list.sessions, session_query).ok_or_else(|| {
+                    (
+                        "not_found",
+                        format!("session {session_query:?} not found on {host_name}"),
+                    )
+                })?;
+            if let Some(blk) = block_id {
+                let view = client
+                    .call(session::View::new(&matched.session_id))
+                    .await
+                    .map_err(|e| ("unavailable", e.to_string()))?;
+                let blocks = collect_view_block_ids(&view);
+                if !blocks.iter().any(|b| b == blk) {
+                    return Err((
+                        "not_found",
+                        format!(
+                            "block {blk:?} not found in session {:?}",
+                            matched.session_id
+                        ),
+                    ));
+                }
+            }
+            Ok(matched.session_id)
+        }
+        .await;
+        let _ = tokio::time::timeout(Duration::from_millis(150), client.close()).await;
+        res
+    };
+    tokio::time::timeout(Duration::from_secs(3), fut)
+        .await
+        .map_err(|_| ("unavailable", "timed out verifying session".to_owned()))?
 }
 
 fn spawn_xdg_open(call_id: &str, safe_url: String) -> Option<client::Reply> {
@@ -296,13 +440,78 @@ fn spawn_xdg_open(call_id: &str, safe_url: String) -> Option<client::Reply> {
     }
 }
 
+fn is_file_url(raw_url: &str) -> bool {
+    Url::parse(raw_url.trim())
+        .ok()
+        .is_some_and(|u| u.scheme() == "file")
+}
+
+async fn download_remote_file_to_local(
+    host_name: &str,
+    endpoint: Option<&RexEndpoint>,
+    session_id: &str,
+    block_id: &str,
+    remote_path: &str,
+) -> Result<PathBuf> {
+    let resolved_ep = match endpoint {
+        Some(ep) => ep.clone(),
+        None => resolve_attach_endpoint(None, Some(host_name))?.0,
+    };
+    let mut client = connect_control(
+        &resolved_ep,
+        ClientKind::Other,
+        "rex-niri-download",
+        Duration::from_secs(5),
+    )
+    .await?;
+
+    let res = async {
+        client
+            .call(session::Attach::new(session_id))
+            .await
+            .context("session.attach for file download failed")?;
+
+        let uuid = generate_uuid_v4()?;
+        let dl_ref = format!("download:{uuid}");
+        let dl = client
+            .call(terminal::DownloadBegin::new(dl_ref, remote_path).on(session_id, block_id))
+            .await
+            .context("com.superlogical.terminal.download_begin failed")?;
+        let ticket = dl
+            .ticket
+            .as_deref()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("download_begin did not return a data ticket"))?;
+
+        ensure!(
+            dl.size >= 0 && (dl.size as usize) <= MAX_FILE_OPEN_BYTES,
+            "file size ({} bytes) exceeds 100 MiB limit",
+            dl.size
+        );
+
+        let basename = sanitize_download_filename(remote_path);
+        validate_safe_download_filename(&basename)?;
+        let dest = rex_open_dir().join(format!("{uuid}-{basename}"));
+        download_bytes_stream_to_file(&resolved_ep, ticket, &dest, MAX_FILE_OPEN_BYTES).await?;
+        Ok::<_, anyhow::Error>(dest)
+    }
+    .await;
+
+    let _ = tokio::time::timeout(Duration::from_millis(200), client.close()).await;
+    res
+}
+
 /// Evaluates `client_perform_requested` with host-aware trust enforcement:
 /// - `local` and hosts listed in `REX_NIRI_ALLOW_REMOTE_OPEN` open immediately.
-/// - Other remote hosts require an interactive `fuzzel` confirmation showing `[<host>]` and URL.
+/// - Other remote hosts require an interactive `fuzzel` confirmation showing `[<host>]` and URL/file.
+/// - `file://` URLs require `session_id` + `block_id`, reject dangerous extensions, download via
+///   `com.superlogical.terminal.download_begin` + `rex.data.bytes.v1`, and open the local copy.
+/// - `client.niri.focus` beams a remote/mobile session or block into Niri via `rex-niri open`.
 pub async fn handle_perform_payload_for_host(
     host_name: &str,
     payload: &Value,
     fuzzel_lock: Option<&Arc<Semaphore>>,
+    endpoint: Option<&RexEndpoint>,
 ) -> Option<client::Reply> {
     let call_id = payload.get("call_id")?.as_str()?;
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
@@ -319,6 +528,87 @@ pub async fn handle_perform_payload_for_host(
                     )));
                 }
             };
+
+            if is_file_url(raw_url) {
+                let Some(session_id) = payload
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                        "refused",
+                        "file:// open requires session_id and block_id",
+                    )));
+                };
+                let Some(block_id) = payload
+                    .get("block_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                        "refused",
+                        "file:// open requires session_id and block_id",
+                    )));
+                };
+
+                let remote_path = match parse_file_open_url(raw_url) {
+                    Ok(p) => p,
+                    Err(err) => {
+                        return Some(
+                            client::Reply::new(call_id)
+                                .error(client::ReplyError::new("refused", err.to_string())),
+                        );
+                    }
+                };
+
+                let allow_env = std::env::var("REX_NIRI_ALLOW_REMOTE_OPEN").ok();
+                let allowed_direct =
+                    is_remote_open_allowed(host_name, &local_hostname(), allow_env.as_deref());
+                let basename = sanitize_download_filename(&remote_path);
+                if let Err(err) = validate_safe_download_filename(&basename) {
+                    return Some(
+                        client::Reply::new(call_id)
+                            .error(client::ReplyError::new("refused", err.to_string())),
+                    );
+                }
+                if !allowed_direct {
+                    let confirmed = confirm_remote_open(
+                        host_name,
+                        &format!("Open file: {basename}"),
+                        "Open file?",
+                        "Open",
+                        fuzzel_lock,
+                    )
+                    .await;
+                    if !confirmed {
+                        return Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                            "refused",
+                            format!("declined opening remote file from {host_name}"),
+                        )));
+                    }
+                }
+
+                return match download_remote_file_to_local(
+                    host_name,
+                    endpoint,
+                    session_id,
+                    block_id,
+                    &remote_path,
+                )
+                .await
+                {
+                    Ok(local_path) => {
+                        spawn_xdg_open(call_id, local_path.to_string_lossy().into_owned())
+                    }
+                    Err(err) => Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                        "internal",
+                        format!("remote file download failed: {err:#}"),
+                    ))),
+                };
+            }
+
             let safe_url = match validate_open_url(raw_url) {
                 Ok(u) => u,
                 Err(err) => {
@@ -333,7 +623,9 @@ pub async fn handle_perform_payload_for_host(
             let allowed_direct =
                 is_remote_open_allowed(host_name, &local_hostname(), allow_env.as_deref());
             if !allowed_direct {
-                let confirmed = confirm_remote_url_open(host_name, &safe_url, fuzzel_lock).await;
+                let confirmed =
+                    confirm_remote_open(host_name, &safe_url, "Open URL?", "Open", fuzzel_lock)
+                        .await;
                 if !confirmed {
                     return Some(client::Reply::new(call_id).error(client::ReplyError::new(
                         "refused",
@@ -343,6 +635,75 @@ pub async fn handle_perform_payload_for_host(
             }
             spawn_xdg_open(call_id, safe_url)
         }
+        "client.niri.focus" => {
+            let (canon_host, session_query, block_id) =
+                match parse_niri_focus_request(host_name, payload, args) {
+                    Ok(v) => v,
+                    Err((code, msg)) => {
+                        return Some(
+                            client::Reply::new(call_id).error(client::ReplyError::new(code, msg)),
+                        );
+                    }
+                };
+
+            let allow_env = std::env::var("REX_NIRI_ALLOW_REMOTE_OPEN").ok();
+            let allowed_direct =
+                is_remote_open_allowed(host_name, &local_hostname(), allow_env.as_deref());
+            if !allowed_direct {
+                let confirmed = confirm_remote_open(
+                    host_name,
+                    &format!("Focus session: {session_query}"),
+                    "Focus Niri window?",
+                    "Focus",
+                    fuzzel_lock,
+                )
+                .await;
+                if !confirmed {
+                    return Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                        "refused",
+                        format!("declined focusing Niri window from {host_name}"),
+                    )));
+                }
+            }
+
+            let resolved_session_id = match verify_focus_target_exists(
+                host_name,
+                endpoint,
+                &session_query,
+                block_id.as_deref(),
+            )
+            .await
+            {
+                Ok(id) => id,
+                Err((code, msg)) => {
+                    return Some(
+                        client::Reply::new(call_id).error(client::ReplyError::new(code, msg)),
+                    );
+                }
+            };
+
+            let mut cmd_args = vec![
+                "open".to_owned(),
+                canon_host,
+                resolved_session_id,
+                "--existing-only".to_owned(),
+            ];
+            if let Some(blk) = block_id {
+                cmd_args.push("--block".to_owned());
+                cmd_args.push(blk);
+            }
+            let cmd = LaunchCommand {
+                program: resolve_rex_niri_bin(),
+                args: cmd_args,
+            };
+            match spawn_detached(&cmd) {
+                Ok(()) => Some(client::Reply::new(call_id).result(Value::Null)),
+                Err(err) => Some(client::Reply::new(call_id).error(client::ReplyError::new(
+                    "internal",
+                    format!("rex-niri open failed: {err}"),
+                ))),
+            }
+        }
         _ => Some(client::Reply::new(call_id).error(client::ReplyError::new(
             "not_supported",
             format!("action {action:?} is not supported by rex-niri"),
@@ -350,9 +711,11 @@ pub async fn handle_perform_payload_for_host(
     }
 }
 
-async fn confirm_remote_url_open(
+async fn confirm_remote_open(
     host_name: &str,
-    safe_url: &str,
+    target_display: &str,
+    prompt_verb: &str,
+    action_word: &str,
     fuzzel_lock: Option<&Arc<Semaphore>>,
 ) -> bool {
     let (_permit, _unused) = match fuzzel_lock {
@@ -364,13 +727,13 @@ async fn confirm_remote_url_open(
     };
 
     let host_clean = sanitize_ui_text(host_name, 32);
-    let url_display = sanitize_ui_text(safe_url, 140);
+    let url_display = sanitize_ui_text(target_display, 140);
     let mut cmd = Command::new("fuzzel");
     cmd.args([
         "--dmenu",
         "--index",
         "--only-match",
-        &format!("--prompt=[{host_clean}] Open URL? "),
+        &format!("--prompt=[{host_clean}] {prompt_verb} "),
     ])
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
@@ -381,7 +744,7 @@ async fn confirm_remote_url_open(
         return false;
     };
     let stdin_writer = child.stdin.take().map(|mut stdin| {
-        let input = format!("Open {url_display}\nCancel\n");
+        let input = format!("{action_word} {url_display}\nCancel\n");
         tokio::spawn(async move {
             let _ = stdin.write_all(input.as_bytes()).await;
             let _ = stdin.shutdown().await;
@@ -528,6 +891,8 @@ fn build_notify_send_args(host: &str, session_label: &str, state: &str, msg: &st
     let summary = sanitize_ui_text(&format!("Rex [{host}] {session_label}: {state}"), 120);
     let body = sanitize_ui_text(msg, 240);
     let mut args = vec![
+        "--wait".to_owned(),
+        "--action=focus=Jump".to_owned(),
         "-a".to_owned(),
         "rex-niri".to_owned(),
         "-u".to_owned(),
@@ -541,12 +906,200 @@ fn build_notify_send_args(host: &str, session_label: &str, state: &str, msg: &st
     args
 }
 
-fn send_desktop_notification(host: &str, session_label: &str, state: &str, msg: &str) {
+/// Returns true if `focused_app_id` currently points at a Niri window for `(host, session)`.
+pub fn is_session_focused(
+    focused_app_id: Option<&str>,
+    host: &str,
+    session_label: &str,
+    session_id: &str,
+    local_hostname: &str,
+) -> bool {
+    let Some(focused) = focused_app_id.filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let mut candidates = Vec::new();
+    if !session_label.is_empty() {
+        candidates.push(app_id(host, session_label));
+    }
+    if !session_id.is_empty() {
+        candidates.push(app_id(host, session_id));
+    }
+    if is_local_host_label(host, local_hostname) && !local_hostname.is_empty() {
+        if !session_label.is_empty() {
+            candidates.push(app_id(local_hostname, session_label));
+        }
+        if !session_id.is_empty() {
+            candidates.push(app_id(local_hostname, session_id));
+        }
+    }
+    candidates.iter().any(|cand| {
+        focused == cand
+            || (focused.len() > cand.len()
+                && focused.starts_with(cand)
+                && focused.as_bytes()[cand.len()] == b'.')
+    })
+}
+
+fn send_desktop_notification(
+    host: &str,
+    session_target: &str,
+    session_label: &str,
+    state: &str,
+    msg: &str,
+) {
     let args = build_notify_send_args(host, session_label, state, msg);
-    let _ = spawn_detached(&LaunchCommand {
-        program: "notify-send".to_owned(),
-        args,
+    let host_owned = host.to_owned();
+    let sess_owned = session_target.to_owned();
+    tokio::spawn(async move {
+        let mut cmd = Command::new("notify-send");
+        cmd.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        if let Ok(Ok(out)) = tokio::time::timeout(CLICKABLE_NOTIFY_TIMEOUT, cmd.output()).await
+            && out.status.success()
+            && String::from_utf8_lossy(&out.stdout).trim() == "focus"
+            && !sess_owned.is_empty()
+        {
+            let _ = spawn_detached(&LaunchCommand {
+                program: resolve_rex_niri_bin(),
+                args: vec!["open".to_owned(), host_owned, sess_owned],
+            });
+        }
     });
+}
+
+#[derive(Clone)]
+struct ClipboardJob {
+    endpoint: RexEndpoint,
+    session_id: String,
+    block_id: String,
+    copy_id: Option<u64>,
+    inline_text: Option<String>,
+    bytes: Option<u64>,
+}
+
+async fn clipboard_sync_worker(
+    slot: Arc<Mutex<Option<ClipboardJob>>>,
+    notify: Arc<Notify>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    loop {
+        tokio::select! {
+            _ = notify.notified() => {}
+            _ = shutdown.changed() => break,
+        }
+        loop {
+            if *shutdown.borrow() {
+                return;
+            }
+            let job = {
+                let mut guard = slot.lock().await;
+                guard.take()
+            };
+            let Some(job) = job else {
+                break;
+            };
+            sync_clipboard_to_wayland(job).await;
+        }
+    }
+}
+
+async fn sync_clipboard_to_wayland(job: ClipboardJob) {
+    let inline_complete = job
+        .inline_text
+        .as_deref()
+        .filter(|t| !t.is_empty())
+        .is_some_and(|t| job.bytes.is_none() || job.bytes == Some(t.len() as u64));
+
+    let mut text = if inline_complete {
+        job.inline_text.unwrap_or_default()
+    } else {
+        let read_res = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut client = connect_control(
+                &job.endpoint,
+                ClientKind::Other,
+                "rex-niri-clipboard",
+                Duration::from_secs(3),
+            )
+            .await?;
+            let res = async {
+                let mut offset = 0i64;
+                let mut active_id = job.copy_id;
+                let mut out = String::new();
+                loop {
+                    let mut req = terminal::ClipboardRead::new()
+                        .offset(offset)
+                        .max_bytes(65_536);
+                    if let Some(cid) = active_id {
+                        req = req.id(cid);
+                    }
+                    let resp = client.call(req.on(&job.session_id, &job.block_id)).await?;
+                    active_id = Some(resp.id);
+                    if resp.data.is_empty() {
+                        break;
+                    }
+                    let remaining = MAX_CLIPBOARD_BYTES.saturating_sub(out.len());
+                    if remaining == 0 {
+                        break;
+                    }
+                    if resp.data.len() > remaining {
+                        let mut cut = remaining;
+                        while cut > 0 && !resp.data.is_char_boundary(cut) {
+                            cut -= 1;
+                        }
+                        out.push_str(&resp.data[..cut]);
+                        break;
+                    }
+                    offset += resp.data.len() as i64;
+                    out.push_str(&resp.data);
+                    if resp.eof || out.len() >= MAX_CLIPBOARD_BYTES {
+                        break;
+                    }
+                }
+                Ok::<_, anyhow::Error>(out)
+            }
+            .await;
+            let _ = tokio::time::timeout(Duration::from_millis(150), client.close()).await;
+            res
+        })
+        .await;
+
+        match read_res {
+            Ok(Ok(fetched)) if !fetched.is_empty() => fetched,
+            _ => job.inline_text.unwrap_or_default(),
+        }
+    };
+
+    if text.is_empty() {
+        return;
+    }
+    if text.len() > MAX_CLIPBOARD_BYTES {
+        let mut cut = MAX_CLIPBOARD_BYTES;
+        while cut > 0 && !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+    }
+
+    let mut cmd = Command::new("wl-copy");
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let Ok(mut child) = cmd.spawn() else {
+        return;
+    };
+    let stdin = child.stdin.take();
+    let _ = tokio::time::timeout(WL_COPY_TIMEOUT, async move {
+        if let Some(mut stdin) = stdin {
+            let _ = stdin.write_all(text.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        }
+        let _ = child.wait().await;
+    })
+    .await;
 }
 
 async fn noctalia_refresh_worker(notify: Arc<Notify>, mut shutdown: watch::Receiver<bool>) {
@@ -609,12 +1162,12 @@ async fn cache_writer_worker(
     }
 }
 
-/// Declares desktop actions offered by `rex-niri daemon` and `rex-attach` (`client.url.open`).
+/// Declares desktop actions offered by `rex-niri daemon` and `rex-attach` (`client.url.open`, `client.niri.focus`).
 pub fn daemon_keymap() -> client::Keymap {
     let open_url = client::InspectResponseAction::new("client.url.open")
         .kind("client")
         .title("Open URL")
-        .description("Open an HTTP, HTTPS, or mailto URL on this desktop.")
+        .description("Open an HTTP, HTTPS, mailto, or file URL on this desktop.")
         .args(json!({
             "type": "object",
             "properties": {
@@ -623,7 +1176,19 @@ pub fn daemon_keymap() -> client::Keymap {
             "required": ["url"],
             "additionalProperties": false
         }));
-    client::Keymap::new().actions([open_url])
+    let niri_focus = client::InspectResponseAction::new("client.niri.focus")
+        .kind("client")
+        .title("Beam to Niri")
+        .description("Focus or open this Rex session or block in Niri on the desktop.")
+        .args(json!({
+            "type": "object",
+            "properties": {
+                "session_id": { "type": "string" },
+                "block_id": { "type": "string" }
+            },
+            "additionalProperties": false
+        }));
+    client::Keymap::new().actions([open_url, niri_focus])
 }
 
 #[derive(Clone)]
@@ -633,6 +1198,9 @@ struct SharedDaemonCtx {
     fuzzel_lock: Arc<Semaphore>,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     cache_notify: Arc<Notify>,
+    focused_app_id: Arc<Mutex<Option<String>>>,
+    clipboard_slot: Arc<Mutex<Option<ClipboardJob>>>,
+    clipboard_notify: Arc<Notify>,
 }
 
 async fn update_host_cache(ctx: &SharedDaemonCtx, entry: HostProbeResult) {
@@ -715,6 +1283,8 @@ struct HostSessionState {
     sessions: BTreeMap<String, SessionStatus>,
     /// `(session_id, block_id) -> record_id -> (state, message)`
     block_statuses: HashMap<(String, String), HashMap<String, (String, String)>>,
+    /// `(session_id, block_id) -> listening TCP ports`
+    block_ports: HashMap<(String, String), Vec<PortInfo>>,
 }
 
 impl HostSessionState {
@@ -726,6 +1296,19 @@ impl HostSessionState {
             sessions: self.sessions.values().cloned().collect(),
             configured_remote_hosts: self.configured_remote_hosts.clone(),
         }
+    }
+
+    fn recompute_session_ports(&mut self, session_id: &str) {
+        let Some(sess) = self.sessions.get_mut(session_id) else {
+            return;
+        };
+        let mut all = Vec::new();
+        for ((sid, _), ports) in &self.block_ports {
+            if sid == session_id {
+                all.extend(ports.iter().cloned());
+            }
+        }
+        sess.ports = merge_ports(all);
     }
 
     fn recompute_session_status(&mut self, session_id: &str) {
@@ -827,6 +1410,7 @@ async fn run_host_session(
         configured_remote_hosts,
         sessions: BTreeMap::new(),
         block_statuses: HashMap::new(),
+        block_ports: HashMap::new(),
     };
 
     for s in attached.sessions {
@@ -835,17 +1419,21 @@ async fn run_host_session(
         } else {
             s.label
         };
-        let (status, msg, blocks) = probe_session_status(&mut client, &s.session_id).await;
+        let probe = probe_session_status(&mut client, &s.session_id).await;
+        for (bid, ports) in probe.block_ports {
+            state.block_ports.insert((s.session_id.clone(), bid), ports);
+        }
         state.sessions.insert(
             s.session_id.clone(),
             SessionStatus {
                 id: s.session_id,
                 label,
-                status,
+                status: probe.status,
                 open_in_niri: false,
                 niri_window_id: None,
-                blocks,
-                attention_message: msg,
+                blocks: probe.blocks,
+                attention_message: probe.attention_message,
+                ports: probe.ports,
             },
         );
     }
@@ -862,6 +1450,7 @@ async fn run_host_session(
             let mut cache_dirty = false;
             handle_daemon_event(
                 host_name,
+                endpoint,
                 ev,
                 &mut state,
                 &mut active_prompts,
@@ -879,11 +1468,16 @@ async fn run_host_session(
         if !pending_session_refresh.is_empty() {
             let to_refresh = std::mem::take(&mut pending_session_refresh);
             for sid in to_refresh {
+                let probe = probe_session_status(&mut client, &sid).await;
+                state.block_ports.retain(|(s, _), _| s != &sid);
+                for (bid, ports) in probe.block_ports {
+                    state.block_ports.insert((sid.clone(), bid), ports);
+                }
                 if let Some(sess) = state.sessions.get_mut(&sid) {
-                    let (status, msg, blocks) = probe_session_status(&mut client, &sid).await;
-                    sess.status = status;
-                    sess.attention_message = msg;
-                    sess.blocks = blocks;
+                    sess.status = probe.status;
+                    sess.attention_message = probe.attention_message;
+                    sess.blocks = probe.blocks;
+                    sess.ports = probe.ports;
                 }
             }
             update_host_cache(ctx, state.to_probe_result(host_name)).await;
@@ -895,6 +1489,7 @@ async fn run_host_session(
                 let mut cache_dirty = false;
                 handle_daemon_event(
                     host_name,
+                    endpoint,
                     ev,
                     &mut state,
                     &mut active_prompts,
@@ -931,6 +1526,7 @@ async fn run_host_session(
 #[allow(clippy::too_many_arguments)]
 async fn handle_daemon_event(
     host_name: &str,
+    endpoint: &RexEndpoint,
     event: rexrs::Event,
     state: &mut HostSessionState,
     active_prompts: &mut HashMap<String, oneshot::Sender<()>>,
@@ -969,12 +1565,14 @@ async fn handle_daemon_event(
         }
         "client_perform_requested" => {
             let host = host_name.to_owned();
+            let ep = endpoint.clone();
             let payload = event.payload;
             let tx = reply_tx.clone();
             let fuzzel_lock = Arc::clone(&ctx.fuzzel_lock);
             tokio::spawn(async move {
                 if let Some(reply) =
-                    handle_perform_payload_for_host(&host, &payload, Some(&fuzzel_lock)).await
+                    handle_perform_payload_for_host(&host, &payload, Some(&fuzzel_lock), Some(&ep))
+                        .await
                 {
                     let _ = tx.send(DaemonMsg::Reply(reply));
                 }
@@ -1004,6 +1602,7 @@ async fn handle_daemon_event(
                         niri_window_id: None,
                         blocks: Vec::new(),
                         attention_message: None,
+                        ports: Vec::new(),
                     },
                 );
                 pending_session_refresh.push(id.to_owned());
@@ -1039,6 +1638,7 @@ async fn handle_daemon_event(
             {
                 state.sessions.remove(id);
                 state.block_statuses.retain(|(sid, _), _| sid != id);
+                state.block_ports.retain(|(sid, _), _| sid != id);
                 {
                     let mut guard = ctx.notify_state.lock().await;
                     guard.remove_session(host_name, id);
@@ -1059,6 +1659,8 @@ async fn handle_daemon_event(
                     state
                         .block_statuses
                         .remove(&(sid.to_owned(), bid.to_owned()));
+                    state.block_ports.remove(&(sid.to_owned(), bid.to_owned()));
+                    state.recompute_session_ports(sid);
                 }
                 if !pending_session_refresh.iter().any(|s| s == sid) {
                     pending_session_refresh.push(sid.to_owned());
@@ -1099,6 +1701,48 @@ async fn handle_daemon_event(
                         *cache_dirty = true;
                     }
                 }
+                "ports_changed" => {
+                    if !sess_id.is_empty()
+                        && !block_id.is_empty()
+                        && let Ok(resp) =
+                            serde_json::from_value::<terminal::PortsResponse>(body.clone())
+                    {
+                        let ports = extract_ports_from_response(&resp);
+                        state
+                            .block_ports
+                            .insert((sess_id.to_owned(), block_id.to_owned()), ports);
+                        state.recompute_session_ports(sess_id);
+                        *cache_dirty = true;
+                        ctx.noctalia_notify.notify_one();
+                    }
+                }
+                "clipboard_written" => {
+                    let sync_enabled =
+                        std::env::var("REX_NIRI_CLIPBOARD_SYNC").ok().as_deref() != Some("0");
+                    if sync_enabled && !sess_id.is_empty() && !block_id.is_empty() {
+                        let copy_id = body.get("id").and_then(Value::as_u64);
+                        let bytes = body.get("bytes").and_then(Value::as_u64);
+                        let inline_text =
+                            body.get("text").and_then(Value::as_str).map(str::to_owned);
+                        let is_empty = bytes == Some(0)
+                            || (inline_text.as_deref() == Some("") && copy_id.is_none());
+                        if !is_empty {
+                            let job = ClipboardJob {
+                                endpoint: endpoint.clone(),
+                                session_id: sess_id.to_owned(),
+                                block_id: block_id.to_owned(),
+                                copy_id,
+                                inline_text,
+                                bytes,
+                            };
+                            {
+                                let mut guard = ctx.clipboard_slot.lock().await;
+                                *guard = Some(job);
+                            }
+                            ctx.clipboard_notify.notify_one();
+                        }
+                    }
+                }
                 "program_status_changed" => {
                     let rec = &body["record"];
                     let rec_id = body
@@ -1127,22 +1771,51 @@ async fn handle_daemon_event(
                         *cache_dirty = true;
                     }
 
-                    let sess_label = state
-                        .sessions
-                        .get(sess_id)
-                        .map(|s| s.label.as_str())
-                        .unwrap_or(if sess_id.is_empty() {
-                            "unknown"
-                        } else {
-                            sess_id
-                        });
+                    let (sess_label, effective_state, effective_msg) =
+                        match state.sessions.get(sess_id) {
+                            Some(s) => (
+                                s.label.as_str(),
+                                s.status.as_str(),
+                                s.attention_message.as_deref().unwrap_or(msg),
+                            ),
+                            None => (
+                                if sess_id.is_empty() {
+                                    "unknown"
+                                } else {
+                                    sess_id
+                                },
+                                st,
+                                msg,
+                            ),
+                        };
+                    let session_target = if sess_id.is_empty() {
+                        sess_label
+                    } else {
+                        sess_id
+                    };
 
                     let should_notify = {
                         let mut guard = ctx.notify_state.lock().await;
-                        guard.should_notify(host_name, sess_id, st, Instant::now())
+                        guard.should_notify(host_name, sess_id, effective_state, Instant::now())
                     };
                     if should_notify {
-                        send_desktop_notification(host_name, sess_label, st, msg);
+                        let focused = ctx.focused_app_id.lock().await.clone();
+                        let suppressed = is_session_focused(
+                            focused.as_deref(),
+                            host_name,
+                            sess_label,
+                            sess_id,
+                            &local_hostname(),
+                        );
+                        if !suppressed {
+                            send_desktop_notification(
+                                host_name,
+                                session_target,
+                                sess_label,
+                                effective_state,
+                                effective_msg,
+                            );
+                        }
                     }
                     ctx.noctalia_notify.notify_one();
                 }
@@ -1161,6 +1834,15 @@ async fn handle_daemon_event(
                             records.clear();
                         }
                         state.recompute_session_status(sess_id);
+                        if let Some(sess) = state.sessions.get(sess_id) {
+                            let mut guard = ctx.notify_state.lock().await;
+                            let _ = guard.should_notify(
+                                host_name,
+                                sess_id,
+                                &sess.status,
+                                Instant::now(),
+                            );
+                        }
                         *cache_dirty = true;
                     }
                     ctx.noctalia_notify.notify_one();
@@ -1180,6 +1862,9 @@ pub async fn run_daemon() -> Result<()> {
         fuzzel_lock: Arc::new(Semaphore::new(1)),
         fleet_cache: Arc::new(Mutex::new(BTreeMap::new())),
         cache_notify: Arc::new(Notify::new()),
+        focused_app_id: Arc::new(Mutex::new(None)),
+        clipboard_slot: Arc::new(Mutex::new(None)),
+        clipboard_notify: Arc::new(Notify::new()),
     };
     let (global_tx, global_rx) = watch::channel(false);
 
@@ -1190,6 +1875,17 @@ pub async fn run_daemon() -> Result<()> {
     let cache_handle = tokio::spawn(cache_writer_worker(
         Arc::clone(&ctx.fleet_cache),
         Arc::clone(&ctx.cache_notify),
+        global_rx.clone(),
+    ));
+    let clipboard_handle = tokio::spawn(clipboard_sync_worker(
+        Arc::clone(&ctx.clipboard_slot),
+        Arc::clone(&ctx.clipboard_notify),
+        global_rx.clone(),
+    ));
+    let (focus_tx, mut focus_rx) = mpsc::unbounded_channel::<Option<String>>();
+    let focus_handle = tokio::spawn(run_niri_focus_watcher(
+        Arc::clone(&ctx.focused_app_id),
+        focus_tx,
         global_rx.clone(),
     ));
 
@@ -1237,6 +1933,13 @@ pub async fn run_daemon() -> Result<()> {
                     }
                 }
             }
+            Some(next_focus) = focus_rx.recv() => {
+                if let Some(app_id) = next_focus
+                    && app_id.starts_with("rex.")
+                {
+                    let _ = signal_app_id(&app_id, libc::SIGUSR1);
+                }
+            }
             _ = sigterm.recv() => break,
             _ = sigint.recv() => break,
         }
@@ -1248,6 +1951,8 @@ pub async fn run_daemon() -> Result<()> {
         let _ = stop_tx.send(true);
         let _ = handle.await;
     }
+    let _ = focus_handle.await;
+    let _ = clipboard_handle.await;
     let _ = refresh_handle.await;
     let _ = cache_handle.await;
     let _ = std::fs::remove_file(daemon_status_cache_path());
@@ -1313,9 +2018,170 @@ mod tests {
     #[test]
     fn notify_send_separates_options_with_double_dash() {
         let args = build_notify_send_args("local", "redox", "blocked", "-u fake-flag");
+        assert!(args.contains(&"--wait".to_owned()));
+        assert!(args.contains(&"--action=focus=Jump".to_owned()));
         let dd_pos = args.iter().position(|a| a == "--").unwrap();
         assert_eq!(args[dd_pos + 1], "Rex [local] redox: blocked");
         assert_eq!(args[dd_pos + 2], "-u fake-flag");
+    }
+
+    #[test]
+    fn session_focus_matching_covers_session_and_block_app_ids() {
+        assert!(is_session_focused(
+            Some("rex.local.redox"),
+            "local",
+            "redox",
+            "session:1",
+            "britton-desktop"
+        ));
+        assert!(is_session_focused(
+            Some("rex.britton-desktop.redox.a3f9f5ff"),
+            "local",
+            "redox",
+            "session:1",
+            "britton-desktop"
+        ));
+        assert!(!is_session_focused(
+            Some("rex.local.redox2"),
+            "local",
+            "redox",
+            "session:1",
+            "britton-desktop"
+        ));
+        assert!(!is_session_focused(
+            Some("firefox"),
+            "local",
+            "redox",
+            "session:1",
+            "britton-desktop"
+        ));
+    }
+
+    #[test]
+    fn daemon_keymap_and_niri_focus_command_validation() {
+        let km = daemon_keymap();
+        let km_json = serde_json::to_value(&km).unwrap();
+        let actions = km_json["actions"].as_array().unwrap();
+        assert!(actions.iter().any(|a| a["name"] == "client.url.open"));
+        assert!(actions.iter().any(|a| a["name"] == "client.niri.focus"));
+
+        let missing = json!({
+            "call_id": "f1",
+            "action": "client.niri.focus",
+            "args": {}
+        });
+        let reply = handle_perform_payload(&missing).unwrap();
+        assert_eq!(reply.error.unwrap().code, "bad_request");
+
+        let cmd = build_niri_focus_command(
+            "aspen1",
+            &json!({"session_id": "session:1", "block_id": "block:2"}),
+            &json!({}),
+        )
+        .unwrap();
+        assert_eq!(
+            cmd.args,
+            vec![
+                "open",
+                "aspen1",
+                "session:1",
+                "--existing-only",
+                "--block",
+                "block:2"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn niri_focus_gates_untrusted_host_and_rejects_fabricated_session() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        // 1. Untrusted remote host (not in REX_NIRI_ALLOW_REMOTE_OPEN) with no fuzzel approval -> refused.
+        let untrusted = json!({
+            "call_id": "f-untrusted",
+            "action": "client.niri.focus",
+            "args": { "session_id": "session:1" }
+        });
+        let reply = handle_perform_payload_for_host("untrusted-box", &untrusted, None, None)
+            .await
+            .unwrap();
+        assert_eq!(reply.error.unwrap().code, "refused");
+
+        // 2. Local host with fabricated session_id against a live mock control server -> not_found.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_hdr_async(
+                stream,
+                |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                 mut resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                    let proto = req.headers().get("Sec-WebSocket-Protocol").unwrap().clone();
+                    resp.headers_mut().insert("Sec-WebSocket-Protocol", proto);
+                    Ok(resp)
+                },
+            )
+            .await
+            .unwrap();
+
+            let _hello = ws.next().await.unwrap().unwrap();
+            ws.send(Message::text(
+                json!({
+                    "type": "welcome",
+                    "protocol": "rex.control.v1",
+                    "limits": { "max_message_bytes": 1048576 },
+                    "client": { "id": "client:1", "reconnect_token": "tok" },
+                    "api_revision": 31,
+                    "api_server_revision": 31
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+
+            while let Some(Ok(Message::Text(txt))) = ws.next().await {
+                let req: Value = serde_json::from_str(txt.as_str()).unwrap();
+                let id = req["id"].as_str().unwrap();
+                if req["method"] == "session.list" {
+                    ws.send(Message::text(
+                        json!({
+                            "type": "response",
+                            "id": id,
+                            "seq": 1,
+                            "payload": { "sessions": [{ "session_id": "session:real", "label": "real" }] }
+                        })
+                        .to_string(),
+                    ))
+                    .await
+                    .unwrap();
+                } else if req["method"] == "session.view" {
+                    ws.send(Message::text(
+                        json!({
+                            "type": "response",
+                            "id": id,
+                            "seq": 1,
+                            "payload": { "revision": 1, "windows": [] }
+                        })
+                        .to_string(),
+                    ))
+                    .await
+                    .unwrap();
+                }
+            }
+        });
+
+        let ep = RexEndpoint::parse(&format!("ws://{addr}")).unwrap();
+        let fabricated = json!({
+            "call_id": "f-missing",
+            "action": "client.niri.focus",
+            "args": { "session_id": "session:fabricated" }
+        });
+        let reply = handle_perform_payload_for_host("local", &fabricated, None, Some(&ep))
+            .await
+            .unwrap();
+        assert_eq!(reply.error.unwrap().code, "not_found");
+        srv.abort();
     }
 
     #[test]

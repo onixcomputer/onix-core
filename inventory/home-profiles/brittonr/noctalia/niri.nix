@@ -38,6 +38,56 @@ let
 
   niriPackage = inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri;
 
+  # Per-host Rex border/focus-ring colors so remote vs local tiles are unmistakable
+  rexHostColors = [
+    {
+      host = "local";
+      hex = "#14b8a6";
+    }
+    {
+      host = "britton-desktop";
+      hex = "#f59e0b";
+    }
+    {
+      host = "aspen1";
+      hex = "#a855f7";
+    }
+    {
+      host = "aspen2";
+      hex = "#38bdf8";
+    }
+    {
+      host = "cproof-brittonr";
+      hex = "#10b981";
+    }
+    {
+      host = "britton-air";
+      hex = "#ec4899";
+    }
+    {
+      host = "instantfill-vm";
+      hex = "#ef4444";
+    }
+  ];
+
+  renderRexHostRule =
+    { host, hex }:
+    ''
+      window-rule {
+          match app-id=r#"^rex\.${host}\."#
+          focus-ring {
+              active-color "${hex}"
+          }
+          border {
+              active-color "${hex}"
+              inactive-color "${hex}66"
+          }
+          tab-indicator {
+              active-color "${hex}"
+              inactive-color "${hex}66"
+          }
+      }'';
+
   # Animated mathematical wallpaper (spirographs, attractors, 3D surfaces)
   inherit (inputs.wl-walls.packages.${pkgs.stdenv.hostPlatform.system}) wl-walls wl-walls-ctl;
   wl-walls-noctalia-plugin =
@@ -251,6 +301,9 @@ let
                               window-rule {
                   match app-id=r#"${config.apps.terminal.appId}$"# title="^${config.apps.fileManager.name}$"
               }
+
+              // Per-host Rex terminal tiles (placed before screencast override)
+              ${builtins.concatStringsSep "\n              " (map renderRexHostRule rexHostColors)}
 
               // Indicate screencasted windows with red colors.
               window-rule {

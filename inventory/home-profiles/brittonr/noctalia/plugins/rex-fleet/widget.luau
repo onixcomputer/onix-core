@@ -11,6 +11,12 @@ type BlockInfo = {
   niri_window_id: number?,
 }
 
+type PortInfo = {
+  port: number,
+  addr: string?,
+  process: string?,
+}
+
 type SessionInfo = {
   id: string,
   label: string?,
@@ -18,6 +24,7 @@ type SessionInfo = {
   open_in_niri: boolean?,
   niri_window_id: number?,
   blocks: { BlockInfo }?,
+  ports: { PortInfo }?,
 }
 
 type HostInfo = {
@@ -46,6 +53,7 @@ type StatusReport = {
 
 local commandTimeoutMs = 4000
 local maxTransientFailures = 3
+local maxPortsPerSession = 3
 
 local report: StatusReport? = nil
 local errorText = ""
@@ -66,6 +74,28 @@ local function pollSeconds(): number
   return 10
 end
 
+local function formatPort(p: PortInfo): string
+  if p.process and p.process ~= "" then
+    return `:{p.port} ({p.process})`
+  end
+  return `:{p.port}`
+end
+
+local function formatPorts(ports: { PortInfo }?): string?
+  if not ports or #ports == 0 then
+    return nil
+  end
+  local items: { string } = {}
+  local limit = math.min(#ports, maxPortsPerSession)
+  for i = 1, limit do
+    table.insert(items, formatPort(ports[i]))
+  end
+  if #ports > maxPortsPerSession then
+    table.insert(items, `+{#ports - maxPortsPerSession}`)
+  end
+  return table.concat(items, " ")
+end
+
 local function formatSession(s: SessionInfo): string
   local name = if s.label and s.label ~= "" then s.label else s.id
   local parts: { string } = { name }
@@ -77,6 +107,10 @@ local function formatSession(s: SessionInfo): string
   end
   if s.open_in_niri then
     table.insert(parts, "[Niri]")
+  end
+  local portsText = formatPorts(s.ports)
+  if portsText then
+    table.insert(parts, portsText)
   end
   return table.concat(parts, " ")
 end

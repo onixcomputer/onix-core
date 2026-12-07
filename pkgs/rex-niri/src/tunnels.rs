@@ -104,8 +104,8 @@ pub fn extract_ssh_tunnels(
     specs
 }
 
-/// Discovers SSH hosts from the local Rex control socket, falling back to `rex hosts list --json`.
-async fn discover_ssh_tunnels(fleet_path: &Path) -> Vec<TunnelSpec> {
+/// Discovers raw `(label, endpoints)` pairs from the local Rex control socket, falling back to `rex hosts list --json`.
+async fn fetch_host_endpoints() -> Vec<(String, Vec<String>)> {
     let local_sock = local_socket_path();
     if local_sock.exists()
         && let Ok(mut client) = connect_control(
@@ -119,8 +119,11 @@ async fn discover_ssh_tunnels(fleet_path: &Path) -> Vec<TunnelSpec> {
         let res = client.call(hosts::List::new()).await;
         let _ = client.close().await;
         if let Ok(list) = res {
-            let pairs = list.hosts.into_iter().map(|h| (h.label, h.endpoints));
-            return extract_ssh_tunnels(pairs, fleet_path);
+            return list
+                .hosts
+                .into_iter()
+                .map(|h| (h.label, h.endpoints))
+                .collect();
         }
     }
 
@@ -144,8 +147,106 @@ async fn discover_ssh_tunnels(fleet_path: &Path) -> Vec<TunnelSpec> {
     let Ok(parsed) = serde_json::from_slice::<CliHostsList>(&output.stdout) else {
         return Vec::new();
     };
-    let pairs = parsed.hosts.into_iter().map(|h| (h.label, h.endpoints));
+    parsed
+        .hosts
+        .into_iter()
+        .map(|h| (h.label, h.endpoints))
+        .collect()
+}
+
+/// Discovers SSH hosts from the local Rex control socket, falling back to `rex hosts list --json`.
+async fn discover_ssh_tunnels(fleet_path: &Path) -> Vec<TunnelSpec> {
+    let pairs = fetch_host_endpoints().await;
     extract_ssh_tunnels(pairs, fleet_path)
+}
+
+/// Resolves the `ssh://` endpoint for `host` from the local Rex `hosts.list` registry.
+pub async fn lookup_ssh_endpoint_for_host(host: &str) -> Result<SshEndpoint> {
+    validate_host_label(host)?;
+    let pairs = fetch_host_endpoints().await;
+    for (label, endpoints) in &pairs {
+        if label == host
+            && let Some(ssh) = endpoints.iter().find_map(|ep| parse_ssh_endpoint(ep).ok())
+        {
+            return Ok(ssh);
+        }
+    }
+    for (label, endpoints) in &pairs {
+        if label.eq_ignore_ascii_case(host)
+            && let Some(ssh) = endpoints.iter().find_map(|ep| parse_ssh_endpoint(ep).ok())
+        {
+            return Ok(ssh);
+        }
+    }
+    bail!("no ssh:// endpoint configured in local Rex hosts.list for host {host:?}")
+}
+
+/// Picks a free local loopback TCP port, preferring `preferred` when unbound.
+pub fn pick_free_local_port(preferred: u16) -> Result<u16> {
+    if preferred > 0
+        && let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", preferred))
+    {
+        let port = listener.local_addr()?.port();
+        drop(listener);
+        return Ok(port);
+    }
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .context("failed to bind ephemeral loopback port")?;
+    let port = listener.local_addr()?.port();
+    drop(listener);
+    Ok(port)
+}
+
+/// Normalizes a listener IP address (`0.0.0.0` -> `127.0.0.1`, `::` -> `::1`) for safe `ssh -L` forwarding.
+pub fn normalize_forward_remote_target(addr: Option<&str>, remote_port: u16) -> String {
+    let target_host = match addr
+        .map(str::trim)
+        .and_then(|s| s.parse::<std::net::IpAddr>().ok())
+    {
+        Some(std::net::IpAddr::V6(v6)) if v6.is_unspecified() || v6.is_loopback() => {
+            "[::1]".to_owned()
+        }
+        Some(std::net::IpAddr::V6(v6)) => format!("[{v6}]"),
+        Some(std::net::IpAddr::V4(v4)) if v4.is_unspecified() => "127.0.0.1".to_owned(),
+        Some(std::net::IpAddr::V4(v4)) => v4.to_string(),
+        None => "127.0.0.1".to_owned(),
+    };
+    format!("{target_host}:{remote_port}")
+}
+
+/// Builds hardened `ssh -N ... -L 127.0.0.1:<local_port>:<remote_target> <dest>` arguments.
+pub fn build_ssh_port_forward_args(
+    ssh: &SshEndpoint,
+    local_port: u16,
+    remote_port: u16,
+    remote_addr: Option<&str>,
+) -> Vec<String> {
+    let mut args = vec![
+        "-N".to_owned(),
+        "-o".to_owned(),
+        "BatchMode=yes".to_owned(),
+        "-o".to_owned(),
+        "StrictHostKeyChecking=yes".to_owned(),
+        "-o".to_owned(),
+        "ServerAliveInterval=15".to_owned(),
+        "-o".to_owned(),
+        "ServerAliveCountMax=3".to_owned(),
+        "-o".to_owned(),
+        "ControlMaster=no".to_owned(),
+        "-o".to_owned(),
+        "ControlPath=none".to_owned(),
+        "-o".to_owned(),
+        "ExitOnForwardFailure=yes".to_owned(),
+    ];
+    if let Some(port) = ssh.port {
+        args.push("-p".to_owned());
+        args.push(port.to_string());
+    }
+    let remote_target = normalize_forward_remote_target(remote_addr, remote_port);
+    args.push("-L".to_owned());
+    args.push(format!("127.0.0.1:{local_port}:{remote_target}"));
+    args.push(ssh.destination());
+    args
 }
 
 /// Parses the output of our fixed remote socket probe script.
@@ -496,5 +597,29 @@ SOCK_CANDIDATES
             !inner.contains('\\'),
             "inner script must not contain backslashes"
         );
+    }
+
+    #[test]
+    fn builds_hardened_ssh_port_forward_args_and_picks_free_port() {
+        let ssh = parse_ssh_endpoint("ssh://britton@aspen1.local:2222").unwrap();
+        let args = build_ssh_port_forward_args(&ssh, 3000, 3000, Some("127.0.0.1"));
+        assert!(args.contains(&"BatchMode=yes".to_owned()));
+        assert!(args.contains(&"StrictHostKeyChecking=yes".to_owned()));
+        assert!(args.contains(&"ServerAliveInterval=15".to_owned()));
+        assert!(args.contains(&"ServerAliveCountMax=3".to_owned()));
+        assert!(args.contains(&"ControlMaster=no".to_owned()));
+        assert!(args.contains(&"ControlPath=none".to_owned()));
+        assert!(args.contains(&"ExitOnForwardFailure=yes".to_owned()));
+        assert!(args.contains(&"127.0.0.1:3000:127.0.0.1:3000".to_owned()));
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("britton@aspen1.local")
+        );
+
+        let v6_args = build_ssh_port_forward_args(&ssh, 4000, 3000, Some("::1"));
+        assert!(v6_args.contains(&"127.0.0.1:4000:[::1]:3000".to_owned()));
+
+        let free = pick_free_local_port(0).unwrap();
+        assert_ne!(free, 0);
     }
 }

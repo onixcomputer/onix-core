@@ -14,6 +14,7 @@ pub struct AttachInvocation {
     pub block: Option<String>,
     pub new_label: Option<Option<String>>,
     pub cwd: Option<String>,
+    pub app_id: Option<String>,
 }
 
 impl AttachInvocation {
@@ -42,6 +43,12 @@ impl AttachInvocation {
         if let Some(cwd) = &self.cwd {
             args.push("--cwd".to_owned());
             args.push(cwd.clone());
+        }
+        if let Some(app_id) = &self.app_id
+            && !app_id.is_empty()
+        {
+            args.push("--app-id".to_owned());
+            args.push(app_id.clone());
         }
         args
     }
@@ -78,15 +85,24 @@ pub fn select_terminal_with_env(
 
 /// Locates `rex-attach` beside the running `rex-niri` binary, falling back to `"rex-attach"` on `PATH`.
 pub fn resolve_rex_attach_bin() -> String {
+    resolve_sibling_bin("rex-attach")
+}
+
+/// Locates `rex-niri` beside the running executable, falling back to `"rex-niri"` on `PATH`.
+pub fn resolve_rex_niri_bin() -> String {
+    resolve_sibling_bin("rex-niri")
+}
+
+fn resolve_sibling_bin(name: &str) -> String {
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        let sibling = dir.join("rex-attach");
+        let sibling = dir.join(name);
         if sibling.is_file() {
             return sibling.to_string_lossy().into_owned();
         }
     }
-    "rex-attach".to_owned()
+    name.to_owned()
 }
 
 /// Builds a terminal launch command with Wayland `app_id` flags or `$REX_NIRI_TERM_CMD`.

@@ -221,6 +221,12 @@ pub fn validate_remote_socket_path(path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Dangerous executable/library extensions rejected for `file://` desktop bridge downloads.
+const DANGEROUS_FILE_EXTENSIONS: &[&str] = &[
+    "desktop", "sh", "bash", "zsh", "fish", "exe", "bat", "cmd", "appimage", "run", "msi", "deb",
+    "rpm", "so",
+];
+
 /// Strictly validates an external URL for `xdg-open`: only `http://`, `https://`, and `mailto:`.
 pub fn validate_open_url(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
@@ -247,6 +253,193 @@ pub fn validate_open_url(raw: &str) -> Result<String> {
         other => bail!("disallowed URL scheme {other:?}; only http, https, and mailto are allowed"),
     }
     Ok(parsed.into())
+}
+
+/// Checks that `filename` does not end with '.' or whitespace and its final extension is not blocked.
+pub fn validate_safe_download_filename(filename: &str) -> Result<()> {
+    ensure!(!filename.is_empty(), "filename must not be empty");
+    ensure!(
+        filename.trim_end() == filename && !filename.ends_with('.'),
+        "refusing filename with trailing dot or whitespace"
+    );
+    if let Some(ext) = std::path::Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+    {
+        let lower = ext.to_ascii_lowercase();
+        ensure!(
+            !DANGEROUS_FILE_EXTENSIONS.contains(&lower.as_str()),
+            "refusing to open potentially executable file extension .{lower}"
+        );
+    }
+    Ok(())
+}
+
+/// Parses and validates a `file://` URL for `com.superlogical.terminal.download_begin`.
+/// Returns the percent-decoded filesystem path after rejecting dangerous executable extensions.
+pub fn parse_file_open_url(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    ensure!(!trimmed.is_empty(), "file URL must not be empty");
+    ensure!(
+        !trimmed.starts_with('-'),
+        "file URL must not start with '-'"
+    );
+    ensure!(
+        !trimmed.chars().any(char::is_control),
+        "file URL contains control characters"
+    );
+    let parsed = Url::parse(trimmed)?;
+    ensure!(parsed.scheme() == "file", "not a file:// URL");
+    let decoded = percent_decode_str(parsed.path())
+        .decode_utf8()
+        .map_err(|e| anyhow::anyhow!("file URL path is not valid UTF-8: {e}"))?
+        .into_owned();
+    ensure!(!decoded.is_empty(), "file URL path must not be empty");
+    ensure!(
+        decoded != "/" && !decoded.ends_with('/'),
+        "file URL must point to a file, not a directory"
+    );
+    ensure!(
+        !decoded.chars().any(|c| c.is_control() || c == '\0'),
+        "file path contains control characters"
+    );
+    ensure!(
+        decoded.trim_end() == decoded && !decoded.ends_with('.'),
+        "refusing file path with trailing dot or whitespace"
+    );
+    let raw_name = std::path::Path::new(&decoded)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| anyhow::anyhow!("file URL missing filename"))?;
+    validate_safe_download_filename(raw_name)?;
+    let sanitized = sanitize_download_filename(&decoded);
+    validate_safe_download_filename(&sanitized)?;
+    Ok(decoded)
+}
+
+/// Sanitizes a file path's basename into a safe local filename component (`[A-Za-z0-9._-]`),
+/// preserving the outer extension so truncation never exposes a blocked inner extension.
+pub fn sanitize_download_filename(path: &str) -> String {
+    let raw_name = std::path::Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    let mut clean: String = raw_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    while clean.starts_with('.') || clean.starts_with('-') {
+        clean.remove(0);
+    }
+    while clean.ends_with('.') {
+        clean.pop();
+    }
+    if clean.len() > 96 {
+        if let Some(dot) = clean.rfind('.')
+            && dot > 0
+        {
+            let ext = &clean[dot..];
+            let ext_kept = if ext.len() <= 48 { ext } else { &ext[..48] };
+            let prefix_len = 96usize.saturating_sub(ext_kept.len());
+            let prefix = clean[..prefix_len].trim_end_matches('.');
+            clean = format!("{prefix}{ext_kept}");
+        } else {
+            clean.truncate(96);
+        }
+    }
+    if clean.is_empty() {
+        "file".to_owned()
+    } else {
+        clean
+    }
+}
+
+/// Generates a lowercase canonical RFC 4122 UUIDv4 using `getrandom(2)`.
+pub fn generate_uuid_v4() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    let mut filled = 0usize;
+    while filled < bytes.len() {
+        let rc = unsafe {
+            libc::getrandom(bytes[filled..].as_mut_ptr().cast(), bytes.len() - filled, 0)
+        };
+        if rc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err.into());
+        }
+        if rc == 0 {
+            bail!("getrandom returned 0 bytes");
+        }
+        filled += rc as usize;
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0],
+        bytes[1],
+        bytes[2],
+        bytes[3],
+        bytes[4],
+        bytes[5],
+        bytes[6],
+        bytes[7],
+        bytes[8],
+        bytes[9],
+        bytes[10],
+        bytes[11],
+        bytes[12],
+        bytes[13],
+        bytes[14],
+        bytes[15]
+    ))
+}
+
+/// Converts a `com.superlogical.terminal.pwd` value (`file://host/path`, `file:///path`, or plain path)
+/// into a plain filesystem path, percent-decoding `file://` URLs.
+pub fn parse_pwd_to_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    if trimmed.starts_with("file://") {
+        let parsed = Url::parse(trimmed).ok()?;
+        if parsed.scheme() != "file" {
+            return None;
+        }
+        let decoded = percent_decode_str(parsed.path())
+            .decode_utf8()
+            .ok()?
+            .into_owned();
+        if decoded.is_empty() || decoded.starts_with('-') || decoded.chars().any(char::is_control) {
+            return None;
+        }
+        return Some(decoded);
+    }
+    Some(trimmed.to_owned())
+}
+
+/// Validates a Rex session/block identifier token before passing it as a CLI argument.
+pub fn validate_rex_id_token(raw: &str, field: &str) -> Result<()> {
+    ensure!(!raw.is_empty(), "{field} must not be empty");
+    ensure!(raw.len() <= 128, "{field} exceeds 128 bytes");
+    ensure!(
+        !raw.starts_with('-'),
+        "{field} {raw:?} must not start with '-'"
+    );
+    ensure!(
+        !raw.chars().any(|c| c.is_control() || c.is_whitespace()),
+        "{field} {raw:?} contains whitespace or control characters"
+    );
+    Ok(())
 }
 
 /// Strips control characters, directional overrides, and zero-width markers, folding whitespace.
@@ -489,5 +682,70 @@ mod tests {
             format_osc2_title("local", "redox", "working", "cargo test\x07"),
             "\x1b]2;● [local] redox — cargo test\x07"
         );
+    }
+
+    #[test]
+    fn file_open_url_validates_and_blocks_dangerous_extensions() {
+        assert_eq!(
+            parse_file_open_url("file:///home/brittonr/my%20report.pdf").unwrap(),
+            "/home/brittonr/my report.pdf"
+        );
+        assert_eq!(
+            parse_file_open_url("file://aspen1/tmp/image.png").unwrap(),
+            "/tmp/image.png"
+        );
+        // Long >16-char outer extension must NOT be chopped off to expose an inner blocked extension.
+        let long_outer = format!("/tmp/{}.desktop.12345678901234567", "a".repeat(88));
+        let sanitized_long = sanitize_download_filename(&long_outer);
+        assert!(sanitized_long.ends_with(".12345678901234567"));
+        assert!(validate_safe_download_filename(&sanitized_long).is_ok());
+
+        for bad in [
+            "file:///tmp/evil.desktop",
+            "file:///tmp/run.SH",
+            "file:///tmp/evil.sh.",
+            "file:///tmp/evil.desktop%20",
+            "file:///tmp/evil.sh%09",
+            "file:///tmp/x.bash",
+            "file:///tmp/x.exe",
+            "file:///tmp/x.AppImage",
+            "file:///tmp/x.so",
+            "file:///tmp/x.deb",
+            "http://example.com/a.pdf",
+            "file:///",
+        ] {
+            assert!(parse_file_open_url(bad).is_err(), "{bad:?} should fail");
+        }
+        assert!(validate_safe_download_filename("payload.DESKTOP").is_err());
+    }
+
+    #[test]
+    fn sanitize_download_filename_and_uuid_and_pwd() {
+        assert_eq!(
+            sanitize_download_filename("/tmp/my file (1).png"),
+            "my_file__1_.png"
+        );
+        assert_eq!(sanitize_download_filename("/tmp/..hidden"), "hidden");
+        assert_eq!(sanitize_download_filename("/tmp/-flag.txt"), "flag.txt");
+
+        let u = generate_uuid_v4().unwrap();
+        assert_eq!(u.len(), 36);
+        assert_eq!(u.as_bytes()[14], b'4');
+        assert!(matches!(u.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
+
+        assert_eq!(
+            parse_pwd_to_path("file://aspen1/home/brittonr/my%20repo").as_deref(),
+            Some("/home/brittonr/my repo")
+        );
+        assert_eq!(
+            parse_pwd_to_path("file:///srv/app").as_deref(),
+            Some("/srv/app")
+        );
+        assert_eq!(
+            parse_pwd_to_path("/home/brittonr").as_deref(),
+            Some("/home/brittonr")
+        );
+        assert!(parse_pwd_to_path("-rf").is_none());
+        assert!(parse_pwd_to_path("").is_none());
     }
 }

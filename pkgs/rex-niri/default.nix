@@ -6,6 +6,7 @@
   fuzzel,
   libnotify,
   xdg-utils,
+  wl-clipboard,
 }:
 rustPlatform.buildRustPackage {
   pname = "rex-niri";
@@ -25,6 +26,7 @@ rustPlatform.buildRustPackage {
             fuzzel
             libnotify
             xdg-utils
+            wl-clipboard
           ]
         }"
     done

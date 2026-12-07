@@ -1,6 +1,6 @@
 //! Bounded concurrent Rex fleet status probing and Niri window correlation.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -56,6 +56,15 @@ pub struct BlockStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PortInfo {
+    pub port: u16,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub addr: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub process: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionStatus {
     pub id: String,
     pub label: String,
@@ -67,6 +76,8 @@ pub struct SessionStatus {
     pub blocks: Vec<BlockStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attention_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<PortInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -268,16 +279,18 @@ async fn probe_single_host(
                 niri_window_id: None,
                 blocks: Vec::new(),
                 attention_message: None,
+                ports: Vec::new(),
             }
         })
         .collect();
 
     let _ = tokio::time::timeout_at(deadline, async {
         for sess in &mut sessions {
-            let (status, msg, blocks) = probe_session_status(&mut client, &sess.id).await;
-            sess.status = status;
-            sess.attention_message = msg;
-            sess.blocks = blocks;
+            let probe = probe_session_status(&mut client, &sess.id).await;
+            sess.status = probe.status;
+            sess.attention_message = probe.attention_message;
+            sess.blocks = probe.blocks;
+            sess.ports = probe.ports;
         }
     })
     .await;
@@ -292,21 +305,98 @@ async fn probe_single_host(
     }
 }
 
+/// Result of probing a single Rex session across its blocks.
+#[derive(Debug, Clone, Default)]
+pub struct SessionProbe {
+    pub status: String,
+    pub attention_message: Option<String>,
+    pub blocks: Vec<BlockStatus>,
+    pub ports: Vec<PortInfo>,
+    pub block_ports: Vec<(String, Vec<PortInfo>)>,
+}
+
+fn should_replace_port(existing: &PortInfo, candidate: &PortInfo) -> bool {
+    let candidate_prefers_ipv4 = existing.addr.contains(':') && !candidate.addr.contains(':');
+    let candidate_adds_process = existing.process.is_empty() && !candidate.process.is_empty();
+    candidate_prefers_ipv4 || candidate_adds_process
+}
+
+/// Extracts deduplicated, sorted [`PortInfo`] entries from a `com.superlogical.terminal.ports` reply or `ports_changed` event.
+pub fn extract_ports_from_response(resp: &terminal::PortsResponse) -> Vec<PortInfo> {
+    let mut proc_names: HashMap<i64, String> = HashMap::new();
+    for proc_info in &resp.processes {
+        let label = if proc_info.name.trim().is_empty() {
+            proc_info
+                .argv0
+                .as_deref()
+                .or(proc_info.script.as_deref())
+                .unwrap_or("")
+        } else {
+            proc_info.name.as_str()
+        };
+        let clean = sanitize_ui_text(label, 32);
+        if !clean.is_empty() {
+            proc_names.insert(proc_info.pid, clean);
+        }
+    }
+
+    let items = resp.ports.iter().filter_map(|entry| {
+        if !entry.protocol.eq_ignore_ascii_case("tcp") {
+            return None;
+        }
+        let port = u16::try_from(entry.port).ok().filter(|&p| p > 0)?;
+        Some(PortInfo {
+            port,
+            addr: sanitize_ui_text(&entry.address, 64),
+            process: entry
+                .pid
+                .and_then(|pid| proc_names.get(&pid).cloned())
+                .unwrap_or_default(),
+        })
+    });
+    merge_ports(items)
+}
+
+/// Merges multiple per-block [`PortInfo`] lists into a sorted, port-deduplicated vector.
+pub fn merge_ports(items: impl IntoIterator<Item = PortInfo>) -> Vec<PortInfo> {
+    let mut by_port: BTreeMap<u16, PortInfo> = BTreeMap::new();
+    for item in items {
+        if item.port == 0 {
+            continue;
+        }
+        match by_port.get(&item.port) {
+            Some(existing) if !should_replace_port(existing, &item) => {}
+            _ => {
+                by_port.insert(item.port, item);
+            }
+        }
+    }
+    by_port.into_values().collect()
+}
+
 pub async fn probe_session_status(
     client: &mut rexrs::AsyncRexClient<crate::endpoint::WsTransport>,
     session_id: &str,
-) -> (String, Option<String>, Vec<BlockStatus>) {
+) -> SessionProbe {
     let Ok(view) = client.call(session::View::new(session_id)).await else {
-        return ("idle".to_owned(), None, Vec::new());
+        return SessionProbe {
+            status: "idle".to_owned(),
+            ..Default::default()
+        };
     };
     let block_ids = collect_view_block_ids(&view);
     if block_ids.is_empty() {
-        return ("idle".to_owned(), None, Vec::new());
+        return SessionProbe {
+            status: "idle".to_owned(),
+            ..Default::default()
+        };
     }
 
     let mut states = Vec::new();
     let mut best_msg: Option<(u8, String)> = None;
     let mut blocks = Vec::with_capacity(block_ids.len());
+    let mut block_ports = Vec::with_capacity(block_ids.len());
+    let mut all_ports = Vec::new();
     for block_id in block_ids {
         let mut block_states = Vec::new();
         if let Ok(status_resp) = client
@@ -342,6 +432,15 @@ pub async fn probe_session_status(
             .await
             .map(|t| sanitize_ui_text(&t.title, 80))
             .unwrap_or_default();
+        let ports_for_block = match client
+            .call(terminal::Ports::new().on(session_id, &block_id))
+            .await
+        {
+            Ok(resp) => extract_ports_from_response(&resp),
+            Err(_) => Vec::new(),
+        };
+        all_ports.extend(ports_for_block.iter().cloned());
+        block_ports.push((block_id.clone(), ports_for_block));
         blocks.push(BlockStatus {
             id: block_id,
             title,
@@ -352,7 +451,13 @@ pub async fn probe_session_status(
     }
 
     let summary = highest_program_state(states).to_owned();
-    (summary, best_msg.map(|(_, m)| m), blocks)
+    SessionProbe {
+        status: summary,
+        attention_message: best_msg.map(|(_, m)| m),
+        blocks,
+        ports: merge_ports(all_ports),
+        block_ports,
+    }
 }
 
 /// Extracts candidate block IDs from a `session.view`, placing the active window's focused block first.
@@ -681,6 +786,7 @@ mod tests {
                         },
                     ],
                     attention_message: None,
+                    ports: Vec::new(),
                 }],
                 configured_remote_hosts: vec![
                     "instantfill-vm".to_owned(),
@@ -699,6 +805,7 @@ mod tests {
                     niri_window_id: None,
                     blocks: Vec::new(),
                     attention_message: Some("Waiting for permission".to_owned()),
+                    ports: Vec::new(),
                 }],
                 configured_remote_hosts: Vec::new(),
             },
@@ -814,5 +921,37 @@ mod tests {
             "session:aaa"
         );
         assert!(find_matching_session(&sessions, "missing").is_none());
+    }
+
+    #[test]
+    fn extracts_and_deduplicates_tcp_ports() {
+        let resp: terminal::PortsResponse = serde_json::from_value(serde_json::json!({
+            "status": "ok",
+            "ports": [
+                {"port": 3000, "address": "::1", "protocol": "tcp", "first_seen_at": "2026-12-07T00:00:00Z", "pid": 42},
+                {"port": 3000, "address": "127.0.0.1", "protocol": "tcp", "first_seen_at": "2026-12-07T00:00:00Z", "pid": 42},
+                {"port": 8080, "address": "0.0.0.0", "protocol": "tcp", "first_seen_at": "2026-12-07T00:00:00Z"}
+            ],
+            "processes": [
+                {"pid": 42, "user_id": 1000, "name": "node"}
+            ]
+        }))
+        .unwrap();
+        let ports = extract_ports_from_response(&resp);
+        assert_eq!(
+            ports,
+            vec![
+                PortInfo {
+                    port: 3000,
+                    addr: "127.0.0.1".to_owned(),
+                    process: "node".to_owned(),
+                },
+                PortInfo {
+                    port: 8080,
+                    addr: "0.0.0.0".to_owned(),
+                    process: String::new(),
+                },
+            ]
+        );
     }
 }

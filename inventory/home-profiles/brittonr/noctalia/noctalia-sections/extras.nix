@@ -1,5 +1,5 @@
 # Templates, hooks, plugins, and desktop widgets for noctalia-shell
-_config:
+config:
 let
   # Reload every running helix editor (hx and zen wrappers share the same
   # binary, so both appear as `hx`/`.hx-wrapped`). Helix 25.07 handles
@@ -21,6 +21,7 @@ let
   '';
 
   niriReload = "niri msg action load-config-file";
+  rexDisownAll = "${config.onix.rexNiri.packages.rex-niri}/bin/rex-niri disown-all >/dev/null 2>&1 || true";
 in
 {
   theme = {
@@ -59,7 +60,7 @@ in
     ];
     theme_mode_changed = "";
     wallpaper_changed = "";
-    session_locked = "";
+    session_locked = [ rexDisownAll ];
     session_unlocked = "";
   };
 

@@ -12,6 +12,8 @@ let
   rexNiri = pkgs.callPackage ../../../../pkgs/rex-niri { };
 
   servicePath = "PATH=/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
+  # Keep instantfill-vm and unknown hosts confirmation-gated for remote open.
+  trustedRemoteOpenHosts = "britton-desktop,aspen1,aspen2,britton-air,cproof-brittonr";
 in
 {
   options.onix.rexNiri.packages = lib.mkOption {
@@ -27,7 +29,10 @@ in
   config = {
     home.packages = [ rexNiri ];
 
-    home.sessionVariables.REX_NIRI_TERMINAL = config.apps.terminal.command;
+    home.sessionVariables = {
+      REX_NIRI_TERMINAL = config.apps.terminal.command;
+      REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
+    };
 
     systemd.user.services.rex-fleet-tunnels = {
       Unit = {
@@ -65,6 +70,7 @@ in
         Environment = [
           servicePath
           "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
+          "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
         ];
         Restart = "on-failure";
         RestartSec = 3;
