@@ -2,7 +2,8 @@
 
 Journal: $XDG_STATE_HOME/onix-mneme/taste-events.jsonl, one schema_version 1
 event per line. Distilled rules are imported into mneme as one AsciiDoc
-document per project (scope project:<name>).
+document per project (scope project:<name>) and proposed as schema-v1
+Decision Cards in $XDG_STATE_HOME/onix-deck/cards/.
 """
 
 import argparse
@@ -27,6 +28,7 @@ EVENT_FIELDS = ("schema_version", "ts", "action", "card_id", "project", "kind", 
 MAX_FIELD_BYTES = {"card_id": 128, "project": 128, "kind": 64, "note": 2000, "diff_summary": 4000}
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 WORD_RE = re.compile(r"[a-z0-9_][a-z0-9_.-]{2,}")
+SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 STOPWORDS = frozenset("the and for why did was were with that this from into what when how are not "
                       "have has had our you can should would its it's".split())
 
@@ -41,6 +43,19 @@ def journal_path():
 
 def distill_state_path():
     return mneme_bridge.state_dir() / "distilled.json"
+
+
+def pending_proposals_path():
+    return mneme_bridge.state_dir() / "pending-proposals.json"
+
+
+def artifacts_dir():
+    return mneme_bridge.state_dir() / "artifacts"
+
+
+def project_slug(project):
+    slug = SLUG_RE.sub("-", project.strip().lower()).strip("-_")
+    return slug[:48] or "inbox"
 
 
 def parse_ts(value):
@@ -121,9 +136,11 @@ def cmd_record(args):
     path = journal_path()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     line = json.dumps(event, separators=(",", ":"), ensure_ascii=False) + "\n"
-    with path.open("a") as handle:
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.write(line)
+        handle.flush()
     print(dumps(event) if args.json else f"recorded {event['action']} {card_id} ({event['project']}/{event['kind']})")
     return 0
 
@@ -250,91 +267,354 @@ def render_document(project, rules, summary):
 def load_state():
     path = distill_state_path()
     if path.exists():
-        return json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            data.setdefault("watermark", None)
+            data.setdefault("rules", {})
+            data.setdefault("documents", {})
+            return data
     return {"watermark": None, "rules": {}, "documents": {}}
 
 
-def cmd_distill(args):
+def save_state(state):
+    mneme_bridge.write_text_atomic(distill_state_path(), dumps(state) + "\n", mode=0o600)
+
+
+def load_pending():
+    path = pending_proposals_path()
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def save_pending(payload):
+    mneme_bridge.write_text_atomic(pending_proposals_path(), dumps(payload) + "\n", mode=0o600)
+
+
+def clear_pending():
+    path = pending_proposals_path()
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _undelivered_pending_rules(pending, state):
+    if not pending:
+        return []
+    committed = state.get("rules") or {}
+    new_ids = set(pending.get("new_rules") or [])
+    return [r for r in (pending.get("rules") or [])
+            if isinstance(r, dict) and r.get("id") in new_ids and r.get("id") not in committed]
+
+
+def distill_plan(summary, min_support=2, dry_run=False, if_new=False):
     state = load_state()
-    if args.summary:
-        text = sys.stdin.read() if args.summary == "-" else Path(args.summary).read_text()
-        summary = json.loads(text)
-        if summary.get("schema_version") != SCHEMA_VERSION:
-            raise TasteError("summary schema_version mismatch")
-    else:
-        summary = summarize(read_events(args.project), args.project)
+    pending = load_pending()
+    carried = _undelivered_pending_rules(pending, state)
     watermark = {"events": summary["events"], "latest_ts": summary["latest_ts"],
                  "project": (summary.get("filters") or {}).get("project")}
-    if args.if_new and (summary["events"] == 0 or state.get("watermark") == watermark):
-        print(dumps({"schema_version": SCHEMA_VERSION, "skipped": True, "has_new_rules": False,
-                     "reason": "no new taste events since the last watermark", "watermark": watermark}))
-        return 0
-    rules = derive_rules(summary, args.min_support)
-    new_rules = sorted(r["id"] for r in rules if r["id"] not in state.get("rules", {}))
+    if if_new and not carried and (summary["events"] == 0 or state.get("watermark") == watermark):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "status": "skipped",
+            "skipped": True,
+            "has_new_rules": False,
+            "pending_proposals": 0,
+            "reason": "no new taste events since the last watermark",
+            "watermark": watermark,
+        }
+    if not dry_run:
+        missing = mneme_bridge.availability()
+        if missing:
+            return {
+                "schema_version": SCHEMA_VERSION,
+                "status": "skipped",
+                "skipped": True,
+                "has_new_rules": False,
+                "pending_proposals": len(carried),
+                "reason": "mneme_unavailable",
+                "detail": missing,
+                "watermark": watermark,
+            }
+    rules = derive_rules(summary, min_support)
+    if not dry_run and carried:
+        seen_ids = {r["id"] for r in rules}
+        for rule in carried:
+            if rule["id"] not in seen_ids:
+                rules.append(rule)
+                seen_ids.add(rule["id"])
+    committed_rules = state.get("rules") or {}
+    new_rules = sorted(r["id"] for r in rules if r["id"] not in committed_rules)
     by_project = collections.defaultdict(list)
     for rule in rules:
         by_project[rule["project"]].append(rule)
     documents = []
     for project, project_rules in sorted(by_project.items()):
+        scope = mneme_bridge.project_scope(project)
         documents.append({
             "project": project,
-            "scope": mneme_bridge.project_scope(project),
-            "path": f"taste/{mneme_bridge.project_scope(project).split(':', 1)[1]}.adoc",
+            "scope": scope,
+            "path": f"taste/{scope.split(':', 1)[1]}.adoc",
             "content": render_document(project, project_rules, summary),
         })
     result = {
         "schema_version": SCHEMA_VERSION,
-        "dry_run": args.dry_run,
+        "status": "ok",
+        "dry_run": dry_run,
         "skipped": False,
         "watermark": watermark,
-        "min_support": args.min_support,
+        "min_support": min_support,
         "rules": rules,
         "new_rules": new_rules,
         "has_new_rules": bool(new_rules),
-        "documents": [{k: v for k, v in d.items() if k != "content" or args.dry_run} for d in documents],
+        "pending_proposals": len(new_rules),
+        "documents": [{k: v for k, v in d.items() if k != "content" or dry_run} for d in documents],
     }
-    if not args.dry_run:
+    if not dry_run:
         for doc in documents:
             receipt = mneme_bridge.import_document(
                 doc["scope"], doc["path"], doc["content"], f"Engineering taste: {doc['project']}",
                 state.get("documents", {}).get(doc["project"]))
             state.setdefault("documents", {})[doc["project"]] = receipt["documentId"]
-            next(d for d in result["documents"] if d["project"] == doc["project"])["mneme"] = {
-                "document_id": receipt["documentId"], "workspace_revision": receipt["workspaceRevision"]}
-        state["rules"] = {r["id"]: {"project": r["project"], "statement": r["statement"]} for r in rules}
-        state["watermark"] = watermark
-        path = distill_state_path()
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(dumps(state) + "\n")
-        tmp.replace(path)
+            doc_entry = next(d for d in result["documents"] if d["project"] == doc["project"])
+            doc_entry["mneme"] = {
+                "document_id": receipt["documentId"],
+                "workspace_revision": receipt["workspaceRevision"],
+            }
+            if receipt.get("artifact_path"):
+                doc_entry["artifact_path"] = receipt["artifact_path"]
+        if new_rules:
+            # Persist document IDs without advancing watermark or emitted rules;
+            # watermark advances only after `onix-taste card` atomically writes cards.
+            save_state(state)
+            save_pending({
+                "schema_version": SCHEMA_VERSION,
+                "dry_run": False,
+                "watermark": watermark,
+                "rules": rules,
+                "new_rules": new_rules,
+                "documents": result["documents"],
+            })
+        else:
+            state["watermark"] = watermark
+            save_state(state)
+            clear_pending()
+    return result
+
+
+def cmd_distill(args):
+    if args.summary:
+        text = sys.stdin.read() if args.summary == "-" else Path(args.summary).read_text(encoding="utf-8")
+        summary = json.loads(text)
+        if summary.get("schema_version") != SCHEMA_VERSION:
+            raise TasteError("summary schema_version mismatch")
+    else:
+        summary = summarize(read_events(args.project), args.project)
+    result = distill_plan(summary, min_support=args.min_support, dry_run=args.dry_run, if_new=args.if_new)
     print(dumps(result))
     return 0
 
 
 # --- card -------------------------------------------------------------------
 
-def cmd_card(args):
-    distilled = json.loads(sys.stdin.read())
-    new_ids = set(distilled.get("new_rules") or [])
-    proposed = [r for r in distilled.get("rules") or [] if r["id"] in new_ids]
-    if not proposed:
-        print(dumps({"schema_version": SCHEMA_VERSION, "emitted": False, "reason": "no new rules"}))
-        return 0
-    card_id = "taste-rules-" + hashlib.sha256("\0".join(sorted(new_ids)).encode()).hexdigest()[:12]
-    card = {
+def _resolve_diff_path(doc, card_id):
+    if not isinstance(doc, dict):
+        return ""
+    artifact = doc.get("artifact_path")
+    if isinstance(artifact, str) and artifact:
+        path = Path(artifact)
+        if path.is_file() and not path.is_symlink():
+            return str(path)
+    content = doc.get("content")
+    if isinstance(content, str) and content:
+        target = artifacts_dir() / f"{card_id}.adoc"
+        mneme_bridge.write_text_atomic(target, content, mode=0o600)
+        return str(target)
+    return ""
+
+
+def _build_v1_card(project, project_rules, doc, created_at):
+    slug = project_slug(project)
+    digest = hashlib.sha256("\0".join(sorted(r["id"] for r in project_rules)).encode()).hexdigest()[:12]
+    card_id = f"taste-{slug}-{digest}"
+    summary_lines = []
+    for rule in project_rules:
+        line = f"{rule['statement']} ({rule['kind']}: {rule['support']}/{rule['total']}, conf {rule['confidence']})"
+        evidence = rule.get("evidence") or []
+        if evidence:
+            ev = "; ".join(f"{item['note']} (x{item['count']})" for item in evidence[:3])
+            line = f"{line} — evidence: {ev}"
+        summary_lines.append(line)
+    rule_word = "rule" if len(project_rules) == 1 else "rules"
+    return {
         "schema_version": SCHEMA_VERSION,
-        "card_id": card_id,
-        "kind": "repo-rule-proposal",
-        "source_watermark": distilled.get("watermark"),
-        "rules": proposed,
-        "respond_with": f"onix-taste record --card-id {card_id} --action approve|reject|override "
-                        "--project <project> --kind repo-rule --note '<why>'",
+        "id": card_id,
+        "kind": "taste-rule",
+        "title": f"Taste rules proposed for {project} ({len(project_rules)} {rule_word})",
+        "summary": summary_lines,
+        "severity": "info",
+        "project": project,
+        "created_at": created_at,
+        "proof_status": "none",
+        "diff_path": _resolve_diff_path(doc, card_id),
+        "worktree_path": "",
+        "actions": {
+            "jump_target": "",
+        },
     }
-    cards = mneme_bridge.state_dir() / "decision-cards"
-    cards.mkdir(parents=True, exist_ok=True, mode=0o700)
-    (cards / f"{card_id}.json").write_text(dumps(card) + "\n")
-    print(dumps({**card, "emitted": True, "path": str(cards / f"{card_id}.json")}))
+
+
+def emit_cards(distilled, commit_watermark=None):
+    if not isinstance(distilled, dict):
+        raise TasteError("distill payload must be a JSON object")
+    if distilled.get("skipped"):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "emitted": False,
+            "count": 0,
+            "cards": [],
+            "paths": [],
+            "reason": distilled.get("reason") or "skipped",
+            "watermark_committed": False,
+        }
+    new_ids = set(distilled.get("new_rules") or [])
+    proposed = [r for r in (distilled.get("rules") or []) if isinstance(r, dict) and r.get("id") in new_ids]
+    if not proposed:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "emitted": False,
+            "count": 0,
+            "cards": [],
+            "paths": [],
+            "reason": "no new rules",
+            "watermark_committed": False,
+        }
+    docs_by_project = {
+        d["project"]: d for d in (distilled.get("documents") or [])
+        if isinstance(d, dict) and d.get("project")
+    }
+    by_project = collections.defaultdict(list)
+    for rule in proposed:
+        by_project[rule["project"]].append(rule)
+    created_at = mneme_bridge.rfc3339(mneme_bridge.utc_now())
+    cards_root = mneme_bridge.deck_cards_dir()
+    emitted_cards = []
+    emitted_paths = []
+    for project, project_rules in sorted(by_project.items()):
+        card = _build_v1_card(project, project_rules, docs_by_project.get(project), created_at)
+        dest = cards_root / f"{card['id']}.json"
+        mneme_bridge.write_text_atomic(dest, dumps(card) + "\n", mode=0o600)
+        emitted_cards.append(card)
+        emitted_paths.append(str(dest))
+
+    should_commit = (not bool(distilled.get("dry_run"))) if commit_watermark is None else bool(commit_watermark)
+    watermark_committed = False
+    if should_commit:
+        state = load_state()
+        rules_registry = state.setdefault("rules", {})
+        for rule in proposed:
+            rules_registry[rule["id"]] = {
+                "project": rule["project"],
+                "statement": rule["statement"],
+            }
+        if distilled.get("watermark") is not None:
+            state["watermark"] = distilled["watermark"]
+        save_state(state)
+        clear_pending()
+        watermark_committed = True
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "emitted": True,
+        "count": len(emitted_cards),
+        "cards": emitted_cards,
+        "paths": emitted_paths,
+        "watermark_committed": watermark_committed,
+    }
+
+
+def cmd_card(args):
+    distilled = None
+    if args.from_pending:
+        distilled = load_pending()
+    else:
+        raw = "" if sys.stdin.isatty() else sys.stdin.read()
+        if raw.strip():
+            distilled = json.loads(raw)
+        else:
+            distilled = load_pending()
+    if distilled is None:
+        print(dumps({
+            "schema_version": SCHEMA_VERSION,
+            "emitted": False,
+            "count": 0,
+            "cards": [],
+            "paths": [],
+            "reason": "no pending proposals",
+            "watermark_committed": False,
+        }))
+        return 0
+    if args.commit_watermark:
+        commit = True
+    elif args.no_commit_watermark:
+        commit = False
+    else:
+        commit = None
+    print(dumps(emit_cards(distilled, commit_watermark=commit)))
+    return 0
+
+
+# --- sync -------------------------------------------------------------------
+
+def cmd_sync(args):
+    summary = summarize(read_events(args.project), args.project)
+    distilled = distill_plan(summary, min_support=args.min_support, dry_run=args.dry_run, if_new=args.if_new)
+    if distilled.get("skipped"):
+        print(dumps(distilled))
+        return 0
+    if args.dry_run:
+        print(dumps({
+            "schema_version": SCHEMA_VERSION,
+            "status": "ok",
+            "dry_run": True,
+            "skipped": False,
+            "distill": distilled,
+            "card": {
+                "schema_version": SCHEMA_VERSION,
+                "emitted": False,
+                "count": 0,
+                "cards": [],
+                "paths": [],
+                "reason": "dry-run",
+                "watermark_committed": False,
+            },
+        }))
+        return 0
+    if distilled.get("has_new_rules") or distilled.get("pending_proposals", 0) > 0:
+        card_out = emit_cards(distilled, commit_watermark=True)
+    else:
+        card_out = {
+            "schema_version": SCHEMA_VERSION,
+            "emitted": False,
+            "count": 0,
+            "cards": [],
+            "paths": [],
+            "reason": "no new rules",
+            "watermark_committed": False,
+        }
+    print(dumps({
+        "schema_version": SCHEMA_VERSION,
+        "status": "ok",
+        "dry_run": False,
+        "skipped": False,
+        "distill": distilled,
+        "card": card_out,
+    }))
     return 0
 
 
@@ -412,8 +692,22 @@ def main(argv=None):
     distill.add_argument("--if-new", action="store_true", help="skip when no events since the watermark")
     distill.set_defaults(func=cmd_distill)
 
-    card = sub.add_parser("card", help="emit a decision card for new rules in distill JSON on stdin")
+    card = sub.add_parser("card", help="emit v1 decision cards to onix-deck/cards/ and commit watermark")
+    card.add_argument("--from-pending", action="store_true",
+                      help="read undelivered proposals from pending-proposals.json")
+    commit_group = card.add_mutually_exclusive_group()
+    commit_group.add_argument("--commit-watermark", action="store_true",
+                              help="commit watermark and emitted rules after atomic card writes")
+    commit_group.add_argument("--no-commit-watermark", action="store_true",
+                              help="do not commit watermark after emitting cards")
     card.set_defaults(func=cmd_card)
+
+    sync = sub.add_parser("sync", help="run summary, distill, and atomic card emission end-to-end")
+    sync.add_argument("--project")
+    sync.add_argument("--min-support", type=int, default=2)
+    sync.add_argument("--dry-run", action="store_true", help="print deterministic plan; no writes")
+    sync.add_argument("--if-new", action="store_true", help="skip when no events since the watermark")
+    sync.set_defaults(func=cmd_sync)
 
     recall = sub.add_parser("recall", help="causal recall from mneme and the taste journal")
     recall.add_argument("question", nargs="+")

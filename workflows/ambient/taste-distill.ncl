@@ -82,7 +82,7 @@ let shell_ports = fun base => {
 {
   meta = {
     name = "taste-distill",
-    description = "Summarize the taste journal, distill new rules into mneme, and emit a decision card only when new repo rules are proposed.",
+    description = "Summarize the taste journal, distill new rules into mneme (persisting pending proposals without advancing watermark), and atomically emit v1 decision cards to onix-deck/cards/ before committing the watermark.",
     created = "2026-12-07T00:00:00+00:00",
     modified = "2026-12-07T00:00:00+00:00",
   },
@@ -97,7 +97,7 @@ let shell_ports = fun base => {
       input_ports = [ { id = 8, label = "value", type_tag = "any" } ],
       output_ports = [ { id = 9, label = "new_rules", type_tag = "any" } ],
     },
-    { id = 3, label = "Emit decision card", x = 660, y = 0 } & shell_ports 10,
+    { id = 3, label = "Emit v1 decision cards & commit watermark", x = 660, y = 0 } & shell_ports 10,
   ],
   edges = [
     { source = 1, target = 4 },
@@ -115,7 +115,7 @@ let shell_ports = fun base => {
         { label = "new_rules", predicate = "contains:\"has_new_rules\": true" },
       ],
     },
-    shell_config 3 "onix-taste card" true,
+    shell_config 3 "onix-taste card --commit-watermark" true,
   ],
   triggers = [],
 }
