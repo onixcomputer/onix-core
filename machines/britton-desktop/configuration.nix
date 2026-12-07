@@ -811,13 +811,22 @@ in
       herdr-kiln.serviceConfig.Slice = "agents.slice";
 
       # Control-plane units keep memory and CPU when agents and builds are busy.
-      sshd.serviceConfig = {
-        MemoryLow = "256M";
-        CPUWeight = 200;
+      # Avoid restarting sshd or tailscaled mid-switch: systemd applies cgroup
+      # properties on daemon-reload, and bouncing tailscaled drops 100.110.43.11
+      # briefly and breaks tailnet-bound proxies during switch-to-configuration.
+      sshd = {
+        restartIfChanged = false;
+        serviceConfig = {
+          MemoryLow = "256M";
+          CPUWeight = 200;
+        };
       };
-      tailscaled.serviceConfig = {
-        MemoryLow = "256M";
-        CPUWeight = 200;
+      tailscaled = {
+        restartIfChanged = false;
+        serviceConfig = {
+          MemoryLow = "256M";
+          CPUWeight = 200;
+        };
       };
       underclass.serviceConfig = {
         MemoryLow = "1G";
