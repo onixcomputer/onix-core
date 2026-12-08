@@ -180,6 +180,10 @@ pub async fn capture_session_peek(
     .await?;
 
     let res = tokio::time::timeout(Duration::from_secs(3), async {
+        client
+            .call(session::Attach::new(session_id))
+            .await
+            .context("session.attach failed")?;
         let view = client
             .call(session::View::new(session_id))
             .await
@@ -319,6 +323,10 @@ pub async fn send_session_input(
     .await?;
 
     let res = tokio::time::timeout(Duration::from_secs(3), async {
+        client
+            .call(session::Attach::new(session_id))
+            .await
+            .context("session.attach failed")?;
         let view = client
             .call(session::View::new(session_id))
             .await
@@ -427,6 +435,10 @@ pub async fn upload_file_to_session(
     .await?;
 
     let res = async {
+        client
+            .call(session::Attach::new(session_id))
+            .await
+            .context("session.attach failed")?;
         let view = client
             .call(session::View::new(session_id))
             .await
@@ -1041,6 +1053,7 @@ pub async fn spawn_liquid_session(
             .cloned();
 
         if let (Some(p), Some(bid)) = (&clean_prompt, &block_id) {
+            let _ = client.call(session::Attach::new(&created.session_id)).await;
             tokio::time::sleep(Duration::from_millis(400)).await;
             let _ = client
                 .call(terminal::Write::new(format!("{p}\r")).on(&created.session_id, bid))
@@ -1083,6 +1096,10 @@ pub async fn teleport_session(
     .await?;
 
     let src_info = tokio::time::timeout(Duration::from_secs(3), async {
+        src_client
+            .call(session::Attach::new(session_id))
+            .await
+            .context("source session.attach failed")?;
         let view = src_client
             .call(session::View::new(session_id))
             .await
@@ -1152,6 +1169,9 @@ pub async fn teleport_session(
 
         let resumed_command = if let (Some(resume), Some(bid)) = (&chosen_resume, &new_block_id) {
             let quoted = shell_quote_argv(&resume.command)?;
+            let _ = dst_client
+                .call(session::Attach::new(&created.session_id))
+                .await;
             dst_client
                 .call(terminal::Write::new(format!("{quoted}\n")).on(&created.session_id, bid))
                 .await
