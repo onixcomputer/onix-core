@@ -32,7 +32,15 @@ let
   omniwm = config.onix.omniwm.package;
   onix-offload = config.onix.liquidCompute.package;
   rex = inputs.rex.packages.${system}.rex;
-  rexNiri = pkgs.callPackage ../../pkgs/rex-niri { };
+  kittyApp = "${pkgs.kitty}/Applications/kitty.app";
+  rexNiri = pkgs.callPackage ../../pkgs/rex-niri {
+    defaultTerminal = kittyApp;
+    extraSuffixDeps = [
+      omniwm
+      pkgs.kitty
+      rex
+    ];
+  };
   trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,cproof-brittonr";
   portMeshPort = "18080";
   # Speaches on britton-desktop was removed in 680b84c3; match the Linux fleet's
@@ -235,7 +243,7 @@ in
       home.packages = lib.attrValues config.onix.airHud.packages;
 
       home.sessionVariables = {
-        REX_NIRI_TERMINAL = "${pkgs.kitty}/bin/kitty";
+        REX_NIRI_TERMINAL = kittyApp;
         REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
         REX_NIRI_PORT_MESH_PORT = portMeshPort;
       };
@@ -274,7 +282,7 @@ in
           EnvironmentVariables = {
             HOME = userHome;
             PATH = daemonPath;
-            REX_NIRI_TERMINAL = "${pkgs.kitty}/bin/kitty";
+            REX_NIRI_TERMINAL = kittyApp;
             REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
             REX_NIRI_PORT_MESH_PORT = portMeshPort;
             REX_NIRI_KILN_URL = kiln.serverUrl;
