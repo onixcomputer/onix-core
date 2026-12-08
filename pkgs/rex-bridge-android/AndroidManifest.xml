@@ -64,6 +64,16 @@
         </activity>
 
         <activity
+            android:name=".SessionWindowActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:maxRecents="24"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.RexBridge.Oled"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"

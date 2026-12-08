@@ -273,11 +273,27 @@ public final class FleetClient {
         try {
             String q = "/api/peek?host=" + java.net.URLEncoder.encode(host, "UTF-8")
                     + "&session=" + java.net.URLEncoder.encode(sessionId, "UTF-8")
-                    + "&lines=" + Math.max(10, Math.min(lines, 100));
+                    + "&lines=" + Math.max(10, Math.min(lines, 200));
             return requestWithFailover(ctx, "GET", q, null, null, READ_TIMEOUT_MS);
         } catch (Exception e) {
             return new FleetModels.ActionResult(false, 0, e.getMessage(), null);
         }
+    }
+
+    public static String extractPeekText(JSONObject json) {
+        if (json == null) return "";
+        org.json.JSONArray lines = json.optJSONArray("lines");
+        if (lines != null && lines.length() > 0) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < lines.length(); i++) {
+                if (i > 0) sb.append('\n');
+                sb.append(lines.optString(i, ""));
+            }
+            return sb.toString();
+        }
+        String text = json.optString("text", "");
+        if (!text.isEmpty()) return text;
+        return json.optString("output", "");
     }
 
     public static FleetModels.ActionResult sendTextInput(Context ctx, String host, String sessionId, String text) {
@@ -288,6 +304,32 @@ public final class FleetClient {
             obj.put("action", "text");
             obj.put("text", text);
             obj.put("enter", true);
+            return postJson(ctx, "/api/action/input", obj);
+        } catch (Exception e) {
+            return new FleetModels.ActionResult(false, 0, e.getMessage(), null);
+        }
+    }
+
+    public static FleetModels.ActionResult sendRawKeys(Context ctx, String host, String sessionId, String raw) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("host", host);
+            obj.put("session", sessionId);
+            obj.put("action", "text");
+            obj.put("text", raw);
+            obj.put("enter", false);
+            return postJson(ctx, "/api/action/input", obj);
+        } catch (Exception e) {
+            return new FleetModels.ActionResult(false, 0, e.getMessage(), null);
+        }
+    }
+
+    public static FleetModels.ActionResult sendEnter(Context ctx, String host, String sessionId) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("host", host);
+            obj.put("session", sessionId);
+            obj.put("action", "enter");
             return postJson(ctx, "/api/action/input", obj);
         } catch (Exception e) {
             return new FleetModels.ActionResult(false, 0, e.getMessage(), null);
