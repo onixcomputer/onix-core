@@ -104,7 +104,8 @@ in
                 settings_dir="$(dirname "$settings_file")"
                 hook_bin="/run/current-system/sw/bin/rex-osc7501-hook"
 
-                mkdir -p -m 0700 "$settings_dir"
+                mkdir -p "$settings_dir"
+                chmod 0700 "$settings_dir"
                 if [ -L "$settings_file" ]; then
                   printf 'claude-rex-osc7501-setup: %s is a symlink; leaving unchanged\n' "$settings_file" >&2
                   exit 0
