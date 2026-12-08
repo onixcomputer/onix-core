@@ -393,7 +393,7 @@
     # locks (its gate contract is byte-identical to Kiln's vendored
     # verifier import at 15f00875). The receipt is
     # modules/kiln-implementer/compatibility-receipt.json.
-    kiln-implementation.url = "git+https://github.com/OnixResearch/kiln.git?rev=09326e92251c5a3dc690b5e707a586837c3e5202";
+    kiln-implementation.url = "git+https://github.com/OnixResearch/kiln.git?rev=de4949e1586983c27212c28b3f446273473f5c35";
     lattice-implementation = {
       url = "git+https://github.com/OnixResearch/lattice.git?rev=7fb6dc473c2cd7ae23282f515c741d398e885fcf";
       inputs.cairn.follows = "cairn-implementation";
@@ -407,7 +407,7 @@
     # Kiln's fleet orchestration (docs/kiln-fleet.md): `kiln-fleet` on the
     # coordinator, the agent hosts and every swarm member.
     kiln-fleet = {
-      url = "git+https://github.com/OnixResearch/kiln.git?rev=60d0a104cfe4ef259681cbba8ea07dd34ee18af6";
+      url = "git+https://github.com/OnixResearch/kiln.git?rev=de4949e1586983c27212c28b3f446273473f5c35";
     };
     # Mantle deterministic build system (Nickel-authored derivations on Nix store protocol).
     mantle = {
