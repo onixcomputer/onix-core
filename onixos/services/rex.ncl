@@ -32,6 +32,7 @@ fun onix =>
               aspen3 = "https://aspen3-1.bison-tailor.ts.net:7443",
               britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:7443",
               britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
+              instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net",
             },
         },
       },

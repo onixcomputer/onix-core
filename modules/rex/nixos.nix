@@ -86,6 +86,7 @@ let
     aspen1 = "https://aspen1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen2 = "https://aspen2-1.bison-tailor.ts.net:${toString tailscaleServePort}";
     britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:${toString tailscaleServePort}";
+    instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net";
   };
   peerFleetEndpoints = lib.filterAttrs (host: _: host != config.networking.hostName) fleetEndpoints;
 
