@@ -196,13 +196,26 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:id="@+id/btn_set_home"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_oled_primary_btn"
+                    android:text="Set Home"
+                    android:textAllCaps="false"
+                    android:textColor="@color/status_ok"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
                     android:id="@+id/btn_set_assistant"
                     android:layout_width="0dp"
                     android:layout_height="40dp"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_oled_chip"
-                    android:text="Set Assistant"
+                    android:text="Set Asst"
                     android:textAllCaps="false"
                     android:textColor="@color/accent_blue"
                     android:textSize="12sp" />
@@ -213,7 +226,7 @@
                     android:layout_height="40dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_oled_chip"
-                    android:text="Disown Desk"
+                    android:text="Disown"
                     android:textAllCaps="false"
                     android:textColor="@color/status_blocked"
                     android:textSize="12sp" />

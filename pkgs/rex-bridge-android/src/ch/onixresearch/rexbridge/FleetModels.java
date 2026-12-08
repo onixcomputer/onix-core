@@ -172,7 +172,7 @@ public final class FleetModels {
         }
 
         public String formatHostDots() {
-            String[] canonicalOrder = new String[] { "bd", "a3", "a1", "a2", "air" };
+            String[] canonicalOrder = new String[] { "bd", "a3", "a1", "a2", "air", "if" };
             Map<String, Boolean> statusBySlug = new HashMap<>();
             for (HostInfo h : hosts) {
                 String slug = canonicalHostSlug(h.name, h.local, activeBaseUrl);
@@ -243,6 +243,7 @@ public final class FleetModels {
         if (raw.startsWith("aspen1") || raw.equals("a1")) return "a1";
         if (raw.startsWith("aspen2") || raw.equals("a2")) return "a2";
         if (raw.contains("britton-air") || raw.contains("macbook-air") || raw.equals("air")) return "air";
+        if (raw.contains("instantfill") || raw.equals("if")) return "if";
         return raw.isEmpty() ? null : raw;
     }
 

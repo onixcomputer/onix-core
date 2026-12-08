@@ -256,6 +256,30 @@ public final class FleetClient {
         }
     }
 
+    public static FleetModels.ActionResult sendInterrupt(Context ctx, String host, String sessionId) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("host", host);
+            obj.put("session", sessionId);
+            obj.put("action", "interrupt");
+            obj.put("text", "\u0003");
+            return postJson(ctx, "/api/action/input", obj);
+        } catch (Exception e) {
+            return new FleetModels.ActionResult(false, 0, e.getMessage(), null);
+        }
+    }
+
+    public static FleetModels.ActionResult fetchPeek(Context ctx, String host, String sessionId, int lines) {
+        try {
+            String q = "/api/peek?host=" + java.net.URLEncoder.encode(host, "UTF-8")
+                    + "&session=" + java.net.URLEncoder.encode(sessionId, "UTF-8")
+                    + "&lines=" + Math.max(10, Math.min(lines, 100));
+            return requestWithFailover(ctx, "GET", q, null, null, READ_TIMEOUT_MS);
+        } catch (Exception e) {
+            return new FleetModels.ActionResult(false, 0, e.getMessage(), null);
+        }
+    }
+
     public static FleetModels.ActionResult sendTextInput(Context ctx, String host, String sessionId, String text) {
         try {
             JSONObject obj = new JSONObject();

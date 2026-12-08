@@ -124,6 +124,13 @@ public final class MainActivity extends Activity {
             }
         });
 
+        findViewById(R.id.btn_set_home).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openHomeSettings();
+            }
+        });
+
         findViewById(R.id.btn_set_assistant).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -345,6 +352,18 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void openHomeSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            return;
+        } catch (Exception ignored) {}
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+        } catch (Exception e) {
+            toast("Open Settings → Apps → Default apps → Home app");
+        }
     }
 
     private void openAssistantSettings() {
