@@ -159,6 +159,7 @@ pub fn verify_live_rex_attach_pid(pid_path: &Path) -> Option<libc::pid_t> {
     Some(pid)
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn cmdline_is_rex_attach(cmdline: &[u8]) -> bool {
     let Some(argv0) = cmdline.split(|&b| b == 0).next().filter(|a| !a.is_empty()) else {
         return false;
@@ -311,7 +312,7 @@ mod tests {
             let p = guard.path().to_path_buf();
             assert!(p.exists());
             let meta = std::fs::metadata(&p).unwrap();
-            assert_eq!(meta.mode() & 0o777, 0o600);
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
             let contents = std::fs::read_to_string(&p).unwrap();
             assert_eq!(contents.trim().parse::<u32>().unwrap(), std::process::id());
             p
