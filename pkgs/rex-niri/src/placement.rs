@@ -391,6 +391,7 @@ mod tests {
                 .iter()
                 .map(|(name, local, reachable)| HostStatus {
                     name: (*name).to_owned(),
+                    host_id: None,
                     local: *local,
                     reachable: *reachable,
                     sessions: Vec::new(),

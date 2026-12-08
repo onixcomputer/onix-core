@@ -21,10 +21,10 @@ use crate::endpoint::{
 };
 use crate::placement::compute_placement;
 use crate::snapshot::{pick_chosen_resume_record, shell_quote_argv};
-use crate::status::{collect_fleet_status, collect_view_block_ids};
+use crate::status::{HostProbeResult, SessionStatus, collect_fleet_status, collect_view_block_ids};
 use crate::validate::{
     generate_uuid_v4, is_local_host_label, parse_pwd_to_path, sanitize_download_filename,
-    sanitize_ui_text, validate_host_label, validate_rex_id_token,
+    sanitize_slug, sanitize_ui_text, validate_host_label, validate_rex_id_token,
 };
 
 pub const KILN_URL_ENV: &str = "REX_NIRI_KILN_URL";
@@ -976,8 +976,11 @@ pub fn resolve_agent_argv(agent: &str) -> Result<Vec<String>> {
         "codex" => Ok(vec!["codex".to_owned()]),
         "omp" => Ok(vec!["omp".to_owned()]),
         "gemini" => Ok(vec!["gemini".to_owned()]),
+        "agy" | "antigravity" => Ok(vec!["agy".to_owned()]),
         "shell" => Ok(Vec::new()),
-        other => bail!("unsupported agent {other:?}; allowed: claude, codex, omp, gemini, shell"),
+        other => {
+            bail!("unsupported agent {other:?}; allowed: claude, codex, omp, gemini, agy, shell")
+        }
     }
 }
 
@@ -1208,6 +1211,393 @@ pub async fn teleport_session(
     dst_res
 }
 
+/// Deterministic natural-language fleet command parsed for Android's Voice Walkie-Talkie.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoiceCommand {
+    Approve {
+        target: Option<String>,
+    },
+    Deny {
+        target: Option<String>,
+    },
+    Interrupt {
+        target: Option<String>,
+    },
+    Beam {
+        target: Option<String>,
+    },
+    Disown,
+    Spawn {
+        agent: String,
+        repo: Option<String>,
+        host: Option<String>,
+    },
+    Tell {
+        target: String,
+        message: String,
+    },
+    FallbackInput {
+        text: String,
+    },
+}
+
+/// Session selection policy when resolving a [`VoiceCommand`] target against live fleet state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceTargetMode {
+    BlockedOnly,
+    BlockedOrError,
+    Interruptible,
+    AttentionOrAny,
+    NamedOnly,
+}
+
+fn strip_voice_edge_punct(s: &str) -> &str {
+    s.trim()
+        .trim_matches(|c: char| matches!(c, '.' | '!' | '?' | ',' | ';' | ':'))
+        .trim()
+}
+
+fn clean_voice_target(raw: &str) -> Option<String> {
+    let mut s = strip_voice_edge_punct(raw);
+    for prefix in ["on ", "to ", "the "] {
+        if s.len() > prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            s = strip_voice_edge_punct(&s[prefix.len()..]);
+        }
+    }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s.to_owned())
+    }
+}
+
+fn strip_trailing_desk_phrase(raw: &str) -> &str {
+    let s = strip_voice_edge_punct(raw);
+    let lower = s.to_ascii_lowercase();
+    for suffix in [" to desktop", " to desk", "to desktop", "to desk"] {
+        if lower.ends_with(suffix) {
+            return strip_voice_edge_punct(&s[..s.len() - suffix.len()]);
+        }
+    }
+    s
+}
+
+fn split_first_word(s: &str) -> (&str, &str) {
+    let trimmed = s.trim_start();
+    match trimmed.find(char::is_whitespace) {
+        Some(idx) => (&trimmed[..idx], trimmed[idx..].trim_start()),
+        None => (trimmed, ""),
+    }
+}
+
+/// Parses a voice transcript into a deterministic [`VoiceCommand`].
+pub fn parse_voice_command(raw: &str) -> Result<VoiceCommand> {
+    let trimmed = raw.trim();
+    ensure!(!trimmed.is_empty(), "voice command text must not be empty");
+    ensure!(
+        trimmed.len() <= MAX_INPUT_TEXT_BYTES,
+        "voice command exceeds {MAX_INPUT_TEXT_BYTES} byte limit"
+    );
+    ensure!(
+        !trimmed.contains('\0'),
+        "voice command must not contain NUL bytes"
+    );
+
+    let lower_trimmed = trimmed.to_ascii_lowercase();
+
+    // Multi-word Ctrl-C / Control-C prefixes.
+    for prefix in ["ctrl-c", "ctrl c", "control-c", "control c"] {
+        if let Some(rest) = lower_trimmed.strip_prefix(prefix) {
+            let boundary_ok = rest.is_empty()
+                || rest.starts_with(char::is_whitespace)
+                || rest.starts_with(['.', '!', '?', ',', ':', ';']);
+            if boundary_ok {
+                let raw_rest = &trimmed[prefix.len()..];
+                return Ok(VoiceCommand::Interrupt {
+                    target: clean_voice_target(raw_rest),
+                });
+            }
+        }
+    }
+
+    let (first_raw, rest_raw) = split_first_word(trimmed);
+    let verb = strip_voice_edge_punct(first_raw).to_ascii_lowercase();
+
+    match verb.as_str() {
+        "approve" => Ok(VoiceCommand::Approve {
+            target: clean_voice_target(rest_raw),
+        }),
+        "deny" => Ok(VoiceCommand::Deny {
+            target: clean_voice_target(rest_raw),
+        }),
+        "interrupt" | "stop" => Ok(VoiceCommand::Interrupt {
+            target: clean_voice_target(rest_raw),
+        }),
+        "beam" => {
+            let cleaned = strip_trailing_desk_phrase(rest_raw);
+            Ok(VoiceCommand::Beam {
+                target: clean_voice_target(cleaned),
+            })
+        }
+        "disown" => {
+            let tail = strip_voice_edge_punct(rest_raw).to_ascii_lowercase();
+            if tail.is_empty() || matches!(tail.as_str(), "all" | "desk" | "desktop" | "tiles") {
+                Ok(VoiceCommand::Disown)
+            } else {
+                Ok(VoiceCommand::FallbackInput {
+                    text: trimmed.to_owned(),
+                })
+            }
+        }
+        "spawn" => {
+            let tokens: Vec<String> = rest_raw
+                .split_whitespace()
+                .map(|t| strip_voice_edge_punct(t).to_owned())
+                .filter(|t| !t.is_empty())
+                .collect();
+            ensure!(
+                !tokens.is_empty(),
+                "spawn requires an agent (claude, codex, omp, gemini, agy, shell)"
+            );
+            let mut idx = 0usize;
+            let raw_agent = tokens[idx].to_ascii_lowercase();
+            idx += 1;
+            let agent = if raw_agent == "claude"
+                && tokens
+                    .get(idx)
+                    .is_some_and(|next| next.eq_ignore_ascii_case("code"))
+            {
+                idx += 1;
+                "claude".to_owned()
+            } else if raw_agent == "antigravity" {
+                "agy".to_owned()
+            } else {
+                raw_agent
+            };
+            resolve_agent_argv(&agent)?;
+
+            let mut repo: Option<String> = None;
+            let mut host: Option<String> = None;
+            while idx < tokens.len() {
+                let kw = tokens[idx].to_ascii_lowercase();
+                if kw == "in" && idx + 1 < tokens.len() && repo.is_none() {
+                    let mut parts = vec![tokens[idx + 1].clone()];
+                    idx += 2;
+                    while idx < tokens.len() && !tokens[idx].eq_ignore_ascii_case("on") {
+                        parts.push(tokens[idx].clone());
+                        idx += 1;
+                    }
+                    repo = Some(parts.join("-"));
+                } else if kw == "on" && idx + 1 < tokens.len() && host.is_none() {
+                    host = Some(tokens[idx + 1].clone());
+                    idx += 2;
+                } else {
+                    idx += 1;
+                }
+            }
+            Ok(VoiceCommand::Spawn { agent, repo, host })
+        }
+        "tell" | "send" => {
+            let after_to = if verb == "send" {
+                let (maybe_to, after) = split_first_word(rest_raw);
+                if strip_voice_edge_punct(maybe_to).eq_ignore_ascii_case("to") {
+                    after
+                } else {
+                    rest_raw
+                }
+            } else {
+                rest_raw
+            };
+            let (target_raw, msg_raw) = split_first_word(after_to);
+            let target = strip_voice_edge_punct(target_raw);
+            let message = msg_raw.trim();
+            ensure!(
+                !target.is_empty() && !message.is_empty(),
+                "usage: {verb} <session> <message>"
+            );
+            Ok(VoiceCommand::Tell {
+                target: target.to_owned(),
+                message: message.to_owned(),
+            })
+        }
+        _ => Ok(VoiceCommand::FallbackInput {
+            text: trimmed.to_owned(),
+        }),
+    }
+}
+
+fn voice_status_rank(status: &str) -> u8 {
+    match status {
+        "blocked" => 0,
+        "error" => 1,
+        "working" => 2,
+        "done" => 3,
+        _ => 4,
+    }
+}
+
+fn voice_host_matches(host: &HostProbeResult, query: &str, local_hostname: &str) -> bool {
+    if host.name.eq_ignore_ascii_case(query) {
+        return true;
+    }
+    if host.local && !local_hostname.is_empty() && local_hostname.eq_ignore_ascii_case(query) {
+        return true;
+    }
+    let q_slug = sanitize_slug(query, "");
+    !q_slug.is_empty()
+        && (sanitize_slug(&host.name, "local") == q_slug
+            || (host.local
+                && !local_hostname.is_empty()
+                && sanitize_slug(local_hostname, "local") == q_slug))
+}
+
+/// Resolves a voice target (named or priority-selected) against live reachable fleet sessions.
+pub fn select_voice_target_session<'a>(
+    hosts: &'a [HostProbeResult],
+    target: Option<&str>,
+    mode: VoiceTargetMode,
+    local_hostname: &str,
+) -> Option<(&'a HostProbeResult, &'a SessionStatus)> {
+    let mut all: Vec<(u8, &'a HostProbeResult, &'a SessionStatus)> = Vec::new();
+    for host in hosts {
+        if !host.reachable {
+            continue;
+        }
+        for sess in &host.sessions {
+            all.push((voice_status_rank(&sess.status), host, sess));
+        }
+    }
+    all.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.name.cmp(&b.1.name))
+            .then_with(|| a.2.label.cmp(&b.2.label))
+            .then_with(|| a.2.id.cmp(&b.2.id))
+    });
+
+    if let Some(raw_target) = target.map(str::trim).filter(|s| !s.is_empty()) {
+        // 1. Explicit `host/session` or `host:session` (ignoring `session:...` IDs).
+        let explicit_pair = raw_target.split_once('/').or_else(|| {
+            raw_target
+                .split_once(':')
+                .filter(|(lhs, _)| !lhs.eq_ignore_ascii_case("session"))
+        });
+        if let Some((h_q, s_q)) = explicit_pair {
+            let s_slug = sanitize_slug(s_q, "");
+            if let Some((_, h, s)) = all.iter().find(|(_, h, s)| {
+                voice_host_matches(h, h_q, local_hostname)
+                    && (s.id.eq_ignore_ascii_case(s_q)
+                        || s.label.eq_ignore_ascii_case(s_q)
+                        || (!s_slug.is_empty() && sanitize_slug(&s.label, "") == s_slug))
+            }) {
+                return Some((h, s));
+            }
+        }
+
+        // 2. Exact session ID or label (case-insensitive).
+        if let Some((_, h, s)) = all.iter().find(|(_, _, s)| {
+            s.id.eq_ignore_ascii_case(raw_target) || s.label.eq_ignore_ascii_case(raw_target)
+        }) {
+            return Some((h, s));
+        }
+
+        // 3. Slug match (e.g. "onix core" -> "onix-core").
+        let q_slug = sanitize_slug(raw_target, "");
+        if !q_slug.is_empty()
+            && let Some((_, h, s)) = all
+                .iter()
+                .find(|(_, _, s)| sanitize_slug(&s.label, "") == q_slug)
+        {
+            return Some((h, s));
+        }
+
+        // 4. Prefix or substring match on session label, or host name match.
+        let q_lower = raw_target.to_ascii_lowercase();
+        if let Some((_, h, s)) = all
+            .iter()
+            .find(|(_, _, s)| s.label.to_ascii_lowercase().starts_with(&q_lower))
+        {
+            return Some((h, s));
+        }
+        if let Some((_, h, s)) = all
+            .iter()
+            .find(|(_, _, s)| s.label.to_ascii_lowercase().contains(&q_lower))
+        {
+            return Some((h, s));
+        }
+        if let Some((_, h, s)) = all
+            .iter()
+            .find(|(_, h, _)| voice_host_matches(h, raw_target, local_hostname))
+        {
+            return Some((h, s));
+        }
+        return None;
+    }
+
+    match mode {
+        VoiceTargetMode::NamedOnly => None,
+        VoiceTargetMode::BlockedOnly => all
+            .into_iter()
+            .find(|(_, _, s)| s.status == "blocked")
+            .map(|(_, h, s)| (h, s)),
+        VoiceTargetMode::BlockedOrError => all
+            .into_iter()
+            .find(|(_, _, s)| matches!(s.status.as_str(), "blocked" | "error"))
+            .map(|(_, h, s)| (h, s)),
+        VoiceTargetMode::Interruptible => all
+            .into_iter()
+            .find(|(_, _, s)| matches!(s.status.as_str(), "blocked" | "error" | "working"))
+            .map(|(_, h, s)| (h, s)),
+        VoiceTargetMode::AttentionOrAny => all.into_iter().next().map(|(_, h, s)| (h, s)),
+    }
+}
+
+/// Resolves an optional voice `in <repo>` token into `(cwd, label)` suitable for [`spawn_liquid_session`].
+pub fn resolve_voice_spawn_repo_cwd(
+    repo: Option<&str>,
+    host: Option<&str>,
+    local_hostname: &str,
+) -> (Option<String>, Option<String>) {
+    let Some(raw) = repo.map(str::trim).filter(|s| !s.is_empty()) else {
+        return (None, None);
+    };
+    if raw.starts_with('/') {
+        let label = std::path::Path::new(raw)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| sanitize_ui_text(s, 64))
+            .filter(|s| !s.is_empty());
+        return (Some(raw.to_owned()), label);
+    }
+
+    let label = Some(sanitize_ui_text(raw, 64)).filter(|s| !s.is_empty());
+    let is_local_target = host
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_none_or(|h| h.eq_ignore_ascii_case("auto") || is_local_host_label(h, local_hostname));
+    let safe_segment =
+        !raw.contains('/') && !raw.contains('\\') && !raw.contains("..") && !raw.starts_with('.');
+    if is_local_target
+        && safe_segment
+        && let Ok(home) = std::env::var("HOME")
+        && !home.is_empty()
+    {
+        for candidate in [
+            PathBuf::from(&home).join("git").join(raw),
+            PathBuf::from(&home)
+                .join("git")
+                .join("OnixResearch")
+                .join(raw),
+        ] {
+            if candidate.is_dir()
+                && let Some(s) = candidate.to_str()
+            {
+                return (Some(s.to_owned()), label);
+            }
+        }
+    }
+    (None, label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1335,6 +1725,8 @@ mod tests {
         assert_eq!(resolve_agent_argv("CODEX").unwrap(), vec!["codex"]);
         assert_eq!(resolve_agent_argv("omp").unwrap(), vec!["omp"]);
         assert_eq!(resolve_agent_argv("gemini").unwrap(), vec!["gemini"]);
+        assert_eq!(resolve_agent_argv("agy").unwrap(), vec!["agy"]);
+        assert_eq!(resolve_agent_argv("antigravity").unwrap(), vec!["agy"]);
         assert!(resolve_agent_argv("shell").unwrap().is_empty());
         for bad in [
             "",
@@ -1495,5 +1887,252 @@ mod tests {
         assert_eq!(text, "deploy aspen3 now");
 
         server.await.unwrap();
+    }
+
+    #[test]
+    fn voice_command_parser_covers_all_intents_and_stt_variants() {
+        // Approve / Deny
+        assert_eq!(
+            parse_voice_command("Approve.").unwrap(),
+            VoiceCommand::Approve { target: None }
+        );
+        assert_eq!(
+            parse_voice_command("approve redox!").unwrap(),
+            VoiceCommand::Approve {
+                target: Some("redox".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_voice_command("approve on aspen3/kiln").unwrap(),
+            VoiceCommand::Approve {
+                target: Some("aspen3/kiln".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_voice_command("Deny").unwrap(),
+            VoiceCommand::Deny { target: None }
+        );
+        assert_eq!(
+            parse_voice_command("deny onix-core.").unwrap(),
+            VoiceCommand::Deny {
+                target: Some("onix-core".to_owned())
+            }
+        );
+
+        // Interrupt / Stop / Ctrl C
+        assert_eq!(
+            parse_voice_command("interrupt").unwrap(),
+            VoiceCommand::Interrupt { target: None }
+        );
+        assert_eq!(
+            parse_voice_command("stop redox.").unwrap(),
+            VoiceCommand::Interrupt {
+                target: Some("redox".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_voice_command("ctrl c").unwrap(),
+            VoiceCommand::Interrupt { target: None }
+        );
+        assert_eq!(
+            parse_voice_command("Ctrl-C onix-core!").unwrap(),
+            VoiceCommand::Interrupt {
+                target: Some("onix-core".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_voice_command("Control C aspen3").unwrap(),
+            VoiceCommand::Interrupt {
+                target: Some("aspen3".to_owned())
+            }
+        );
+
+        // Beam
+        assert_eq!(
+            parse_voice_command("beam").unwrap(),
+            VoiceCommand::Beam { target: None }
+        );
+        assert_eq!(
+            parse_voice_command("Beam to desk.").unwrap(),
+            VoiceCommand::Beam { target: None }
+        );
+        assert_eq!(
+            parse_voice_command("beam redox to desktop").unwrap(),
+            VoiceCommand::Beam {
+                target: Some("redox".to_owned())
+            }
+        );
+
+        // Disown
+        assert_eq!(parse_voice_command("disown").unwrap(), VoiceCommand::Disown);
+        assert_eq!(
+            parse_voice_command("Disown all!").unwrap(),
+            VoiceCommand::Disown
+        );
+        assert_eq!(
+            parse_voice_command("disown desktop.").unwrap(),
+            VoiceCommand::Disown
+        );
+
+        // Spawn
+        assert_eq!(
+            parse_voice_command("spawn claude in onix-core on aspen3.").unwrap(),
+            VoiceCommand::Spawn {
+                agent: "claude".to_owned(),
+                repo: Some("onix-core".to_owned()),
+                host: Some("aspen3".to_owned()),
+            }
+        );
+        assert_eq!(
+            parse_voice_command("Spawn Claude Code on aspen1 in onix core").unwrap(),
+            VoiceCommand::Spawn {
+                agent: "claude".to_owned(),
+                repo: Some("onix-core".to_owned()),
+                host: Some("aspen1".to_owned()),
+            }
+        );
+        assert_eq!(
+            parse_voice_command("spawn agy").unwrap(),
+            VoiceCommand::Spawn {
+                agent: "agy".to_owned(),
+                repo: None,
+                host: None,
+            }
+        );
+        assert!(parse_voice_command("spawn").is_err());
+        assert!(parse_voice_command("spawn bash").is_err());
+
+        // Tell / Send
+        assert_eq!(
+            parse_voice_command("tell redox, run cargo test --offline").unwrap(),
+            VoiceCommand::Tell {
+                target: "redox".to_owned(),
+                message: "run cargo test --offline".to_owned(),
+            }
+        );
+        assert_eq!(
+            parse_voice_command("send to kiln check the build logs").unwrap(),
+            VoiceCommand::Tell {
+                target: "kiln".to_owned(),
+                message: "check the build logs".to_owned(),
+            }
+        );
+        assert!(parse_voice_command("tell redox").is_err());
+        assert!(parse_voice_command("send").is_err());
+
+        // Fallback plain instruction
+        assert_eq!(
+            parse_voice_command("run cargo clippy and fix all warnings").unwrap(),
+            VoiceCommand::FallbackInput {
+                text: "run cargo clippy and fix all warnings".to_owned(),
+            }
+        );
+
+        // Empty / NUL rejected
+        assert!(parse_voice_command("   ").is_err());
+        assert!(parse_voice_command("approve\0bad").is_err());
+    }
+
+    #[test]
+    fn voice_target_selection_prioritizes_attention_and_matches_slugs() {
+        let hosts = vec![
+            HostProbeResult {
+                name: "local".to_owned(),
+                host_id: Some("host:bd".to_owned()),
+                local: true,
+                reachable: true,
+                sessions: vec![
+                    SessionStatus {
+                        id: "session:1".to_owned(),
+                        label: "onix-core".to_owned(),
+                        status: "working".to_owned(),
+                        open_in_niri: false,
+                        niri_window_id: None,
+                        blocks: Vec::new(),
+                        attention_message: None,
+                        ports: Vec::new(),
+                    },
+                    SessionStatus {
+                        id: "session:2".to_owned(),
+                        label: "kiln".to_owned(),
+                        status: "error".to_owned(),
+                        open_in_niri: false,
+                        niri_window_id: None,
+                        blocks: Vec::new(),
+                        attention_message: Some("cargo test failed".to_owned()),
+                        ports: Vec::new(),
+                    },
+                ],
+                configured_remote_hosts: Vec::new(),
+            },
+            HostProbeResult {
+                name: "aspen3".to_owned(),
+                host_id: Some("host:a3".to_owned()),
+                local: false,
+                reachable: true,
+                sessions: vec![SessionStatus {
+                    id: "session:3".to_owned(),
+                    label: "redox".to_owned(),
+                    status: "blocked".to_owned(),
+                    open_in_niri: false,
+                    niri_window_id: None,
+                    blocks: Vec::new(),
+                    attention_message: Some("Approve?".to_owned()),
+                    ports: Vec::new(),
+                }],
+                configured_remote_hosts: Vec::new(),
+            },
+        ];
+
+        // Default priority picks blocked before error before working.
+        let (h, s) =
+            select_voice_target_session(&hosts, None, VoiceTargetMode::BlockedOrError, "bd")
+                .unwrap();
+        assert_eq!((h.name.as_str(), s.id.as_str()), ("aspen3", "session:3"));
+
+        let (h, s) =
+            select_voice_target_session(&hosts, None, VoiceTargetMode::BlockedOnly, "bd").unwrap();
+        assert_eq!((h.name.as_str(), s.id.as_str()), ("aspen3", "session:3"));
+
+        // Slug match handles STT spaces ("onix core" -> "onix-core").
+        let (h, s) = select_voice_target_session(
+            &hosts,
+            Some("onix core"),
+            VoiceTargetMode::NamedOnly,
+            "bd",
+        )
+        .unwrap();
+        assert_eq!((h.name.as_str(), s.label.as_str()), ("local", "onix-core"));
+
+        // Explicit host/session pair works.
+        let (h, s) = select_voice_target_session(
+            &hosts,
+            Some("local/kiln"),
+            VoiceTargetMode::NamedOnly,
+            "bd",
+        )
+        .unwrap();
+        assert_eq!((h.name.as_str(), s.label.as_str()), ("local", "kiln"));
+
+        // When no session is blocked, BlockedOnly returns None while BlockedOrError picks error.
+        let mut no_blocked = hosts.clone();
+        no_blocked[1].sessions[0].status = "idle".to_owned();
+        assert!(
+            select_voice_target_session(&no_blocked, None, VoiceTargetMode::BlockedOnly, "bd")
+                .is_none()
+        );
+        let (h, s) =
+            select_voice_target_session(&no_blocked, None, VoiceTargetMode::BlockedOrError, "bd")
+                .unwrap();
+        assert_eq!((h.name.as_str(), s.label.as_str()), ("local", "kiln"));
+
+        // Absolute path repo resolves cwd + basename label.
+        let (cwd, lbl) = resolve_voice_spawn_repo_cwd(
+            Some("/home/brittonr/git/onix-core"),
+            Some("aspen3"),
+            "britton-desktop",
+        );
+        assert_eq!(cwd.as_deref(), Some("/home/brittonr/git/onix-core"));
+        assert_eq!(lbl.as_deref(), Some("onix-core"));
     }
 }

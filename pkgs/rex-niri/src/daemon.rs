@@ -13,13 +13,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use rexrs::ClientKind;
-use rexrs::api::{BlockMethod, client, hosts, session, terminal};
+use rexrs::api::{BlockMethod, client, hosts, server, session, terminal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::process::Command;
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
 use url::Url;
 
+use crate::beam::{is_non_desktop_mobile_client, is_non_desktop_mobile_client_info};
 use crate::endpoint::{
     RexEndpoint, connect_control, daemon_status_cache_path, discover_remote_fleet_endpoints,
     download_bytes_stream_to_file, fleet_dir, local_hostname, local_socket_path,
@@ -27,7 +28,9 @@ use crate::endpoint::{
 };
 use crate::niri::run_niri_focus_watcher;
 use crate::pids::{has_live_rex_attach_for_candidates, signal_app_id, signal_session_rex_attach};
-use crate::port_mesh::{configured_port_mesh_port, format_mesh_url, run_port_mesh};
+use crate::port_mesh::{
+    SharedClipboardState, configured_port_mesh_port, format_mesh_url, run_port_mesh_with_clipboard,
+};
 use crate::snapshot::{HostSnapshot, capture_host_snapshot, save_host_snapshot};
 use crate::status::{
     HostProbeResult, PortInfo, SessionStatus, collect_view_block_ids, extract_ports_from_response,
@@ -57,6 +60,7 @@ const CACHE_DEBOUNCE: Duration = Duration::from_millis(150);
 const CACHE_HEARTBEAT: Duration = Duration::from_secs(20);
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
 const IROH_PULL_INTERVAL: Duration = Duration::from_secs(120);
+const MOBILE_CLIENT_POLL_INTERVAL: Duration = Duration::from_secs(5);
 const DEFAULT_PROMPT_TIMEOUT_MS: u64 = 60_000;
 const MIN_PROMPT_TIMEOUT_MS: u64 = 1_000;
 const MAX_PROMPT_TIMEOUT_MS: u64 = 3_600_000;
@@ -882,15 +886,155 @@ pub fn is_session_focused(
     app_id_matches_candidates(focused, &candidates)
 }
 
-/// Returns true if `client` is an active non-`rex-niri` mobile/app viewer (`kind == "app"`).
+/// Returns true if `client` is a live, verified mobile client (`Chompy`, `Rhubarb`,
+/// or `android`/`ios`/`ipados` platform), explicitly excluding desktop/CLI clients
+/// (`rex-niri`, `rex-attach`, `rex`).
 pub fn is_mobile_app_client(c: &client::Client) -> bool {
     if c.connection_state.as_deref() == Some("lost") {
         return false;
     }
-    let Some(info) = c.info.as_ref() else {
+    is_non_desktop_mobile_client(c)
+}
+
+/// Mobile-yield reconciliation action triggered by a Rex daemon event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MobileYieldTrigger {
+    None,
+    Sessions(Vec<String>),
+    All,
+}
+
+/// Classifies whether a Rex client/view event should trigger mobile PTY yield checks.
+///
+/// Explicitly ignores events whose client metadata identifies a non-mobile client
+/// (`rex-niri`, `rex-attach`, `rex`, or desktop apps).
+pub fn classify_client_event_mobile_yield(
+    event_name: &str,
+    event_session_id: Option<&str>,
+    payload: &Value,
+) -> MobileYieldTrigger {
+    let payload_client = payload.get("client").unwrap_or(payload);
+    let info = payload_client.get("info");
+
+    match event_name {
+        "client_left" => MobileYieldTrigger::All,
+        "client_joined" | "client_changed" => {
+            if let Some(info_obj) = info {
+                let kind = info_obj.get("kind").and_then(Value::as_str);
+                let name = info_obj.get("name").and_then(Value::as_str);
+                let platform = info_obj.get("platform").and_then(Value::as_str);
+                if !is_non_desktop_mobile_client_info(kind, name, platform) {
+                    return MobileYieldTrigger::None;
+                }
+                if let Some(sids) = payload_client.get("session_ids").and_then(Value::as_array) {
+                    let list: Vec<String> = sids
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    if !list.is_empty() {
+                        return MobileYieldTrigger::Sessions(list);
+                    }
+                }
+                if let Some(sid) = event_session_id
+                    .or_else(|| payload.get("session_id").and_then(Value::as_str))
+                    .filter(|s| !s.is_empty())
+                {
+                    return MobileYieldTrigger::Sessions(vec![sid.to_owned()]);
+                }
+                return MobileYieldTrigger::All;
+            }
+            MobileYieldTrigger::All
+        }
+        "client_connected" | "client_attached" | "block_owner_changed" => {
+            if let Some(info_obj) = info {
+                let kind = info_obj.get("kind").and_then(Value::as_str);
+                let name = info_obj.get("name").and_then(Value::as_str);
+                let platform = info_obj.get("platform").and_then(Value::as_str);
+                if !is_non_desktop_mobile_client_info(kind, name, platform) {
+                    return MobileYieldTrigger::None;
+                }
+            }
+            if let Some(sid) = event_session_id
+                .or_else(|| payload.get("session_id").and_then(Value::as_str))
+                .filter(|s| !s.is_empty())
+            {
+                MobileYieldTrigger::Sessions(vec![sid.to_owned()])
+            } else {
+                MobileYieldTrigger::All
+            }
+        }
+        "session_view_changed" => {
+            if let Some(sid) = event_session_id
+                .or_else(|| payload.get("session_id").and_then(Value::as_str))
+                .filter(|s| !s.is_empty())
+            {
+                MobileYieldTrigger::Sessions(vec![sid.to_owned()])
+            } else {
+                MobileYieldTrigger::None
+            }
+        }
+        _ => MobileYieldTrigger::None,
+    }
+}
+
+/// Computes the current set of `(client_id, session_id)` mobile attachments and the set of
+/// `session_id`s that gained a newly connected/attached verified mobile client since `prev`.
+pub fn detect_newly_attached_mobile_sessions(
+    clients: &[client::Client],
+    prev_mobile_sessions: &HashSet<(String, String)>,
+) -> (HashSet<(String, String)>, HashSet<String>) {
+    let mut current = HashSet::new();
+    let mut newly_attached_sessions = HashSet::new();
+    for c in clients {
+        if !is_mobile_app_client(c) {
+            continue;
+        }
+        for sid in &c.session_ids {
+            let key = (c.client_id.clone(), sid.clone());
+            if !prev_mobile_sessions.contains(&key) {
+                newly_attached_sessions.insert(sid.clone());
+            }
+            current.insert(key);
+        }
+    }
+    (current, newly_attached_sessions)
+}
+
+/// Returns true when a verified mobile client (`Chompy`, `Rhubarb`, `android`/`ios`/`ipados`)
+/// has just newly connected/attached to `session_id` and a non-mobile client currently owns
+/// at least one block — triggering immediate frame-1 `SIGUSR2` desktop disown without waiting
+/// for desktop idle or unfocus.
+pub fn should_instant_disown_on_mobile_connect(
+    clients: &[client::Client],
+    session_id: &str,
+    prev_mobile_sessions: &HashSet<(String, String)>,
+    block_owners: &[Option<String>],
+) -> bool {
+    let mut mobile_ids: HashSet<&str> = HashSet::new();
+    let mut has_newly_attached_mobile = false;
+
+    for c in clients {
+        if !is_mobile_app_client(c) {
+            continue;
+        }
+        if c.session_ids.iter().any(|s| s == session_id) {
+            mobile_ids.insert(c.client_id.as_str());
+            if !prev_mobile_sessions.contains(&(c.client_id.clone(), session_id.to_owned())) {
+                has_newly_attached_mobile = true;
+            }
+        }
+    }
+
+    if !has_newly_attached_mobile || mobile_ids.is_empty() {
         return false;
-    };
-    info.kind.as_deref() == Some("app") && info.name.as_deref() != Some("rex-niri")
+    }
+
+    block_owners.iter().any(|owner| match owner {
+        Some(owner_id) => !mobile_ids.contains(owner_id.as_str()),
+        None => false,
+    })
 }
 
 /// Extracts every block's current owner `client_id` from a `session.view` response.
@@ -1293,6 +1437,12 @@ fn send_desktop_notification(
             let _ = crate::wm::send_notification(&summary, &msg_owned, urgency).await;
             return;
         }
+        if detect_wm_backend() == WmBackend::None
+            && std::env::var_os("WAYLAND_DISPLAY").is_none()
+            && std::env::var_os("DISPLAY").is_none()
+        {
+            return;
+        }
         let mut cmd = Command::new("notify-send");
         cmd.args(&args)
             .stdin(Stdio::null())
@@ -1324,6 +1474,7 @@ struct ClipboardJob {
 
 async fn clipboard_sync_worker(
     slot: Arc<Mutex<Option<ClipboardJob>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
     notify: Arc<Notify>,
     mut shutdown: watch::Receiver<bool>,
 ) {
@@ -1343,12 +1494,15 @@ async fn clipboard_sync_worker(
             let Some(job) = job else {
                 break;
             };
-            sync_clipboard_to_wayland(job).await;
+            sync_clipboard_to_wayland(job, &clipboard_state).await;
         }
     }
 }
 
-async fn sync_clipboard_to_wayland(job: ClipboardJob) {
+async fn sync_clipboard_to_wayland(
+    job: ClipboardJob,
+    clipboard_state: &Arc<Mutex<SharedClipboardState>>,
+) {
     let inline_complete = job
         .inline_text
         .as_deref()
@@ -1425,7 +1579,14 @@ async fn sync_clipboard_to_wayland(job: ClipboardJob) {
         text.truncate(cut);
     }
 
-    let _ = copy_to_clipboard(&text).await;
+    {
+        let mut guard = clipboard_state.lock().await;
+        guard.set(text.clone(), now_epoch_ms());
+    }
+
+    if detect_wm_backend() != WmBackend::None {
+        let _ = copy_to_clipboard(&text).await;
+    }
 }
 
 async fn noctalia_refresh_worker(notify: Arc<Notify>, mut shutdown: watch::Receiver<bool>) {
@@ -1438,6 +1599,9 @@ async fn noctalia_refresh_worker(notify: Arc<Notify>, mut shutdown: watch::Recei
         tokio::select! {
             _ = tokio::time::sleep(NOCTALIA_DEBOUNCE) => {}
             _ = shutdown.changed() => break,
+        }
+        if detect_wm_backend() == WmBackend::None {
+            continue;
         }
         let _ = tokio::time::timeout(
             Duration::from_secs(2),
@@ -1533,6 +1697,7 @@ struct SharedDaemonCtx {
     focused_app_id: Arc<Mutex<Option<String>>>,
     focus_gen_tx: watch::Sender<u64>,
     clipboard_slot: Arc<Mutex<Option<ClipboardJob>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
     clipboard_notify: Arc<Notify>,
 }
 
@@ -1591,6 +1756,7 @@ async fn run_host_daemon(
             &ctx,
             HostProbeResult {
                 name: host_name.clone(),
+                host_id: None,
                 local: is_local,
                 reachable: false,
                 sessions: Vec::new(),
@@ -1626,12 +1792,17 @@ async fn run_host_daemon(
 
 struct HostSessionState {
     local: bool,
+    host_id: Option<String>,
     configured_remote_hosts: Vec<String>,
     sessions: BTreeMap<String, SessionStatus>,
     /// `(session_id, block_id) -> record_id -> (state, message)`
     block_statuses: HashMap<(String, String), HashMap<String, (String, String)>>,
     /// `(session_id, block_id) -> listening TCP ports`
     block_ports: HashMap<(String, String), Vec<PortInfo>>,
+    /// Live `(client_id, session_id)` attachments for verified mobile clients (`Chompy`, `Rhubarb`, etc.).
+    known_mobile_sessions: HashSet<(String, String)>,
+    /// Whether `known_mobile_sessions` has been seeded from the initial `client.list`.
+    mobile_sessions_seeded: bool,
 }
 
 impl HostSessionState {
@@ -1647,6 +1818,7 @@ impl HostSessionState {
         }
         HostProbeResult {
             name: host_name.to_owned(),
+            host_id: self.host_id.clone(),
             local: self.local,
             reachable: true,
             sessions,
@@ -1749,7 +1921,17 @@ async fn run_host_session(
     )
     .await?;
     let attached = client.call(session::AttachAll::new("all")).await?;
-    let _ = client.call(daemon_keymap()).await;
+    if detect_wm_backend() != WmBackend::None {
+        let _ = client.call(daemon_keymap()).await;
+    }
+
+    let host_id = client
+        .call(server::Status::new())
+        .await
+        .ok()
+        .and_then(|st| st.host_id)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
 
     let configured_remote_hosts = if is_local {
         client
@@ -1763,10 +1945,13 @@ async fn run_host_session(
 
     let mut state = HostSessionState {
         local: is_local,
+        host_id,
         configured_remote_hosts,
         sessions: BTreeMap::new(),
         block_statuses: HashMap::new(),
         block_ports: HashMap::new(),
+        known_mobile_sessions: HashSet::new(),
+        mobile_sessions_seeded: false,
     };
 
     for s in attached.sessions {
@@ -1816,6 +2001,9 @@ async fn run_host_session(
     snapshot_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut snapshot_debounce = tokio::time::interval(Duration::from_secs(1));
     snapshot_debounce.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut mobile_poll_tick = tokio::time::interval(MOBILE_CLIENT_POLL_INTERVAL);
+    mobile_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    mobile_poll_tick.tick().await;
 
     loop {
         while let Some(ev) = client.drain_events().next() {
@@ -1866,8 +2054,15 @@ async fn run_host_session(
         if yield_check_all || !pending_mobile_yield.is_empty() {
             let check_all = std::mem::take(&mut yield_check_all);
             let check_ids = std::mem::take(&mut pending_mobile_yield);
-            reconcile_mobile_pty_yield(&mut client, host_name, &state, ctx, check_all, &check_ids)
-                .await;
+            reconcile_mobile_pty_yield(
+                &mut client,
+                host_name,
+                &mut state,
+                ctx,
+                check_all,
+                &check_ids,
+            )
+            .await;
         }
 
         tokio::select! {
@@ -1899,6 +2094,22 @@ async fn run_host_session(
             }
             Ok(()) = focus_gen_rx.changed() => {
                 yield_check_all = true;
+            }
+            _ = mobile_poll_tick.tick() => {
+                if !state.sessions.is_empty()
+                    && (!state.known_mobile_sessions.is_empty()
+                        || state.sessions.values().any(|sess| {
+                            let cands = session_app_id_candidates(
+                                host_name,
+                                &sess.label,
+                                &sess.id,
+                                &local_hostname(),
+                            );
+                            has_live_rex_attach_for_candidates(&cands)
+                        }))
+                {
+                    yield_check_all = true;
+                }
             }
             _ = snapshot_tick.tick() => {
                 snapshot_dirty = false;
@@ -1960,7 +2171,7 @@ fn extract_session_created_fields(payload: &Value) -> Option<(String, String)> {
 async fn reconcile_mobile_pty_yield(
     client: &mut rexrs::AsyncRexClient<crate::endpoint::WsTransport>,
     host_name: &str,
-    state: &HostSessionState,
+    state: &mut HostSessionState,
     ctx: &SharedDaemonCtx,
     check_all: bool,
     check_ids: &HashSet<String>,
@@ -1968,65 +2179,76 @@ async fn reconcile_mobile_pty_yield(
     let focused_app_id = ctx.focused_app_id.lock().await.clone();
     let local_host = local_hostname();
 
-    let mut targets: Vec<(&SessionStatus, Vec<String>)> = Vec::new();
+    let mut targets: Vec<(String, String, Vec<String>)> = Vec::new();
     for sess in state.sessions.values() {
         if !check_all && !check_ids.contains(&sess.id) {
             continue;
         }
-        if is_session_focused(
-            focused_app_id.as_deref(),
-            host_name,
-            &sess.label,
-            &sess.id,
-            &local_host,
-        ) {
-            continue;
-        }
         let candidates = session_app_id_candidates(host_name, &sess.label, &sess.id, &local_host);
         if has_live_rex_attach_for_candidates(&candidates) {
-            targets.push((sess, candidates));
+            targets.push((sess.id.clone(), sess.label.clone(), candidates));
         }
     }
 
-    if targets.is_empty() {
+    let need_state_sync = !targets.is_empty()
+        || !state.known_mobile_sessions.is_empty()
+        || !state.mobile_sessions_seeded;
+    if !need_state_sync {
         return;
     }
 
     let Ok(Ok(list)) = tokio::time::timeout(
         Duration::from_millis(1200),
-        client.call(client::List::new().kinds(["app"])),
+        client.call(client::List::new()),
     )
     .await
     else {
         return;
     };
 
-    for (sess, candidates) in targets {
+    let (next_mobile_sessions, _) =
+        detect_newly_attached_mobile_sessions(&list.clients, &state.known_mobile_sessions);
+    let prev_mobile_sessions = if !state.mobile_sessions_seeded {
+        state.mobile_sessions_seeded = true;
+        state.known_mobile_sessions = next_mobile_sessions.clone();
+        next_mobile_sessions
+    } else {
+        std::mem::replace(&mut state.known_mobile_sessions, next_mobile_sessions)
+    };
+
+    for (sess_id, sess_label, candidates) in targets {
         let has_mobile_viewer = list
             .clients
             .iter()
-            .any(|c| is_mobile_app_client(c) && c.session_ids.iter().any(|s| s == &sess.id));
+            .any(|c| is_mobile_app_client(c) && c.session_ids.iter().any(|s| s == &sess_id));
         if !has_mobile_viewer {
             continue;
         }
         let Ok(Ok(view)) = tokio::time::timeout(
             Duration::from_millis(1200),
-            client.call(session::View::new(&sess.id)),
+            client.call(session::View::new(&sess_id)),
         )
         .await
         else {
             continue;
         };
         let block_owners = collect_view_block_owners(&view);
-        if should_yield_pty_to_mobile(
+        let instant_disown = should_instant_disown_on_mobile_connect(
+            &list.clients,
+            &sess_id,
+            &prev_mobile_sessions,
+            &block_owners,
+        );
+        let steady_yield = should_yield_pty_to_mobile(
             &list.clients,
             host_name,
-            &sess.id,
-            &sess.label,
+            &sess_id,
+            &sess_label,
             focused_app_id.as_deref(),
             &local_host,
             &block_owners,
-        ) {
+        );
+        if instant_disown || steady_yield {
             let _ = signal_session_rex_attach(&candidates, libc::SIGUSR2);
         }
     }
@@ -2153,35 +2375,26 @@ async fn handle_daemon_event(
                 ctx.noctalia_notify.notify_one();
             }
         }
-        "client_joined" | "client_changed" => {
-            let payload_client = event.payload.get("client").unwrap_or(&event.payload);
-            let kind = payload_client
-                .get("info")
-                .and_then(|i| i.get("kind"))
-                .and_then(Value::as_str);
-            let name = payload_client
-                .get("info")
-                .and_then(|i| i.get("name"))
-                .and_then(Value::as_str);
-            if kind == Some("app") && name != Some("rex-niri") {
-                if let Some(sids) = payload_client.get("session_ids").and_then(Value::as_array) {
-                    for sid in sids.iter().filter_map(Value::as_str) {
-                        pending_mobile_yield.insert(sid.to_owned());
-                    }
-                } else {
+        "client_joined"
+        | "client_changed"
+        | "client_left"
+        | "client_connected"
+        | "client_attached"
+        | "block_owner_changed" => {
+            match classify_client_event_mobile_yield(
+                &event.name,
+                event.session_id.as_deref(),
+                &event.payload,
+            ) {
+                MobileYieldTrigger::None => {}
+                MobileYieldTrigger::All => {
                     *yield_check_all = true;
                 }
-            } else if kind.is_none() {
-                *yield_check_all = true;
-            }
-        }
-        "client_connected" | "client_attached" | "block_owner_changed" => {
-            if let Some(sid) = event
-                .session_id
-                .as_deref()
-                .or_else(|| event.payload.get("session_id").and_then(Value::as_str))
-            {
-                pending_mobile_yield.insert(sid.to_owned());
+                MobileYieldTrigger::Sessions(sids) => {
+                    for sid in sids {
+                        pending_mobile_yield.insert(sid);
+                    }
+                }
             }
         }
         "block_created" | "block_closed" | "session_view_changed" => {
@@ -2467,6 +2680,7 @@ pub async fn run_daemon() -> Result<()> {
         focused_app_id: Arc::new(Mutex::new(None)),
         focus_gen_tx: focus_gen_tx.clone(),
         clipboard_slot: Arc::new(Mutex::new(None)),
+        clipboard_state: Arc::new(Mutex::new(SharedClipboardState::default())),
         clipboard_notify: Arc::new(Notify::new()),
     };
     let (global_tx, global_rx) = watch::channel(false);
@@ -2482,6 +2696,7 @@ pub async fn run_daemon() -> Result<()> {
     ));
     let clipboard_handle = tokio::spawn(clipboard_sync_worker(
         Arc::clone(&ctx.clipboard_slot),
+        Arc::clone(&ctx.clipboard_state),
         Arc::clone(&ctx.clipboard_notify),
         global_rx.clone(),
     ));
@@ -2506,9 +2721,10 @@ pub async fn run_daemon() -> Result<()> {
 
     let port_mesh_handle = configured_port_mesh_port().map(|mesh_port| {
         let cache = Arc::clone(&ctx.fleet_cache);
+        let clip_state = Arc::clone(&ctx.clipboard_state);
         let rx = global_rx.clone();
         tokio::spawn(async move {
-            if let Err(err) = run_port_mesh(mesh_port, cache, rx).await {
+            if let Err(err) = run_port_mesh_with_clipboard(mesh_port, cache, clip_state, rx).await {
                 eprintln!("rex-niri port-mesh: {err:#}");
             }
         })
@@ -2580,7 +2796,7 @@ pub async fn run_daemon() -> Result<()> {
                     }
                 }
             }
-            Some(next_focus) = focus_rx.recv() => {
+            Some(next_focus) = focus_rx.recv(), if focus_handle.is_some() => {
                 if let Some(app_id) = next_focus
                     && app_id.starts_with("rex.")
                     && !signal_app_id(&app_id, libc::SIGUSR1)
@@ -3213,5 +3429,229 @@ mod tests {
         assert_eq!(stored[19].session_label, "build-24 [31m");
         assert_eq!(stored[19].message, "alert #24line");
         assert!(stored[19].away);
+    }
+
+    #[test]
+    fn instant_mobile_connect_disown_guards_mobile_vs_desktop_and_cli_clients() {
+        let mk_client = |id: &str,
+                         kind: Option<&str>,
+                         name: Option<&str>,
+                         platform: Option<&str>,
+                         sids: &[&str]| {
+            client::Client {
+                client_id: id.to_owned(),
+                info: Some(client::Info {
+                    kind: kind.map(str::to_owned),
+                    name: name.map(str::to_owned),
+                    platform: platform.map(str::to_owned),
+                    ..Default::default()
+                }),
+                session_ids: sids.iter().map(|s| (*s).to_owned()).collect(),
+                ..Default::default()
+            }
+        };
+
+        let chompy = mk_client(
+            "c-chompy",
+            Some("app"),
+            Some("Chompy"),
+            Some("android"),
+            &["session:1"],
+        );
+        let rhubarb = mk_client(
+            "c-rhubarb",
+            Some("app"),
+            Some("Rhubarb"),
+            Some("android"),
+            &["session:1"],
+        );
+        let ios_app = mk_client(
+            "c-ios",
+            Some("other"),
+            Some("Rex"),
+            Some("ios"),
+            &["session:1"],
+        );
+        let rex_niri = mk_client(
+            "c-daemon",
+            Some("app"),
+            Some("rex-niri"),
+            Some("linux"),
+            &["session:1"],
+        );
+        let rex_attach = mk_client(
+            "c-attach",
+            Some("cli"),
+            Some("rex-attach"),
+            Some("linux"),
+            &["session:1"],
+        );
+        let rex_cli = mk_client(
+            "c-cli",
+            Some("cli"),
+            Some("rex"),
+            Some("linux"),
+            &["session:1"],
+        );
+        let desktop_app = mk_client(
+            "c-desktop",
+            Some("app"),
+            Some("Ghostty"),
+            Some("macos"),
+            &["session:1"],
+        );
+
+        // Positive: Chompy, Rhubarb, iOS/Android verified as mobile clients.
+        assert!(is_mobile_app_client(&chompy));
+        assert!(is_mobile_app_client(&rhubarb));
+        assert!(is_mobile_app_client(&ios_app));
+
+        // Negative: rex-niri, rex-attach, rex CLI, and desktop apps are NEVER classified as mobile.
+        assert!(!is_mobile_app_client(&rex_niri));
+        assert!(!is_mobile_app_client(&rex_attach));
+        assert!(!is_mobile_app_client(&rex_cli));
+        assert!(!is_mobile_app_client(&desktop_app));
+
+        let owners_attach = vec![Some("c-attach".to_owned())];
+        let owners_chompy = vec![Some("c-chompy".to_owned())];
+        let empty_prev: HashSet<(String, String)> = HashSet::new();
+
+        // Fresh Chompy/Rhubarb connect triggers instant disown while rex-attach owns the block.
+        assert!(should_instant_disown_on_mobile_connect(
+            &[rex_niri.clone(), rex_attach.clone(), chompy.clone()],
+            "session:1",
+            &empty_prev,
+            &owners_attach,
+        ));
+        assert!(should_instant_disown_on_mobile_connect(
+            &[rex_attach.clone(), rhubarb.clone()],
+            "session:1",
+            &empty_prev,
+            &owners_attach,
+        ));
+
+        // Desktop/CLI clients connecting NEVER trigger instant disown.
+        assert!(!should_instant_disown_on_mobile_connect(
+            &[
+                rex_niri.clone(),
+                rex_attach.clone(),
+                rex_cli.clone(),
+                desktop_app.clone()
+            ],
+            "session:1",
+            &empty_prev,
+            &owners_attach,
+        ));
+
+        // Once Chompy is already tracked in `prev_mobile_sessions`, steady-state does not re-fire
+        // instant disown (so returning to desktop focus lets desktop keep ownership).
+        let (tracked, newly) = detect_newly_attached_mobile_sessions(
+            &[rex_attach.clone(), chompy.clone()],
+            &empty_prev,
+        );
+        assert!(newly.contains("session:1"));
+        assert!(!should_instant_disown_on_mobile_connect(
+            &[rex_attach.clone(), chompy.clone()],
+            "session:1",
+            &tracked,
+            &owners_attach,
+        ));
+
+        // Already owned by Chompy -> no redundant disown.
+        assert!(!should_instant_disown_on_mobile_connect(
+            &[rex_attach.clone(), chompy.clone()],
+            "session:1",
+            &empty_prev,
+            &owners_chompy,
+        ));
+
+        // After Chompy disconnects (`client_left`) and reconnects later, instant disown fires again.
+        let (after_leave, _) =
+            detect_newly_attached_mobile_sessions(std::slice::from_ref(&rex_attach), &tracked);
+        assert!(after_leave.is_empty());
+        assert!(should_instant_disown_on_mobile_connect(
+            &[rex_attach, chompy],
+            "session:1",
+            &after_leave,
+            &owners_attach,
+        ));
+    }
+
+    #[test]
+    fn classify_client_event_mobile_yield_filters_desktop_and_cli_clients() {
+        assert_eq!(
+            classify_client_event_mobile_yield(
+                "client_joined",
+                None,
+                &json!({
+                    "client": {
+                        "info": { "kind": "app", "name": "Chompy", "platform": "android" },
+                        "session_ids": ["session:1"]
+                    }
+                })
+            ),
+            MobileYieldTrigger::Sessions(vec!["session:1".to_owned()])
+        );
+        assert_eq!(
+            classify_client_event_mobile_yield(
+                "client_changed",
+                None,
+                &json!({
+                    "client": {
+                        "info": { "kind": "app", "name": "Rhubarb", "platform": "android" },
+                        "session_ids": []
+                    }
+                })
+            ),
+            MobileYieldTrigger::All
+        );
+        // Desktop / CLI clients must NOT trigger yield.
+        for (name, kind) in [
+            ("rex-niri", "app"),
+            ("rex-attach", "cli"),
+            ("rex", "cli"),
+            ("Ghostty", "app"),
+        ] {
+            assert_eq!(
+                classify_client_event_mobile_yield(
+                    "client_joined",
+                    None,
+                    &json!({
+                        "client": {
+                            "info": { "kind": kind, "name": name, "platform": "linux" },
+                            "session_ids": ["session:1"]
+                        }
+                    })
+                ),
+                MobileYieldTrigger::None,
+                "expected no mobile yield trigger for {name}"
+            );
+            assert_eq!(
+                classify_client_event_mobile_yield(
+                    "client_connected",
+                    Some("session:1"),
+                    &json!({
+                        "client": {
+                            "info": { "kind": kind, "name": name, "platform": "linux" }
+                        }
+                    })
+                ),
+                MobileYieldTrigger::None,
+                "expected no mobile yield trigger on client_connected for {name}"
+            );
+        }
+        // Bare client_connected / session_view_changed without client metadata queues that session.
+        assert_eq!(
+            classify_client_event_mobile_yield("client_connected", Some("session:7"), &json!({})),
+            MobileYieldTrigger::Sessions(vec!["session:7".to_owned()])
+        );
+        assert_eq!(
+            classify_client_event_mobile_yield("client_connected", None, &json!({})),
+            MobileYieldTrigger::All
+        );
+        assert_eq!(
+            classify_client_event_mobile_yield("client_left", None, &json!({})),
+            MobileYieldTrigger::All
+        );
     }
 }
