@@ -3,14 +3,18 @@
 //! notifications, live daemon-cached fleet status, and Noctalia widget refresh triggers.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::io::Write as _;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, client, hosts, session, terminal};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::process::Command;
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
@@ -19,7 +23,7 @@ use url::Url;
 use crate::endpoint::{
     RexEndpoint, connect_control, daemon_status_cache_path, download_bytes_stream_to_file,
     fleet_dir, list_fleet_sockets, local_hostname, local_socket_path, resolve_attach_endpoint,
-    rex_open_dir,
+    rex_open_dir, runtime_dir,
 };
 use crate::niri::run_niri_focus_watcher;
 use crate::pids::{has_live_rex_attach_for_candidates, signal_app_id, signal_session_rex_attach};
@@ -27,7 +31,8 @@ use crate::port_mesh::{configured_port_mesh_port, format_mesh_url, run_port_mesh
 use crate::snapshot::{HostSnapshot, capture_host_snapshot, save_host_snapshot};
 use crate::status::{
     HostProbeResult, PortInfo, SessionStatus, collect_view_block_ids, extract_ports_from_response,
-    find_matching_session, merge_ports, probe_session_status, write_daemon_status_cache,
+    find_matching_session, merge_ports, now_epoch_ms, probe_session_status,
+    write_daemon_status_cache,
 };
 use crate::sync::{
     iroh_sync_enabled, iroh_sync_group, pull_state_via_iroh, push_snapshot_via_iroh,
@@ -59,6 +64,10 @@ const REMOTE_OPEN_CONFIRM_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_FILE_OPEN_BYTES: usize = 100 * 1024 * 1024;
 const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
 const CLICKABLE_NOTIFY_TIMEOUT: Duration = Duration::from_secs(300);
+const AWAY_LOCK_CHECK_TIMEOUT: Duration = Duration::from_millis(500);
+const AWAY_NOTIFY_CMD_TIMEOUT: Duration = Duration::from_secs(5);
+const AWAY_ALERTS_MAX_RECORDS: usize = 20;
+const WAYLAND_LOCKER_NAMES: &[&str] = &["swaylock", "hyprlock", "gtklock", "waylock"];
 
 #[derive(Debug, Clone)]
 struct ParsedPrompt {
@@ -928,6 +937,307 @@ pub fn should_yield_pty_to_mobile(
     })
 }
 
+/// A sanitized critical alert persisted to `$XDG_RUNTIME_DIR/rex-niri-alerts.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AwayAlertRecord {
+    pub ts_ms: u64,
+    pub host: String,
+    pub session_id: String,
+    pub session_label: String,
+    pub state: String,
+    pub message: String,
+    pub away: bool,
+}
+
+impl AwayAlertRecord {
+    fn sanitized(
+        ts_ms: u64,
+        host: &str,
+        session_id: &str,
+        session_label: &str,
+        state: &str,
+        message: &str,
+        away: bool,
+    ) -> Self {
+        Self {
+            ts_ms,
+            host: sanitize_ui_text(host, 64),
+            session_id: sanitize_ui_text(session_id, 128),
+            session_label: sanitize_ui_text(session_label, 120),
+            state: sanitize_ui_text(state, 32),
+            message: sanitize_ui_text(message, 240),
+            away,
+        }
+    }
+}
+
+static AWAY_ALERTS_LOCK: LazyLock<std::sync::Mutex<()>> =
+    LazyLock::new(|| std::sync::Mutex::new(()));
+static AWAY_ALERTS_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Returns `$XDG_RUNTIME_DIR/rex-niri-alerts.json`.
+pub fn away_alerts_path() -> PathBuf {
+    runtime_dir().join("rex-niri-alerts.json")
+}
+
+/// Parses `REX_NIRI_AWAY_FORCE`: `"1"`/`"true"` -> `Some(true)`, `"0"`/`"false"` -> `Some(false)`.
+pub fn parse_away_force_env(raw: Option<&str>) -> Option<bool> {
+    let val = raw?.trim();
+    if val == "1" || val.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if val == "0" || val.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Parses `loginctl show-session ... -p LockedHint --value` stdout (`"yes"` -> `true`).
+pub fn parse_locked_hint(raw: &str) -> bool {
+    raw.trim().eq_ignore_ascii_case("yes")
+}
+
+fn is_wayland_locker_name(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let base = trimmed.rsplit('/').next().unwrap_or(trimmed);
+    WAYLAND_LOCKER_NAMES
+        .iter()
+        .any(|locker| base.eq_ignore_ascii_case(locker))
+}
+
+/// Pure screen-lock evaluator combining `REX_NIRI_AWAY_FORCE`, `loginctl` `LockedHint`,
+/// and running Wayland locker process names.
+pub fn parse_locked_hint_and_lockers(
+    force_env: Option<&str>,
+    loginctl_stdout: Option<&str>,
+    running_lockers: &[String],
+) -> bool {
+    if let Some(forced) = parse_away_force_env(force_env) {
+        return forced;
+    }
+    if loginctl_stdout.is_some_and(parse_locked_hint) {
+        return true;
+    }
+    running_lockers
+        .iter()
+        .any(|name| is_wayland_locker_name(name))
+}
+
+#[cfg(target_os = "linux")]
+fn detect_wayland_lockers_for_uid(uid: u32) -> Vec<String> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_str) = name.to_str() else {
+            continue;
+        };
+        if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let pid_path = entry.path();
+        let Ok(meta) = std::fs::metadata(&pid_path) else {
+            continue;
+        };
+        if meta.uid() != uid {
+            continue;
+        }
+        let Ok(comm) = std::fs::read_to_string(pid_path.join("comm")) else {
+            continue;
+        };
+        let comm_trimmed = comm.trim();
+        if is_wayland_locker_name(comm_trimmed) {
+            found.push(comm_trimmed.to_owned());
+        }
+    }
+    found
+}
+
+#[cfg(not(target_os = "linux"))]
+fn detect_wayland_lockers_for_uid(_uid: u32) -> Vec<String> {
+    Vec::new()
+}
+
+/// Detects whether the local desktop session is locked / away.
+///
+/// Honors `REX_NIRI_AWAY_FORCE` (`1`/`true`/`0`/`false`), then on Linux checks
+/// `loginctl show-session "${XDG_SESSION_ID:-auto}" -p LockedHint --value`
+/// (bounded to 500ms) or a running Wayland screen locker for the current UID.
+pub async fn is_desktop_locked() -> bool {
+    let force_env = std::env::var("REX_NIRI_AWAY_FORCE").ok();
+    if let Some(forced) = parse_away_force_env(force_env.as_deref()) {
+        return forced;
+    }
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+
+    let session_id = std::env::var("XDG_SESSION_ID")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| {
+            !s.is_empty()
+                && !s.starts_with('-')
+                && !s.chars().any(|c| c.is_control() || c.is_whitespace())
+        })
+        .unwrap_or_else(|| "auto".to_owned());
+
+    let mut cmd = Command::new("loginctl");
+    cmd.args(["show-session", &session_id, "-p", "LockedHint", "--value"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let loginctl_out = match tokio::time::timeout(AWAY_LOCK_CHECK_TIMEOUT, cmd.output()).await {
+        Ok(Ok(out)) if out.status.success() => {
+            Some(String::from_utf8_lossy(&out.stdout).into_owned())
+        }
+        _ => None,
+    };
+    if parse_locked_hint_and_lockers(None, loginctl_out.as_deref(), &[]) {
+        return true;
+    }
+
+    let uid = unsafe { libc::geteuid() };
+    let lockers = tokio::time::timeout(
+        AWAY_LOCK_CHECK_TIMEOUT,
+        tokio::task::spawn_blocking(move || detect_wayland_lockers_for_uid(uid)),
+    )
+    .await
+    .ok()
+    .and_then(std::result::Result::ok)
+    .unwrap_or_default();
+
+    parse_locked_hint_and_lockers(None, loginctl_out.as_deref(), &lockers)
+}
+
+/// Atomically appends a sanitized [`AwayAlertRecord`] to `path` (mode `0600`),
+/// retaining only the newest 20 records.
+pub fn record_away_alert_to_path(path: &Path, record: AwayAlertRecord) -> Result<()> {
+    let _guard = AWAY_ALERTS_LOCK
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let mut records: Vec<AwayAlertRecord> = std::fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .unwrap_or_default();
+
+    records.push(AwayAlertRecord::sanitized(
+        record.ts_ms,
+        &record.host,
+        &record.session_id,
+        &record.session_label,
+        &record.state,
+        &record.message,
+        record.away,
+    ));
+    if records.len() > AWAY_ALERTS_MAX_RECORDS {
+        let excess = records.len() - AWAY_ALERTS_MAX_RECORDS;
+        records.drain(0..excess);
+    }
+
+    let bytes = serde_json::to_vec(&records)?;
+    let seq = AWAY_ALERTS_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.tmp.{}.{seq}", std::process::id()));
+    let write_res = (|| -> Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    write_res
+}
+
+/// Validates `REX_NIRI_AWAY_NOTIFY_CMD`: must be a clean absolute path to an existing
+/// executable regular file, with no whitespace, control characters, shell metacharacters,
+/// or parent-directory traversal.
+pub fn validate_away_notify_cmd(raw: &str) -> Result<PathBuf> {
+    ensure!(!raw.is_empty(), "away notify command must not be empty");
+    ensure!(
+        raw.starts_with('/'),
+        "away notify command must be an absolute path"
+    );
+    for ch in raw.chars() {
+        if ch == '\0' || ch.is_control() || ch.is_whitespace() {
+            bail!("away notify command contains disallowed whitespace or control characters");
+        }
+        if matches!(
+            ch,
+            ';' | '&'
+                | '|'
+                | '$'
+                | '`'
+                | '('
+                | ')'
+                | '<'
+                | '>'
+                | '*'
+                | '?'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '!'
+                | '#'
+                | '~'
+                | '\\'
+                | '\''
+                | '"'
+        ) {
+            bail!("away notify command contains disallowed shell metacharacter");
+        }
+    }
+    let path = PathBuf::from(raw);
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        bail!("away notify command must not contain '..'");
+    }
+    let meta = std::fs::metadata(&path)
+        .with_context(|| format!("away notify command does not exist: {}", path.display()))?;
+    ensure!(
+        meta.is_file(),
+        "away notify command must be a regular file: {}",
+        path.display()
+    );
+    ensure!(
+        meta.permissions().mode() & 0o111 != 0,
+        "away notify command is not executable: {}",
+        path.display()
+    );
+    Ok(path)
+}
+
+async fn run_away_notify_cmd(cmd_path: &Path, record: &AwayAlertRecord) {
+    let mut cmd = Command::new(cmd_path);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .env("REX_ALERT_HOST", &record.host)
+        .env("REX_ALERT_SESSION_ID", &record.session_id)
+        .env("REX_ALERT_SESSION_LABEL", &record.session_label)
+        .env("REX_ALERT_STATE", &record.state)
+        .env("REX_ALERT_MESSAGE", &record.message);
+    let _ = tokio::time::timeout(AWAY_NOTIFY_CMD_TIMEOUT, cmd.status()).await;
+}
+
 fn send_desktop_notification(
     host: &str,
     session_target: &str,
@@ -942,6 +1252,33 @@ fn send_desktop_notification(
     let label_owned = session_label.to_owned();
     let msg_owned = msg.to_owned();
     tokio::spawn(async move {
+        if matches!(state_owned.as_str(), "blocked" | "error") {
+            let away = is_desktop_locked().await;
+            let record = AwayAlertRecord::sanitized(
+                now_epoch_ms(),
+                &host_owned,
+                &sess_owned,
+                &label_owned,
+                &state_owned,
+                &msg_owned,
+                away,
+            );
+            let alerts_path = away_alerts_path();
+            let rec_for_disk = record.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                record_away_alert_to_path(&alerts_path, rec_for_disk)
+            })
+            .await;
+            if away
+                && let Ok(raw_cmd) = std::env::var("REX_NIRI_AWAY_NOTIFY_CMD")
+                && let Ok(cmd_path) = validate_away_notify_cmd(&raw_cmd)
+            {
+                let rec_for_cmd = record;
+                tokio::spawn(async move {
+                    run_away_notify_cmd(&cmd_path, &rec_for_cmd).await;
+                });
+            }
+        }
         if cfg!(target_os = "macos") {
             let summary = format!("Rex [{host_owned}] {label_owned}: {state_owned}");
             let urgency = match state_owned.as_str() {
@@ -2681,5 +3018,148 @@ mod tests {
             "aspen3",
             &owners_none,
         ));
+    }
+
+    #[test]
+    fn away_force_env_locked_hint_and_lockers_decision_matrix() {
+        assert_eq!(parse_away_force_env(Some("1")), Some(true));
+        assert_eq!(parse_away_force_env(Some("true")), Some(true));
+        assert_eq!(parse_away_force_env(Some(" TRUE ")), Some(true));
+        assert_eq!(parse_away_force_env(Some("0")), Some(false));
+        assert_eq!(parse_away_force_env(Some("false")), Some(false));
+        assert_eq!(parse_away_force_env(Some(" False\n")), Some(false));
+        assert_eq!(parse_away_force_env(Some("")), None);
+        assert_eq!(parse_away_force_env(Some("maybe")), None);
+        assert_eq!(parse_away_force_env(None), None);
+
+        assert!(parse_locked_hint("yes"));
+        assert!(parse_locked_hint("yes\n"));
+        assert!(parse_locked_hint(" YES "));
+        assert!(!parse_locked_hint("no"));
+        assert!(!parse_locked_hint(""));
+        assert!(!parse_locked_hint("1"));
+
+        // Env force overrides both loginctl and Wayland lockers.
+        assert!(parse_locked_hint_and_lockers(Some("1"), Some("no"), &[]));
+        assert!(!parse_locked_hint_and_lockers(
+            Some("0"),
+            Some("yes"),
+            &["swaylock".to_owned()]
+        ));
+
+        // Loginctl LockedHint=yes triggers away mode.
+        assert!(parse_locked_hint_and_lockers(None, Some("yes\n"), &[]));
+        assert!(!parse_locked_hint_and_lockers(None, Some("no\n"), &[]));
+
+        // Running Wayland screen lockers trigger away mode.
+        for locker in ["swaylock", "hyprlock", "gtklock", "waylock"] {
+            assert!(parse_locked_hint_and_lockers(
+                None,
+                Some("no"),
+                &[locker.to_owned()]
+            ));
+        }
+        assert!(parse_locked_hint_and_lockers(
+            None,
+            None,
+            &["/run/current-system/sw/bin/hyprlock".to_owned()]
+        ));
+        assert!(!parse_locked_hint_and_lockers(
+            None,
+            Some("no"),
+            &["firefox".to_owned(), "niri".to_owned()]
+        ));
+    }
+
+    #[test]
+    fn validate_away_notify_cmd_enforces_strict_executable_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let valid_script = dir.path().join("rex-away-push");
+        std::fs::write(&valid_script, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&valid_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let non_exec = dir.path().join("not-exec");
+        std::fs::write(&non_exec, "plain file").unwrap();
+        std::fs::set_permissions(&non_exec, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let ok = validate_away_notify_cmd(valid_script.to_str().unwrap()).unwrap();
+        assert_eq!(ok, valid_script);
+
+        // Reject relative paths, whitespace, shell metachars, control chars, traversal, dirs, missing, non-exec.
+        let valid_str = valid_script.to_str().unwrap();
+        let rejected = [
+            "".to_owned(),
+            "rex-away-push".to_owned(),
+            "./rex-away-push".to_owned(),
+            format!("{valid_str} --flag"),
+            format!(" {valid_str}"),
+            format!("{valid_str};id"),
+            format!("{valid_str}|cat"),
+            format!("{valid_str}$(id)"),
+            format!("{valid_str}\n"),
+            format!("{valid_str}\0"),
+            format!("{}/../rex-away-push", dir.path().display()),
+            dir.path().to_str().unwrap().to_owned(),
+            dir.path()
+                .join("does-not-exist")
+                .to_str()
+                .unwrap()
+                .to_owned(),
+            non_exec.to_str().unwrap().to_owned(),
+        ];
+        for bad in rejected {
+            assert!(
+                validate_away_notify_cmd(&bad).is_err(),
+                "expected validate_away_notify_cmd to reject {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn record_away_alert_caps_ring_buffer_at_20_with_atomic_0600_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let alerts_path = dir.path().join("rex-niri-alerts.json");
+
+        // Recover gracefully from corrupt pre-existing file.
+        std::fs::write(&alerts_path, b"{not-valid-json").unwrap();
+
+        for i in 0..25u64 {
+            let rec = AwayAlertRecord {
+                ts_ms: 1_700_000_000_000 + i,
+                host: "aspen1".to_owned(),
+                session_id: format!("session:{i}"),
+                session_label: format!("build-{i}\n\x1b[31m"),
+                state: if i % 2 == 0 {
+                    "blocked".to_owned()
+                } else {
+                    "error".to_owned()
+                },
+                message: format!("alert #{i}\x00line"),
+                away: i % 3 == 0,
+            };
+            record_away_alert_to_path(&alerts_path, rec).unwrap();
+        }
+
+        let meta = std::fs::metadata(&alerts_path).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+
+        // No leftover temp files in directory.
+        let entries: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["rex-niri-alerts.json".to_owned()]);
+
+        let raw = std::fs::read(&alerts_path).unwrap();
+        let stored: Vec<AwayAlertRecord> = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(stored.len(), AWAY_ALERTS_MAX_RECORDS);
+        assert_eq!(stored[0].ts_ms, 1_700_000_000_005);
+        assert_eq!(stored[0].session_id, "session:5");
+        assert_eq!(stored[19].ts_ms, 1_700_000_000_024);
+        assert_eq!(stored[19].session_id, "session:24");
+        assert_eq!(stored[19].session_label, "build-24 [31m");
+        assert_eq!(stored[19].message, "alert #24line");
+        assert!(stored[19].away);
     }
 }

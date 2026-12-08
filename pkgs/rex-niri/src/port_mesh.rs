@@ -29,8 +29,12 @@ pub const DEFAULT_PORT_MESH_PORT: u16 = 18080;
 pub const PORT_MESH_ENV: &str = "REX_NIRI_PORT_MESH_PORT";
 pub const PORT_MESH_BASE_URL_ENV: &str = "REX_NIRI_PORT_MESH_BASE_URL";
 const MAX_HTTP_HEAD_BYTES: usize = 64 * 1024;
+const MAX_ACTION_BODY_BYTES: usize = 4 * 1024;
+const MAX_HTML_REWRITE_BYTES: usize = 2 * 1024 * 1024;
 const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 const UPSTREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(60);
+const SSE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const SSE_PING_INTERVAL: Duration = Duration::from_secs(15);
 const IDLE_TUNNEL_TTL: Duration = Duration::from_secs(600);
 const REAP_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -168,8 +172,13 @@ pub enum MeshRoute {
     Dashboard,
     DashboardApi,
     StatusApi,
+    EventsApi,
     Manifest,
     Icon,
+    ServiceWorker,
+    ActionBeam,
+    ActionDeskSave,
+    ActionDeskRestore,
     Proxy(MeshTarget),
     PathProxy {
         target: MeshTarget,
@@ -247,9 +256,12 @@ pub struct ParsedHttpHead {
     pub method: String,
     pub target: String,
     pub host: Option<String>,
+    pub origin: Option<String>,
+    pub rex_cockpit: Option<String>,
+    pub content_length: Option<usize>,
 }
 
-/// Parses HTTP method, request target, and `Host` header from raw request head bytes.
+/// Parses HTTP method, request target, and key headers from raw request head bytes.
 pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
     let text = std::str::from_utf8(head_bytes).context("HTTP request head is not valid UTF-8")?;
     let mut lines = text.lines();
@@ -264,15 +276,36 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
     );
 
     let mut host = None;
+    let mut origin = None;
+    let mut rex_cockpit = None;
+    let mut content_length = None;
     for line in lines {
         if line.is_empty() {
             break;
         }
-        if let Some((name, val)) = line.split_once(':')
-            && name.trim().eq_ignore_ascii_case("host")
-        {
-            ensure!(host.is_none(), "duplicate Host header");
-            host = Some(val.trim().to_owned());
+        if let Some((name, val)) = line.split_once(':') {
+            let name = name.trim();
+            let val = val.trim();
+            if name.eq_ignore_ascii_case("host") {
+                ensure!(host.is_none(), "duplicate Host header");
+                host = Some(val.to_owned());
+            } else if name.eq_ignore_ascii_case("origin") {
+                ensure!(origin.is_none(), "duplicate Origin header");
+                origin = Some(val.to_owned());
+            } else if name.eq_ignore_ascii_case("x-rex-cockpit") {
+                ensure!(rex_cockpit.is_none(), "duplicate X-Rex-Cockpit header");
+                rex_cockpit = Some(val.to_owned());
+            } else if name.eq_ignore_ascii_case("content-length") {
+                ensure!(content_length.is_none(), "duplicate Content-Length header");
+                ensure!(
+                    !val.is_empty() && val.bytes().all(|b| b.is_ascii_digit()),
+                    "malformed Content-Length header"
+                );
+                let parsed_len = val
+                    .parse::<usize>()
+                    .context("invalid Content-Length header")?;
+                content_length = Some(parsed_len);
+            }
         }
     }
 
@@ -280,7 +313,117 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
         method,
         target,
         host,
+        origin,
+        rex_cockpit,
+        content_length,
     })
+}
+
+fn parse_host_and_port(raw_host: &str) -> Option<(String, Option<u16>)> {
+    let raw = raw_host.trim();
+    if raw.is_empty() || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    if let Some(rest) = raw.strip_prefix('[') {
+        let close = rest.find(']')?;
+        let inner = &rest[..close];
+        if inner != "::1" {
+            return None;
+        }
+        let after = &rest[close + 1..];
+        let port = if after.is_empty() {
+            None
+        } else {
+            let port_str = after.strip_prefix(':')?;
+            if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let p = port_str.parse::<u16>().ok()?;
+            if p == 0 {
+                return None;
+            }
+            Some(p)
+        };
+        return Some(("::1".to_owned(), port));
+    }
+    if let Some((host, port_str)) = raw.split_once(':') {
+        if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let p = port_str.parse::<u16>().ok()?;
+        if p == 0 {
+            return None;
+        }
+        return Some((host.to_ascii_lowercase(), Some(p)));
+    }
+    Some((raw.to_ascii_lowercase(), None))
+}
+
+/// Strictly validates CSRF headers on mobile/cockpit action `POST /api/action/*` requests:
+/// - `Host` must be on the cockpit allowlist (`127.0.0.1`, `localhost`, `::1`, or `*.ts.net`)
+/// - `X-Rex-Cockpit: 1` must be present
+/// - `Origin` must be present and its host+port must strictly match `Host`
+pub fn validate_action_post(parsed_headers: &ParsedHttpHead) -> bool {
+    let Some(raw_host) = parsed_headers.host.as_deref() else {
+        return false;
+    };
+    let Some(validated_host) = validate_mesh_host_header(Some(raw_host)) else {
+        return false;
+    };
+    if !(matches!(validated_host.as_str(), "127.0.0.1" | "localhost" | "::1")
+        || is_valid_ts_net_host(&validated_host))
+    {
+        return false;
+    }
+    if parsed_headers.rex_cockpit.as_deref() != Some("1") {
+        return false;
+    }
+    let Some(origin_raw) = parsed_headers.origin.as_deref() else {
+        return false;
+    };
+    let origin_trimmed = origin_raw.trim();
+    if origin_trimmed.is_empty()
+        || origin_trimmed
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let Ok(parsed_origin) = Url::parse(origin_trimmed) else {
+        return false;
+    };
+    if !matches!(parsed_origin.scheme(), "http" | "https")
+        || !parsed_origin.username().is_empty()
+        || parsed_origin.password().is_some()
+        || parsed_origin.query().is_some()
+        || parsed_origin.fragment().is_some()
+        || (!parsed_origin.path().is_empty() && parsed_origin.path() != "/")
+    {
+        return false;
+    }
+    let Some(origin_host_raw) = parsed_origin.host_str() else {
+        return false;
+    };
+    let origin_host = origin_host_raw
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(origin_host_raw)
+        .to_ascii_lowercase();
+    let Some(origin_effective_port) = parsed_origin.port_or_known_default() else {
+        return false;
+    };
+    let Some((host_name, host_port)) = parse_host_and_port(raw_host) else {
+        return false;
+    };
+    let host_effective_port = match host_port {
+        Some(p) => p,
+        None => match parsed_origin.scheme() {
+            "https" => 443,
+            "http" => 80,
+            _ => return false,
+        },
+    };
+    origin_host == host_name && origin_effective_port == host_effective_port
 }
 
 fn host_matches_slug(host: &HostProbeResult, slug: &str, local_hostname: &str) -> bool {
@@ -432,8 +575,18 @@ fn resolve_mesh_route_with_mesh_port(
                 "/" => return MeshRoute::Dashboard,
                 "/api/ports" => return MeshRoute::DashboardApi,
                 "/api/status" => return MeshRoute::StatusApi,
+                "/api/events" => return MeshRoute::EventsApi,
                 "/manifest.webmanifest" => return MeshRoute::Manifest,
                 "/icon.svg" => return MeshRoute::Icon,
+                "/sw.js" => return MeshRoute::ServiceWorker,
+                _ => {}
+            }
+        }
+        if method == "POST" {
+            match path_only {
+                "/api/action/beam" => return MeshRoute::ActionBeam,
+                "/api/action/desk-save" => return MeshRoute::ActionDeskSave,
+                "/api/action/desk-restore" => return MeshRoute::ActionDeskRestore,
                 _ => {}
             }
         }
@@ -574,6 +727,32 @@ const COCKPIT_ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewB
   <path d="M18 24l10 8-10 8" fill="none" stroke="#58a6ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <line x1="32" y1="40" x2="46" y2="40" stroke="#3fb950" stroke-width="4" stroke-linecap="round"/>
 </svg>
+"##;
+
+const COCKPIT_SERVICE_WORKER_JS: &str = r##"// Rex Cockpit minimal Service Worker (no fetch caching of /api/* or /p/*).
+self.addEventListener('install', function() {
+  self.skipWaiting();
+});
+self.addEventListener('activate', function(event) {
+  event.waitUntil(self.clients.claim());
+});
+self.addEventListener('notificationclick', function(event) {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list) {
+      for (var i = 0; i < list.length; i++) {
+        var client = list[i];
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('/');
+      }
+      return undefined;
+    })
+  );
+});
 "##;
 
 fn session_status_rank(status: &str) -> u8 {
@@ -831,13 +1010,19 @@ pub fn render_dashboard_html_for_request(
         } else {
             format!("<div class=\"sports\">{port_links}</div>")
         };
+        let host_escaped = escape_html(&host.name);
+        let sess_id_escaped = escape_html(&sess.id);
+        let actions_html = format!(
+            "<div class=\"sactions\"><button type=\"button\" class=\"btn beam-btn\" data-host=\"{host_escaped}\" data-session=\"{sess_id_escaped}\">Beam → Desk</button></div>"
+        );
         sessions_html.push_str(&format!(
-            "<div class=\"scard\"><div class=\"shead\"><span class=\"{badge_cls}\">{}</span><span class=\"shost\">{}</span><span class=\"slabel\">{}</span></div>{}{}</div>\n",
+            "<div class=\"scard\"><div class=\"shead\"><span class=\"{badge_cls}\">{}</span><span class=\"shost\">{}</span><span class=\"slabel\">{}</span></div>{}{}{}</div>\n",
             escape_html(&sess.status),
-            escape_html(&host.name),
+            host_escaped,
             escape_html(&sess.label),
             msg_html,
             ports_html,
+            actions_html,
         ));
     }
 
@@ -874,9 +1059,17 @@ pub fn render_dashboard_html_for_request(
         _ => String::new(),
     };
 
+    let js_init = DASHBOARD_JS
+        .replace(
+            "__PREFER_PATH__",
+            if prefer_path_links { "true" } else { "false" },
+        )
+        .replace("__MESH_PORT__", &mesh_port.to_string());
+
     format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"theme-color\" content=\"#0d1117\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"/icon.svg\">\n<title>Rex Port Mesh ({})</title>\n<style>\n:root {{ color-scheme: dark; }}\nbody {{ margin: 0; padding: 1.25rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}\nheader {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }}\nh1 {{ font-size: 1.25rem; margin: 0; }}\nh2 {{ font-size: 0.95rem; margin: 1.25rem 0 0.6rem; color: #c9d1d9; }}\nh2 small {{ color: #8b949e; font-weight: 400; }}\np.meta {{ color: #8b949e; margin: 0 0 0.9rem; font-size: 0.82rem; word-break: break-word; }}\n.refresh {{ display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: #8b949e; cursor: pointer; user-select: none; }}\n.chips {{ display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1rem; }}\n.chip {{ display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: #161b22; border: 1px solid #30363d; font-size: 0.78rem; }}\n.chip small {{ color: #8b949e; }}\n.chip .dot {{ width: 7px; height: 7px; border-radius: 50%; background: #3fb950; }}\n.chip.off {{ opacity: 0.55; }}\n.chip.off .dot {{ background: #6e7681; }}\n.sgrid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.65rem; margin-bottom: 1rem; }}\n.scard {{ background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 0.7rem 0.85rem; }}\n.shead {{ display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }}\n.badge {{ font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.12rem 0.42rem; border-radius: 4px; }}\n.badge.blocked {{ background: #d2992233; color: #f0b429; border: 1px solid #d2992288; }}\n.badge.error {{ background: #f8514933; color: #ff7b72; border: 1px solid #f8514988; }}\n.badge.working {{ background: #1f6feb33; color: #79c0ff; border: 1px solid #1f6feb88; }}\n.badge.done {{ background: #23863633; color: #56d364; border: 1px solid #23863688; }}\n.badge.idle {{ background: #30363d88; color: #8b949e; }}\n.shost {{ color: #8b949e; font-size: 0.78rem; }}\n.slabel {{ font-weight: 600; font-size: 0.85rem; word-break: break-word; }}\n.smsg {{ margin-top: 0.35rem; font-size: 0.78rem; color: #c9d1d9; word-break: break-word; }}\n.sports {{ margin-top: 0.45rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }}\n.port-pill {{ display: inline-block; padding: 0.15rem 0.45rem; border-radius: 4px; background: #1f6feb26; border: 1px solid #388bfd66; color: #58a6ff; font-size: 0.78rem; font-weight: 600; }}\n.table-wrap {{ overflow-x: auto; }}\ntable {{ width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }}\nth, td {{ text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; vertical-align: top; }}\nth {{ background: #1f242c; color: #8b949e; font-weight: 600; }}\na {{ color: #58a6ff; text-decoration: none; }}\na:hover {{ text-decoration: underline; }}\na.primary {{ font-weight: 600; }}\ndiv.sub {{ margin-top: 0.2rem; font-size: 0.75rem; color: #8b949e; }}\ndiv.sub a {{ color: #8b949e; }}\ntd.empty {{ color: #8b949e; text-align: center; padding: 1.5rem; }}\n</style>\n</head>\n<body>\n<header><h1>Rex Port Mesh</h1><label class=\"refresh\"><input type=\"checkbox\" id=\"auto-refresh\"> Auto-refresh (5s)</label></header>\n<p class=\"meta\">Host: {} · {} live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a> · <a href=\"/api/status\">/api/status</a></p>\n{}{}<h2>Live Dev Ports</h2>\n<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>\n</div>\n<script>\n(function(){{var cb=document.getElementById('auto-refresh');if(!cb)return;var t=null;function arm(){{if(t)clearInterval(t);t=cb.checked?setInterval(function(){{location.reload();}},5000):null;}}try{{cb.checked=sessionStorage.getItem('rex_mesh_ar')==='1';}}catch(e){{}}arm();cb.addEventListener('change',function(){{try{{sessionStorage.setItem('rex_mesh_ar',cb.checked?'1':'0');}}catch(e){{}}arm();}});}})();\n</script>\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"theme-color\" content=\"#0d1117\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"/icon.svg\">\n<title>Rex Port Mesh ({})</title>\n<style>\n{}\n</style>\n</head>\n<body>\n<header><div class=\"htitle\"><h1>Rex Port Mesh</h1><span id=\"sse-pill\" class=\"sse-pill\" title=\"Live SSE stream\">LIVE</span></div><div class=\"hactions\"><button type=\"button\" class=\"btn\" id=\"btn-desk-save\">Desk Save</button><button type=\"button\" class=\"btn\" id=\"btn-desk-restore\">Desk Restore</button><button type=\"button\" class=\"btn\" id=\"btn-alerts\" aria-pressed=\"false\">Alerts: Off</button><label class=\"refresh\"><input type=\"checkbox\" id=\"auto-refresh\"> Auto-refresh (5s)</label></div></header>\n<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\"></div>\n<p class=\"meta\">Host: {} · <span id=\"live-port-count\">{}</span> live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a> · <a href=\"/api/status\">/api/status</a></p>\n<div id=\"hosts-bar\">{}</div>\n<div id=\"sessions-section\">{}</div>\n<h2>Live Dev Ports</h2>\n<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody id=\"ports-tbody\">\n{}</tbody>\n</table>\n</div>\n<script>\n{}\n</script>\n</body>\n</html>\n",
         escape_html(local_hostname),
+        DASHBOARD_CSS,
         escape_html(local_hostname),
         count,
         local_escaped,
@@ -885,8 +1078,288 @@ pub fn render_dashboard_html_for_request(
         hosts_bar,
         sessions_section,
         table_body,
+        js_init,
     )
 }
+
+const DASHBOARD_CSS: &str = r##":root { color-scheme: dark; }
+body { margin: 0; padding: 1.25rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
+.htitle { display: inline-flex; align-items: center; gap: 0.5rem; }
+.hactions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 0.95rem; margin: 1.25rem 0 0.6rem; color: #c9d1d9; }
+h2 small { color: #8b949e; font-weight: 400; }
+p.meta { color: #8b949e; margin: 0 0 0.9rem; font-size: 0.82rem; word-break: break-word; }
+.sse-pill { font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.42rem; border-radius: 999px; background: #21262d; color: #8b949e; border: 1px solid #30363d; letter-spacing: 0.04em; }
+.sse-pill.on { background: #23863633; color: #56d364; border-color: #23863688; }
+.btn { background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 0.3rem 0.62rem; font: inherit; font-size: 0.78rem; cursor: pointer; }
+.btn:hover { background: #1f242c; border-color: #58a6ff; }
+.btn.active { background: #1f6feb33; border-color: #58a6ff; color: #79c0ff; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.beam-btn { font-size: 0.74rem; padding: 0.2rem 0.5rem; }
+.toast { min-height: 1.1rem; margin-bottom: 0.4rem; font-size: 0.78rem; color: #79c0ff; }
+.toast.err { color: #ff7b72; }
+.refresh { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: #8b949e; cursor: pointer; user-select: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: #161b22; border: 1px solid #30363d; font-size: 0.78rem; }
+.chip small { color: #8b949e; }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #3fb950; }
+.chip.off { opacity: 0.55; }
+.chip.off .dot { background: #6e7681; }
+.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.65rem; margin-bottom: 1rem; }
+.scard { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 0.7rem 0.85rem; }
+.shead { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.badge { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.12rem 0.42rem; border-radius: 4px; }
+.badge.blocked { background: #d2992233; color: #f0b429; border: 1px solid #d2992288; }
+.badge.error { background: #f8514933; color: #ff7b72; border: 1px solid #f8514988; }
+.badge.working { background: #1f6feb33; color: #79c0ff; border: 1px solid #1f6feb88; }
+.badge.done { background: #23863633; color: #56d364; border: 1px solid #23863688; }
+.badge.idle { background: #30363d88; color: #8b949e; }
+.shost { color: #8b949e; font-size: 0.78rem; }
+.slabel { font-weight: 600; font-size: 0.85rem; word-break: break-word; }
+.smsg { margin-top: 0.35rem; font-size: 0.78rem; color: #c9d1d9; word-break: break-word; }
+.sports { margin-top: 0.45rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.sactions { margin-top: 0.5rem; display: flex; gap: 0.4rem; }
+.port-pill { display: inline-block; padding: 0.15rem 0.45rem; border-radius: 4px; background: #1f6feb26; border: 1px solid #388bfd66; color: #58a6ff; font-size: 0.78rem; font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }
+th, td { text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; vertical-align: top; }
+th { background: #1f242c; color: #8b949e; font-weight: 600; }
+a { color: #58a6ff; text-decoration: none; }
+a:hover { text-decoration: underline; }
+a.primary { font-weight: 600; }
+div.sub { margin-top: 0.2rem; font-size: 0.75rem; color: #8b949e; }
+div.sub a { color: #8b949e; }
+td.empty { color: #8b949e; text-align: center; padding: 1.5rem; }"##;
+
+const DASHBOARD_JS: &str = r##"(function(){
+  var preferPath = __PREFER_PATH__;
+  var meshPort = __MESH_PORT__;
+  var swReg = null;
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').then(function(r){ swReg = r; }).catch(function(){});
+  }
+
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function showToast(msg, isErr) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.className = isErr ? 'toast err' : 'toast';
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.textContent = ''; }, 3500);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function slug(s, fallback) {
+    var out = String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return out || fallback;
+  }
+
+  function postAction(path, body, btn) {
+    if (btn) btn.disabled = true;
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Rex-Cockpit': '1' },
+      body: body ? JSON.stringify(body) : '{}'
+    }).then(function(resp){
+      return resp.text().then(function(txt){
+        if (!resp.ok) throw new Error(txt || ('HTTP ' + resp.status));
+        showToast('OK: ' + path.replace('/api/action/', ''), false);
+      });
+    }).catch(function(err){
+      showToast('Failed: ' + (err && err.message ? err.message : err), true);
+    }).finally(function(){
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  var btnSave = document.getElementById('btn-desk-save');
+  if (btnSave) btnSave.addEventListener('click', function(){ postAction('/api/action/desk-save', null, btnSave); });
+  var btnRestore = document.getElementById('btn-desk-restore');
+  if (btnRestore) btnRestore.addEventListener('click', function(){ postAction('/api/action/desk-restore', null, btnRestore); });
+
+  var sessionsEl = document.getElementById('sessions-section');
+  if (sessionsEl) {
+    sessionsEl.addEventListener('click', function(ev){
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.beam-btn') : null;
+      if (!btn) return;
+      var host = btn.getAttribute('data-host');
+      var session = btn.getAttribute('data-session');
+      if (host && session) {
+        postAction('/api/action/beam', { host: host, session: session }, btn);
+      }
+    });
+  }
+
+  var alertsEnabled = false;
+  var btnAlerts = document.getElementById('btn-alerts');
+  function syncAlertsBtn() {
+    if (!btnAlerts) return;
+    btnAlerts.textContent = alertsEnabled ? 'Alerts: On' : 'Alerts: Off';
+    btnAlerts.setAttribute('aria-pressed', alertsEnabled ? 'true' : 'false');
+    btnAlerts.className = alertsEnabled ? 'btn active' : 'btn';
+  }
+  try { alertsEnabled = localStorage.getItem('rex_mesh_alerts') === '1' && ('Notification' in window) && Notification.permission === 'granted'; } catch(e) {}
+  syncAlertsBtn();
+  if (btnAlerts) {
+    btnAlerts.addEventListener('click', function(){
+      if (!('Notification' in window)) {
+        showToast('Browser notifications unsupported', true);
+        return;
+      }
+      if (alertsEnabled) {
+        alertsEnabled = false;
+        try { localStorage.setItem('rex_mesh_alerts', '0'); } catch(e) {}
+        syncAlertsBtn();
+        return;
+      }
+      Notification.requestPermission().then(function(perm){
+        alertsEnabled = perm === 'granted';
+        try { localStorage.setItem('rex_mesh_alerts', alertsEnabled ? '1' : '0'); } catch(e) {}
+        syncAlertsBtn();
+        showToast(alertsEnabled ? 'Alerts enabled' : 'Notification permission denied', !alertsEnabled);
+      });
+    });
+  }
+
+  var prevStatuses = null;
+  function notifyIfUrgent(sessions) {
+    var nextMap = Object.create(null);
+    for (var i = 0; i < sessions.length; i++) {
+      var s = sessions[i];
+      var key = s.host + '\0' + s.id;
+      nextMap[key] = s.status;
+      if (prevStatuses !== null && alertsEnabled && ('Notification' in window) && Notification.permission === 'granted') {
+        var prev = prevStatuses[key];
+        if ((s.status === 'blocked' || s.status === 'error') && prev !== 'blocked' && prev !== 'error') {
+          var title = 'Rex: ' + String(s.status).toUpperCase() + ' — ' + s.label;
+          var body = s.host + (s.attention_message ? ': ' + s.attention_message : '');
+          if (swReg && swReg.showNotification) {
+            swReg.showNotification(title, { body: body, icon: '/icon.svg', tag: key });
+          } else {
+            try { new Notification(title, { body: body, icon: '/icon.svg', tag: key }); } catch(e) {}
+          }
+        }
+      }
+    }
+    prevStatuses = nextMap;
+  }
+
+  function renderSnapshot(data) {
+    if (!data || typeof data !== 'object') return;
+    var hosts = Array.isArray(data.hosts) ? data.hosts : [];
+    var sessions = Array.isArray(data.sessions) ? data.sessions : [];
+    var ports = Array.isArray(data.ports) ? data.ports : [];
+
+    var hostsBar = document.getElementById('hosts-bar');
+    if (hostsBar) {
+      if (hosts.length === 0) {
+        hostsBar.innerHTML = '';
+      } else {
+        var ch = '<div class="chips">';
+        for (var i = 0; i < hosts.length; i++) {
+          var h = hosts[i];
+          var cls = h.reachable ? 'chip ok' : 'chip off';
+          var meta = h.reachable ? (String(h.session_count || 0) + 's') : 'offline';
+          ch += '<span class="' + cls + '"><span class="dot"></span>' + esc(h.name) + ' <small>' + esc(meta) + '</small></span>';
+        }
+        ch += '</div>';
+        hostsBar.innerHTML = ch;
+      }
+    }
+
+    if (sessionsEl) {
+      if (sessions.length === 0) {
+        sessionsEl.innerHTML = '';
+      } else {
+        var sh = '<h2>Fleet Sessions <small>(' + sessions.length + ' total · ' + (data.attention_count || 0) + ' needs attention)</small></h2><div class="sgrid">';
+        for (var j = 0; j < sessions.length; j++) {
+          var s = sessions[j];
+          var bcls = (s.status === 'blocked' || s.status === 'error' || s.status === 'working' || s.status === 'done') ? ('badge ' + s.status) : 'badge idle';
+          var msg = s.attention_message ? ('<div class="smsg">' + esc(s.attention_message) + '</div>') : '';
+          var phtml = '';
+          if (Array.isArray(s.ports) && s.ports.length > 0) {
+            var links = [];
+            var hslug = slug(s.host, 'local');
+            for (var k = 0; k < s.ports.length; k++) {
+              var pn = s.ports[k];
+              var href = preferPath ? ('/p/' + hslug + '/' + pn + '/') : ('http://' + pn + '.' + hslug + '.localhost:' + meshPort);
+              links.push('<a class="port-pill" href="' + esc(href) + '">:' + esc(pn) + '</a>');
+            }
+            phtml = '<div class="sports">' + links.join(' ') + '</div>';
+          }
+          var act = '<div class="sactions"><button type="button" class="btn beam-btn" data-host="' + esc(s.host) + '" data-session="' + esc(s.id) + '">Beam → Desk</button></div>';
+          sh += '<div class="scard"><div class="shead"><span class="' + bcls + '">' + esc(s.status) + '</span><span class="shost">' + esc(s.host) + '</span><span class="slabel">' + esc(s.label) + '</span></div>' + msg + phtml + act + '</div>';
+        }
+        sh += '</div>';
+        sessionsEl.innerHTML = sh;
+      }
+    }
+
+    var countEl = document.getElementById('live-port-count');
+    if (countEl) countEl.textContent = String(ports.length);
+    var tbody = document.getElementById('ports-tbody');
+    if (tbody) {
+      if (ports.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty">No listening dev-server ports discovered across reachable Rex hosts.</td></tr>';
+      } else {
+        var rh = '';
+        for (var m = 0; m < ports.length; m++) {
+          var p = ports[m];
+          var proc = p.process ? esc(p.process) : '—';
+          var addr = p.addr ? esc(p.addr) : '127.0.0.1';
+          var murl = esc(p.mesh_url || '');
+          var purl = esc(p.path_url || '');
+          var surl = esc(p.session_mesh_url || '');
+          var sessHref = preferPath ? purl : surl;
+          var primHref = preferPath ? purl : murl;
+          var secHref = preferPath ? murl : purl;
+          rh += '<tr><td>' + esc(p.host) + '</td><td><a href="' + sessHref + '">' + esc(p.session_label) + '</a></td><td>:' + esc(p.port) + '</td><td>' + proc + '</td><td>' + addr + '</td><td><a class="primary" href="' + primHref + '">' + primHref + '</a><div class="sub"><a href="' + secHref + '">' + secHref + '</a></div></td></tr>';
+        }
+        tbody.innerHTML = rh;
+      }
+    }
+
+    notifyIfUrgent(sessions);
+  }
+
+  var ssePill = document.getElementById('sse-pill');
+  if ('EventSource' in window) {
+    try {
+      var es = new EventSource('/api/events');
+      es.addEventListener('open', function(){ if (ssePill) ssePill.className = 'sse-pill on'; });
+      es.addEventListener('error', function(){ if (ssePill) ssePill.className = 'sse-pill'; });
+      es.addEventListener('status', function(ev){
+        if (ssePill) ssePill.className = 'sse-pill on';
+        try { renderSnapshot(JSON.parse(ev.data)); } catch(e) {}
+      });
+    } catch(e) {}
+  }
+
+  var cb = document.getElementById('auto-refresh');
+  if (!cb) return;
+  var t = null;
+  function arm(){
+    if (t) clearInterval(t);
+    t = cb.checked ? setInterval(function(){ location.reload(); }, 5000) : null;
+  }
+  try { cb.checked = sessionStorage.getItem('rex_mesh_ar') === '1'; } catch(e) {}
+  arm();
+  cb.addEventListener('change', function(){
+    try { sessionStorage.setItem('rex_mesh_ar', cb.checked ? '1' : '0'); } catch(e) {}
+    arm();
+  });
+})();"##;
 
 struct CachedPortTunnel {
     local_port: u16,
@@ -1275,7 +1748,10 @@ fn rewrite_path_proxy_request_head(
         {
             continue;
         }
-        if !is_upgrade && name.eq_ignore_ascii_case("connection") {
+        if !is_upgrade
+            && (name.eq_ignore_ascii_case("connection")
+                || name.eq_ignore_ascii_case("accept-encoding"))
+        {
             continue;
         }
         if name.eq_ignore_ascii_case("origin") {
@@ -1313,10 +1789,205 @@ fn rewrite_location_header(value: &str, prefix: &str) -> String {
     }
 }
 
+/// Rewrites root-relative `href="/..."`, `src="/..."`, and `action="/..."` attributes
+/// (double- or single-quoted) in HTML to be prefixed with `prefix`, skipping protocol-relative
+/// `//...` URLs and URLs already prefixed with `prefix`.
+pub fn rewrite_html_root_relative_urls(html: &str, prefix: &str) -> String {
+    let prefix = prefix.trim_end_matches('/');
+    if prefix.is_empty() || html.is_empty() {
+        return html.to_owned();
+    }
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len + 128);
+    let mut i = 0usize;
+    let mut last_copied = 0usize;
+
+    while i < len {
+        let b = bytes[i].to_ascii_lowercase();
+        let attr_len = if b == b'h' && i + 4 <= len && bytes[i..i + 4].eq_ignore_ascii_case(b"href")
+        {
+            Some(4)
+        } else if b == b's' && i + 3 <= len && bytes[i..i + 3].eq_ignore_ascii_case(b"src") {
+            Some(3)
+        } else if b == b'a' && i + 6 <= len && bytes[i..i + 6].eq_ignore_ascii_case(b"action") {
+            Some(6)
+        } else {
+            None
+        };
+
+        if let Some(alen) = attr_len {
+            let prev_ok = i == 0 || {
+                let prev = bytes[i - 1];
+                !(prev.is_ascii_alphanumeric() || prev == b'_' || prev == b'-')
+            };
+            if prev_ok {
+                let mut j = i + alen;
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < len && bytes[j] == b'=' {
+                    j += 1;
+                    while j < len && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < len && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                        let quote = bytes[j];
+                        let val_start = j + 1;
+                        if let Some(rel_end) = bytes[val_start..].iter().position(|&c| c == quote) {
+                            let val_end = val_start + rel_end;
+                            let val = &html[val_start..val_end];
+                            if val.starts_with('/') && !val.starts_with("//") {
+                                let already_prefixed = val == prefix
+                                    || val.strip_prefix(prefix).is_some_and(|rest| {
+                                        rest.starts_with('/')
+                                            || rest.starts_with('?')
+                                            || rest.starts_with('#')
+                                    });
+                                if !already_prefixed {
+                                    out.push_str(&html[last_copied..val_start]);
+                                    out.push_str(prefix);
+                                    out.push_str(val);
+                                    last_copied = val_end;
+                                }
+                            }
+                            i = val_end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+
+    if last_copied == 0 {
+        return html.to_owned();
+    }
+    out.push_str(&html[last_copied..]);
+    out
+}
+
+fn try_decode_chunked(raw: &[u8]) -> Result<Option<Vec<u8>>> {
+    let mut decoded = Vec::new();
+    let mut pos = 0usize;
+
+    loop {
+        let Some(crlf_rel) = raw[pos..].windows(2).position(|w| w == b"\r\n") else {
+            return Ok(None);
+        };
+        let size_line =
+            std::str::from_utf8(&raw[pos..pos + crlf_rel]).context("non-UTF8 chunk size")?;
+        let hex_part = size_line.split(';').next().unwrap_or("").trim();
+        ensure!(!hex_part.is_empty(), "empty chunk size");
+        let chunk_size = usize::from_str_radix(hex_part, 16).context("invalid chunk size hex")?;
+        pos += crlf_rel + 2;
+
+        if chunk_size == 0 {
+            if raw[pos..].starts_with(b"\r\n") {
+                return Ok(Some(decoded));
+            }
+            if raw[pos..].windows(4).any(|w| w == b"\r\n\r\n") {
+                return Ok(Some(decoded));
+            }
+            return Ok(None);
+        }
+
+        ensure!(
+            decoded.len().saturating_add(chunk_size) <= MAX_HTML_REWRITE_BYTES,
+            "chunked body exceeds rewrite limit"
+        );
+        if pos.saturating_add(chunk_size).saturating_add(2) > raw.len() {
+            return Ok(None);
+        }
+        ensure!(
+            &raw[pos + chunk_size..pos + chunk_size + 2] == b"\r\n",
+            "missing CRLF after chunk payload"
+        );
+        decoded.extend_from_slice(&raw[pos..pos + chunk_size]);
+        pos += chunk_size + 2;
+    }
+}
+
+#[derive(Debug, Default)]
+struct UpstreamResponseMeta {
+    is_html: bool,
+    is_unencoded: bool,
+    is_chunked: bool,
+    is_no_body_status: bool,
+    content_length: Option<usize>,
+}
+
+fn inspect_upstream_response_head(head_bytes: &[u8]) -> UpstreamResponseMeta {
+    let Ok(text) = std::str::from_utf8(head_bytes) else {
+        return UpstreamResponseMeta::default();
+    };
+    let mut lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l));
+    let status_line = lines.next().unwrap_or("");
+    let status_code = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok());
+    let is_no_body_status =
+        status_code.is_some_and(|c| (100..200).contains(&c) || c == 204 || c == 304);
+
+    let mut is_html = false;
+    let mut has_encoding = false;
+    let mut encoding_is_identity = true;
+    let mut is_chunked = false;
+    let mut content_length = None;
+
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, val)) = line.split_once(':') {
+            let name = name.trim();
+            let val = val.trim();
+            if name.eq_ignore_ascii_case("content-type") {
+                let media_type = val.split(';').next().unwrap_or("").trim();
+                if media_type.eq_ignore_ascii_case("text/html") {
+                    is_html = true;
+                }
+            } else if name.eq_ignore_ascii_case("content-encoding") {
+                has_encoding = true;
+                if !val.eq_ignore_ascii_case("identity") {
+                    encoding_is_identity = false;
+                }
+            } else if name.eq_ignore_ascii_case("transfer-encoding") {
+                if val.to_ascii_lowercase().contains("chunked") {
+                    is_chunked = true;
+                }
+            } else if name.eq_ignore_ascii_case("content-length")
+                && let Ok(parsed) = val.parse::<usize>()
+            {
+                content_length = Some(parsed);
+            }
+        }
+    }
+
+    UpstreamResponseMeta {
+        is_html,
+        is_unencoded: !has_encoding || encoding_is_identity,
+        is_chunked,
+        is_no_body_status,
+        content_length,
+    }
+}
+
 fn rewrite_path_proxy_response_head(
     head_bytes: &[u8],
     prefix: &str,
     is_upgrade_req: bool,
+) -> Result<(Vec<u8>, bool)> {
+    rewrite_path_proxy_response_head_with_body_len(head_bytes, prefix, is_upgrade_req, None)
+}
+
+fn rewrite_path_proxy_response_head_with_body_len(
+    head_bytes: &[u8],
+    prefix: &str,
+    is_upgrade_req: bool,
+    override_content_length: Option<usize>,
 ) -> Result<(Vec<u8>, bool)> {
     let text = std::str::from_utf8(head_bytes).context("upstream HTTP head is not valid UTF-8")?;
     let mut lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l));
@@ -1341,6 +2012,12 @@ fn rewrite_path_proxy_response_head(
             if !keep_upgrade && name_trimmed.eq_ignore_ascii_case("connection") {
                 continue;
             }
+            if override_content_length.is_some()
+                && (name_trimmed.eq_ignore_ascii_case("content-length")
+                    || name_trimmed.eq_ignore_ascii_case("transfer-encoding"))
+            {
+                continue;
+            }
             if name_trimmed.eq_ignore_ascii_case("location") {
                 let rewritten = rewrite_location_header(val_trimmed, prefix);
                 out.push_str(&format!("{name_trimmed}: {rewritten}\r\n"));
@@ -1356,6 +2033,9 @@ fn rewrite_path_proxy_response_head(
         out.push_str("\r\n");
     }
 
+    if let Some(new_len) = override_content_length {
+        out.push_str(&format!("Content-Length: {new_len}\r\n"));
+    }
     if !keep_upgrade {
         out.push_str("Connection: close\r\n");
     }
@@ -1443,6 +2123,101 @@ async fn handle_path_proxy(
             }
         };
 
+        let meta = inspect_upstream_response_head(&resp_buf[..resp_head_end]);
+        let should_try_rewrite = !keep_upgrade
+            && send_body
+            && meta.is_html
+            && meta.is_unencoded
+            && !meta.is_no_body_status
+            && meta
+                .content_length
+                .is_none_or(|len| len <= MAX_HTML_REWRITE_BYTES);
+
+        if should_try_rewrite {
+            let mut raw_body = resp_buf[resp_head_end..].to_vec();
+            let mut exceeded_or_err = raw_body.len() > MAX_HTML_REWRITE_BYTES;
+            let mut decoded_chunked: Option<Vec<u8>> = None;
+
+            if !exceeded_or_err {
+                if meta.is_chunked {
+                    loop {
+                        match try_decode_chunked(&raw_body) {
+                            Ok(Some(dec)) => {
+                                decoded_chunked = Some(dec);
+                                break;
+                            }
+                            Ok(None) => {
+                                if raw_body.len() >= MAX_HTML_REWRITE_BYTES {
+                                    exceeded_or_err = true;
+                                    break;
+                                }
+                                let n = upstream_rd.read(&mut tmp).await.unwrap_or(0);
+                                if n == 0 {
+                                    exceeded_or_err = true;
+                                    break;
+                                }
+                                raw_body.extend_from_slice(&tmp[..n]);
+                            }
+                            Err(_) => {
+                                exceeded_or_err = true;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    while meta
+                        .content_length
+                        .is_none_or(|expected| raw_body.len() < expected)
+                    {
+                        if raw_body.len() > MAX_HTML_REWRITE_BYTES {
+                            exceeded_or_err = true;
+                            break;
+                        }
+                        let n = upstream_rd.read(&mut tmp).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw_body.extend_from_slice(&tmp[..n]);
+                    }
+                    if raw_body.len() > MAX_HTML_REWRITE_BYTES {
+                        exceeded_or_err = true;
+                    }
+                }
+            }
+
+            if !exceeded_or_err {
+                let plain_bytes: &[u8] = match decoded_chunked.as_deref() {
+                    Some(dec) => dec,
+                    None => &raw_body,
+                };
+                if let Ok(html_str) = std::str::from_utf8(plain_bytes) {
+                    let rewritten_html = rewrite_html_root_relative_urls(html_str, &prefix);
+                    if let Ok((new_head, _)) = rewrite_path_proxy_response_head_with_body_len(
+                        &resp_buf[..resp_head_end],
+                        &prefix,
+                        is_upgrade_req,
+                        Some(rewritten_html.len()),
+                    ) {
+                        client_wr.write_all(&new_head).await?;
+                        client_wr.write_all(rewritten_html.as_bytes()).await?;
+                        client_wr.flush().await?;
+                        let _ = client_wr.shutdown().await;
+                        return Ok(false);
+                    }
+                }
+            }
+
+            // Clean fallback to raw pass-through if body exceeded 2 MiB or decoding failed.
+            client_wr.write_all(&rewritten_resp_head).await?;
+            if !raw_body.is_empty() {
+                client_wr.write_all(&raw_body).await?;
+            }
+            client_wr.flush().await?;
+            let _ = tokio::io::copy(&mut upstream_rd, &mut client_wr).await;
+            let _ = client_wr.shutdown().await;
+            return Ok(keep_upgrade);
+        }
+
         client_wr.write_all(&rewritten_resp_head).await?;
         if resp_buf.len() > resp_head_end {
             client_wr.write_all(&resp_buf[resp_head_end..]).await?;
@@ -1477,11 +2252,203 @@ async fn handle_path_proxy(
     Ok(())
 }
 
+/// Dispatched mobile/cockpit action invoked by CSRF-validated `POST /api/action/*` endpoints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MeshAction {
+    Beam { host: String, session_id: String },
+    DeskSave,
+    DeskRestore,
+}
+
+type ActionExecutor = Arc<dyn Fn(MeshAction) -> Result<()> + Send + Sync>;
+
+fn spawn_rex_niri_action(action: MeshAction) -> Result<()> {
+    let exe = std::env::current_exe()
+        .ok()
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "rex-niri")
+        })
+        .unwrap_or_else(|| std::path::PathBuf::from("rex-niri"));
+    let mut cmd = std::process::Command::new(exe);
+    match action {
+        MeshAction::Beam { host, session_id } => {
+            cmd.args(["open", &host, &session_id]);
+        }
+        MeshAction::DeskSave => {
+            cmd.args(["desk", "save"]);
+        }
+        MeshAction::DeskRestore => {
+            cmd.args(["desk", "restore"]);
+        }
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("failed to spawn detached rex-niri action")?;
+    Ok(())
+}
+
+fn find_reachable_session<'a>(
+    hosts: &'a [HostProbeResult],
+    host_query: &str,
+    session_query: &str,
+    local_hostname: &str,
+) -> Option<(&'a HostProbeResult, &'a crate::status::SessionStatus)> {
+    let host_trimmed = host_query.trim();
+    let sess_trimmed = session_query.trim();
+    if host_trimmed.is_empty() || sess_trimmed.is_empty() {
+        return None;
+    }
+    let host = hosts
+        .iter()
+        .find(|h| h.reachable && host_matches_path_label(h, host_trimmed, local_hostname))?;
+    if let Some(sess) = host.sessions.iter().find(|s| s.id == sess_trimmed) {
+        return Some((host, sess));
+    }
+    host.sessions
+        .iter()
+        .find(|s| s.label == sess_trimmed)
+        .map(|sess| (host, sess))
+}
+
+async fn read_bounded_request_body(
+    client: &mut TcpStream,
+    already_read: &[u8],
+    content_length: Option<usize>,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
+    if let Some(len) = content_length {
+        ensure!(len <= max_bytes, "request body exceeds {max_bytes} bytes");
+        let mut body = Vec::with_capacity(len);
+        let initial = already_read.len().min(len);
+        body.extend_from_slice(&already_read[..initial]);
+        if body.len() < len {
+            let mut tmp = [0u8; 1024];
+            tokio::time::timeout(HTTP_HEAD_TIMEOUT, async {
+                while body.len() < len {
+                    let want = (len - body.len()).min(tmp.len());
+                    let n = client.read(&mut tmp[..want]).await?;
+                    ensure!(n > 0, "client closed before completing request body");
+                    body.extend_from_slice(&tmp[..n]);
+                }
+                Ok::<(), anyhow::Error>(())
+            })
+            .await
+            .context("HTTP request body read timed out")??;
+        }
+        return Ok(body);
+    }
+
+    ensure!(
+        already_read.len() <= max_bytes,
+        "request body exceeds {max_bytes} bytes"
+    );
+    Ok(already_read.to_vec())
+}
+
+async fn handle_sse_events(
+    client: &mut TcpStream,
+    mesh_port: u16,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    mut shutdown: watch::Receiver<bool>,
+    send_body: bool,
+) -> Result<()> {
+    let head = concat!(
+        "HTTP/1.1 200 OK\r\n",
+        "Content-Type: text/event-stream; charset=utf-8\r\n",
+        "Cache-Control: no-cache, no-store\r\n",
+        "Connection: close\r\n",
+        "X-Accel-Buffering: no\r\n",
+        "\r\n",
+    );
+    client.write_all(head.as_bytes()).await?;
+    if !send_body {
+        client.flush().await?;
+        let _ = client.shutdown().await;
+        return Ok(());
+    }
+
+    let snapshot_json = |hosts: &[HostProbeResult]| -> Result<String> {
+        Ok(serde_json::to_string(&render_status_json(
+            hosts, mesh_port,
+        ))?)
+    };
+
+    let initial_hosts: Vec<HostProbeResult> = {
+        let guard = fleet_cache.lock().await;
+        guard.values().cloned().collect()
+    };
+    let mut last_payload = snapshot_json(&initial_hosts)?;
+    let initial_event = format!("event: status\ndata: {last_payload}\n\n");
+    client.write_all(initial_event.as_bytes()).await?;
+    client.flush().await?;
+
+    if *shutdown.borrow() {
+        let _ = client.shutdown().await;
+        return Ok(());
+    }
+
+    let mut last_sent = Instant::now();
+    let mut poll_tick = tokio::time::interval(SSE_POLL_INTERVAL);
+    poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Consume the immediate first tick so subsequent polls happen every 2 seconds.
+    poll_tick.tick().await;
+
+    let mut disconnect_buf = [0u8; 64];
+    loop {
+        tokio::select! {
+            biased;
+            changed = shutdown.changed() => {
+                if changed.is_err() || *shutdown.borrow() {
+                    break;
+                }
+            }
+            read_res = client.read(&mut disconnect_buf) => {
+                if matches!(read_res, Ok(0) | Err(_)) {
+                    break;
+                }
+            }
+            _ = poll_tick.tick() => {
+                let hosts: Vec<HostProbeResult> = {
+                    let guard = fleet_cache.lock().await;
+                    guard.values().cloned().collect()
+                };
+                let next_payload = snapshot_json(&hosts)?;
+                if next_payload != last_payload {
+                    let event = format!("event: status\ndata: {next_payload}\n\n");
+                    if client.write_all(event.as_bytes()).await.is_err()
+                        || client.flush().await.is_err()
+                    {
+                        break;
+                    }
+                    last_payload = next_payload;
+                    last_sent = Instant::now();
+                } else if last_sent.elapsed() >= SSE_PING_INTERVAL {
+                    if client.write_all(b": ping\n\n").await.is_err()
+                        || client.flush().await.is_err()
+                    {
+                        break;
+                    }
+                    last_sent = Instant::now();
+                }
+            }
+        }
+    }
+
+    let _ = client.shutdown().await;
+    Ok(())
+}
+
 async fn handle_mesh_connection(
     mut client: TcpStream,
     mesh_port: u16,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     tunnel_pool: Arc<Mutex<TunnelPool>>,
+    shutdown: watch::Receiver<bool>,
+    action_executor: ActionExecutor,
 ) -> Result<()> {
     let _ = client.set_nodelay(true);
     let mut buf = Vec::with_capacity(4096);
@@ -1588,6 +2555,9 @@ async fn handle_mesh_connection(
             )
             .await?;
         }
+        MeshRoute::EventsApi => {
+            handle_sse_events(&mut client, mesh_port, fleet_cache, shutdown, send_body).await?;
+        }
         MeshRoute::Manifest => {
             let json = serde_json::to_vec_pretty(&render_manifest_json(&hostname))?;
             write_http_response(
@@ -1605,6 +2575,206 @@ async fn handle_mesh_connection(
                 "200 OK",
                 "image/svg+xml; charset=utf-8",
                 COCKPIT_ICON_SVG.as_bytes(),
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ServiceWorker => {
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                COCKPIT_SERVICE_WORKER_JS.as_bytes(),
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ActionBeam => {
+            if !validate_action_post(&parsed) {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": "CSRF validation failed (require matching Origin and X-Rex-Cockpit: 1)"
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let body_bytes = match read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_ACTION_BODY_BYTES,
+            )
+            .await
+            {
+                Ok(b) => b,
+                Err(err) => {
+                    let body = serde_json::to_vec(&json!({
+                        "ok": false,
+                        "error": format!("{err:#}")
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            };
+            let req_val: Value = match serde_json::from_slice(&body_bytes) {
+                Ok(v) => v,
+                Err(_) => {
+                    let body = serde_json::to_vec(&json!({
+                        "ok": false,
+                        "error": "invalid JSON body"
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            };
+            let Some(host_req) = req_val.get("host").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": "missing string field 'host'"
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(sess_req) = req_val.get("session").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": "missing string field 'session'"
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some((matched_host, matched_sess)) =
+                find_reachable_session(&hosts, host_req, sess_req, &hostname)
+            else {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": "session not found in reachable fleet"
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "404 Not Found",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let action = MeshAction::Beam {
+                host: matched_host.name.clone(),
+                session_id: matched_sess.id.clone(),
+            };
+            if let Err(err) = action_executor(action) {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": format!("{err:#}")
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "500 Internal Server Error",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let body = serde_json::to_vec(&json!({
+                "ok": true,
+                "action": "beam",
+                "host": matched_host.name,
+                "session_id": matched_sess.id,
+                "session_label": matched_sess.label,
+            }))?;
+            write_http_response(
+                &mut client,
+                "202 Accepted",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ActionDeskSave | MeshRoute::ActionDeskRestore => {
+            if !validate_action_post(&parsed) {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": "CSRF validation failed (require matching Origin and X-Rex-Cockpit: 1)"
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let (action_name, action) = if route == MeshRoute::ActionDeskSave {
+                ("desk-save", MeshAction::DeskSave)
+            } else {
+                ("desk-restore", MeshAction::DeskRestore)
+            };
+            if let Err(err) = action_executor(action) {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": format!("{err:#}")
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "500 Internal Server Error",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let body = serde_json::to_vec(&json!({
+                "ok": true,
+                "action": action_name,
+            }))?;
+            write_http_response(
+                &mut client,
+                "202 Accepted",
+                "application/json; charset=utf-8",
+                &body,
                 send_body,
             )
             .await?;
@@ -1710,7 +2880,22 @@ async fn handle_mesh_connection(
 pub async fn serve_port_mesh_listener(
     listener: TcpListener,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    serve_port_mesh_listener_with_executor(
+        listener,
+        fleet_cache,
+        shutdown,
+        Arc::new(spawn_rex_niri_action),
+    )
+    .await
+}
+
+async fn serve_port_mesh_listener_with_executor(
+    listener: TcpListener,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     mut shutdown: watch::Receiver<bool>,
+    action_executor: ActionExecutor,
 ) -> Result<()> {
     let mesh_port = listener.local_addr()?.port();
     let tunnel_pool = Arc::new(Mutex::new(TunnelPool::default()));
@@ -1724,8 +2909,18 @@ pub async fn serve_port_mesh_listener(
                     Ok((stream, _)) => {
                         let cache = Arc::clone(&fleet_cache);
                         let pool = Arc::clone(&tunnel_pool);
+                        let conn_shutdown = shutdown.clone();
+                        let exec = Arc::clone(&action_executor);
                         tokio::spawn(async move {
-                            let _ = handle_mesh_connection(stream, mesh_port, cache, pool).await;
+                            let _ = handle_mesh_connection(
+                                stream,
+                                mesh_port,
+                                cache,
+                                pool,
+                                conn_shutdown,
+                                exec,
+                            )
+                            .await;
                         });
                     }
                     Err(err) => {
@@ -2678,5 +3873,546 @@ mod tests {
         );
         assert!(html.contains("britton-air"), "{html}");
         assert!(html.contains("offline"), "{html}");
+    }
+
+    #[test]
+    fn validates_action_post_csrf_headers_strictly() {
+        let mk = |host: Option<&str>, origin: Option<&str>, cockpit: Option<&str>| ParsedHttpHead {
+            method: "POST".to_owned(),
+            target: "/api/action/desk-save".to_owned(),
+            host: host.map(str::to_owned),
+            origin: origin.map(str::to_owned),
+            rex_cockpit: cockpit.map(str::to_owned),
+            content_length: Some(2),
+        };
+
+        assert!(validate_action_post(&mk(
+            Some("127.0.0.1:18080"),
+            Some("http://127.0.0.1:18080"),
+            Some("1"),
+        )));
+        assert!(validate_action_post(&mk(
+            Some("aspen3-1.bison-tailor.ts.net:7444"),
+            Some("https://aspen3-1.bison-tailor.ts.net:7444"),
+            Some("1"),
+        )));
+        assert!(validate_action_post(&mk(
+            Some("[::1]:18080"),
+            Some("http://[::1]:18080"),
+            Some("1"),
+        )));
+        assert!(validate_action_post(&mk(
+            Some("aspen3.ts.net"),
+            Some("https://aspen3.ts.net"),
+            Some("1"),
+        )));
+
+        // Rejections: missing/wrong X-Rex-Cockpit, missing/mismatched Origin, disallowed Host, subdomain Host
+        for bad in [
+            mk(
+                Some("127.0.0.1:18080"),
+                Some("http://127.0.0.1:18080"),
+                None,
+            ),
+            mk(
+                Some("127.0.0.1:18080"),
+                Some("http://127.0.0.1:18080"),
+                Some("0"),
+            ),
+            mk(Some("127.0.0.1:18080"), None, Some("1")),
+            mk(Some("127.0.0.1:18080"), Some("null"), Some("1")),
+            mk(
+                Some("127.0.0.1:18080"),
+                Some("http://127.0.0.1:9999"),
+                Some("1"),
+            ),
+            mk(Some("127.0.0.1:18080"), Some("http://127.0.0.1"), Some("1")),
+            mk(
+                Some("aspen3.ts.net:7444"),
+                Some("https://evil.ts.net:7444"),
+                Some("1"),
+            ),
+            mk(
+                Some("evil.example.com"),
+                Some("https://evil.example.com"),
+                Some("1"),
+            ),
+            mk(
+                Some("3000.local.localhost:18080"),
+                Some("http://3000.local.localhost:18080"),
+                Some("1"),
+            ),
+        ] {
+            assert!(
+                !validate_action_post(&bad),
+                "expected CSRF rejection for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rewrites_html_root_relative_urls_and_strips_accept_encoding() {
+        let html = concat!(
+            "<!doctype html><head>",
+            "<link rel=\"stylesheet\" href=\"/assets/app.css\">",
+            "<script type=\"module\" src=\"/@vite/client\"></script>",
+            "<script src='/main.js'></script>",
+            "<link href=\"//cdn.example/x\">",
+            "<a href=\"/p/local/5173/already\">already</a>",
+            "<a href=\"https://example.com/ext\">ext</a>",
+            "<a href=\"relative/page.html\">rel</a>",
+            "<img data-src=\"/should-stay\">",
+            "<form action=\"/api/login\"></form>",
+            "</head>"
+        );
+        let rewritten = rewrite_html_root_relative_urls(html, "/p/local/5173");
+        assert!(
+            rewritten.contains("href=\"/p/local/5173/assets/app.css\""),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("src=\"/p/local/5173/@vite/client\""),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("src='/p/local/5173/main.js'"),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("action=\"/p/local/5173/api/login\""),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("href=\"//cdn.example/x\""),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("href=\"/p/local/5173/already\""),
+            "{rewritten}"
+        );
+        assert!(
+            !rewritten.contains("/p/local/5173/p/local/5173"),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("href=\"https://example.com/ext\""),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("href=\"relative/page.html\""),
+            "{rewritten}"
+        );
+        assert!(
+            rewritten.contains("data-src=\"/should-stay\""),
+            "{rewritten}"
+        );
+
+        // Verify Accept-Encoding is stripped for non-upgrade proxy requests.
+        let req = concat!(
+            "GET /p/local/5173/ HTTP/1.1\r\n",
+            "Host: aspen3-1.bison-tailor.ts.net:7444\r\n",
+            "Accept-Encoding: gzip, deflate, br\r\n",
+            "\r\n"
+        );
+        let (rewritten_req, is_upgrade) = rewrite_path_proxy_request_head(
+            req.as_bytes(),
+            "/",
+            5173,
+            "/p/local/5173",
+            Some("aspen3-1.bison-tailor.ts.net:7444"),
+        )
+        .unwrap();
+        assert!(!is_upgrade);
+        let req_str = String::from_utf8(rewritten_req).unwrap();
+        assert!(
+            !req_str.to_ascii_lowercase().contains("accept-encoding"),
+            "{req_str}"
+        );
+    }
+
+    #[test]
+    fn decodes_chunked_html_bodies_cleanly() {
+        let chunked = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+        assert_eq!(
+            try_decode_chunked(chunked).unwrap(),
+            Some(b"hello world".to_vec())
+        );
+        // Incomplete chunked body returns Ok(None)
+        assert_eq!(try_decode_chunked(b"5\r\nhel").unwrap(), None);
+        // Malformed hex returns Err
+        assert!(try_decode_chunked(b"ZZ\r\nhello\r\n").is_err());
+    }
+
+    #[tokio::test]
+    async fn sse_events_and_sw_js_and_interactive_dashboard_work_live() {
+        let mut map = BTreeMap::new();
+        map.insert("local".to_owned(), sample_hosts().remove(0));
+        let cache = Arc::new(Mutex::new(map));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener(
+            listener,
+            Arc::clone(&cache),
+            stop_rx,
+        ));
+
+        // 1. GET /sw.js
+        let mut sw_sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        sw_sock
+            .write_all(format!("GET /sw.js HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut sw_resp = String::new();
+        sw_sock.read_to_string(&mut sw_resp).await.unwrap();
+        assert!(sw_resp.starts_with("HTTP/1.1 200 OK"), "{sw_resp}");
+        assert!(
+            sw_resp.contains("Content-Type: application/javascript; charset=utf-8"),
+            "{sw_resp}"
+        );
+        assert!(sw_resp.contains("notificationclick"), "{sw_resp}");
+        assert!(!sw_resp.contains("addEventListener('fetch'"), "{sw_resp}");
+
+        // 2. GET / has SW registration, EventSource, Desk Save/Restore, Alerts, Beam -> Desk
+        let mut dash_sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        dash_sock
+            .write_all(format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut dash_resp = String::new();
+        dash_sock.read_to_string(&mut dash_resp).await.unwrap();
+        assert!(dash_resp.starts_with("HTTP/1.1 200 OK"), "{dash_resp}");
+        assert!(dash_resp.contains("register('/sw.js')"), "{dash_resp}");
+        assert!(
+            dash_resp.contains("EventSource('/api/events')"),
+            "{dash_resp}"
+        );
+        assert!(dash_resp.contains("Desk Save"), "{dash_resp}");
+        assert!(dash_resp.contains("Desk Restore"), "{dash_resp}");
+        assert!(dash_resp.contains("Alerts: Off"), "{dash_resp}");
+        assert!(dash_resp.contains("Beam → Desk"), "{dash_resp}");
+        assert!(dash_resp.contains("auto-refresh"), "{dash_resp}");
+
+        // 3. GET /api/events sends initial status event and exits cleanly on shutdown
+        let mut sse_sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        sse_sock
+            .write_all(
+                b"GET /api/events HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n",
+            )
+            .await
+            .unwrap();
+
+        let mut sse_buf = Vec::new();
+        let mut chunk = [0u8; 2048];
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let n = sse_sock.read(&mut chunk).await.unwrap();
+                assert!(n > 0, "SSE closed before initial event");
+                sse_buf.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&sse_buf);
+                if text.contains("event: status\ndata: ") && text.ends_with("\n\n") {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for initial SSE status event");
+
+        let sse_initial = String::from_utf8(sse_buf).unwrap();
+        assert!(sse_initial.starts_with("HTTP/1.1 200 OK"), "{sse_initial}");
+        assert!(
+            sse_initial.contains("Content-Type: text/event-stream; charset=utf-8\r\n"),
+            "{sse_initial}"
+        );
+        assert!(
+            sse_initial.contains("Cache-Control: no-cache, no-store\r\n"),
+            "{sse_initial}"
+        );
+        assert!(
+            sse_initial.contains("X-Accel-Buffering: no\r\n"),
+            "{sse_initial}"
+        );
+        let data_line = sse_initial
+            .lines()
+            .find_map(|l| l.strip_prefix("data: "))
+            .expect("missing SSE data line");
+        let parsed_event: Value = serde_json::from_str(data_line).unwrap();
+        assert_eq!(parsed_event["sessions"][0]["label"], "web-app");
+
+        // Trigger daemon shutdown -> SSE socket must close promptly
+        let _ = stop_tx.send(true);
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(2), sse_sock.read_to_end(&mut rest))
+            .await
+            .expect("SSE stream did not close promptly on shutdown")
+            .unwrap();
+        srv.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn csrf_hardened_action_endpoints_validate_and_dispatch() {
+        let mut map = BTreeMap::new();
+        for h in sample_hosts() {
+            map.insert(h.name.clone(), h);
+        }
+        map.insert(
+            "offline-host".to_owned(),
+            HostProbeResult {
+                name: "offline-host".to_owned(),
+                local: false,
+                reachable: false,
+                sessions: vec![SessionStatus {
+                    id: "s-off".to_owned(),
+                    label: "off".to_owned(),
+                    status: "idle".to_owned(),
+                    open_in_niri: false,
+                    niri_window_id: None,
+                    blocks: Vec::new(),
+                    attention_message: None,
+                    ports: Vec::new(),
+                }],
+                configured_remote_hosts: Vec::new(),
+            },
+        );
+        let cache = Arc::new(Mutex::new(map));
+        let recorded = Arc::new(std::sync::Mutex::new(Vec::<MeshAction>::new()));
+        let recorded_clone = Arc::clone(&recorded);
+        let executor: ActionExecutor = Arc::new(move |action| {
+            recorded_clone.lock().unwrap().push(action);
+            Ok(())
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener_with_executor(
+            listener, cache, stop_rx, executor,
+        ));
+
+        let send = |req: String| async move {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).await.unwrap();
+            out
+        };
+
+        // 1. Missing X-Rex-Cockpit -> 403
+        let r1 = send(format!(
+            "POST /api/action/desk-save HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Length: 2\r\n\r\n{{}}"
+        ))
+        .await;
+        assert!(r1.starts_with("HTTP/1.1 403 Forbidden"), "{r1}");
+
+        // 2. Mismatched Origin -> 403
+        let r2 = send(format!(
+            "POST /api/action/desk-restore HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\nX-Rex-Cockpit: 1\r\nContent-Length: 2\r\n\r\n{{}}"
+        ))
+        .await;
+        assert!(r2.starts_with("HTTP/1.1 403 Forbidden"), "{r2}");
+
+        // 3. Valid desk-save & desk-restore -> 202
+        let r3 = send(format!(
+            "POST /api/action/desk-save HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: 2\r\n\r\n{{}}"
+        ))
+        .await;
+        assert!(r3.starts_with("HTTP/1.1 202 Accepted"), "{r3}");
+        assert!(r3.contains("\"desk-save\""), "{r3}");
+
+        let r4 = send(
+            "POST /api/action/desk-restore HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\nOrigin: https://aspen3-1.bison-tailor.ts.net:7444\r\nX-Rex-Cockpit: 1\r\nContent-Length: 2\r\n\r\n{}".to_owned(),
+        )
+        .await;
+        assert!(r4.starts_with("HTTP/1.1 202 Accepted"), "{r4}");
+        assert!(r4.contains("\"desk-restore\""), "{r4}");
+
+        // 4. Unlisted session -> 404
+        let bad_body = r#"{"host":"local","session":"nonexistent"}"#;
+        let r5 = send(format!(
+            "POST /api/action/beam HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{bad_body}",
+            bad_body.len()
+        ))
+        .await;
+        assert!(r5.starts_with("HTTP/1.1 404 Not Found"), "{r5}");
+
+        // 5. Unreachable host -> 404
+        let off_body = r#"{"host":"offline-host","session":"s-off"}"#;
+        let r6 = send(format!(
+            "POST /api/action/beam HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{off_body}",
+            off_body.len()
+        ))
+        .await;
+        assert!(r6.starts_with("HTTP/1.1 404 Not Found"), "{r6}");
+
+        // 6. Valid beam by session label -> 202 and resolves canonical session_id
+        let ok_body = r#"{"host":"aspen1","session":"api"}"#;
+        let r7 = send(format!(
+            "POST /api/action/beam HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{ok_body}",
+            ok_body.len()
+        ))
+        .await;
+        assert!(r7.starts_with("HTTP/1.1 202 Accepted"), "{r7}");
+        assert!(r7.contains("\"session_id\":\"session:2\""), "{r7}");
+
+        let actions = recorded.lock().unwrap().clone();
+        assert_eq!(
+            actions,
+            vec![
+                MeshAction::DeskSave,
+                MeshAction::DeskRestore,
+                MeshAction::Beam {
+                    host: "aspen1".to_owned(),
+                    session_id: "session:2".to_owned(),
+                },
+            ]
+        );
+
+        let _ = stop_tx.send(true);
+        srv.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn path_proxy_rewrites_html_root_relative_urls_live_including_chunked() {
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_port = upstream.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = upstream.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let saw_accept_encoding = req
+                        .lines()
+                        .any(|l| l.to_ascii_lowercase().starts_with("accept-encoding:"));
+                    let resp = if first_line.starts_with("GET /app ") {
+                        let body = format!(
+                            "<html><head><link href=\"/assets/app.css\"><script src=\"/@vite/client\"></script><a href=\"//cdn.example/x\">cdn</a><a href=\"/p/local/{upstream_port}/already\">ok</a></head><body>ae={saw_accept_encoding}</body></html>"
+                        );
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                    } else if first_line.starts_with("GET /chunked ") {
+                        let part1 = "<html><link href=\"/assets/app.css\">";
+                        let part2 = "<script src='/@vite/client'></script></html>";
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{part1}\r\n{:x}\r\n{part2}\r\n0\r\n\r\n",
+                            part1.len(),
+                            part2.len()
+                        )
+                    } else {
+                        let body = "<link href=\"/untouched\">";
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                    };
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+
+        let mut map = BTreeMap::new();
+        map.insert(
+            "local".to_owned(),
+            HostProbeResult {
+                name: "local".to_owned(),
+                local: true,
+                reachable: true,
+                sessions: vec![SessionStatus {
+                    id: "session:1".to_owned(),
+                    label: "vite".to_owned(),
+                    status: "working".to_owned(),
+                    open_in_niri: false,
+                    niri_window_id: None,
+                    blocks: Vec::new(),
+                    attention_message: None,
+                    ports: vec![PortInfo {
+                        port: upstream_port,
+                        addr: "127.0.0.1".to_owned(),
+                        process: "vite".to_owned(),
+                        mesh_url: None,
+                    }],
+                }],
+                configured_remote_hosts: Vec::new(),
+            },
+        );
+        let cache = Arc::new(Mutex::new(map));
+        let mesh_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mesh_port = mesh_listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener(mesh_listener, cache, stop_rx));
+
+        let send = |req: String| async move {
+            let mut s = TcpStream::connect(("127.0.0.1", mesh_port)).await.unwrap();
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).await.unwrap();
+            out
+        };
+
+        // 1. Standard Content-Length text/html rewritten & Accept-Encoding stripped
+        let r1 = send(format!(
+            "GET /p/local/{upstream_port}/app HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\nAccept-Encoding: gzip, br\r\n\r\n"
+        ))
+        .await;
+        assert!(r1.starts_with("HTTP/1.1 200 OK"), "{r1}");
+        let (h1, b1) = r1.split_once("\r\n\r\n").unwrap();
+        assert!(b1.contains("ae=false"), "{b1}");
+        assert!(
+            b1.contains(&format!("href=\"/p/local/{upstream_port}/assets/app.css\"")),
+            "{b1}"
+        );
+        assert!(
+            b1.contains(&format!("src=\"/p/local/{upstream_port}/@vite/client\"")),
+            "{b1}"
+        );
+        assert!(b1.contains("href=\"//cdn.example/x\""), "{b1}");
+        assert!(
+            b1.contains(&format!("href=\"/p/local/{upstream_port}/already\"")),
+            "{b1}"
+        );
+        assert!(
+            h1.contains(&format!("Content-Length: {}", b1.len())),
+            "Content-Length mismatch: head={h1}, body_len={}",
+            b1.len()
+        );
+
+        // 2. Chunked text/html decoded, rewritten, Transfer-Encoding stripped, Content-Length set
+        let r2 = send(format!(
+            "GET /p/local/{upstream_port}/chunked HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+        ))
+        .await;
+        assert!(r2.starts_with("HTTP/1.1 200 OK"), "{r2}");
+        let (h2, b2) = r2.split_once("\r\n\r\n").unwrap();
+        assert!(
+            !h2.to_ascii_lowercase().contains("transfer-encoding"),
+            "{h2}"
+        );
+        assert!(
+            h2.contains(&format!("Content-Length: {}", b2.len())),
+            "{h2}"
+        );
+        assert!(
+            b2.contains(&format!("href=\"/p/local/{upstream_port}/assets/app.css\"")),
+            "{b2}"
+        );
+        assert!(
+            b2.contains(&format!("src='/p/local/{upstream_port}/@vite/client'")),
+            "{b2}"
+        );
+
+        // 3. Content-Encoding: gzip passed through untouched
+        let r3 = send(format!(
+            "GET /p/local/{upstream_port}/gzip HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+        ))
+        .await;
+        assert!(r3.contains("Content-Encoding: gzip"), "{r3}");
+        assert!(r3.contains("href=\"/untouched\""), "{r3}");
+
+        let _ = stop_tx.send(true);
+        srv.await.unwrap().unwrap();
     }
 }

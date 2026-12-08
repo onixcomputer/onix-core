@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Universal Rex OSC 7501 + OSC 9;4 status hook for Claude Code, Codex, Hermes,
-# and shell scripts. No-ops silently when not inside a Rex session or without
-# a writable controlling TTY.
+# Universal Rex OSC 7501 + OSC 9;4 status hook for Claude Code, Codex, Gemini CLI,
+# Hermes, and shell scripts. No-ops silently when not inside a Rex session or
+# without a writable controlling TTY.
 set -euo pipefail
 
 usage() {
@@ -10,6 +10,8 @@ Usage:
   rex-osc7501-hook <working|blocked|done|error|idle> [title] [msg] [kind]
   rex-osc7501-hook --claude <PreToolUse|PostToolUse|PermissionRequest|Notification|Stop|SubagentStop|UserPromptSubmit>
   rex-osc7501-hook --codex [json_payload]
+  rex-osc7501-hook --gemini <BeforeAgent|BeforeTool|AfterTool|Notification|AfterAgent>
+  rex-osc7501-hook --hermes <working|blocked|done|error|idle> [title] [msg] [kind]
 EOF
 }
 
@@ -228,6 +230,78 @@ if [ "${1:-}" = "--codex" ]; then
       emit_status "working" "$title" "${cmsg:-$ctype}" "" "codex"
       ;;
   esac
+  exit 0
+fi
+
+if [ "${1:-}" = "--gemini" ]; then
+  event="${2:-}"
+  if [ ! -t 0 ]; then
+    payload="$(cat 2>/dev/null || true)"
+  fi
+
+  case "$event" in
+    BeforeAgent)
+      prompt="$(jq_str '.prompt // ""')"
+      emit_status "working" "${prompt:-gemini}" "" "" "gemini"
+      ;;
+    BeforeTool)
+      tool="$(jq_str '.tool_name // ""')"
+      detail="$(jq_str '.tool_input.description // .tool_input.command // .tool_input.file_path // .tool_input.path // .tool_input.pattern // .tool_input.query // ""')"
+      if [ -n "$tool" ] && [ -n "$detail" ]; then
+        msg="${tool}: ${detail}"
+      else
+        msg="${tool:-tool}"
+      fi
+      emit_status "working" "gemini" "$msg" "" "gemini"
+      ;;
+    AfterTool)
+      tool="$(jq_str '.tool_name // ""')"
+      msg=""
+      if [ -n "$tool" ]; then
+        msg="after ${tool}"
+      fi
+      emit_status "working" "gemini" "$msg" "" "gemini"
+      ;;
+    Notification)
+      ntype="$(jq_str '.notification_type // ""')"
+      ntitle="$(jq_str '.title // ""')"
+      nmsg="$(jq_str '.message // ""')"
+      title="${ntitle:-gemini}"
+      ntype_lc="${ntype,,}"
+      case "$ntype_lc" in
+        *permission* | *approval*)
+          emit_status "blocked" "$title" "${nmsg:-permission required}" "permission" "gemini"
+          ;;
+        *)
+          emit_status "blocked" "$title" "${nmsg:-waiting for answer}" "question" "gemini"
+          ;;
+      esac
+      ;;
+    AfterAgent)
+      err_msg="$(jq_str 'if (.error | type) == "object" then (.error.message // (.error | tojson)) elif (.error | type) == "string" then .error elif .error then (.error | tostring) else "" end')"
+      if [ -n "$err_msg" ]; then
+        emit_status "error" "gemini" "$err_msg" "" "gemini"
+      else
+        emit_status "done" "gemini" "" "" "gemini"
+      fi
+      ;;
+    *)
+      exit 0
+      ;;
+  esac
+  exit 0
+fi
+
+if [ "${1:-}" = "--hermes" ]; then
+  if [ $# -lt 2 ]; then
+    usage
+    exit 1
+  fi
+  hstate="$2"
+  htitle="${3:-hermes}"
+  hmsg="${4:-}"
+  hkind="${5:-}"
+  emit_status "$hstate" "$htitle" "$hmsg" "$hkind" "hermes"
   exit 0
 fi
 

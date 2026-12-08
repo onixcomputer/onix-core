@@ -233,6 +233,71 @@ in
                 PY
               '';
             };
+            geminiRexOsc7501Setup = pkgs.writeShellApplication {
+              name = "gemini-rex-osc7501-setup";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.jq
+              ];
+              text = ''
+                settings_file="$HOME/.gemini/settings.json"
+                settings_dir="$(dirname "$settings_file")"
+                hook_bin="/run/current-system/sw/bin/rex-osc7501-hook"
+
+                mkdir -p "$settings_dir"
+                chmod 0700 "$settings_dir"
+                if [ -L "$settings_file" ]; then
+                  printf 'gemini-rex-osc7501-setup: %s is a symlink; leaving unchanged\n' "$settings_file" >&2
+                  exit 0
+                fi
+                if [ ! -e "$settings_file" ] || [ ! -s "$settings_file" ]; then
+                  current="{}"
+                else
+                  if ! current="$(jq -e 'if type == "object" then . else error("not object") end' "$settings_file" 2>/dev/null)"; then
+                    printf 'gemini-rex-osc7501-setup: %s is not a valid JSON object; leaving unchanged\n' "$settings_file" >&2
+                    exit 0
+                  fi
+                fi
+
+                updated="$(
+                  printf '%s\n' "$current" | jq --arg hook "$hook_bin" '
+                    .hooks = (if (.hooks | type) == "object" then .hooks else {} end)
+                    | reduce ("BeforeAgent", "BeforeTool", "Notification", "AfterAgent") as $ev (
+                        .;
+                        .hooks[$ev] = (
+                          if (.hooks[$ev] | type) == "array" then .hooks[$ev] else [] end
+                        )
+                        | if any(.hooks[$ev][]; tostring | contains("rex-osc7501-hook")) then
+                            .
+                          else
+                            .hooks[$ev] += [{
+                              hooks: [{
+                                type: "command",
+                                command: ($hook + " --gemini " + $ev),
+                                timeout: 5000
+                              }]
+                            }]
+                          end
+                      )
+                  '
+                )"
+
+                if [ -e "$settings_file" ]; then
+                  cur_norm="$(jq -S -c . "$settings_file" 2>/dev/null || true)"
+                  new_norm="$(printf '%s\n' "$updated" | jq -S -c .)"
+                  if [ "$cur_norm" = "$new_norm" ]; then
+                    exit 0
+                  fi
+                fi
+
+                tmp="$(mktemp "$settings_dir/.settings.json.XXXXXX")"
+                trap 'rm -f "$tmp"' EXIT
+                chmod 0600 "$tmp"
+                printf '%s\n' "$updated" > "$tmp"
+                mv -f "$tmp" "$settings_file"
+                trap - EXIT
+              '';
+            };
           in
           {
             imports = [ (import ./underclass.nix { settings = cfg; }) ];
@@ -245,6 +310,7 @@ in
                 rexOsc7501Hook
                 claudeRexOsc7501Setup
                 codexRexOsc7501Setup
+                geminiRexOsc7501Setup
               ]
               ++ lib.optional (builtins.elem "antigravity-cli" cfg.packages) (
                 pkgs.writeShellScriptBin "agy-second" ''
@@ -286,6 +352,9 @@ in
                         '';
                         codexRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
                           run ${lib.getExe codexRexOsc7501Setup} || true
+                        '';
+                        geminiRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+                          run ${lib.getExe geminiRexOsc7501Setup} || true
                         '';
                       };
                     };
