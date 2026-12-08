@@ -24,6 +24,7 @@ type SessionInfo = {
   id: string,
   label: string?,
   status: string?,
+  attention_message: string?,
   open_in_niri: boolean?,
   niri_window_id: number?,
   blocks: { BlockInfo }?,
@@ -67,6 +68,8 @@ local actionTimeoutMs = 8000
 local maxTransientFailures = 3
 local maxPortsPerSession = 3
 local maxMeshPorts = 6
+local maxBarPills = 4
+local maxTooltipSessions = 14
 local daemonCacheMaxAgeMs = 15000
 local defaultPortMeshUrl = "http://127.0.0.1:18080/"
 local tailnetPortMeshUrl = "https://aspen3-1.bison-tailor.ts.net:7444/"
@@ -137,17 +140,75 @@ local function formatPorts(ports: { PortInfo }?): string?
   return table.concat(items, " ")
 end
 
+local function truncateText(s: string, maxLen: number): string
+  if #s <= maxLen then
+    return s
+  end
+  if maxLen <= 1 then
+    return string.sub(s, 1, maxLen)
+  end
+  return string.sub(s, 1, maxLen - 1) .. "…"
+end
+
+local function shortHostPrefix(host: HostInfo): string
+  if host["local"] == true or host.name == "local" or host.name == "aspen3" then
+    return ""
+  end
+  if host.name == "britton-desktop" then
+    return "desk:"
+  end
+  if host.name == "britton-air" then
+    return "air:"
+  end
+  return `{host.name}:`
+end
+
+local function formatBlockTitles(blocks: { BlockInfo }?): string?
+  if not blocks or #blocks == 0 then
+    return nil
+  end
+  local titles: { string } = {}
+  local seen: { [string]: boolean } = {}
+  for _, blk in blocks do
+    if type(blk.title) == "string" and blk.title ~= "" then
+      local clean = noctalia.string.trim(blk.title)
+      if clean ~= "" and not seen[clean] then
+        seen[clean] = true
+        table.insert(titles, truncateText(clean, 24))
+        if #titles >= 2 then
+          break
+        end
+      end
+    end
+  end
+  if #titles == 0 then
+    return nil
+  end
+  return table.concat(titles, " | ")
+end
+
 local function formatSession(s: SessionInfo): string
   local name = if s.label and s.label ~= "" then s.label else s.id
   local parts: { string } = { name }
   if s.blocks and #s.blocks > 1 then
-    table.insert(parts, `({#s.blocks} panes)`)
+    table.insert(parts, `({#s.blocks}p)`)
   end
-  if s.status and s.status ~= "" then
+  if s.status and s.status ~= "" and s.status ~= "idle" then
     table.insert(parts, `[{s.status}]`)
   end
   if s.open_in_niri then
-    table.insert(parts, "[Niri]")
+    if type(s.niri_window_id) == "number" then
+      table.insert(parts, `[Niri #{s.niri_window_id}]`)
+    else
+      table.insert(parts, "[Niri]")
+    end
+  end
+  local titles = formatBlockTitles(s.blocks)
+  if titles and titles ~= name then
+    table.insert(parts, `"{titles}"`)
+  end
+  if type(s.attention_message) == "string" and s.attention_message ~= "" then
+    table.insert(parts, `— {truncateText(s.attention_message, 36)}`)
   end
   local portsText = formatPorts(s.ports)
   if portsText then
@@ -359,6 +420,126 @@ local function readSeedReportFromDaemonCache(): StatusReport?
   }
 end
 
+type BarWindowPill = {
+  host: string,
+  sessionId: string,
+  sessionLabel: string,
+  text: string,
+  tooltip: string,
+  color: string?,
+  rank: number,
+  previewPort: number?,
+}
+
+local function sessionBarRank(s: SessionInfo): number
+  if isAttentionStatus(s.status) then
+    return 0
+  end
+  if s.status == "working" then
+    return 1
+  end
+  if s.open_in_niri then
+    return 2
+  end
+  if s.ports and #s.ports > 0 then
+    return 3
+  end
+  return 4
+end
+
+local function collectBarWindowPills(r: StatusReport?): ({ BarWindowPill }, number)
+  if r == nil or type(r.hosts) ~= "table" then
+    return {}, 0
+  end
+
+  local allPills: { BarWindowPill } = {}
+  for _, host in r.hosts do
+    if host.reachable and isSafeArg(host.name) and type(host.sessions) == "table" then
+      local prefix = shortHostPrefix(host)
+      for _, sess in host.sessions do
+        if isSafeArg(sess.id) then
+          local label = sessionDisplayName(sess)
+          local rank = sessionBarRank(sess)
+          local port = firstPortNumber(sess)
+          local paneSuffix = if sess.blocks and #sess.blocks > 1 then `·{#sess.blocks}` else ""
+          local portSuffix = if port ~= nil then `:{port}` else ""
+          local stateTag = ""
+          local color: string? = nil
+          if isAttentionStatus(sess.status) then
+            stateTag = "! "
+            color = "error"
+          elseif sess.status == "working" then
+            stateTag = "~ "
+            color = "primary"
+          elseif sess.open_in_niri then
+            color = "primary"
+          end
+
+          local pillText = `{stateTag}{prefix}{truncateText(label, 14)}{paneSuffix}{portSuffix}`
+          local tipParts: { string } = { `{host.name}/{label}` }
+          if sess.open_in_niri then
+            if type(sess.niri_window_id) == "number" then
+              table.insert(tipParts, `Niri #{sess.niri_window_id}`)
+            else
+              table.insert(tipParts, "open in Niri")
+            end
+          end
+          if sess.blocks and #sess.blocks > 0 then
+            table.insert(tipParts, `{#sess.blocks} pane(s)`)
+          end
+          if sess.status and sess.status ~= "" then
+            table.insert(tipParts, `[{sess.status}]`)
+          end
+          local titles = formatBlockTitles(sess.blocks)
+          if titles and titles ~= label then
+            table.insert(tipParts, titles)
+          end
+          if type(sess.attention_message) == "string" and sess.attention_message ~= "" then
+            table.insert(tipParts, sess.attention_message)
+          end
+          local portsText = formatPorts(sess.ports)
+          if portsText then
+            table.insert(tipParts, portsText)
+          end
+          local hint = if port ~= nil
+            then `(L: focus/open | R: preview :{port})`
+            else `(L: focus/open | R: pour -> {desktopPourTarget})`
+          table.insert(tipParts, hint)
+
+          table.insert(allPills, {
+            host = host.name,
+            sessionId = sess.id,
+            sessionLabel = label,
+            text = pillText,
+            tooltip = table.concat(tipParts, " · "),
+            color = color,
+            rank = rank,
+            previewPort = port,
+          })
+        end
+      end
+    end
+  end
+
+  table.sort(allPills, function(a: BarWindowPill, b: BarWindowPill): boolean
+    if a.rank ~= b.rank then
+      return a.rank < b.rank
+    end
+    if a.host ~= b.host then
+      return a.host < b.host
+    end
+    return a.sessionLabel < b.sessionLabel
+  end)
+
+  local shown: { BarWindowPill } = {}
+  local limit = math.min(#allPills, maxBarPills)
+  for i = 1, limit do
+    table.insert(shown, allPills[i])
+  end
+  local hiddenCount = math.max(0, #allPills - limit)
+  return shown, hiddenCount
+end
+
 local function tooltipRows(r: StatusReport): { TooltipRow }
   local rows: { TooltipRow } = {}
 
@@ -384,9 +565,20 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
   local totalHosts = r.total_hosts or #r.hosts
   local openWindows = r.open_windows or 0
   local totalSessions = r.total_sessions or 0
+  local workingCount = 0
+  for _, host in r.hosts do
+    if host.reachable and host.sessions then
+      for _, sess in host.sessions do
+        if sess.status == "working" then
+          workingCount += 1
+        end
+      end
+    end
+  end
+  local workingSuffix = if workingCount > 0 then `, {workingCount} working` else ""
   table.insert(rows, {
     key = "Fleet",
-    value = `{reachableHosts}/{totalHosts} hosts, {openWindows}/{totalSessions} open`,
+    value = `{reachableHosts}/{totalHosts} hosts · {openWindows}/{totalSessions} Niri win{workingSuffix}`,
   })
 
   local meshSummary = portMeshSummary(r)
@@ -397,6 +589,8 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
     })
   end
 
+  local shownSessions = 0
+  local omittedSessions = 0
   for _, host in r.hosts do
     local hostKey = if host["local"] then `{host.name} (local)` else host.name
     if not host.reachable then
@@ -406,18 +600,30 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
       if #sessions == 0 then
         table.insert(rows, { key = hostKey, value = "reachable (0 sessions)" })
       else
-        local formatted: { string } = {}
         for _, sess in sessions do
-          table.insert(formatted, formatSession(sess))
+          if shownSessions < maxTooltipSessions then
+            shownSessions += 1
+            local name = sessionDisplayName(sess)
+            local rowKey = `{host.name}/{name}`
+            table.insert(rows, { key = rowKey, value = formatSession(sess) })
+          else
+            omittedSessions += 1
+          end
         end
-        table.insert(rows, { key = hostKey, value = table.concat(formatted, ", ") })
       end
     end
   end
 
+  if omittedSessions > 0 then
+    table.insert(rows, {
+      key = "More",
+      value = `+{omittedSessions} additional session(s) (click bar for picker)`,
+    })
+  end
+
   table.insert(rows, {
     key = "Actions",
-    value = "L: picker | M: next-attention | R: refresh",
+    value = "L: picker | M: next-attention | R: refresh | Pill: focus window",
   })
 
   return rows
@@ -591,9 +797,63 @@ local function render()
     end
   end
 
-  local container = if barWidget.isVertical() then ui.column else ui.row
-  barWidget.render(container({ key = "rex-fleet-root", gap = 4, align = "center" }, {
+  local isVertical = barWidget.isVertical()
+  local container = if isVertical then ui.column else ui.row
+  local rootChildren: { UiNode } = {
     ui.row({ key = "status-chip", gap = 4, align = "center" }, statusChildren),
+  }
+
+  if not isVertical and hasCommand then
+    local command = rexNiriCommand()
+    local pills, hiddenCount = collectBarWindowPills(r)
+    for idx, pill in pills do
+      local targetHost = pill.host
+      local targetSessionId = pill.sessionId
+      local targetLabel = pill.sessionLabel
+      local targetPort = pill.previewPort
+      table.insert(
+        rootChildren,
+        ui.button({
+          key = `win-pill-{idx}-{targetHost}-{targetSessionId}`,
+          label = pill.text,
+          color = pill.color,
+          variant = "ghost",
+          tooltip = pill.tooltip,
+          onClick = function()
+            noctalia.runAsync({ command, "open", targetHost, targetSessionId })
+          end,
+          onRightClick = function()
+            if targetPort ~= nil then
+              noctalia.runAsync({ command, "preview", targetHost, tostring(targetPort) })
+            elseif targetHost ~= desktopPourTarget then
+              runRexAction(
+                `Pour {targetHost}/{targetLabel} -> {desktopPourTarget}`,
+                { command, "pour", "--source-host", targetHost, "--session", targetSessionId, desktopPourTarget },
+                true
+              )
+            else
+              noctalia.runAsync({ command, "picker" })
+            end
+          end,
+        })
+      )
+    end
+    if hiddenCount > 0 then
+      table.insert(
+        rootChildren,
+        ui.button({
+          key = "win-pill-more",
+          label = `+{hiddenCount}`,
+          variant = "ghost",
+          tooltip = `{hiddenCount} more Rex session(s) — click to open picker`,
+          onClick = onClick,
+        })
+      )
+    end
+  end
+
+  table.insert(
+    rootChildren,
     ui.button({
       key = "act-desk-save",
       glyph = "device-floppy",
@@ -602,7 +862,10 @@ local function render()
       enabled = hasCommand,
       tooltip = "Desk Save (rex-niri desk save)",
       onClick = onDeskSave,
-    }),
+    })
+  )
+  table.insert(
+    rootChildren,
     ui.button({
       key = "act-desk-restore",
       glyph = "download",
@@ -611,7 +874,10 @@ local function render()
       enabled = hasCommand,
       tooltip = "Desk Restore (rex-niri desk restore)",
       onClick = onDeskRestore,
-    }),
+    })
+  )
+  table.insert(
+    rootChildren,
     ui.button({
       key = "act-port-mesh",
       glyph = "world",
@@ -620,7 +886,10 @@ local function render()
       tooltip = `Rex Cockpit PWA (left: {primaryMeshUrl} / right: {secondaryMeshUrl})`,
       onClick = onOpenPortMeshPrimary,
       onRightClick = onOpenPortMeshSecondary,
-    }),
+    })
+  )
+  table.insert(
+    rootChildren,
     ui.button({
       key = "act-pour-desktop",
       glyph = "device-desktop",
@@ -630,8 +899,10 @@ local function render()
       tooltip = pourTooltip,
       onClick = onQuickPourOrOpen,
       onRightClick = onQuickPourPickerOrPreview,
-    }),
-  }))
+    })
+  )
+
+  barWidget.render(container({ key = "rex-fleet-root", gap = 4, align = "center" }, rootChildren))
 end
 
 local function refresh()
