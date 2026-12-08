@@ -9,13 +9,15 @@ KEYSTORE="${REX_BRIDGE_KEYSTORE:-$HOME/.android/debug.keystore}"
 
 mkdir -p "$OUT_DIR"
 rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR/gen" "$WORK_DIR/classes" "$WORK_DIR/dex"
+mkdir -p "$WORK_DIR/gen" "$WORK_DIR/classes" "$WORK_DIR/dex" "$WORK_DIR/jni/lib/arm64-v8a"
 
 if [[ -z "${ANDROID_SDK_ROOT:-}" ]]; then
-  ANDROID_SDK_PKG="$(nix build --impure --no-link --print-out-paths --expr '
-    let pkgs = import <nixpkgs> {
-      config = { allowUnfree = true; android_sdk.accept_license = true; };
-    };
+  ANDROID_SDK_PKG="$(nix build --option builders '' --impure --no-link --print-out-paths --expr '
+    let fl = builtins.getFlake "'"$SCRIPT_DIR/../.."'";
+        pkgs = import fl.inputs.nixpkgs {
+          system = "x86_64-linux";
+          config = { allowUnfree = true; android_sdk.accept_license = true; };
+        };
     in (pkgs.androidenv.composeAndroidPackages {
       platformVersions = [ "35" ];
       buildToolsVersions = [ "35.0.0" ];
@@ -28,7 +30,49 @@ if [[ -z "${ANDROID_SDK_ROOT:-}" ]]; then
 fi
 
 if [[ -z "${JAVA_HOME:-}" ]]; then
-  JAVA_HOME="$(nix build --impure --no-link --print-out-paths --expr '(import <nixpkgs> {}).jdk21_headless')"
+  JAVA_HOME="$(nix build --option builders '' --impure --no-link --print-out-paths --expr '
+    let fl = builtins.getFlake "'"$SCRIPT_DIR/../.."'";
+        pkgs = import fl.inputs.nixpkgs { system = "x86_64-linux"; };
+    in pkgs.jdk21_headless
+  ')"
+fi
+
+if [[ -z "${ANDROID_NDK_CC:-}" ]]; then
+  ANDROID_SDK_NDK_PKG="$(nix build --option builders '' --impure --no-link --print-out-paths --expr '
+    let fl = builtins.getFlake "'"$SCRIPT_DIR/../.."'";
+        pkgs = import fl.inputs.nixpkgs {
+          system = "x86_64-linux";
+          config = { allowUnfree = true; android_sdk.accept_license = true; };
+        };
+    in (pkgs.androidenv.composeAndroidPackages {
+      platformVersions = [ "35" ];
+      buildToolsVersions = [ "35.0.0" ];
+      includeEmulator = false;
+      includeSystemImages = false;
+      includeNDK = true;
+      ndkVersions = [ "27.0.12077973" ];
+    }).androidsdk
+  ')"
+  ANDROID_NDK_CC="$ANDROID_SDK_NDK_PKG/libexec/android-sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
+fi
+
+if [[ -z "${LIBGHOSTTY_ANDROID_PREFIX:-}" ]]; then
+  LIBGHOSTTY_CACHE="$OUT_DIR/libghostty-vt-android-arm64"
+  if [[ ! -f "$LIBGHOSTTY_CACHE/lib/libghostty-vt.a" || ! -f "$LIBGHOSTTY_CACHE/include/ghostty/vt/terminal.h" ]]; then
+    echo "==> [0/7] cross-compiling libghostty-vt for aarch64-linux-android.31 (cached once)"
+    LIBGHOSTTY_NIX="$(nix build --option builders '' --impure --no-link --print-out-paths --expr '
+      let fl = builtins.getFlake "'"$SCRIPT_DIR/../.."'";
+          pkgs = import fl.inputs.nixpkgs {
+            system = "x86_64-linux";
+            config = { allowUnfree = true; android_sdk.accept_license = true; };
+          };
+      in (pkgs.callPackage "'"$SCRIPT_DIR/default.nix"'" {}).passthru.libghosttyVtAndroid
+    ')"
+    rm -rf "$LIBGHOSTTY_CACHE"
+    mkdir -p "$LIBGHOSTTY_CACHE"
+    cp -rL "$LIBGHOSTTY_NIX"/* "$LIBGHOSTTY_CACHE/"
+  fi
+  LIBGHOSTTY_ANDROID_PREFIX="$LIBGHOSTTY_CACHE"
 fi
 
 export JAVA_HOME
@@ -61,12 +105,12 @@ if [[ ! -f "$KEYSTORE" ]]; then
     -dname "CN=Android Debug,O=Android,C=US"
 fi
 
-echo "==> [1/6] aapt2 compile"
+echo "==> [1/7] aapt2 compile"
 "$BUILD_TOOLS/aapt2" compile \
   --dir "$SCRIPT_DIR/res" \
   -o "$WORK_DIR/res.zip"
 
-echo "==> [2/6] aapt2 link"
+echo "==> [2/7] aapt2 link"
 "$BUILD_TOOLS/aapt2" link \
   -o "$WORK_DIR/unaligned.apk" \
   -I "$ANDROID_JAR" \
@@ -77,7 +121,7 @@ echo "==> [2/6] aapt2 link"
   --min-sdk-version 31 \
   --target-sdk-version 35
 
-echo "==> [3/6] javac (--release 17)"
+echo "==> [3/7] javac (--release 17)"
 mapfile -t JAVA_FILES < <(find "$WORK_DIR/gen" "$SCRIPT_DIR/src" -type f -name '*.java' | sort)
 "$JAVA_HOME/bin/javac" \
   --release 17 \
@@ -86,7 +130,20 @@ mapfile -t JAVA_FILES < <(find "$WORK_DIR/gen" "$SCRIPT_DIR/src" -type f -name '
   -d "$WORK_DIR/classes" \
   "${JAVA_FILES[@]}"
 
-echo "==> [4/6] d8"
+echo "==> [4/7] compile native JNI bridge against libghostty-vt (arm64-v8a, 16KB page aligned)"
+"$ANDROID_NDK_CC" \
+  --target=aarch64-linux-android31 \
+  -shared -fPIC -O3 -Wall -Wextra \
+  -I"$LIBGHOSTTY_ANDROID_PREFIX/include" \
+  "$SCRIPT_DIR/jni/rex_ghostty_jni.c" \
+  "$LIBGHOSTTY_ANDROID_PREFIX/lib/libghostty-vt.a" \
+  -Wl,-z,max-page-size=16384 \
+  -Wl,--gc-sections \
+  -Wl,--strip-all \
+  -llog -lm \
+  -o "$WORK_DIR/jni/lib/arm64-v8a/librex_ghostty.so"
+
+echo "==> [5/7] d8"
 mapfile -t CLASS_FILES < <(find "$WORK_DIR/classes" -type f -name '*.class' | sort)
 "$BUILD_TOOLS/d8" \
   --min-api 31 \
@@ -94,14 +151,18 @@ mapfile -t CLASS_FILES < <(find "$WORK_DIR/classes" -type f -name '*.class' | so
   --output "$WORK_DIR/dex" \
   "${CLASS_FILES[@]}"
 
-echo "==> [5/6] package + zipalign"
+echo "==> [6/7] package (classes.dex + uncompressed libghostty JNI) + zipalign (16KB)"
 (
   cd "$WORK_DIR/dex"
   "$JAVA_HOME/bin/jar" ufM "$WORK_DIR/unaligned.apk" classes.dex
 )
-"$BUILD_TOOLS/zipalign" -f -p 4 "$WORK_DIR/unaligned.apk" "$WORK_DIR/aligned.apk"
+(
+  cd "$WORK_DIR/jni"
+  "$JAVA_HOME/bin/jar" ufM0 "$WORK_DIR/unaligned.apk" lib/arm64-v8a/librex_ghostty.so
+)
+"$BUILD_TOOLS/zipalign" -f -P 16 4 "$WORK_DIR/unaligned.apk" "$WORK_DIR/aligned.apk"
 
-echo "==> [6/6] apksigner sign & verify"
+echo "==> [7/7] apksigner sign & verify"
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE" \
   --ks-key-alias androiddebugkey \

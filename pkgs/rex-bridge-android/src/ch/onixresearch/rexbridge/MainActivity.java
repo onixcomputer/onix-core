@@ -285,10 +285,11 @@ public final class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(6);
             row.setLayoutParams(lp);
+            final String baseUrl = snap.activeBaseUrl;
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    ChompyLauncher.openSession(MainActivity.this, s);
+                    SessionWindowActivity.launch(MainActivity.this, s, baseUrl);
                 }
             });
             sessionsContainer.addView(row);

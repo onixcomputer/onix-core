@@ -6,10 +6,11 @@
     android:background="@color/oled_black"
     android:orientation="vertical">
 
-    <!-- Whisper-Minimal Pure OLED App Header -->
+    <!-- Material 3 Tonal Top App Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="54dp"
+        android:background="@color/m3_surface_container_lowest"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="6dp"
@@ -17,14 +18,14 @@
 
         <ImageButton
             android:id="@+id/session_btn_back"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_row_ripple"
             android:contentDescription="Back to Home"
-            android:padding="9dp"
+            android:padding="10dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_back"
-            android:tint="@color/text_secondary" />
+            android:tint="@color/m3_on_surface_variant" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -55,7 +56,7 @@
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:text="onix-core"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/m3_on_surface"
                     android:textSize="16sp" />
             </LinearLayout>
 
@@ -66,172 +67,108 @@
                 android:ellipsize="middle"
                 android:fontFamily="sans-serif"
                 android:maxLines="1"
-                android:text="britton-desktop"
-                android:textColor="@color/text_muted"
+                android:text="Connecting via libghostty…"
+                android:textColor="@color/m3_on_surface_variant"
                 android:textSize="11.5sp" />
         </LinearLayout>
 
         <ImageButton
             android:id="@+id/session_btn_approve"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_row_ripple"
             android:contentDescription="Approve"
-            android:padding="8dp"
+            android:padding="9dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_check"
             android:tint="@color/status_ok" />
 
         <ImageButton
             android:id="@+id/session_btn_beam"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="2dp"
             android:background="@drawable/bg_row_ripple"
             android:contentDescription="Beam to Desktop"
-            android:padding="8dp"
+            android:padding="9dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_beam"
-            android:tint="@color/text_secondary" />
+            android:tint="@color/m3_on_surface_variant" />
 
         <ImageButton
             android:id="@+id/session_btn_more"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:background="@drawable/bg_row_ripple"
             android:contentDescription="Session options"
-            android:padding="8dp"
+            android:padding="9dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_more"
-            android:tint="@color/text_secondary" />
+            android:tint="@color/m3_on_surface_variant" />
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/oled_hairline" />
-
-    <!-- Subtle Inline Feedback Banner (hidden unless active) -->
+    <!-- Subtle Inline Material 3 Status Pill (hidden unless active) -->
     <TextView
         android:id="@+id/session_toast"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#FF0D1826"
+        android:background="@color/m3_primary_container"
         android:fontFamily="sans-serif-medium"
         android:gravity="center"
         android:paddingTop="5dp"
         android:paddingBottom="5dp"
-        android:textColor="@color/accent_blue"
+        android:textColor="@color/m3_on_primary_container"
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <!-- Full-Bleed Pure Black OLED Terminal Viewport -->
-    <ScrollView
-        android:id="@+id/session_scroll"
+    <!-- Full-Bleed Native libghostty-vt Hardware-Accelerated Terminal Surface -->
+    <ch.onixresearch.rexbridge.GhosttyTerminalView
+        android:id="@+id/session_ghostty_view"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/oled_black"
-        android:clipToPadding="false"
-        android:overScrollMode="never"
-        android:paddingStart="12dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="6dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="4dp" />
 
-        <TextView
-            android:id="@+id/session_terminal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:lineSpacingMultiplier="1.22"
-            android:text="Connecting…"
-            android:textColor="@color/text_primary"
-            android:textIsSelectable="true"
-            android:textSize="12.5sp" />
-    </ScrollView>
-
-    <!-- Tactile Terminal Accessory Keybar -->
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FF070A10"
-        android:overScrollMode="never"
-        android:paddingStart="8dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/session_keybar"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <!-- Sleek Pure OLED Command Input Pill -->
+    <!-- Material 3 Expressive Tonal Keyboard Accessory Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FF070A10"
+        android:layout_height="46dp"
+        android:background="@color/m3_surface_container_low"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="8dp">
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:background="@drawable/bg_search_pill"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="5dp">
+        <ImageButton
+            android:id="@+id/session_btn_voice"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_icon_circle_accent"
+            android:contentDescription="Voice command"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_mic"
+            android:tint="@color/m3_on_primary_container" />
 
-            <ImageButton
-                android:id="@+id/session_btn_voice"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:background="@drawable/bg_row_ripple"
-                android:contentDescription="Voice command"
-                android:padding="6dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_mic"
-                android:tint="@color/text_muted" />
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
-            <EditText
-                android:id="@+id/session_input"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:id="@+id/session_keybar"
+                android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:fontFamily="sans-serif"
-                android:hint="Message session…"
-                android:imeOptions="actionSend"
-                android:inputType="textCapSentences|textNoSuggestions"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_muted"
-                android:textSize="14sp" />
-
-            <ImageButton
-                android:id="@+id/session_btn_send"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:background="@drawable/bg_icon_circle_accent"
-                android:contentDescription="Send"
-                android:padding="7dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_send"
-                android:tint="@color/accent_blue" />
-        </LinearLayout>
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
     </LinearLayout>
 
 </LinearLayout>

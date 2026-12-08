@@ -80,9 +80,12 @@ public final class NotificationHelper {
         int notifId = sessionNotificationId(session.uniqueKey());
 
         Intent openIntent = new Intent(ctx, OpenPaneActivity.class);
+        openIntent.putExtra(OpenPaneActivity.EXTRA_HOST, session.host);
         openIntent.putExtra(OpenPaneActivity.EXTRA_HOST_ID, session.hostId);
         openIntent.putExtra(OpenPaneActivity.EXTRA_SESSION_ID, session.id);
         openIntent.putExtra(OpenPaneActivity.EXTRA_BLOCK_ID, session.blockId);
+        openIntent.putExtra(OpenPaneActivity.EXTRA_TITLE, session.cleanTitle());
+        openIntent.putExtra(OpenPaneActivity.EXTRA_STATUS, session.status);
         openIntent.putExtra(OpenPaneActivity.EXTRA_NOTIF_ID, notifId);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent contentPi = PendingIntent.getActivity(

@@ -3,11 +3,8 @@
     android:color="@color/ripple_light">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#FF121722" />
-            <stroke
-                android:width="1dp"
-                android:color="#1EFFFFFF" />
-            <corners android:radius="8dp" />
+            <solid android:color="@color/m3_surface_container_high" />
+            <corners android:radius="10dp" />
         </shape>
     </item>
 </ripple>
