@@ -1,12 +1,10 @@
-# Unified NixOS module for the Kiln AI Software Factory web console,
-# Tailscale peer-identity proxy, and disposable website exploration service on
-# britton-desktop.
+# Unified NixOS module for the Kiln AI Software Factory web console and
+# Tailscale peer-identity proxy on britton-desktop.
 #
 # Replaces the hand-rolled user systemd units under ~/.config/systemd/user/ and
 # ~/.nix-profile / ~/.local/state/nix/profiles drift so that kiln-fleet,
-# kiln-web-service, kiln-web-proxy-auth, kiln-tailnet-proxy, and
-# kiln-website-exploration all advance atomically from the single pinned
-# `inputs.kiln-fleet` flake revision.
+# kiln-web-service, kiln-web-proxy-auth, and kiln-tailnet-proxy all advance
+# atomically from the single pinned `inputs.kiln-fleet` flake revision.
 {
   config,
   inputs,
@@ -25,7 +23,6 @@ let
   kilnCli = kilnPackages.kiln;
   kilnFleet = kilnPackages.kiln-fleet;
   kilnWebService = kilnPackages.web-service;
-  kilnExploration = kilnPackages.website-exploration;
   kilnBranchFsFuse = kilnPackages.kiln-branchfs-fuse;
   mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
   mantleCanaryPlan = "${inputs.kiln-fleet}/config/mantle-canary.ncl";
@@ -36,7 +33,6 @@ let
   mantleBuildersFile = "/etc/kiln/mantle-builders.json";
   mantleProjectsFile = "/etc/kiln/mantle-projects.json";
   mantleRustCacheSocket = "/run/mantle-rust-cache/daemon.sock";
-  cockpitWebPkg = inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.web;
 
   ownerUser = fleet.user;
   ownerGroup = config.users.users.${ownerUser}.group;
@@ -50,9 +46,7 @@ let
   loopback = "127.0.0.1";
 
   consolePort = 9443;
-  explorationPort = 9444;
   proxyAuthPort = 8099;
-  explorationUpstreamPort = 18787;
   traefikUpstreamPort = 19443;
   cloudflareTokenFile =
     config.clan.core.vars.generators.tailscale-traefik.files.cloudflare_token.path;
@@ -69,7 +63,6 @@ let
   proxyTokenHexLength = 64;
   workerConnections = 64;
   consoleClientMaxBodySize = "8m";
-  explorationClientMaxBodySize = "512k";
   proxyConnectTimeout = "5s";
   proxyIoTimeout = "30s";
   smokeCurlTimeoutSeconds = 10;
@@ -116,76 +109,15 @@ let
     '';
   };
 
-  explorationTailnetConf = pkgs.writeText "kiln-website-exploration-tailnet.conf" ''
-    # Synthetic local examples only; never replaces the authenticated web console.
-    map $http_origin $kiln_example_origin_allowed {
-        default 0;
-        "" 1;
-        "https://${hostName}:${toString explorationPort}" 1;
-    }
-    map $http_origin $kiln_example_upstream_origin {
-        default $http_origin;
-        "https://${hostName}:${toString explorationPort}" "http://${loopback}:${toString explorationUpstreamPort}";
-    }
-
-    server {
-        listen ${tailnetIpv4}:${toString explorationPort} ssl;
-        listen [${tailnetIpv6}]:${toString explorationPort} ssl;
-        ssl_certificate "${credentialsDir}/tailnet-certificate.pem";
-        ssl_certificate_key "${credentialsDir}/tailnet-key.pem";
-        ssl_protocols TLSv1.3;
-        server_name ${hostName};
-        client_max_body_size ${explorationClientMaxBodySize};
-        if ($http_host != "${hostName}:${toString explorationPort}") { return 403; }
-        if ($kiln_example_origin_allowed = 0) { return 403; }
-
-        location = /_kiln_example_verify {
-            internal;
-            proxy_pass http://${loopback}:${toString proxyAuthPort}/verify;
-            proxy_pass_request_body off;
-            proxy_set_header Content-Length "";
-            proxy_set_header Host "kiln-proxy-auth";
-            proxy_set_header Authorization "";
-            proxy_set_header Cookie "";
-            proxy_set_header Origin "";
-            proxy_set_header X-Kiln-Principal "";
-            proxy_set_header X-Kiln-Peer $kiln_peer_socket;
-            include "${proxyRuntimeDir}/authorization.conf";
-        }
-
-        location / {
-            auth_request /_kiln_example_verify;
-            proxy_pass http://${loopback}:${toString explorationUpstreamPort};
-            proxy_http_version 1.1;
-            proxy_set_header Host "${loopback}:${toString explorationUpstreamPort}";
-            proxy_set_header Origin $kiln_example_upstream_origin;
-            proxy_set_header Authorization "";
-            proxy_set_header Cookie "";
-            proxy_set_header X-Kiln-Principal "";
-            proxy_set_header X-Kiln-Peer "";
-            proxy_set_header X-Kiln-Proxy-Key "";
-            proxy_set_header Connection "";
-            proxy_buffering off;
-            proxy_request_buffering off;
-            proxy_next_upstream off;
-            proxy_redirect off;
-            proxy_connect_timeout ${proxyConnectTimeout};
-            proxy_read_timeout ${proxyIoTimeout};
-            proxy_send_timeout ${proxyIoTimeout};
-        }
-    }
-  '';
-
   mkConsoleUpstreamProxy =
     {
       upstreamOrigin,
-      upstreamPath ? "",
     }:
     ''
       proxy_set_header Authorization "";
       proxy_set_header X-Kiln-Principal $kiln_principal;
       proxy_set_header X-Kiln-Peer "";
-      proxy_pass https://${loopback}:${toString consolePort}${upstreamPath};
+      proxy_pass https://${loopback}:${toString consolePort};
       proxy_http_version 1.1;
       proxy_set_header Host "localhost:${toString consolePort}";
       proxy_set_header Origin ${upstreamOrigin};
@@ -207,61 +139,10 @@ let
 
   mkConsoleLocations =
     {
-      suffix,
       verifyLocation,
       upstreamOrigin,
     }:
     ''
-      location = /cockpit {
-          auth_request ${verifyLocation};
-          root ${pkgs.emptyDirectory};
-          try_files /__kiln_cockpit_redirect @kiln_cockpit_redirect_${suffix};
-      }
-
-      location @kiln_cockpit_redirect_${suffix} {
-          return 301 /cockpit/;
-      }
-
-      location = /cockpit/ssr {
-          auth_request ${verifyLocation};
-          auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
-          ${mkConsoleUpstreamProxy {
-            inherit upstreamOrigin;
-            upstreamPath = "/cockpit";
-          }}
-      }
-
-      location = /cockpit/action {
-          auth_request ${verifyLocation};
-          auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
-          ${mkConsoleUpstreamProxy { inherit upstreamOrigin; }}
-      }
-
-      location ^~ /cockpit/ {
-          auth_request ${verifyLocation};
-          alias ${mantleBundlesDir}/kiln-cockpit-wasm/current/;
-          index index.html;
-          try_files $uri /cockpit/index.html;
-          gzip_static on;
-          gzip_vary on;
-          gzip_proxied any;
-          add_header Cache-Control "no-cache";
-      }
-
-      location = / {
-          auth_request ${verifyLocation};
-          auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
-          root ${pkgs.emptyDirectory};
-          try_files /__kiln_root_dispatch @kiln_root_dispatch_${suffix};
-      }
-
-      location @kiln_root_dispatch_${suffix} {
-          if ($arg_page = "") {
-              return 302 /cockpit/;
-          }
-          ${mkConsoleUpstreamProxy { inherit upstreamOrigin; }}
-      }
-
       location / {
           auth_request ${verifyLocation};
           auth_request_set $kiln_principal $upstream_http_x_kiln_principal;
@@ -320,8 +201,6 @@ let
             ~: "[$proxy_protocol_addr]:$proxy_protocol_port";
         }
 
-        include ${explorationTailnetConf};
-
         server {
             listen ${loopback}:${toString traefikUpstreamPort} proxy_protocol;
             server_name ${publicDomain};
@@ -347,7 +226,6 @@ let
             }
 
             ${mkConsoleLocations {
-              suffix = "pp";
               verifyLocation = "/_kiln_verify_pp";
               upstreamOrigin = "$kiln_public_upstream_origin";
             }}
@@ -377,7 +255,6 @@ let
             }
 
             ${mkConsoleLocations {
-              suffix = "ts";
               verifyLocation = "/_kiln_verify";
               upstreamOrigin = "$kiln_upstream_origin";
             }}
@@ -466,7 +343,6 @@ let
         kiln-fleet.service
         kiln-web-service.service
         kiln-web-proxy-auth.service
-        kiln-website-exploration.service
         kiln-tailnet-proxy.service
       )
       for unit in "''${units[@]}"; do
@@ -561,11 +437,8 @@ let
       }
 
       check_http "fleet-claims" "${fleet.serverUrl}/v1/claims"
-      check_http "factory-console-domain" "https://${publicDomain}/"
-      check_http "factory-cockpit-ssr" "https://${publicDomain}/cockpit/ssr"
-      check_http "factory-console-legacy" "https://${publicDomain}/?page=runs"
-      check_http "factory-console-ts" "https://${hostName}:${toString consolePort}/" yes
-      check_http "website-exploration" "https://${hostName}:${toString explorationPort}/examples" yes
+      check_http "factory-console-domain" "https://${publicDomain}/healthz"
+      check_http "factory-console-ts" "https://${hostName}:${toString consolePort}/healthz" yes
 
       mantle_status="$(curl --location --silent --show-error --fail --max-time ${toString smokeCurlTimeoutSeconds} "https://${publicDomain}/api/mantle/status")"
       if [ "$(jq -r '[.schema, (.available | tostring), (.doctor_ok | tostring)] | join(":")' <<< "$mantle_status")" != "kiln.mantle-status.v1:true:true" ]; then
@@ -591,7 +464,6 @@ in
   systemd.tmpfiles.rules = [
     "d ${mantleBundlesDir}/kiln-web-service 0755 ${ownerUser} ${ownerGroup} -"
     "d ${mantleBundlesDir}/kiln-fleet 0755 ${ownerUser} ${ownerGroup} -"
-    "d ${mantleBundlesDir}/kiln-cockpit-wasm 0755 ${ownerUser} ${ownerGroup} -"
   ];
 
   # Seed atomic Mantle active-bundle symlinks from the pinned Nix store paths.
@@ -640,7 +512,6 @@ in
 
     seed_bundle "kiln-web-service" ${lib.escapeShellArg "${kilnWebService}"}
     seed_bundle "kiln-fleet" ${lib.escapeShellArg "${kilnFleet}"}
-    seed_bundle "kiln-cockpit-wasm" ${lib.escapeShellArg "${cockpitWebPkg}"}
   '';
 
   # Narrow passwordless restart rules so `kiln ship --execute --restart-unit`
@@ -822,50 +693,22 @@ in
     };
   };
 
-  systemd.services.kiln-website-exploration = {
-    description = "Kiln disposable website exploration";
-    after = [ "network-online.target" ];
-    wants = [ "network-online.target" ];
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-      Type = "simple";
-      User = ownerUser;
-      Group = ownerGroup;
-      ExecStart = "${kilnExploration}/bin/kiln-website-exploration --port ${toString explorationUpstreamPort}";
-      Restart = "on-failure";
-      RestartSec = "2s";
-      TimeoutStopSec = "30s";
-      UMask = "0077";
-      NoNewPrivileges = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
-      ];
-    };
-  };
-
   systemd.services.kiln-tailnet-proxy = {
-    description = "Origin-checked tailnet proxy for Kiln Factory console and exploration";
+    description = "Origin-checked tailnet proxy for Kiln Factory console";
     requires = [
       "kiln-web-service.service"
       "kiln-web-proxy-auth.service"
-      "kiln-website-exploration.service"
       "tailscaled.service"
     ];
     after = [
       "kiln-web-service.service"
       "kiln-web-proxy-auth.service"
-      "kiln-website-exploration.service"
       "tailscaled.service"
       "network-online.target"
     ];
     wantedBy = [ "multi-user.target" ];
     restartTriggers = [
       tailnetProxyConf
-      explorationTailnetConf
     ];
     unitConfig = {
       ConditionPathExists = "${credentialsDir}/proxy.token";

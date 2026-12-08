@@ -484,7 +484,6 @@ in
     # interactive terminal gets the same plugin set as britton-desktop.
     # r[impl onix.aspen3.herdr.wrapper.install]
     herdr
-    inputs.kiln-cockpit-gui.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-deploy
     inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-worktree-gc
 

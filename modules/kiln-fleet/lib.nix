@@ -78,9 +78,15 @@ rec {
 
   # Repositories enrolled for dispatched work, with each host's checkout.
   # A host without a checkout is never chosen for that repository.
+  # OnixResearch/kiln is also in `observedRepositories`: that entry keeps
+  # feeding Cairn intake and GitHub polling, while this one adds dispatch
+  # placement and capture authority. Enrollment de-duplicates the name.
   repositories = {
     "brittonr/kiln-fleet-sandbox".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
       host: "${homes.${host}}/git/kiln-fleet-sandbox"
+    );
+    "OnixResearch/kiln".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
+      host: "${homes.${host}}/git/OnixResearch/kiln"
     );
   };
 
