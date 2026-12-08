@@ -24,6 +24,7 @@ in
     # The private swarm news network, a second renews instance beside slime.
     ../../modules/swarm-news/server.nix
     ../../modules/kiln-fleet/agent-host.nix
+    ../../modules/kiln-fleet/cluster.nix
     ../../modules/slurm
   ];
 

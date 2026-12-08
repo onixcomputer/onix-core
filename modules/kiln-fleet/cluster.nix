@@ -1,0 +1,350 @@
+# 3-node Molten Raft HA voter wiring for Kiln Fleet across britton-desktop,
+# aspen1, and aspen3 over Tailscale (`tailscale0`), authenticated with a
+# Clan-shared cluster secret (`kiln-fleet-cluster-key`).
+#
+# Staging model:
+#   1. Importing this module on all 3 hosts provisions the `kiln-fleet` system
+#      account and the shared Clan var generator (`share = true`) immediately,
+#      so `clan vars generate` can mint `vars/shared/kiln-fleet-cluster-key`
+#      before cutover without opening firewall ports or restarting services.
+#   2. Setting `onix.kilnFleet.cluster.enable = true` across all 3 hosts (after
+#      generating the shared key and bumping `inputs.kiln-fleet` to include
+#      durable Raft state + snapshot catch-up) switches all 3 voters to the
+#      exact same Nix-pinned `inputs.kiln-fleet.packages.<sys>.kiln-fleet`
+#      binary in `--unified --cluster-*` mode, opens TCP 9420 (and standby API
+#      ports: 8096 on aspen1 to avoid music-assistant:8095, 8095 on aspen3)
+#      strictly on `tailscale0`, and brings up the standby Raft voters.
+{
+  config,
+  inputs,
+  lib,
+  pkgs,
+  utils,
+  ...
+}:
+let
+  fleet = import ./lib.nix {
+    inherit lib;
+    inherit (inputs) self;
+  };
+  cfg = config.onix.kilnFleet.cluster;
+  hostName = config.networking.hostName;
+  isCoordinator = hostName == fleet.coordinator;
+  node =
+    fleet.clusterNodes.${hostName} or {
+      tailnetAddress = "";
+      raftPort = fleet.raftPort;
+      apiPort = fleet.port;
+    };
+
+  generators = config.clan.core.vars.generators;
+  clusterKeySecretPath = generators.${fleet.clusterKeyGenerator}.files."cluster.key".path;
+  stateDir = "/var/lib/${fleet.serviceUser}";
+
+  kilnPackages = inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system};
+  kilnFleet = kilnPackages.kiln-fleet;
+  herdrCore = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.herdr-core;
+  json = pkgs.formats.json { };
+
+  sortedPeerIds = lib.sort builtins.lessThan (lib.attrNames cfg.peers);
+  allClusterAddresses = [ cfg.listen ] ++ lib.attrValues cfg.peers;
+  voterCount = 1 + builtins.length sortedPeerIds;
+
+  # Preserve systemd `%d/...` credential specifier unescaped; escape all other
+  # arguments with systemd ExecStart quoting.
+  formatKeyFileArg = path: if lib.hasPrefix "%d/" path then path else utils.escapeSystemdExecArg path;
+
+  clusterCliExecArgs = lib.concatStringsSep " " (
+    map utils.escapeSystemdExecArg (
+      [
+        "--unified"
+        "--cluster-node-id"
+        cfg.nodeId
+        "--cluster-listen"
+        cfg.listen
+      ]
+      ++ lib.concatMap (peerId: [
+        "--cluster-peer"
+        "${peerId}=${cfg.peers.${peerId}}"
+      ]) sortedPeerIds
+    )
+    ++ [
+      "--cluster-key-file"
+      (formatKeyFileArg cfg.keyFile)
+    ]
+    ++ lib.optionals (cfg.passStateDir && cfg.stateDir != null) (
+      map utils.escapeSystemdExecArg [
+        "--cluster-state-dir"
+        cfg.stateDir
+      ]
+    )
+    ++ lib.optional cfg.bootstrap (utils.escapeSystemdExecArg "--cluster-bootstrap")
+  );
+
+  # Standby voter configuration (aspen1 / aspen3): participates in Raft quorum,
+  # replicates the full SQLite control-plane state, and serves the Tailscale
+  # HTTP API on failover without running duplicate dispatch/swarm/cairn loops.
+  standbyEnrollment = json.generate "kiln-fleet-standby-enrollment.json" {
+    repositories = lib.unique (map lib.toLower fleet.allEnrolledRepositories);
+    actors = fleet.enrolledActors;
+  };
+
+  standbyInventory = json.generate "kiln-fleet-standby-inventory.json" {
+    schema = "kiln.fleet-inventory.v1";
+    backend = "hc";
+    executable = "${herdrCore}/bin/hc";
+    session = fleet.herdrSession;
+    environment = {
+      home = stateDir;
+      path = "/run/current-system/sw/bin";
+    };
+    machines = map (machine: {
+      label = machine;
+      herdr_machine = null;
+      ssh_target = fleet.sshTargets.${machine};
+      worktree_root = fleet.worktreeRoot machine;
+      repositories = { };
+      agents = [ ];
+    }) fleet.agentHosts;
+  };
+
+  standbyFleetConfigUnchecked = json.generate "kiln-fleet-standby-${hostName}-unchecked.json" {
+    schema = "kiln.fleet.v1";
+    machine = hostName;
+    console_url = fleet.consoleUrl;
+    listen = [
+      "127.0.0.1:${toString node.apiPort}"
+      "${node.tailnetAddress}:${toString node.apiPort}"
+    ];
+    inherit (fleet) peers;
+    operators = [ fleet.coordinator ];
+    tailscale = lib.getExe pkgs.tailscale;
+    implementer = {
+      database = "${stateDir}/implementation.sqlite";
+      enrollment = "${standbyEnrollment}";
+    };
+    inventory = "${standbyInventory}";
+    decision_group = "bots.general";
+    dispatch = {
+      enabled = false;
+      kinds = [ ];
+    };
+  };
+
+  standbyFleetConfig = pkgs.runCommand "kiln-fleet-standby-${hostName}.json" { } ''
+    ${lib.getExe kilnFleet} check-config \
+      --config ${standbyFleetConfigUnchecked} \
+      --inventory ${standbyInventory} \
+      --enrollment ${standbyEnrollment} \
+      --skip-path-existence
+    cp ${standbyFleetConfigUnchecked} "$out"
+  '';
+in
+{
+  options.onix.kilnFleet.cluster = {
+    enable = lib.mkEnableOption ''
+      3-node Molten Raft HA consensus for `kiln-fleet run --unified` across
+      britton-desktop, aspen1, and aspen3. Keep disabled until
+      `clan vars generate` provisions `kiln-fleet-cluster-key` and
+      `inputs.kiln-fleet` includes durable Raft state + snapshot catch-up
+    '';
+
+    nodeId = lib.mkOption {
+      type = lib.types.str;
+      default = hostName;
+      description = "Static Molten Raft voter node ID for this host.";
+    };
+
+    listen = lib.mkOption {
+      type = lib.types.str;
+      default = "${node.tailnetAddress}:${toString node.raftPort}";
+      description = "Tailscale IPv4 `host:port` bind address for Raft peer RPC.";
+    };
+
+    peers = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = fleet.clusterPeersFor hostName;
+      description = "Map of peer Raft voter nodeId to Tailscale `host:port` address.";
+    };
+
+    keyFile = lib.mkOption {
+      type = lib.types.str;
+      default = "%d/cluster-key";
+      description = ''
+        Cluster key file path passed to `--cluster-key-file`. Defaults to the
+        systemd `LoadCredential=` regular non-symlink file (`%d/cluster-key`),
+        which satisfies `load_cluster_key()` without copying the secret out of
+        systemd's credential mount.
+      '';
+    };
+
+    stateDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "${stateDir}/raft-state";
+      description = "Durable Raft hard-state, log, and snapshot directory.";
+    };
+
+    passStateDir = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Pass `--cluster-state-dir` to `kiln-fleet run --unified` (requires
+        Phase 4 Track 1 in `inputs.kiln-fleet`).
+      '';
+    };
+
+    bootstrap = lib.mkOption {
+      type = lib.types.bool;
+      default = isCoordinator;
+      description = ''
+        Pass `--cluster-bootstrap` to designate this voter as the single
+        genesis seed node (defaults to `true` on `britton-desktop`, `false` on
+        standby followers `aspen1` and `aspen3`). Safe and idempotent across
+        restarts once durable Raft state has persisted its genesis snapshot.
+      '';
+    };
+
+    openFirewall = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        When `enable = true`, open the Raft peer TCP port (9420) — and standby
+        HTTP API port on non-coordinator voters — strictly on `tailscale0`,
+        never on LAN or public interfaces.
+      '';
+    };
+  };
+
+  config = {
+    assertions = [
+      {
+        assertion = builtins.hasAttr hostName fleet.clusterNodes;
+        message = "modules/kiln-fleet/cluster.nix: host '${hostName}' is not declared in modules/kiln-fleet/lib.nix clusterNodes";
+      }
+      {
+        assertion = voterCount == 3 || voterCount == 5;
+        message = "modules/kiln-fleet/cluster.nix: Molten Raft requires 3 or 5 static voters, got ${toString voterCount}";
+      }
+      {
+        assertion = cfg.nodeId != "" && !(builtins.hasAttr cfg.nodeId cfg.peers);
+        message = "modules/kiln-fleet/cluster.nix: nodeId '${cfg.nodeId}' must be non-empty and absent from peers";
+      }
+      {
+        assertion = lib.all (addr: lib.hasPrefix "100." addr) allClusterAddresses;
+        message = "modules/kiln-fleet/cluster.nix: every Raft listen/peer address must be a Tailscale CGNAT (100.*) address";
+      }
+      {
+        assertion = builtins.length (lib.unique allClusterAddresses) == builtins.length allClusterAddresses;
+        message = "modules/kiln-fleet/cluster.nix: Raft listen and peer addresses must all be distinct";
+      }
+      {
+        assertion = lib.hasPrefix "/" cfg.keyFile || lib.hasPrefix "%d/" cfg.keyFile;
+        message = "modules/kiln-fleet/cluster.nix: keyFile must be an absolute path or a systemd credential path (%d/...)";
+      }
+      {
+        assertion = cfg.stateDir == null || lib.hasPrefix "/" cfg.stateDir;
+        message = "modules/kiln-fleet/cluster.nix: stateDir must be null or an absolute path";
+      }
+      {
+        assertion = !cfg.bootstrap || isCoordinator;
+        message = "modules/kiln-fleet/cluster.nix: onix.kilnFleet.cluster.bootstrap may only be true on the designated seed coordinator (${fleet.coordinator}), not '${hostName}'";
+      }
+      {
+        assertion = !cfg.enable || fleet.clusterKeyGenerated;
+        message = "modules/kiln-fleet/cluster.nix: onix.kilnFleet.cluster.enable is true on ${hostName}, but shared Clan var `${fleet.clusterKeyGenerator}` has not been generated yet (vars/shared/${fleet.clusterKeyGenerator}/cluster.key/secret). Run `clan vars generate` first.";
+      }
+    ];
+
+    # Provision the unprivileged kiln-fleet account on all 3 voters (merges
+    # cleanly with modules/kiln-fleet/coordinator.nix on britton-desktop).
+    users.users.${fleet.serviceUser} = {
+      isSystemUser = lib.mkDefault true;
+      group = lib.mkDefault fleet.serviceUser;
+      home = lib.mkDefault stateDir;
+      description = lib.mkDefault "Kiln fleet orchestration";
+    };
+    users.groups.${fleet.serviceUser} = { };
+
+    # Shared 32-byte (64-hex) cluster frame-authentication secret provisioned
+    # across britton-desktop, aspen1, and aspen3 via Clan shared vars.
+    # Shared generators must match across every machine apart from file ownership/mode.
+    # Only attach `restartUnits` when `cluster.enable` is true so generating the
+    # secret pre-cutover neither tries to start a non-existent unit on aspens nor
+    # performs an unplanned restart of the live single-node coordinator.
+    clan.core.vars.generators.${fleet.clusterKeyGenerator} = {
+      share = true;
+      files."cluster.key" = {
+        secret = true;
+        deploy = true;
+        owner = fleet.serviceUser;
+        group = fleet.serviceUser;
+        mode = "0400";
+        restartUnits = lib.optional cfg.enable "kiln-fleet.service";
+      };
+      runtimeInputs = [ pkgs.openssl ];
+      script = ''
+        openssl rand -hex ${toString fleet.clusterKeyRawBytes} > "$out/cluster.key"
+      '';
+    };
+
+    # Expose Raft peer RPC (9420) — and standby API port on non-coordinator
+    # voters — strictly on tailscale0 and only when Raft cluster mode is enabled.
+    networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf (
+      cfg.enable && cfg.openFirewall
+    ) ([ node.raftPort ] ++ lib.optional (!isCoordinator) node.apiPort);
+
+    # Standby Raft voter service on aspen1 and aspen3 (britton-desktop owns its
+    # full coordinator service in modules/kiln-fleet/coordinator.nix, which also
+    # pins to the identical `kilnFleet` binary and matching `--unified --cluster-*`
+    # flags when `cluster.enable` is true).
+    systemd.services.kiln-fleet = lib.mkIf (!isCoordinator && cfg.enable) {
+      description = "Kiln fleet HA Raft standby voter (${hostName})";
+      wantedBy = [ "multi-user.target" ];
+      after = [
+        "network-online.target"
+        "tailscaled.service"
+      ];
+      wants = [
+        "network-online.target"
+        "tailscaled.service"
+      ];
+      unitConfig.StartLimitIntervalSec = 0;
+      restartTriggers = [
+        kilnFleet
+        standbyFleetConfig
+      ];
+      path = [
+        pkgs.coreutils
+        pkgs.iproute2
+      ];
+      serviceConfig = {
+        Type = "simple";
+        User = fleet.serviceUser;
+        Group = fleet.serviceUser;
+        StateDirectory = fleet.serviceUser;
+        StateDirectoryMode = "0711";
+        LoadCredential = [ "cluster-key:${clusterKeySecretPath}" ];
+        UMask = "0077";
+        NoNewPrivileges = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        ExecStartPre = pkgs.writeShellScript "kiln-fleet-standby-prepare" ''
+          set -eu
+          ${lib.optionalString (cfg.stateDir != null) ''
+            ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg cfg.stateDir}
+          ''}
+          ${lib.getExe kilnFleet} check-config --config ${standbyFleetConfig}
+          for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
+            ${pkgs.iproute2}/bin/ip -4 addr show | ${pkgs.gnugrep}/bin/grep -Fq '${node.tailnetAddress}/' && break
+            ${pkgs.coreutils}/bin/sleep 1
+          done
+        '';
+        ExecStart = "${lib.getExe kilnFleet} run --config ${utils.escapeSystemdExecArg "${standbyFleetConfig}"} ${clusterCliExecArgs}";
+        KillSignal = "SIGTERM";
+        TimeoutStopSec = "30s";
+        Restart = "always";
+        RestartSec = 5;
+      };
+    };
+  };
+}

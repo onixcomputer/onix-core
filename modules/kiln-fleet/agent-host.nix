@@ -19,6 +19,7 @@ let
     inherit lib;
     inherit (inputs) self;
   };
+  kilnPackages = inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system};
   account = config.users.users.${fleet.user};
   uid = toString account.uid;
   hostName = config.networking.hostName;
@@ -28,12 +29,13 @@ let
       "http://127.0.0.1:${toString fleet.port}"
     else
       fleet.serverUrl;
+  clusterActive = config.onix.kilnFleet.cluster.enable or false;
   requiredUnits = [
     "herdr-kiln.service"
     "slurmd.service"
     "munged.service"
   ]
-  ++ lib.optionals (hostName == fleet.coordinator) [
+  ++ lib.optionals (hostName == fleet.coordinator || clusterActive) [
     "kiln-fleet.service"
   ];
 
@@ -139,7 +141,28 @@ in
 {
   imports = [
     ../mantle-fleet/default.nix
+    inputs.kiln-fleet.nixosModules.disk-gc
   ];
+
+  # Hourly garbage collection of stale scratch Cargo targets so agent hosts
+  # (especially aspen1 and aspen3 /tmp) never hit 0B free. `onix-worktree-gc`
+  # queries `http://127.0.0.1:8095/v1/claims` without an override flag, so keep
+  # `runWorktreeGc` scoped to the coordinator host where 127.0.0.1:8095 serves
+  # Kiln Fleet (not music-assistant on aspen1 or closed port on aspen3).
+  services.kiln.diskGc = {
+    enable = true;
+    package = kilnPackages.default;
+    user = fleet.user;
+    calendar = "hourly";
+    minFreeGiB = 20;
+    tmpRoots = [ "/tmp" ];
+    cargoTargetRoots = [ "${account.home}/.cargo-target" ];
+    runWorktreeGc = hostName == fleet.coordinator;
+    worktreeWritablePaths = lib.optionals (hostName == fleet.coordinator) [
+      "${account.home}/.local/state/worktrees"
+      "${account.home}/git"
+    ];
+  };
 
   users.users.${fleet.user}.openssh.authorizedKeys.keys = lib.optional (
     fleet.sshPublicKey != null

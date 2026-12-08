@@ -170,4 +170,41 @@ rec {
     "aspen3-1.bison-tailor.ts.net." = "aspen3";
     "aspen1.bison-tailor.ts.net." = "aspen1";
   };
+
+  allEnrolledRepositories = lib.unique (
+    lib.attrNames repositories ++ lib.attrNames observedRepositories
+  );
+
+  # 3-node static Molten Raft HA voter topology over Tailscale (`tailscale0`).
+  # aspen1 serves its standby HTTP API on port 8096 because music-assistant
+  # binds 0.0.0.0:8095 on aspen1; Raft peer RPC uses port 9420 on all 3 nodes.
+  raftPort = 9420;
+  clusterKeyGenerator = "kiln-fleet-cluster-key";
+  # 32 random bytes rendered as 64 ASCII hex bytes (>= MIN_CLUSTER_SECRET_BYTES = 32, <= 4096).
+  clusterKeyRawBytes = 32;
+  clusterKeyGenerated = builtins.pathExists "${self}/vars/shared/${clusterKeyGenerator}/cluster.key/secret";
+
+  clusterNodes = {
+    britton-desktop = {
+      tailnetAddress = coordinatorAddress; # 100.110.43.11
+      raftPort = raftPort;
+      apiPort = port; # 8095
+    };
+    aspen1 = {
+      tailnetAddress = "100.100.103.95";
+      raftPort = raftPort;
+      apiPort = 8096;
+    };
+    aspen3 = {
+      tailnetAddress = "100.108.13.4";
+      raftPort = raftPort;
+      apiPort = port; # 8095
+    };
+  };
+
+  clusterPeersFor =
+    host:
+    lib.mapAttrs (_: node: "${node.tailnetAddress}:${toString node.raftPort}") (
+      lib.filterAttrs (name: _: name != host) clusterNodes
+    );
 }

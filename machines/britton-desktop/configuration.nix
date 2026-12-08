@@ -304,6 +304,8 @@ in
     ../../modules/swarm-news/site.nix
     ../../modules/kiln-fleet/agent-host.nix
     ../../modules/kiln-fleet/coordinator.nix
+    ../../modules/kiln-fleet/cluster.nix
+    ../../modules/kiln-fleet/worker-daemon.nix
     ../../modules/kiln-factory/default.nix
     ../../modules/slurm
     ../../modules/pi-branchfs/nixos.nix
@@ -317,6 +319,18 @@ in
   ];
 
   services.drift-rustfs.enable = true;
+
+  # Continuous `kiln-web-service worker-daemon` (self-CI runner) wiring for
+  # OnixResearch/kiln (`kiln-self-ci`). Stays disabled until an operator-reviewed
+  # `kiln.web-worker.v2` profile JSON (with 64-hex `source_repository` and a
+  # valid `/run/current-system/sw/bin/nix` step program) is generated and enrolled
+  # in `~/.config/kiln/web-service/service.json` (the existing Oct 27 `worker.json`
+  # is still `kiln.web-worker.v1` and references a stale `kiln-runtime/bin/nix`).
+  onix.kilnFleet.workerDaemon = {
+    enable = false;
+    profilePath = "/home/brittonr/.config/kiln/web-service/worker-v2.json";
+    pollMs = 2000;
+  };
 
   # Serving any other derivation would miss the receipts the deploy guard and
   # the switch both require. Fail the evaluation instead.

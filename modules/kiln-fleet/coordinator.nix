@@ -14,6 +14,7 @@
   inputs,
   lib,
   pkgs,
+  utils,
   ...
 }:
 let
@@ -187,9 +188,49 @@ let
     exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${cairnCliAsAgents} "$@"
   '';
 
-  allEnrolledRepositories = lib.unique (
-    lib.attrNames fleet.repositories ++ lib.attrNames fleet.observedRepositories
+  allEnrolledRepositories = fleet.allEnrolledRepositories;
+
+  clusterCfg = config.onix.kilnFleet.cluster or { enable = false; };
+  clusterEnabled = clusterCfg.enable or false;
+  clusterKeySecretPath = generators.${fleet.clusterKeyGenerator}.files."cluster.key".path;
+  clusterSortedPeerIds = lib.sort builtins.lessThan (lib.attrNames (clusterCfg.peers or { }));
+  formatKeyFileArg = path: if lib.hasPrefix "%d/" path then path else utils.escapeSystemdExecArg path;
+  clusterCliExecArgs = lib.optionalString clusterEnabled (
+    lib.concatStringsSep " " (
+      map utils.escapeSystemdExecArg (
+        [
+          "--unified"
+          "--cluster-node-id"
+          clusterCfg.nodeId
+          "--cluster-listen"
+          clusterCfg.listen
+        ]
+        ++ lib.concatMap (peerId: [
+          "--cluster-peer"
+          "${peerId}=${clusterCfg.peers.${peerId}}"
+        ]) clusterSortedPeerIds
+      )
+      ++ [
+        "--cluster-key-file"
+        (formatKeyFileArg clusterCfg.keyFile)
+      ]
+      ++ lib.optionals ((clusterCfg.passStateDir or true) && (clusterCfg.stateDir or null) != null) (
+        map utils.escapeSystemdExecArg [
+          "--cluster-state-dir"
+          clusterCfg.stateDir
+        ]
+      )
+      ++ lib.optional (clusterCfg.bootstrap or false) (utils.escapeSystemdExecArg "--cluster-bootstrap")
+    )
   );
+  # When Raft cluster mode is enabled, all 3 voters MUST run the exact same
+  # Nix-pinned `kilnFleet` binary so replicated log/snapshot semantics never
+  # diverge across nodes. Single-node mode keeps the hot-shipped Mantle bundle.
+  kilnFleetExecBin =
+    if clusterEnabled then
+      lib.getExe kilnFleet
+    else
+      "/var/lib/kiln-mantle/bundles/kiln-fleet/current/bin/kiln-fleet";
 
   enrollment = json.generate "kiln-fleet-enrollment.json" {
     repositories = lib.unique (map lib.toLower allEnrolledRepositories);
@@ -570,16 +611,26 @@ in
         ln -sfn ${
           generators.${swarm.serviceIdentityGenerator "kiln"}.files.secret-key.path
         } swarm/secret_key
-        /var/lib/kiln-mantle/bundles/kiln-fleet/current/bin/kiln-fleet check-config --config ${fleetConfig}
+        ${lib.optionalString (clusterEnabled && (clusterCfg.stateDir or null) != null) ''
+          ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg clusterCfg.stateDir}
+        ''}
+        ${kilnFleetExecBin} check-config --config ${fleetConfig}
         # Wait up to 30s for Tailscale to assign the tailnet bind address.
         for _ in $(seq 1 30); do
           ${pkgs.iproute2}/bin/ip -4 addr show | ${pkgs.gnugrep}/bin/grep -Fq '${fleet.coordinatorAddress}/' && break
           sleep 1
         done
       '';
-      ExecStart = "/var/lib/kiln-mantle/bundles/kiln-fleet/current/bin/kiln-fleet run --config ${fleetConfig}";
-      Restart = "on-failure";
+      ExecStart =
+        "${kilnFleetExecBin} run --config ${fleetConfig}"
+        + lib.optionalString clusterEnabled " ${clusterCliExecArgs}";
+      KillSignal = "SIGTERM";
+      TimeoutStopSec = "30s";
+      Restart = if clusterEnabled then "always" else "on-failure";
       RestartSec = 5;
+    }
+    // lib.optionalAttrs clusterEnabled {
+      LoadCredential = [ "cluster-key:${clusterKeySecretPath}" ];
     };
   };
 
