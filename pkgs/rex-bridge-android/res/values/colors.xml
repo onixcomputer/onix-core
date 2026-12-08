@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="oled_black">#FF000000</color>
+    <color name="oled_surface">#FF0D1117</color>
+    <color name="oled_elevated">#FF161B22</color>
+    <color name="oled_border">#FF30363D</color>
+    <color name="text_primary">#FFE6EDF3</color>
+    <color name="text_muted">#FF8B949E</color>
+    <color name="accent_blue">#FF58A6FF</color>
+    <color name="accent_blue_bg">#FF13233A</color>
+    <color name="status_ok">#FF3FB950</color>
+    <color name="status_blocked">#FFD29922</color>
+    <color name="status_error">#FFF85149</color>
+    <color name="status_idle">#FF6E7681</color>
+    <color name="dialog_scrim">#CC000000</color>
+</resources>

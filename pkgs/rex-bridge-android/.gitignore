@@ -1,0 +1,8 @@
+build/
+*.apk
+*.apk.idsig
+*.dex
+*.flat
+*.zip
+*.class
+R.java
