@@ -137,6 +137,174 @@ let
       exit 0
     '';
   };
+
+  adbIrohServe = pkgs.writeShellApplication {
+    name = "adb-iroh-serve";
+    runtimeInputs = [
+      pkgs.android-tools
+      pkgs.coreutils
+      pkgs.dumbpipe
+      pkgs.gnugrep
+    ];
+    text = ''
+      state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/adb-iroh"
+      secret_file="$state_dir/secret.key"
+      ticket_file="$state_dir/serve.ticket"
+
+      mkdir -p "$state_dir"
+      chmod 0700 "$state_dir"
+
+      if [[ ! -s "$secret_file" ]]; then
+        umask 077
+        od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$secret_file"
+        printf '\n' >> "$secret_file"
+      fi
+      chmod 0600 "$secret_file"
+
+      IROH_SECRET="$(tr -d ' \r\n' < "$secret_file")"
+      export IROH_SECRET
+
+      adb start-server >/dev/null 2>&1 || true
+
+      ticket="$(dumbpipe generate-ticket 2>/dev/null | grep -oE 'endpoint[a-zA-Z0-9]+' | tail -n 1 || true)"
+      if [[ -n "$ticket" ]]; then
+        umask 077
+        printf '%s\n' "$ticket" > "$ticket_file"
+        chmod 0600 "$ticket_file"
+      fi
+
+      exec dumbpipe listen-tcp --host 127.0.0.1:5037
+    '';
+  };
+
+  adbIroh = pkgs.writeShellApplication {
+    name = "adb-iroh";
+    runtimeInputs = [
+      pkgs.android-tools
+      pkgs.coreutils
+      pkgs.dumbpipe
+      pkgs.gnugrep
+      pkgs.openssh
+      pkgs.systemd
+    ];
+    text = ''
+      state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/adb-iroh"
+      mkdir -p "$state_dir"
+      chmod 0700 "$state_dir"
+
+      usage() {
+        cat >&2 <<'EOF'
+      Usage:
+        adb-iroh ticket [host]             Print local or remote host's Iroh ADB ticket
+        adb-iroh connect [host] [port]     Start/refresh persistent Iroh ADB bridge (default: aspen3, 15037)
+        adb-iroh stop [host]               Stop Iroh ADB bridge for host (default: aspen3)
+        adb-iroh status                    Show local adb-iroh listener and client bridge units
+        adb-iroh run [host] -- <adb...>    Auto-connect if needed and run adb over Iroh
+        adb-iroh devices [host]            Shortcut for: adb-iroh run [host] -- devices -l
+      EOF
+      }
+
+      fetch_ticket() {
+        local host="$1"
+        if [[ -z "$host" || "$host" == "local" ]]; then
+          cat "$state_dir/serve.ticket"
+          return 0
+        fi
+        local ticket
+        ticket="$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$host" 'cat "''${XDG_STATE_HOME:-$HOME/.local/state}/adb-iroh/serve.ticket"' 2>/dev/null | tr -d ' \r\n' || true)"
+        if [[ -z "$ticket" ]]; then
+          if [[ -s "$state_dir/$host.ticket" ]]; then
+            tr -d ' \r\n' < "$state_dir/$host.ticket"
+            return 0
+          fi
+          printf 'adb-iroh: could not read serve.ticket from %s\n' "$host" >&2
+          return 1
+        fi
+        umask 077
+        printf '%s\n' "$ticket" > "$state_dir/$host.ticket"
+        chmod 0600 "$state_dir/$host.ticket"
+        printf '%s\n' "$ticket"
+      }
+
+      connect_host() {
+        local host="''${1:-aspen3}"
+        local port="''${2:-15037}"
+        local unit="adb-iroh-''${host}"
+        local ticket
+        ticket="$(fetch_ticket "$host")"
+
+        systemctl --user stop "''${unit}.service" 2>/dev/null || true
+        systemctl --user reset-failed "''${unit}.service" 2>/dev/null || true
+        systemd-run --user --unit="$unit" --collect \
+          --description="Iroh remote ADB bridge to ''${host} (127.0.0.1:''${port})" \
+          dumbpipe connect-tcp --addr "127.0.0.1:''${port}" "$ticket" >/dev/null
+
+        for _ in $(seq 1 20); do
+          if (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            exec 3>&-
+            printf 'Connected 127.0.0.1:%s -> %s (Iroh ADB)\n' "$port" "$host" >&2
+            return 0
+          fi
+          sleep 0.25
+        done
+        printf 'adb-iroh: timed out waiting for 127.0.0.1:%s\n' "$port" >&2
+        return 1
+      }
+
+      cmd="''${1:-}"
+      shift || true
+
+      case "$cmd" in
+        ticket)
+          fetch_ticket "''${1:-}"
+          ;;
+        connect)
+          connect_host "''${1:-aspen3}" "''${2:-15037}"
+          ;;
+        stop)
+          host="''${1:-aspen3}"
+          systemctl --user stop "adb-iroh-''${host}.service" 2>/dev/null || true
+          ;;
+        status)
+          systemctl --user list-units "adb-iroh*" --all --no-pager
+          ;;
+        devices)
+          host="''${1:-aspen3}"
+          port="''${ADB_IROH_PORT:-15037}"
+          if ! (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            connect_host "$host" "$port"
+          else
+            exec 3>&-
+          fi
+          ADB_SERVER_SOCKET="tcp:127.0.0.1:''${port}" exec adb devices -l
+          ;;
+        run)
+          host="aspen3"
+          if [[ $# -gt 0 && "''${1:-}" != "--" ]]; then
+            host="$1"
+            shift
+          fi
+          if [[ "''${1:-}" == "--" ]]; then
+            shift
+          fi
+          port="''${ADB_IROH_PORT:-15037}"
+          if ! (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            connect_host "$host" "$port"
+          else
+            exec 3>&-
+          fi
+          ADB_SERVER_SOCKET="tcp:127.0.0.1:''${port}" exec adb "$@"
+          ;;
+        -h | --help | "")
+          usage
+          ;;
+        *)
+          usage
+          exit 1
+          ;;
+      esac
+    '';
+  };
 in
 {
   options.onix.rexNiri.packages = lib.mkOption {
@@ -153,7 +321,9 @@ in
     home.packages = [
       rexNiri
       rexAwayNotify
-    ];
+      adbIroh
+    ]
+    ++ lib.optional isAspen3 adbIrohServe;
 
     home.sessionVariables = {
       REX_NIRI_TERMINAL = config.apps.terminal.command;
@@ -165,56 +335,74 @@ in
       REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
     };
 
-    systemd.user.services.rex-fleet-tunnels = {
-      Unit = {
-        Description = "Rex fleet persistent SSH tunnel supervisor";
-        After = [
-          "network-online.target"
-          "rex.service"
-        ];
+    systemd.user.services = {
+      rex-fleet-tunnels = {
+        Unit = {
+          Description = "Rex fleet persistent SSH tunnel supervisor";
+          After = [
+            "network-online.target"
+            "rex.service"
+          ];
+        };
+        Service = {
+          Type = "simple";
+          ExecStart = "${lib.getExe' rexNiri "rex-niri"} tunnels";
+          Environment = [ servicePath ];
+          Restart = "on-failure";
+          RestartSec = 5;
+        };
+        Install = {
+          WantedBy = [ "default.target" ];
+        };
       };
-      Service = {
-        Type = "simple";
-        ExecStart = "${lib.getExe' rexNiri "rex-niri"} tunnels";
-        Environment = [ servicePath ];
-        Restart = "on-failure";
-        RestartSec = 5;
-      };
-      Install = {
-        WantedBy = [ "default.target" ];
-      };
-    };
 
-    systemd.user.services.rex-niri-daemon = {
-      Unit = {
-        Description = "Rex-to-Niri desktop bridge daemon";
-        After = [
-          "graphical-session.target"
-          "rex.service"
-          "rex-fleet-tunnels.service"
-        ];
-        PartOf = [ "graphical-session.target" ];
+      rex-niri-daemon = {
+        Unit = {
+          Description = "Rex-to-Niri desktop bridge daemon";
+          After = [
+            "graphical-session.target"
+            "rex.service"
+            "rex-fleet-tunnels.service"
+          ];
+          PartOf = [ "graphical-session.target" ];
+        };
+        Service = {
+          Type = "simple";
+          ExecStart = "${lib.getExe' rexNiri "rex-niri"} daemon";
+          Environment = [
+            servicePath
+            "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
+            "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
+            "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
+            "REX_NIRI_IROH_GROUP=bots.liquid"
+            "REX_NIRI_KILN_URL=${kilnUrl}"
+          ]
+          ++ lib.optionals isAspen3 [
+            "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"
+            "REX_NIRI_AWAY_NOTIFY_CMD=${lib.getExe rexAwayNotify}"
+          ];
+          Restart = "on-failure";
+          RestartSec = 3;
+        };
+        Install = {
+          WantedBy = [ "graphical-session.target" ];
+        };
       };
-      Service = {
-        Type = "simple";
-        ExecStart = "${lib.getExe' rexNiri "rex-niri"} daemon";
-        Environment = [
-          servicePath
-          "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
-          "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
-          "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
-          "REX_NIRI_IROH_GROUP=bots.liquid"
-          "REX_NIRI_KILN_URL=${kilnUrl}"
-        ]
-        ++ lib.optionals isAspen3 [
-          "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"
-          "REX_NIRI_AWAY_NOTIFY_CMD=${lib.getExe rexAwayNotify}"
-        ];
-        Restart = "on-failure";
-        RestartSec = 3;
-      };
-      Install = {
-        WantedBy = [ "graphical-session.target" ];
+
+      adb-iroh-serve = lib.mkIf isAspen3 {
+        Unit = {
+          Description = "Expose local ADB server (127.0.0.1:5037) over persistent Iroh dumbpipe";
+          After = [ "network-online.target" ];
+        };
+        Service = {
+          Type = "simple";
+          ExecStart = lib.getExe adbIrohServe;
+          Restart = "on-failure";
+          RestartSec = 5;
+        };
+        Install = {
+          WantedBy = [ "default.target" ];
+        };
       };
     };
   };
