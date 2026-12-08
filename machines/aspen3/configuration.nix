@@ -116,6 +116,9 @@ in
     inputs.nixos-hardware.nixosModules.common-pc-ssd
   ];
 
+  # 3-node Molten Raft HA standby voter (Tailscale :9420 Raft, :8095 API).
+  onix.kilnFleet.cluster.enable = true;
+
   networking = {
     hostName = "aspen3";
     hostId = zfsHostId;

@@ -320,15 +320,16 @@ in
 
   services.drift-rustfs.enable = true;
 
-  # Continuous `kiln-web-service worker-daemon` (self-CI runner) wiring for
-  # OnixResearch/kiln (`kiln-self-ci`). Stays disabled until an operator-reviewed
-  # `kiln.web-worker.v2` profile JSON (with 64-hex `source_repository` and a
-  # valid `/run/current-system/sw/bin/nix` step program) is generated and enrolled
-  # in `~/.config/kiln/web-service/service.json` (the existing Oct 27 `worker.json`
-  # is still `kiln.web-worker.v1` and references a stale `kiln-runtime/bin/nix`).
+  # 3-node Molten Raft HA cluster coordinator (genesis bootstrap seed).
+  onix.kilnFleet.cluster.enable = true;
+
+  # Continuous `kiln-web-service worker-daemon` (self-CI runner) for
+  # OnixResearch/kiln (`kiln-self-ci`), pinned to the reviewed
+  # `kiln.web-worker.v2` profile enrolled in `~/.config/kiln/web-service/service.json`.
   onix.kilnFleet.workerDaemon = {
-    enable = false;
+    enable = true;
     profilePath = "/home/brittonr/.config/kiln/web-service/worker-v2.json";
+    identity = "23b9723695b2d91bfd2ae79483a85b7f52fb69fe3eaf51a5b852392de795408b";
     pollMs = 2000;
   };
 
