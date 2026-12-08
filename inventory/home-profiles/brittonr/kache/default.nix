@@ -35,6 +35,78 @@ let
 
   tomlFormat = pkgs.formats.toml { };
 
+  # Kache 0.16.0's wrapper-mode build-intent discovery runs `cargo metadata`
+  # without `--locked` or `--offline` (even when `prefetch_enabled = false`),
+  # selecting `$CARGO_MANIFEST_DIR/Cargo.toml` when `build.target-dir` has no
+  # `target/` path component. That mutates or creates standalone
+  # `vendor/**/Cargo.lock` files during normal builds. Putting this read-only
+  # shim ahead of `cargo` strictly inside `cargo-rustc-kache-wrapper` forces
+  # `--frozen` (`--locked --offline`) and disables recursive Kache wrapping for
+  # Kache's internal `cargo` subprocesses without altering user `cargo` runs.
+  kacheReadonlyCargoShim = pkgs.writeShellApplication {
+    name = "cargo";
+    runtimeInputs = [ ];
+    text = ''
+      case "$0" in
+        */*)
+          shim_bin="''${0%/*}"
+          ;;
+        *)
+          shim_bin="."
+          ;;
+      esac
+
+      clean_path=""
+      if [ -n "''${PATH:-}" ]; then
+        IFS=: read -r -a path_entries <<< "$PATH"
+        for entry in "''${path_entries[@]}"; do
+          if [ "$entry" = "$shim_bin" ]; then
+            continue
+          fi
+          if [ -z "$clean_path" ]; then
+            clean_path="$entry"
+          else
+            clean_path="$clean_path:$entry"
+          fi
+        done
+      fi
+      export PATH="$clean_path"
+
+      real_cargo=""
+      case "''${CARGO:-}" in
+        /*)
+          if [ -x "$CARGO" ] && [ "$CARGO" != "$0" ] && [ "$CARGO" != "$shim_bin/cargo" ]; then
+            real_cargo="$CARGO"
+          fi
+          ;;
+      esac
+
+      if [ -z "$real_cargo" ]; then
+        if ! real_cargo="$(command -v cargo 2>/dev/null)"; then
+          exit 127
+        fi
+      fi
+
+      if [ "$real_cargo" = "$0" ] || [ "$real_cargo" = "$shim_bin/cargo" ]; then
+        exit 127
+      fi
+
+      export KACHE_DISABLED=1
+
+      if [ "$#" -gt 0 ]; then
+        case "$1" in
+          +*)
+            toolchain="$1"
+            shift
+            exec "$real_cargo" "$toolchain" --frozen "$@"
+            ;;
+        esac
+      fi
+
+      exec "$real_cargo" --frozen "$@"
+    '';
+  };
+
   cargoRustcWrapper = pkgs.writeShellApplication {
     name = cargoRustcWrapperBinaryName;
     runtimeInputs = [
@@ -132,6 +204,7 @@ let
       fi
 
       export KACHE_CONFIG=${lib.escapeShellArg configPath}
+      export PATH="${kacheReadonlyCargoShim}/bin:$PATH"
 
       exec kache "$real_rustc" "$@"
     '';

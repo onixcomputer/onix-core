@@ -36,6 +36,11 @@ manual `RUSTC_WRAPPER` export and no `kache init` run are needed.
 - Cargo tools that set `RUSTC_WORKSPACE_WRAPPER` (for example cargo-octet's
   Dylint driver) bypass Kache automatically and execute the workspace wrapper
   directly; Kache only recognizes rustc-shaped arguments in wrapper mode
+- Before exec'ing `kache`, the wrapper prepends a private read-only `cargo` shim
+  to `PATH` (for Kache's subprocesses only, never installed in user `home.packages`)
+  that forces `--frozen` (`--locked --offline`) and `KACHE_DISABLED=1`, preventing
+  Kache 0.16.0's internal `cargo metadata` build-intent discovery from mutating or
+  creating `vendor/**/Cargo.lock` files while preserving normal local and remote caching
 
 ## Aspen3 optional external storage
 

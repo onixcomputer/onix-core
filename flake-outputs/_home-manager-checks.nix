@@ -20,6 +20,8 @@ let
   actualSystemStateVersion = desktopConfig.system.stateVersion;
   neovimConfig = desktopHome.programs.neovim;
   cargoConfigSource = desktopHome.home.file.".cargo/config.toml".source;
+  aspen1CargoConfigSource = aspen1Home.home.file.".cargo/config.toml".source;
+  aspen3CargoConfigSource = aspen3Home.home.file.".cargo/config.toml".source;
   minimumPueueHerdrVersion = "0.7.5";
   pueuePopupActionId = "dev.herdr.pueue.open-dashboard";
   pueueSplitActionId = "dev.herdr.pueue.open-dashboard-split";
@@ -319,6 +321,347 @@ let
 
     touch $out
   '';
+
+  kacheWrapperLockfileImmutability =
+    let
+      userHomePackagePaths = lib.concatMapStringsSep "\n" toString (
+        lib.concatMap (home: home.home.packages) (builtins.attrValues brittonrDevHomes)
+      );
+      userHomePackagePathsFile = pkgs.writeText "kache-user-home-packages.txt" userHomePackagePaths;
+    in
+    pkgs.runCommand "kache-wrapper-lockfile-immutability"
+      {
+        nativeBuildInputs = [
+          pkgs.cargo
+          pkgs.coreutils
+          pkgs.gnugrep
+          pkgs.gnused
+          pkgs.kache
+          pkgs.rustc
+        ];
+      }
+      ''
+        set -eu
+
+        desktop_wrapper="$(sed -n 's/^rustc-wrapper = "\(.*\)"$/\1/p' ${lib.escapeShellArg cargoConfigSource})"
+        aspen1_wrapper="$(sed -n 's/^rustc-wrapper = "\(.*\)"$/\1/p' ${lib.escapeShellArg aspen1CargoConfigSource})"
+        aspen3_wrapper="$(sed -n 's/^rustc-wrapper = "\(.*\)"$/\1/p' ${lib.escapeShellArg aspen3CargoConfigSource})"
+
+        if [ -z "$desktop_wrapper" ] || [ ! -x "$desktop_wrapper" ]; then
+          echo "positive: managed Cargo rustc-wrapper must be executable" >&2
+          exit 1
+        fi
+        if [ "$desktop_wrapper" != "$aspen1_wrapper" ] || [ "$desktop_wrapper" != "$aspen3_wrapper" ]; then
+          echo "positive: britton-desktop, aspen1, and aspen3 must share the managed kache wrapper" >&2
+          exit 1
+        fi
+
+        shim_bin="$(sed -n 's|^.*export PATH="\(/nix/store/[^"]*-cargo/bin\):\$PATH".*$|\1|p' "$desktop_wrapper" | head -n 1)"
+        if [ -z "$shim_bin" ] || [ ! -x "$shim_bin/cargo" ]; then
+          echo "positive: cargo-rustc-kache-wrapper must prepend its read-only cargo shim to PATH" >&2
+          exit 1
+        fi
+        shim_root="''${shim_bin%/bin}"
+        if grep -Fxq "$shim_root" ${lib.escapeShellArg userHomePackagePathsFile}; then
+          echo "negative: the read-only kache cargo shim must not be installed in user home.packages" >&2
+          exit 1
+        fi
+        if ! grep -Fq "export KACHE_CONFIG=/etc/kache-rustfs/config.toml" "$desktop_wrapper"; then
+          echo "positive: cargo-rustc-kache-wrapper must unconditionally pin KACHE_CONFIG to host policy" >&2
+          exit 1
+        fi
+
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME"
+
+        scaffold_ws() {
+          local ws="$1"
+          mkdir -p "$ws/src" "$ws/vendor/foo/src" "$ws/vendor/bar/src"
+          cat > "$ws/Cargo.toml" <<'EOF'
+        [package]
+        name = "ws"
+        version = "0.1.0"
+        edition = "2021"
+
+        [dependencies]
+        foo = { path = "vendor/foo" }
+        bar = { path = "vendor/bar" }
+        EOF
+          cat > "$ws/src/lib.rs" <<'EOF'
+        pub fn combined() -> u32 { foo::val() + bar::val() }
+        EOF
+
+          cat > "$ws/vendor/foo/Cargo.toml" <<'EOF'
+        [package]
+        name = "foo"
+        version = "0.1.0"
+        edition = "2021"
+
+        [workspace]
+        EOF
+          cat > "$ws/vendor/foo/src/lib.rs" <<'EOF'
+        pub fn val() -> u32 { 42 }
+        EOF
+          cat > "$ws/vendor/foo/Cargo.lock" <<'EOF'
+        # sentinel vendored lockfile
+        version = 3
+
+        [[package]]
+        name = "foo"
+        version = "0.0.9"
+        EOF
+
+          cat > "$ws/vendor/bar/Cargo.toml" <<'EOF'
+        [package]
+        name = "bar"
+        version = "0.1.0"
+        edition = "2021"
+
+        [workspace]
+        EOF
+          cat > "$ws/vendor/bar/src/lib.rs" <<'EOF'
+        pub fn val() -> u32 { 7 }
+        EOF
+
+          cargo generate-lockfile --offline --manifest-path "$ws/Cargo.toml" >/dev/null 2>&1
+        }
+
+        rustc_bin="${pkgs.rustc}/bin/rustc"
+        cargo_bin="${pkgs.cargo}/bin/cargo"
+
+        # 1. Direct shim contract checks (positive & negative).
+        ws_shim="$TMPDIR/ws-shim"
+        scaffold_ws "$ws_shim"
+        foo_lock_before="$(sha256sum "$ws_shim/vendor/foo/Cargo.lock" | cut -d' ' -f1)"
+        ws_lock_before="$(sha256sum "$ws_shim/Cargo.lock" | cut -d' ' -f1)"
+
+        if PATH="$shim_bin:$PATH" CARGO="$cargo_bin" "$shim_bin/cargo" metadata --format-version 1 --manifest-path "$ws_shim/vendor/foo/Cargo.toml" >/dev/null 2>&1; then
+          echo "negative: read-only cargo shim must reject stale vendored Cargo.lock under --frozen" >&2
+          exit 1
+        fi
+        foo_lock_after="$(sha256sum "$ws_shim/vendor/foo/Cargo.lock" | cut -d' ' -f1)"
+        if [ "$foo_lock_before" != "$foo_lock_after" ]; then
+          echo "negative: read-only cargo shim mutated vendor/foo/Cargo.lock" >&2
+          exit 1
+        fi
+
+        if PATH="$shim_bin:$PATH" CARGO="$cargo_bin" "$shim_bin/cargo" metadata --format-version 1 --manifest-path "$ws_shim/vendor/bar/Cargo.toml" >/dev/null 2>&1; then
+          echo "negative: read-only cargo shim must reject missing vendored Cargo.lock under --frozen" >&2
+          exit 1
+        fi
+        if [ -e "$ws_shim/vendor/bar/Cargo.lock" ]; then
+          echo "negative: read-only cargo shim created vendor/bar/Cargo.lock" >&2
+          exit 1
+        fi
+
+        PATH="$shim_bin:$PATH" CARGO="$cargo_bin" "$shim_bin/cargo" metadata --format-version 1 --manifest-path "$ws_shim/Cargo.toml" > "$TMPDIR/ws-meta.json"
+        if ! grep -Fq '"name":"ws"' "$TMPDIR/ws-meta.json"; then
+          echo "positive: read-only cargo shim must resolve valid locked workspace metadata" >&2
+          exit 1
+        fi
+        ws_lock_after="$(sha256sum "$ws_shim/Cargo.lock" | cut -d' ' -f1)"
+        if [ "$ws_lock_before" != "$ws_lock_after" ]; then
+          echo "negative: read-only cargo shim mutated workspace Cargo.lock" >&2
+          exit 1
+        fi
+
+        # 2. Negative control on kache 0.16.0: prove unwrapped kache triggers the bug.
+        ${lib.optionalString (pkgs.kache.version == "0.16.0") ''
+            ws_raw="$TMPDIR/ws-raw"
+            scaffold_ws "$ws_raw"
+            raw_cache="$TMPDIR/rc"
+            raw_remote="$TMPDIR/rr"
+            raw_out="$TMPDIR/ro/.cargo-target/debug/deps"
+            mkdir -p "$raw_cache" "$raw_remote" "$raw_out"
+            raw_cfg="$TMPDIR/raw-kache.toml"
+            cat > "$raw_cfg" <<EOF
+          [cache]
+          local_store = "$raw_cache"
+          prefetch_enabled = false
+
+          [cache.remote]
+          type = "filesystem"
+          path = "$raw_remote"
+          EOF
+
+            raw_before="$(sha256sum "$ws_raw/vendor/foo/Cargo.lock" | cut -d' ' -f1)"
+            (
+              cd "$ws_raw"
+              CARGO_MANIFEST_DIR="$ws_raw/vendor/foo" \
+                KACHE_CONFIG="$raw_cfg" \
+                kache "$rustc_bin" \
+                --crate-name foo \
+                --edition=2021 \
+                "$ws_raw/vendor/foo/src/lib.rs" \
+                --crate-type lib \
+                --emit=dep-info,metadata,link \
+                --out-dir "$raw_out"
+            )
+            KACHE_CONFIG="$raw_cfg" kache daemon stop >/dev/null 2>&1 || true
+            raw_after="$(sha256sum "$ws_raw/vendor/foo/Cargo.lock" | cut -d' ' -f1)"
+            if [ "$raw_before" = "$raw_after" ]; then
+              echo "negative-control: expected unwrapped kache 0.16.0 to reproduce vendor/foo/Cargo.lock mutation" >&2
+              exit 1
+            fi
+        ''}
+
+        # 3. End-to-end check with the managed cargo-rustc-kache-wrapper and a live kache daemon.
+        ws_wrap="$TMPDIR/ws-wrap"
+        scaffold_ws "$ws_wrap"
+        wrap_cache="$TMPDIR/wc"
+        wrap_remote="$TMPDIR/wr"
+        wrap_out="$TMPDIR/wo/.cargo-target/debug/deps"
+        mkdir -p "$wrap_cache" "$wrap_remote" "$wrap_out"
+        wrap_cfg="$TMPDIR/wrap-kache.toml"
+        cat > "$wrap_cfg" <<EOF
+        [cache]
+        daemon_idle_timeout_secs = 0
+        local_store = "$wrap_cache"
+        prefetch_enabled = false
+
+        [cache.remote]
+        type = "filesystem"
+        path = "$wrap_remote"
+        EOF
+
+        daemon_pid=""
+        cleanup_daemon() {
+          KACHE_CONFIG="$wrap_cfg" kache daemon stop >/dev/null 2>&1 || true
+          if [ -n "$daemon_pid" ]; then
+            kill "$daemon_pid" >/dev/null 2>&1 || true
+            wait "$daemon_pid" >/dev/null 2>&1 || true
+          fi
+        }
+        trap cleanup_daemon EXIT
+
+        KACHE_CONFIG="$wrap_cfg" kache daemon run >/dev/null 2>&1 &
+        daemon_pid="$!"
+        for _ in $(seq 1 100); do
+          if [ -S "$wrap_cache/daemon.sock" ]; then
+            break
+          fi
+          sleep 0.05
+        done
+        if [ ! -S "$wrap_cache/daemon.sock" ]; then
+          echo "positive: test kache daemon did not create daemon.sock" >&2
+          exit 1
+        fi
+
+        wrap_foo_before="$(sha256sum "$ws_wrap/vendor/foo/Cargo.lock" | cut -d' ' -f1)"
+        wrap_ws_before="$(sha256sum "$ws_wrap/Cargo.lock" | cut -d' ' -f1)"
+
+        # Repoint only the pinned KACHE_CONFIG path in a copy of the exact deployed wrapper
+        # so the Nix sandbox can run against the test daemon without relaxing the host pin.
+        test_wrapper="$TMPDIR/cargo-rustc-kache-wrapper-sandbox"
+        sed "s|export KACHE_CONFIG=/etc/kache-rustfs/config.toml|export KACHE_CONFIG='$wrap_cfg'|" "$desktop_wrapper" > "$test_wrapper"
+        chmod +x "$test_wrapper"
+        if ! grep -Fq "export KACHE_CONFIG='$wrap_cfg'" "$test_wrapper"; then
+          echo "positive: sandbox wrapper copy did not repoint pinned KACHE_CONFIG" >&2
+          exit 1
+        fi
+
+        # Cold compile of vendored crate with stale Cargo.lock (triggers build_intent discovery).
+        # Pass a bogus inherited KACHE_CONFIG to also verify the wrapper's unconditional pin wins.
+        (
+          cd "$ws_wrap"
+          CARGO="$cargo_bin" \
+            CARGO_MANIFEST_DIR="$ws_wrap/vendor/foo" \
+            KACHE_CACHE_DIR="$wrap_cache" \
+            KACHE_CONFIG="$TMPDIR/stale-devshell-kache.toml" \
+            "$test_wrapper" "$rustc_bin" \
+            --crate-name foo \
+            --edition=2021 \
+            "$ws_wrap/vendor/foo/src/lib.rs" \
+            --crate-type lib \
+            --emit=dep-info,metadata,link \
+            --out-dir "$wrap_out"
+        )
+
+        if [ ! -f "$wrap_out/libfoo.rlib" ]; then
+          echo "positive: managed wrapper did not produce libfoo.rlib" >&2
+          exit 1
+        fi
+        wrap_foo_after="$(sha256sum "$ws_wrap/vendor/foo/Cargo.lock" | cut -d' ' -f1)"
+        if [ "$wrap_foo_before" != "$wrap_foo_after" ]; then
+          echo "negative: managed wrapper mutated vendor/foo/Cargo.lock" >&2
+          exit 1
+        fi
+        wrap_ws_after="$(sha256sum "$ws_wrap/Cargo.lock" | cut -d' ' -f1)"
+        if [ "$wrap_ws_before" != "$wrap_ws_after" ]; then
+          echo "negative: managed wrapper mutated workspace Cargo.lock" >&2
+          exit 1
+        fi
+
+        # Clear session markers so build_intent discovery runs again for vendor/bar (no Cargo.lock)
+        # and also exercise PATH fallback when CARGO is unset.
+        rm -rf "$wrap_cache/.build-sessions" "$wrap_cache/.build-session"
+        (
+          cd "$ws_wrap"
+          env -u CARGO \
+            CARGO_MANIFEST_DIR="$ws_wrap/vendor/bar" \
+            KACHE_CACHE_DIR="$wrap_cache" \
+            KACHE_CONFIG="$TMPDIR/stale-devshell-kache.toml" \
+            "$test_wrapper" "$rustc_bin" \
+            --crate-name bar \
+            --edition=2021 \
+            "$ws_wrap/vendor/bar/src/lib.rs" \
+            --crate-type lib \
+            --emit=dep-info,metadata,link \
+            --out-dir "$wrap_out"
+        )
+
+        if [ ! -f "$wrap_out/libbar.rlib" ]; then
+          echo "positive: managed wrapper did not produce libbar.rlib" >&2
+          exit 1
+        fi
+        if [ -e "$ws_wrap/vendor/bar/Cargo.lock" ]; then
+          echo "negative: managed wrapper created vendor/bar/Cargo.lock" >&2
+          exit 1
+        fi
+
+        # Warm compile: remove output artifacts and confirm kache still restores from cache.
+        rm -f "$wrap_out/libfoo.rlib" "$wrap_out/libfoo.rmeta" "$wrap_out/foo.d"
+        (
+          cd "$ws_wrap"
+          CARGO="$cargo_bin" \
+            CARGO_MANIFEST_DIR="$ws_wrap/vendor/foo" \
+            KACHE_CACHE_DIR="$wrap_cache" \
+            KACHE_CONFIG="$TMPDIR/stale-devshell-kache.toml" \
+            KACHE_LOG="kache=debug" \
+            "$test_wrapper" "$rustc_bin" \
+            --crate-name foo \
+            --edition=2021 \
+            "$ws_wrap/vendor/foo/src/lib.rs" \
+            --crate-type lib \
+            --emit=dep-info,metadata,link \
+            --out-dir "$wrap_out" \
+            2> "$TMPDIR/warm-kache.log"
+        )
+
+        if [ ! -f "$wrap_out/libfoo.rlib" ]; then
+          echo "positive: warm kache restore did not recreate libfoo.rlib" >&2
+          exit 1
+        fi
+        if ! grep -Fq "local cache hit for foo" "$TMPDIR/warm-kache.log"; then
+          echo "positive: warm compile through managed wrapper did not hit local kache" >&2
+          cat "$TMPDIR/warm-kache.log" >&2
+          exit 1
+        fi
+        wrap_foo_warm="$(sha256sum "$ws_wrap/vendor/foo/Cargo.lock" | cut -d' ' -f1)"
+        if [ "$wrap_foo_before" != "$wrap_foo_warm" ]; then
+          echo "negative: warm compile mutated vendor/foo/Cargo.lock" >&2
+          exit 1
+        fi
+
+        cat > "$out" <<EOF
+        Kache wrapper lockfile immutability check
+        positive: britton-desktop, aspen1, and aspen3 share the managed wrapper
+        positive: read-only cargo shim resolves valid locked workspace metadata
+        positive: managed wrapper compiles vendored crates and hits local cache on rebuild
+        negative: read-only cargo shim is excluded from user home.packages
+        negative: stale vendor/foo/Cargo.lock is never mutated and missing vendor/bar/Cargo.lock is never created
+        EOF
+      '';
 
   # Positive and negative coverage for
   # r[verify onix.britton-desktop.herdr.pueue.version],
@@ -1008,6 +1351,7 @@ in
 
     librewolf-search-configuration = libreWolfSearchConfiguration;
     kache-wrapper-workspace-wrapper-bypass = kacheWrapperWorkspaceWrapperBypass;
+    kache-wrapper-lockfile-immutability = kacheWrapperLockfileImmutability;
     librewolf-session-persistence =
       pkgs.runCommand "librewolf-session-persistence"
         {
