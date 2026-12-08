@@ -35,6 +35,11 @@ let
   rexNiri = pkgs.callPackage ../../pkgs/rex-niri { };
   trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,cproof-brittonr";
   portMeshPort = "18080";
+  # Speaches on britton-desktop was removed in 680b84c3; match the Linux fleet's
+  # OpenAI-compatible Whisper STT backend on aspen3's Lemonade server.
+  speachesUrl = "http://aspen3-1.bison-tailor.ts.net:13305";
+  speachesModel = "Whisper-Large-v3-Turbo";
+  idleDisownThresholdSeconds = 90;
   userHome = "/Users/brittonr";
   daemonPath = lib.concatStringsSep ":" [
     (lib.makeBinPath [
@@ -61,6 +66,7 @@ let
     britton-desktop = "ssh://brittonr@britton-desktop";
     aspen3 = "ssh://brittonr@aspen3";
     aspen1 = "ssh://brittonr@aspen1";
+    aspen2 = "ssh://brittonr@aspen2";
     britton-mac-pro = "ssh://root@britton-mac-pro/run/rex/server.sock";
   };
   # Kiln's `kiln` Herdr session runs on every agent host that has slots.
@@ -136,6 +142,39 @@ let
       onix-deck-pending-macos
     ];
     text = builtins.readFile ./hud/onix-flow-macos.sh;
+  };
+
+  # Release Rex pane ownership once when macOS HID idle crosses 90s so
+  # stepping away from britton-air never clamps Pixel Fold PTY widths.
+  rex-idle-disown-macos = pkgs.writeShellApplication {
+    name = "rex-idle-disown-macos";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gawk
+      rex
+      rexNiri
+    ];
+    text = ''
+      state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/rex-niri"
+      marker="$state_dir/idle-disowned"
+
+      idle_ns="$(/usr/sbin/ioreg -c IOHIDSystem 2>/dev/null | awk '/"HIDIdleTime"/ {print $NF; exit}')"
+      case "$idle_ns" in
+        "" | *[!0-9]*) exit 0 ;;
+      esac
+
+      idle_secs=$((idle_ns / 1000000000))
+      if [ "$idle_secs" -gt ${toString idleDisownThresholdSeconds} ]; then
+        if [ ! -f "$marker" ]; then
+          mkdir -p "$state_dir"
+          if rex-niri disown-all; then
+            : > "$marker"
+          fi
+        fi
+      else
+        rm -f "$marker"
+      fi
+    '';
   };
 
   # fleet-cli.nix evaluates fleet.ncl with the host's own wasm plugins, which
@@ -238,9 +277,28 @@ in
             REX_NIRI_TERMINAL = "${pkgs.kitty}/bin/kitty";
             REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
             REX_NIRI_PORT_MESH_PORT = portMeshPort;
+            REX_NIRI_KILN_URL = kiln.serverUrl;
+            REX_NIRI_SPEACHES_URL = speachesUrl;
+            REX_NIRI_SPEACHES_MODEL = speachesModel;
           };
           StandardOutPath = "${userHome}/Library/Logs/rex-niri-daemon.log";
           StandardErrorPath = "${userHome}/Library/Logs/rex-niri-daemon.err.log";
+        };
+      };
+
+      launchd.agents.rex-idle-disown = {
+        enable = true;
+        config = {
+          ProgramArguments = [ (lib.getExe rex-idle-disown-macos) ];
+          StartInterval = 30;
+          RunAtLoad = false;
+          WorkingDirectory = userHome;
+          EnvironmentVariables = {
+            HOME = userHome;
+            PATH = daemonPath;
+          };
+          StandardOutPath = "${userHome}/Library/Logs/rex-idle-disown.log";
+          StandardErrorPath = "${userHome}/Library/Logs/rex-idle-disown.err.log";
         };
       };
     };
