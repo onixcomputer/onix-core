@@ -22,7 +22,7 @@ use crate::validate::{
 };
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
-const MAX_BACKOFF: Duration = Duration::from_secs(60);
+const MAX_BACKOFF: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TunnelSpec {
@@ -289,6 +289,22 @@ pub fn parse_remote_socket_probe(stdout: &str) -> Option<String> {
 
 const REMOTE_PROBE_SCRIPT: &str = r#"sh -c 'if command -v rex >/dev/null 2>&1; then rex server status --autostart=false --json 2>/dev/null || true; fi; echo ""; echo SOCK_CANDIDATES; for p in "${XDG_RUNTIME_DIR:-}/rex/server.sock" "/run/user/$(id -u)/rex/server.sock" "$HOME/Library/Application Support/rex/server.sock"; do [ -S "$p" ] && echo "$p" && break; done'"#;
 
+fn format_ssh_probe_error(destination: &str, stderr: &str) -> String {
+    let detail = stderr
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("unreachable or timed out");
+    if detail.to_ascii_lowercase().contains("timed out")
+        || detail.to_ascii_lowercase().contains("no route to host")
+        || detail.to_ascii_lowercase().contains("connection refused")
+    {
+        format!("ssh probe failed for {destination}: host unreachable ({detail})")
+    } else {
+        format!("ssh probe failed for {destination}: {detail}")
+    }
+}
+
 async fn resolve_remote_socket(ssh: &SshEndpoint) -> Result<String> {
     if let Some(explicit) = &ssh.remote_socket {
         validate_remote_socket_path(explicit)?;
@@ -319,14 +335,10 @@ async fn resolve_remote_socket(ssh: &SshEndpoint) -> Result<String> {
 
     let output = tokio::time::timeout(Duration::from_secs(8), cmd.output())
         .await
-        .context("ssh remote socket probe timed out")??;
+        .map_err(|_| anyhow::anyhow!("{}", format_ssh_probe_error(&ssh.destination(), "")))??;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!(
-            "ssh probe failed for {}: {}",
-            ssh.destination(),
-            stderr.trim()
-        );
+        bail!("{}", format_ssh_probe_error(&ssh.destination(), &stderr));
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -425,7 +437,9 @@ async fn run_single_tunnel(spec: TunnelSpec, mut shutdown: watch::Receiver<bool>
 
         if let Err(err) = outcome {
             let msg = format!("{err:#}");
-            if last_error.as_deref() != Some(msg.as_str()) {
+            // Log once per outage transition so sleeping hosts (e.g. britton-air)
+            // don't spam the journal when timeout phrasing alternates.
+            if last_error.is_none() {
                 eprintln!("rex-niri tunnels: {msg}");
                 last_error = Some(msg);
             }
@@ -621,5 +635,25 @@ SOCK_CANDIDATES
 
         let free = pick_free_local_port(0).unwrap();
         assert_ne!(free, 0);
+    }
+
+    #[test]
+    fn formats_ssh_probe_errors_cleanly_without_empty_suffix() {
+        let empty = format_ssh_probe_error("brittonr@britton-air", "   \n");
+        assert!(empty.contains("host unreachable"), "{empty}");
+        assert!(!empty.ends_with(": "), "{empty}");
+
+        let timed_out = format_ssh_probe_error(
+            "brittonr@britton-air",
+            "ssh: connect to host 100.70.100.40 port 22: Connection timed out\n",
+        );
+        assert!(timed_out.contains("host unreachable"), "{timed_out}");
+        assert!(timed_out.contains("Connection timed out"), "{timed_out}");
+
+        let auth = format_ssh_probe_error("brittonr@aspen1", "Permission denied (publickey).");
+        assert_eq!(
+            auth,
+            "ssh probe failed for brittonr@aspen1: Permission denied (publickey)."
+        );
     }
 }

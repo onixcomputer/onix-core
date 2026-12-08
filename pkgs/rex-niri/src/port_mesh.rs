@@ -167,6 +167,9 @@ pub struct MeshTarget {
 pub enum MeshRoute {
     Dashboard,
     DashboardApi,
+    StatusApi,
+    Manifest,
+    Icon,
     Proxy(MeshTarget),
     PathProxy {
         target: MeshTarget,
@@ -428,6 +431,9 @@ fn resolve_mesh_route_with_mesh_port(
             match path_only {
                 "/" => return MeshRoute::Dashboard,
                 "/api/ports" => return MeshRoute::DashboardApi,
+                "/api/status" => return MeshRoute::StatusApi,
+                "/manifest.webmanifest" => return MeshRoute::Manifest,
+                "/icon.svg" => return MeshRoute::Icon,
                 _ => {}
             }
         }
@@ -562,6 +568,106 @@ pub fn render_ports_json_with_base_url(
     payload
 }
 
+const COCKPIT_ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#0d1117"/>
+  <rect x="6" y="6" width="52" height="52" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <path d="M18 24l10 8-10 8" fill="none" stroke="#58a6ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="32" y1="40" x2="46" y2="40" stroke="#3fb950" stroke-width="4" stroke-linecap="round"/>
+</svg>
+"##;
+
+fn session_status_rank(status: &str) -> u8 {
+    match status {
+        "blocked" => 0,
+        "error" => 1,
+        "working" => 2,
+        "done" => 3,
+        _ => 4,
+    }
+}
+
+/// Builds PWA Web App Manifest JSON for `GET /manifest.webmanifest`.
+pub fn render_manifest_json(local_hostname: &str) -> Value {
+    json!({
+        "name": format!("Rex Cockpit ({local_hostname})"),
+        "short_name": "Rex Cockpit",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0d1117",
+        "theme_color": "#0d1117",
+        "icons": [
+            {
+                "src": "/icon.svg",
+                "sizes": "any",
+                "type": "image/svg+xml",
+                "purpose": "any maskable"
+            }
+        ]
+    })
+}
+
+/// Builds JSON payload for `GET /api/status` combining hosts, attention-sorted sessions, and live ports.
+pub fn render_status_json(hosts: &[HostProbeResult], mesh_port: u16) -> Value {
+    render_status_json_with_base_url(hosts, mesh_port, configured_port_mesh_base_url().as_deref())
+}
+
+/// Builds JSON payload for `GET /api/status` with an explicit optional `base_url`.
+pub fn render_status_json_with_base_url(
+    hosts: &[HostProbeResult],
+    mesh_port: u16,
+    base_url: Option<&str>,
+) -> Value {
+    let mut payload = render_ports_json_with_base_url(hosts, mesh_port, base_url);
+    let mut host_rows = Vec::new();
+    let mut session_rows: Vec<(u8, String, String, Value)> = Vec::new();
+    let mut attention_count = 0usize;
+
+    for host in hosts {
+        let host_attention = host
+            .sessions
+            .iter()
+            .filter(|s| matches!(s.status.as_str(), "blocked" | "error"))
+            .count();
+        attention_count += host_attention;
+        host_rows.push(json!({
+            "name": host.name,
+            "local": host.local,
+            "reachable": host.reachable,
+            "session_count": host.sessions.len(),
+            "attention_count": host_attention,
+        }));
+        if !host.reachable {
+            continue;
+        }
+        for sess in &host.sessions {
+            let rank = session_status_rank(&sess.status);
+            let port_nums: Vec<u16> = sess.ports.iter().map(|p| p.port).collect();
+            let mut row = json!({
+                "host": host.name,
+                "local": host.local,
+                "id": sess.id,
+                "label": sess.label,
+                "status": sess.status,
+                "open_in_niri": sess.open_in_niri,
+                "block_count": sess.blocks.len(),
+                "ports": port_nums,
+            });
+            if let Some(msg) = sess.attention_message.as_deref().filter(|m| !m.is_empty()) {
+                row["attention_message"] = json!(msg);
+            }
+            session_rows.push((rank, host.name.clone(), sess.label.clone(), row));
+        }
+    }
+
+    session_rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let sessions: Vec<Value> = session_rows.into_iter().map(|(_, _, _, v)| v).collect();
+
+    payload["attention_count"] = json!(attention_count);
+    payload["hosts"] = json!(host_rows);
+    payload["sessions"] = json!(sessions);
+    payload
+}
+
 /// Builds dark-mode HTML dashboard for `GET /`.
 pub fn render_dashboard_html(
     hosts: &[HostProbeResult],
@@ -600,14 +706,39 @@ pub fn render_dashboard_html_for_request(
         .is_some_and(|h| is_valid_ts_net_host(&h));
     let prefer_path_links = parsed_base.is_some() || request_is_ts_net;
 
+    let mut host_chips_html = String::new();
+    let mut sorted_sessions: Vec<(u8, &HostProbeResult, &crate::status::SessionStatus)> =
+        Vec::new();
+    let mut attention_count = 0usize;
     let mut rows_html = String::new();
     let mut count = 0usize;
 
     for host in hosts {
+        let chip_cls = if host.reachable {
+            "chip ok"
+        } else {
+            "chip off"
+        };
+        let chip_meta = if host.reachable {
+            format!("{}s", host.sessions.len())
+        } else {
+            "offline".to_owned()
+        };
+        host_chips_html.push_str(&format!(
+            "<span class=\"{chip_cls}\"><span class=\"dot\"></span>{} <small>{}</small></span>",
+            escape_html(&host.name),
+            chip_meta,
+        ));
+
         if !host.reachable {
             continue;
         }
         for sess in &host.sessions {
+            if matches!(sess.status.as_str(), "blocked" | "error") {
+                attention_count += 1;
+            }
+            sorted_sessions.push((session_status_rank(&sess.status), host, sess));
+
             for p in &sess.ports {
                 count += 1;
                 let mesh_url = format_mesh_url(&host.name, p.port, mesh_port);
@@ -661,6 +792,72 @@ pub fn render_dashboard_html_for_request(
         }
     }
 
+    sorted_sessions.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.name.cmp(&b.1.name))
+            .then(a.2.label.cmp(&b.2.label))
+    });
+
+    let mut sessions_html = String::new();
+    for (_, host, sess) in &sorted_sessions {
+        let badge_cls = match sess.status.as_str() {
+            "blocked" => "badge blocked",
+            "error" => "badge error",
+            "working" => "badge working",
+            "done" => "badge done",
+            _ => "badge idle",
+        };
+        let msg_html = sess
+            .attention_message
+            .as_deref()
+            .filter(|m| !m.is_empty())
+            .map(|m| format!("<div class=\"smsg\">{}</div>", escape_html(m)))
+            .unwrap_or_default();
+        let port_links: String = sess
+            .ports
+            .iter()
+            .map(|p| {
+                let href = if prefer_path_links {
+                    escape_html(&format_path_mesh_path(&host.name, p.port))
+                } else {
+                    escape_html(&format_mesh_url(&host.name, p.port, mesh_port))
+                };
+                format!("<a class=\"port-pill\" href=\"{href}\">:{}</a>", p.port)
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let ports_html = if port_links.is_empty() {
+            String::new()
+        } else {
+            format!("<div class=\"sports\">{port_links}</div>")
+        };
+        sessions_html.push_str(&format!(
+            "<div class=\"scard\"><div class=\"shead\"><span class=\"{badge_cls}\">{}</span><span class=\"shost\">{}</span><span class=\"slabel\">{}</span></div>{}{}</div>\n",
+            escape_html(&sess.status),
+            escape_html(&host.name),
+            escape_html(&sess.label),
+            msg_html,
+            ports_html,
+        ));
+    }
+
+    let sessions_section = if sorted_sessions.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<h2>Fleet Sessions <small>({} total · {} needs attention)</small></h2>\n<div class=\"sgrid\">\n{}</div>\n",
+            sorted_sessions.len(),
+            attention_count,
+            sessions_html,
+        )
+    };
+
+    let hosts_bar = if host_chips_html.is_empty() {
+        String::new()
+    } else {
+        format!("<div class=\"chips\">{host_chips_html}</div>\n")
+    };
+
     let table_body = if count == 0 {
         "<tr><td colspan=\"6\" class=\"empty\">No listening dev-server ports discovered across reachable Rex hosts.</td></tr>".to_owned()
     } else {
@@ -678,13 +875,15 @@ pub fn render_dashboard_html_for_request(
     };
 
     format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Rex Port Mesh ({})</title>\n<style>\n:root {{ color-scheme: dark; }}\nbody {{ margin: 0; padding: 1.5rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}\nh1 {{ font-size: 1.25rem; margin: 0 0 0.5rem; }}\np.meta {{ color: #8b949e; margin: 0 0 1.25rem; font-size: 0.875rem; word-break: break-word; }}\n.table-wrap {{ overflow-x: auto; }}\ntable {{ width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }}\nth, td {{ text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; vertical-align: top; }}\nth {{ background: #1f242c; color: #8b949e; font-weight: 600; }}\na {{ color: #58a6ff; text-decoration: none; }}\na:hover {{ text-decoration: underline; }}\na.primary {{ font-weight: 600; }}\ndiv.sub {{ margin-top: 0.2rem; font-size: 0.75rem; color: #8b949e; }}\ndiv.sub a {{ color: #8b949e; }}\ntd.empty {{ color: #8b949e; text-align: center; padding: 1.5rem; }}\n</style>\n</head>\n<body>\n<h1>Rex Port Mesh</h1>\n<p class=\"meta\">Host: {} · {} live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a></p>\n<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>\n</div>\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"theme-color\" content=\"#0d1117\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"/icon.svg\">\n<title>Rex Port Mesh ({})</title>\n<style>\n:root {{ color-scheme: dark; }}\nbody {{ margin: 0; padding: 1.25rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}\nheader {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }}\nh1 {{ font-size: 1.25rem; margin: 0; }}\nh2 {{ font-size: 0.95rem; margin: 1.25rem 0 0.6rem; color: #c9d1d9; }}\nh2 small {{ color: #8b949e; font-weight: 400; }}\np.meta {{ color: #8b949e; margin: 0 0 0.9rem; font-size: 0.82rem; word-break: break-word; }}\n.refresh {{ display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: #8b949e; cursor: pointer; user-select: none; }}\n.chips {{ display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1rem; }}\n.chip {{ display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: #161b22; border: 1px solid #30363d; font-size: 0.78rem; }}\n.chip small {{ color: #8b949e; }}\n.chip .dot {{ width: 7px; height: 7px; border-radius: 50%; background: #3fb950; }}\n.chip.off {{ opacity: 0.55; }}\n.chip.off .dot {{ background: #6e7681; }}\n.sgrid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.65rem; margin-bottom: 1rem; }}\n.scard {{ background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 0.7rem 0.85rem; }}\n.shead {{ display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }}\n.badge {{ font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.12rem 0.42rem; border-radius: 4px; }}\n.badge.blocked {{ background: #d2992233; color: #f0b429; border: 1px solid #d2992288; }}\n.badge.error {{ background: #f8514933; color: #ff7b72; border: 1px solid #f8514988; }}\n.badge.working {{ background: #1f6feb33; color: #79c0ff; border: 1px solid #1f6feb88; }}\n.badge.done {{ background: #23863633; color: #56d364; border: 1px solid #23863688; }}\n.badge.idle {{ background: #30363d88; color: #8b949e; }}\n.shost {{ color: #8b949e; font-size: 0.78rem; }}\n.slabel {{ font-weight: 600; font-size: 0.85rem; word-break: break-word; }}\n.smsg {{ margin-top: 0.35rem; font-size: 0.78rem; color: #c9d1d9; word-break: break-word; }}\n.sports {{ margin-top: 0.45rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }}\n.port-pill {{ display: inline-block; padding: 0.15rem 0.45rem; border-radius: 4px; background: #1f6feb26; border: 1px solid #388bfd66; color: #58a6ff; font-size: 0.78rem; font-weight: 600; }}\n.table-wrap {{ overflow-x: auto; }}\ntable {{ width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }}\nth, td {{ text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; vertical-align: top; }}\nth {{ background: #1f242c; color: #8b949e; font-weight: 600; }}\na {{ color: #58a6ff; text-decoration: none; }}\na:hover {{ text-decoration: underline; }}\na.primary {{ font-weight: 600; }}\ndiv.sub {{ margin-top: 0.2rem; font-size: 0.75rem; color: #8b949e; }}\ndiv.sub a {{ color: #8b949e; }}\ntd.empty {{ color: #8b949e; text-align: center; padding: 1.5rem; }}\n</style>\n</head>\n<body>\n<header><h1>Rex Port Mesh</h1><label class=\"refresh\"><input type=\"checkbox\" id=\"auto-refresh\"> Auto-refresh (5s)</label></header>\n<p class=\"meta\">Host: {} · {} live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a> · <a href=\"/api/status\">/api/status</a></p>\n{}{}<h2>Live Dev Ports</h2>\n<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>\n</div>\n<script>\n(function(){{var cb=document.getElementById('auto-refresh');if(!cb)return;var t=null;function arm(){{if(t)clearInterval(t);t=cb.checked?setInterval(function(){{location.reload();}},5000):null;}}try{{cb.checked=sessionStorage.getItem('rex_mesh_ar')==='1';}}catch(e){{}}arm();cb.addEventListener('change',function(){{try{{sessionStorage.setItem('rex_mesh_ar',cb.checked?'1':'0');}}catch(e){{}}arm();}});}})();\n</script>\n</body>\n</html>\n",
         escape_html(local_hostname),
         escape_html(local_hostname),
         count,
         local_escaped,
         local_escaped,
         tailnet_segment,
+        hosts_bar,
+        sessions_section,
         table_body,
     )
 }
@@ -946,10 +1145,91 @@ async fn touch_tunnel_last_used(tunnel_pool: &Arc<Mutex<TunnelPool>>, target: &M
     }
 }
 
+fn is_mesh_origin_url(url: &Url) -> bool {
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    validate_mesh_host_header(Some(host)).is_some()
+}
+
+fn rewrite_origin_header(value: &str, upstream_port: u16) -> String {
+    if let Ok(parsed) = Url::parse(value.trim())
+        && is_mesh_origin_url(&parsed)
+    {
+        return format!("http://127.0.0.1:{upstream_port}");
+    }
+    value.to_owned()
+}
+
+fn rewrite_referer_header(value: &str, prefix: &str, upstream_port: u16) -> String {
+    if let Ok(parsed) = Url::parse(value.trim())
+        && is_mesh_origin_url(&parsed)
+    {
+        let raw_path = parsed.path();
+        let stripped_path = if raw_path == prefix {
+            "/"
+        } else if let Some(rest) = raw_path.strip_prefix(prefix)
+            && rest.starts_with('/')
+        {
+            rest
+        } else {
+            raw_path
+        };
+        let mut out = format!("http://127.0.0.1:{upstream_port}{stripped_path}");
+        if let Some(q) = parsed.query() {
+            out.push('?');
+            out.push_str(q);
+        }
+        return out;
+    }
+    value.to_owned()
+}
+
+fn rewrite_set_cookie_header(value: &str, prefix: &str) -> String {
+    let mut parts = value.split(';');
+    let Some(first) = parts.next() else {
+        return value.to_owned();
+    };
+    let mut out_parts = vec![first.trim().to_owned()];
+    let mut saw_path = false;
+
+    for attr in parts {
+        let trimmed = attr.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("domain") {
+                // Scope cookie to the mesh origin rather than a mismatched upstream domain.
+                continue;
+            }
+            if key.eq_ignore_ascii_case("path") {
+                saw_path = true;
+                let scoped = rewrite_location_header(val, prefix);
+                out_parts.push(format!("Path={scoped}"));
+                continue;
+            }
+        }
+        out_parts.push(trimmed.to_owned());
+    }
+
+    if !saw_path {
+        out_parts.push(format!("Path={prefix}/"));
+    }
+    out_parts.join("; ")
+}
+
 fn rewrite_path_proxy_request_head(
     head_bytes: &[u8],
     upstream_target: &str,
     upstream_port: u16,
+    prefix: &str,
+    request_host: Option<&str>,
 ) -> Result<(Vec<u8>, bool)> {
     ensure!(
         !upstream_target.contains(['\r', '\n']),
@@ -975,16 +1255,37 @@ fn rewrite_path_proxy_request_head(
     let is_upgrade = headers
         .iter()
         .any(|(name, val)| name.eq_ignore_ascii_case("upgrade") && !val.is_empty());
+    let is_ts_net = request_host
+        .and_then(|h| validate_mesh_host_header(Some(h)))
+        .is_some_and(|h| is_valid_ts_net_host(&h));
 
-    let mut out = String::with_capacity(head_bytes.len() + 64);
+    let mut out = String::with_capacity(head_bytes.len() + 128);
     out.push_str(&format!("{method} {upstream_target} {version}\r\n"));
     out.push_str(&format!("Host: 127.0.0.1:{upstream_port}\r\n"));
+    out.push_str(&format!("X-Forwarded-Prefix: {prefix}\r\n"));
+    out.push_str(&format!(
+        "X-Forwarded-Proto: {}\r\n",
+        if is_ts_net { "https" } else { "http" }
+    ));
 
     for (name, val) in headers {
-        if name.eq_ignore_ascii_case("host") {
+        if name.eq_ignore_ascii_case("host")
+            || name.eq_ignore_ascii_case("x-forwarded-prefix")
+            || name.eq_ignore_ascii_case("x-forwarded-proto")
+        {
             continue;
         }
         if !is_upgrade && name.eq_ignore_ascii_case("connection") {
+            continue;
+        }
+        if name.eq_ignore_ascii_case("origin") {
+            let rewritten = rewrite_origin_header(val, upstream_port);
+            out.push_str(&format!("{name}: {rewritten}\r\n"));
+            continue;
+        }
+        if name.eq_ignore_ascii_case("referer") {
+            let rewritten = rewrite_referer_header(val, prefix, upstream_port);
+            out.push_str(&format!("{name}: {rewritten}\r\n"));
             continue;
         }
         out.push_str(&format!("{name}: {val}\r\n"));
@@ -1042,6 +1343,11 @@ fn rewrite_path_proxy_response_head(
             }
             if name_trimmed.eq_ignore_ascii_case("location") {
                 let rewritten = rewrite_location_header(val_trimmed, prefix);
+                out.push_str(&format!("{name_trimmed}: {rewritten}\r\n"));
+                continue;
+            }
+            if name_trimmed.eq_ignore_ascii_case("set-cookie") {
+                let rewritten = rewrite_set_cookie_header(val_trimmed, prefix);
                 out.push_str(&format!("{name_trimmed}: {rewritten}\r\n"));
                 continue;
             }
@@ -1271,6 +1577,38 @@ async fn handle_mesh_connection(
             )
             .await?;
         }
+        MeshRoute::StatusApi => {
+            let json = serde_json::to_vec_pretty(&render_status_json(&hosts, mesh_port))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &json,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::Manifest => {
+            let json = serde_json::to_vec_pretty(&render_manifest_json(&hostname))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/manifest+json; charset=utf-8",
+                &json,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::Icon => {
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "image/svg+xml; charset=utf-8",
+                COCKPIT_ICON_SVG.as_bytes(),
+                send_body,
+            )
+            .await?;
+        }
         MeshRoute::Redirect(location) => {
             write_redirect_response(&mut client, &location, send_body).await?;
         }
@@ -1317,6 +1655,8 @@ async fn handle_mesh_connection(
                 &buf[..head_end],
                 &upstream_target,
                 target.port,
+                &prefix,
+                parsed.host.as_deref(),
             ) {
                 Ok(res) => res,
                 Err(err) => {
@@ -2189,7 +2529,154 @@ mod tests {
             "{r8}"
         );
 
+        // 9. PWA manifest, vector icon, and /api/status endpoints on *.ts.net
+        let r9a = send_raw(
+            "GET /manifest.webmanifest HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+                .to_owned(),
+        )
+        .await;
+        assert!(r9a.starts_with("HTTP/1.1 200 OK"), "{r9a}");
+        assert!(r9a.contains("application/manifest+json"), "{r9a}");
+        assert!(r9a.contains("\"short_name\": \"Rex Cockpit\""), "{r9a}");
+
+        let r9b = send_raw(
+            "GET /icon.svg HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n".to_owned(),
+        )
+        .await;
+        assert!(r9b.starts_with("HTTP/1.1 200 OK"), "{r9b}");
+        assert!(r9b.contains("image/svg+xml"), "{r9b}");
+        assert!(r9b.contains("<svg"), "{r9b}");
+
+        let r9c = send_raw(
+            "GET /api/status HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+                .to_owned(),
+        )
+        .await;
+        assert!(r9c.starts_with("HTTP/1.1 200 OK"), "{r9c}");
+        assert!(r9c.contains("\"sessions\""), "{r9c}");
+        assert!(r9c.contains("\"hosts\""), "{r9c}");
+
         let _ = stop_tx.send(true);
         srv.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn rewrites_origin_referer_forwarded_and_set_cookie_headers_safely() {
+        let req = concat!(
+            "POST /p/aspen3/5173/api/save HTTP/1.1\r\n",
+            "Host: aspen3-1.bison-tailor.ts.net:7444\r\n",
+            "Origin: https://aspen3-1.bison-tailor.ts.net:7444\r\n",
+            "Referer: https://aspen3-1.bison-tailor.ts.net:7444/p/aspen3/5173/editor?tab=1\r\n",
+            "\r\n"
+        );
+        let (rewritten_req, is_upgrade) = rewrite_path_proxy_request_head(
+            req.as_bytes(),
+            "/api/save",
+            5173,
+            "/p/aspen3/5173",
+            Some("aspen3-1.bison-tailor.ts.net:7444"),
+        )
+        .unwrap();
+        assert!(!is_upgrade);
+        let req_str = String::from_utf8(rewritten_req).unwrap();
+        assert!(req_str.contains("Host: 127.0.0.1:5173\r\n"), "{req_str}");
+        assert!(
+            req_str.contains("Origin: http://127.0.0.1:5173\r\n"),
+            "{req_str}"
+        );
+        assert!(
+            req_str.contains("Referer: http://127.0.0.1:5173/editor?tab=1\r\n"),
+            "{req_str}"
+        );
+        assert!(
+            req_str.contains("X-Forwarded-Prefix: /p/aspen3/5173\r\n"),
+            "{req_str}"
+        );
+        assert!(
+            req_str.contains("X-Forwarded-Proto: https\r\n"),
+            "{req_str}"
+        );
+
+        // External Origin/Referer must never be rewritten to loopback
+        assert_eq!(
+            rewrite_origin_header("https://evil.example", 5173),
+            "https://evil.example"
+        );
+        assert_eq!(
+            rewrite_referer_header(
+                "https://evil.example/p/aspen3/5173/x",
+                "/p/aspen3/5173",
+                5173
+            ),
+            "https://evil.example/p/aspen3/5173/x"
+        );
+
+        // Set-Cookie scoping and Domain stripping
+        assert_eq!(
+            rewrite_set_cookie_header(
+                "sid=abc; Path=/; Domain=localhost; HttpOnly; SameSite=Lax",
+                "/p/aspen3/5173"
+            ),
+            "sid=abc; Path=/p/aspen3/5173/; HttpOnly; SameSite=Lax"
+        );
+        assert_eq!(
+            rewrite_set_cookie_header("csrf=123; HttpOnly", "/p/aspen3/5173"),
+            "csrf=123; HttpOnly; Path=/p/aspen3/5173/"
+        );
+        assert_eq!(
+            rewrite_set_cookie_header("app=ok; Path=/p/aspen3/5173/sub", "/p/aspen3/5173"),
+            "app=ok; Path=/p/aspen3/5173/sub"
+        );
+    }
+
+    #[test]
+    fn status_api_and_dashboard_sort_sessions_by_attention_urgency() {
+        let mut hosts = sample_hosts();
+        hosts[0].sessions[0].status = "idle".to_owned();
+        hosts[0].sessions.push(SessionStatus {
+            id: "s-blocked".to_owned(),
+            label: "claude-fix".to_owned(),
+            status: "blocked".to_owned(),
+            open_in_niri: false,
+            niri_window_id: None,
+            blocks: Vec::new(),
+            attention_message: Some("Approve <script>alert(1)</script>?".to_owned()),
+            ports: Vec::new(),
+        });
+        hosts.push(HostProbeResult {
+            name: "britton-air".to_owned(),
+            local: false,
+            reachable: false,
+            sessions: Vec::new(),
+            configured_remote_hosts: Vec::new(),
+        });
+
+        let status = render_status_json_with_base_url(
+            &hosts,
+            18080,
+            Some("https://aspen3-1.bison-tailor.ts.net:7444"),
+        );
+        assert_eq!(status["attention_count"], 1);
+        assert_eq!(status["sessions"][0]["label"], "claude-fix");
+        assert_eq!(status["sessions"][0]["status"], "blocked");
+        assert_eq!(status["hosts"][2]["name"], "britton-air");
+        assert_eq!(status["hosts"][2]["reachable"], false);
+
+        let html = render_dashboard_html_for_request(
+            &hosts,
+            18080,
+            "aspen3",
+            Some("https://aspen3-1.bison-tailor.ts.net:7444"),
+            Some("aspen3-1.bison-tailor.ts.net:7444"),
+        );
+        assert!(html.contains("/manifest.webmanifest"), "{html}");
+        assert!(html.contains("Fleet Sessions"), "{html}");
+        assert!(html.contains("claude-fix"), "{html}");
+        assert!(
+            html.contains("Approve &lt;script&gt;alert(1)&lt;/script&gt;?"),
+            "{html}"
+        );
+        assert!(html.contains("britton-air"), "{html}");
+        assert!(html.contains("offline"), "{html}");
     }
 }

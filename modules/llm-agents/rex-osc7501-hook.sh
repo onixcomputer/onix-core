@@ -9,6 +9,7 @@ usage() {
 Usage:
   rex-osc7501-hook <working|blocked|done|error|idle> [title] [msg] [kind]
   rex-osc7501-hook --claude <PreToolUse|PostToolUse|PermissionRequest|Notification|Stop|SubagentStop|UserPromptSubmit>
+  rex-osc7501-hook --codex [json_payload]
 EOF
 }
 
@@ -187,6 +188,44 @@ if [ "${1:-}" = "--claude" ]; then
       ;;
     *)
       exit 0
+      ;;
+  esac
+  exit 0
+fi
+
+if [ "${1:-}" = "--codex" ]; then
+  if [ $# -ge 2 ] && [ -n "${2:-}" ]; then
+    payload="$2"
+  elif [ ! -t 0 ]; then
+    payload="$(cat 2>/dev/null || true)"
+  fi
+
+  ctype="$(jq_str '.type // .event // ""')"
+  cmsg="$(jq_str '."last-assistant-message" // .message // .prompt // ""')"
+  ctitle="$(jq_str '.title // ""')"
+  title="${ctitle:-codex}"
+
+  case "$ctype" in
+    agent-turn-complete | turn-complete | complete | done)
+      emit_status "done" "$title" "$cmsg" "" "codex"
+      ;;
+    approval-requested | permission-requested | permission_prompt | permission)
+      emit_status "blocked" "$title" "${cmsg:-approval required}" "permission" "codex"
+      ;;
+    input-required | question | elicitation)
+      emit_status "blocked" "$title" "${cmsg:-waiting for input}" "question" "codex"
+      ;;
+    error | failed | turn-failed)
+      emit_status "error" "$title" "${cmsg:-codex error}" "" "codex"
+      ;;
+    turn-start | working | in-progress)
+      emit_status "working" "$title" "$cmsg" "" "codex"
+      ;;
+    "")
+      emit_status "done" "$title" "$cmsg" "" "codex"
+      ;;
+    *)
+      emit_status "working" "$title" "${cmsg:-$ctype}" "" "codex"
       ;;
   esac
   exit 0

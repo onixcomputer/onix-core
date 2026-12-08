@@ -158,6 +158,81 @@ in
                 trap - EXIT
               '';
             };
+            codexRexOsc7501Setup = pkgs.writeShellApplication {
+              name = "codex-rex-osc7501-setup";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.python3
+              ];
+              text = ''
+                config_file="$HOME/.codex/config.toml"
+                config_dir="$(dirname "$config_file")"
+
+                mkdir -p "$config_dir"
+                chmod 0700 "$config_dir"
+                if [ -L "$config_file" ]; then
+                  printf 'codex-rex-osc7501-setup: %s is a symlink; leaving unchanged\n' "$config_file" >&2
+                  exit 0
+                fi
+
+                python3 - "$config_file" <<'PY'
+                import os
+                import sys
+                import tempfile
+                import tomllib
+
+                path = sys.argv[1]
+                notify_line = 'notify = ["/run/current-system/sw/bin/rex-osc7501-hook", "--codex"]\n'
+
+                if os.path.exists(path):
+                    with open(path, "r", encoding="utf-8") as fh:
+                        raw = fh.read()
+                else:
+                    raw = ""
+
+                if raw.strip():
+                    try:
+                        parsed = tomllib.loads(raw)
+                    except Exception:
+                        sys.stderr.write(f"codex-rex-osc7501-setup: {path} is not valid TOML; leaving unchanged\n")
+                        sys.exit(0)
+                    if "notify" in parsed:
+                        sys.exit(0)
+
+                lines = raw.splitlines(keepends=True)
+                insert_idx = len(lines)
+                for idx, line in enumerate(lines):
+                    stripped = line.lstrip()
+                    if stripped.startswith("["):
+                        insert_idx = idx
+                        break
+
+                prefix = "".join(lines[:insert_idx])
+                suffix = "".join(lines[insert_idx:])
+                if prefix and not prefix.endswith("\n"):
+                    prefix += "\n"
+                updated = prefix + notify_line + suffix
+
+                # Validate resulting TOML before touching disk.
+                parsed_after = tomllib.loads(updated)
+                assert parsed_after.get("notify") == ["/run/current-system/sw/bin/rex-osc7501-hook", "--codex"]
+
+                cfg_dir = os.path.dirname(path)
+                fd, tmp_path = tempfile.mkstemp(prefix=".config.toml.", dir=cfg_dir)
+                try:
+                    os.fchmod(fd, 0o600)
+                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                        fh.write(updated)
+                    os.replace(tmp_path, path)
+                except Exception:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    raise
+                PY
+              '';
+            };
           in
           {
             imports = [ (import ./underclass.nix { settings = cfg; }) ];
@@ -169,6 +244,7 @@ in
               ++ lib.optionals isPrimaryInstance [
                 rexOsc7501Hook
                 claudeRexOsc7501Setup
+                codexRexOsc7501Setup
               ]
               ++ lib.optional (builtins.elem "antigravity-cli" cfg.packages) (
                 pkgs.writeShellScriptBin "agy-second" ''
@@ -204,9 +280,14 @@ in
                   {
                     home = {
                       file.".local/bin/rex-osc7501-hook".source = lib.getExe rexOsc7501Hook;
-                      activation.claudeRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-                        run ${lib.getExe claudeRexOsc7501Setup} || true
-                      '';
+                      activation = {
+                        claudeRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+                          run ${lib.getExe claudeRexOsc7501Setup} || true
+                        '';
+                        codexRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+                          run ${lib.getExe codexRexOsc7501Setup} || true
+                        '';
+                      };
                     };
                   };
               })
