@@ -15,10 +15,26 @@ let
   servicePath = "PATH=/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
   # Keep instantfill-vm and unknown hosts confirmation-gated for remote open.
   trustedRemoteOpenHosts = "britton-desktop,aspen1,aspen2,britton-air,cproof-brittonr";
-  portMeshPort = "18080";
+  hasTraefik = osConfig != null && (osConfig.services.traefik.enable or false);
+  configuredPortMeshPort =
+    if osConfig != null then (osConfig.onix.rex.portMeshServe.localPort or 18080) else 18080;
+  portMeshPort = toString (
+    if configuredPortMeshPort != 18080 then
+      configuredPortMeshPort
+    else if hasTraefik then
+      18088
+    else
+      18080
+  );
   kilnUrl = "http://100.110.43.11:8095";
   isAspen3 = osConfig != null && (osConfig.networking.hostName or "") == "aspen3";
   portMeshBaseUrl = "https://aspen3-1.bison-tailor.ts.net:7444";
+  # OpenAI-compatible Whisper transcription endpoint: lemonade-aspen3 serves
+  # Whisper-Large-v3-Turbo on :13305/v1/audio/transcriptions (no Speaches
+  # container is deployed on britton-desktop).
+  speachesUrl =
+    if isAspen3 then "http://127.0.0.1:13305" else "http://aspen3-1.bison-tailor.ts.net:13305";
+  speachesModel = "Whisper-Large-v3-Turbo";
 
   rexAwayNotify = pkgs.writeShellApplication {
     name = "rex-away-notify";
@@ -384,6 +400,8 @@ in
             "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
             "REX_NIRI_IROH_GROUP=bots.liquid"
             "REX_NIRI_KILN_URL=${kilnUrl}"
+            "REX_NIRI_SPEACHES_URL=${speachesUrl}"
+            "REX_NIRI_SPEACHES_MODEL=${speachesModel}"
           ]
           ++ lib.optionals isAspen3 [
             "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"

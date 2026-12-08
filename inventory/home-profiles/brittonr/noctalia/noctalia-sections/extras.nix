@@ -24,6 +24,7 @@ let
   mkRexHook =
     args: "${config.onix.rexNiri.packages.rex-niri}/bin/rex-niri ${args} >/dev/null 2>&1 || true";
   rexDeskSave = mkRexHook "desk save";
+  rexDisownIdle = mkRexHook "disown-all";
   rexDisownAll = mkRexHook "disown-all --handoff";
 in
 {
@@ -68,6 +69,30 @@ in
       rexDisownAll
     ];
     session_unlocked = "";
+  };
+
+  # -- Idle --
+  # Release desktop Rex PTY ownership after 90s idle so picking up Rhubarb or
+  # Chompy on the Pixel Fold never fights an unlocked desktop tile's width.
+  # Noctalia's lock/screen-off/suspend behaviors stay disabled because
+  # swayidle (idle.nix) owns screensaver/dim/DPMS/suspend.
+  idle = {
+    behavior_order = [
+      "rex-disown"
+      "lock"
+      "screen-off"
+      "lock-and-suspend"
+    ];
+    behavior = {
+      rex-disown = {
+        action = "custom";
+        command = rexDisownIdle;
+        enabled = true;
+        locked_timeout = 0.0;
+        resume_command = "";
+        timeout = 90.0;
+      };
+    };
   };
 
   # -- Desktop Widgets --

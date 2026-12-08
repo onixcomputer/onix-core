@@ -7,19 +7,22 @@
 }:
 let
   rex = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
+  rexNiri = pkgs.callPackage ../../pkgs/rex-niri { };
   tailscaleEnabled = config.services.tailscale.enable or false;
   hasBrittonr = config.users.users ? brittonr;
   tailscaleServeEnabled = tailscaleEnabled && hasBrittonr;
   tailscaleServePort = 7443;
   portMeshServeEnabled = config.onix.rex.portMeshServe.enable;
   portMeshServePort = 7444;
-  portMeshLocalPort = 18080;
+  portMeshLocalPort = config.onix.rex.portMeshServe.localPort;
+  portMeshBaseUrl = "https://aspen3-1.bison-tailor.ts.net:${toString portMeshServePort}";
 
   fleetEndpoints = {
     britton-desktop = "https://britton-desktop.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen3 = "https://aspen3-1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen1 = "https://aspen1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen2 = "https://aspen2-1.bison-tailor.ts.net:${toString tailscaleServePort}";
+    britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:${toString tailscaleServePort}";
   };
   peerFleetEndpoints = lib.filterAttrs (host: _: host != config.networking.hostName) fleetEndpoints;
 
@@ -164,10 +167,20 @@ in
       type = lib.types.bool;
       default = config.networking.hostName == "aspen3";
       description = ''
-        Expose the local rex-niri Port Mesh HTTP dashboard/proxy (127.0.0.1:18080)
-        over Tailscale Serve on tailnet-only HTTPS port 7444.
-        Keep disabled on hosts where 127.0.0.1:18080 is owned by another service
-        (such as Traefik on britton-desktop).
+        Expose the local rex-niri Port Mesh HTTP dashboard/proxy
+        (127.0.0.1:<localPort>) over Tailscale Serve on tailnet-only HTTPS port
+        7444. Keep disabled on hosts without a running rex-niri Port Mesh
+        listener, or set `localPort` away from 18080 when Traefik owns
+        127.0.0.1:18080.
+      '';
+    };
+
+    localPort = lib.mkOption {
+      type = lib.types.port;
+      default = 18080;
+      description = ''
+        Local loopback port on which rex-niri's Port Mesh HTTP server listens.
+        Override away from 18080 on hosts where Traefik owns 127.0.0.1:18080.
       '';
     };
   };
@@ -175,13 +188,17 @@ in
   config = {
     assertions = [
       {
-        assertion = !portMeshServeEnabled || !(config.services.traefik.enable or false);
-        message = "onix.rex.portMeshServe.enable conflicts with services.traefik (127.0.0.1:18080).";
+        assertion =
+          !portMeshServeEnabled || !(config.services.traefik.enable or false) || (portMeshLocalPort != 18080);
+        message = "onix.rex.portMeshServe.enable with localPort = 18080 conflicts with services.traefik (127.0.0.1:18080).";
       }
     ];
 
     # r[impl onix.rex.personal-server]
-    environment.systemPackages = [ rex ];
+    environment.systemPackages = [
+      rex
+      rexNiri
+    ];
     users.users.brittonr.linger = true;
 
     systemd = {
@@ -191,6 +208,8 @@ in
           path = [
             "/etc/profiles/per-user/brittonr"
             "/run/current-system/sw"
+            rexNiri
+            pkgs.curl
           ];
           wantedBy = [ "default.target" ];
           unitConfig.ConditionUser = "brittonr";
@@ -199,6 +218,7 @@ in
             REX_TERM = "xterm-256color";
             GODEBUG = "";
             REX_CGROUP_DELEGATED = "1";
+            REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
           };
           serviceConfig = {
             Type = "notify";

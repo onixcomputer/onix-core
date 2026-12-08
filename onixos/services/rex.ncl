@@ -30,6 +30,7 @@ fun onix =>
             = {
               aspen1 = "https://aspen1.bison-tailor.ts.net:7443",
               aspen3 = "https://aspen3-1.bison-tailor.ts.net:7443",
+              britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:7443",
               britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
             },
         },
@@ -211,6 +212,7 @@ fun onix =>
                 peer_hosts = {
                   aspen1 = "https://aspen1.bison-tailor.ts.net:7443",
                   aspen3 = "https://aspen3-1.bison-tailor.ts.net:7443",
+                  britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:7443",
                   britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
                 },
               },
@@ -232,6 +234,7 @@ fun onix =>
         sample.user_units."rex.service".wanted_by == ["default.target"],
         std.string.contains "--https=7443" sample.files."rex/tailscale-serve.sh".text,
         std.string.contains "https://aspen3-1.bison-tailor.ts.net:7443" sample.files."rex/hosts-seed.sh".text,
+        std.string.contains "https://brittonrs-macbook-air.bison-tailor.ts.net:7443" sample.files."rex/hosts-seed.sh".text,
         sample.units."rex-tailscale-serve.service".wanted_by == ["multi-user.target"],
         sample.user_units."rex-hosts-seed.service".wanted_by == ["default.target"],
       ]
