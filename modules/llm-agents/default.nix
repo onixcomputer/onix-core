@@ -74,6 +74,11 @@ in
               cp ${researchEndpoints} "$out/endpoints.json"
               cp ${pkgs.mesh-research.src}/operations.json "$out/operations.json"
             '';
+            hasOmp = builtins.elem "omp" cfg.packages;
+            rexOsc7501Extension = pkgs.runCommand "omp-rex-osc7501" { } ''
+              mkdir -p "$out"
+              cp ${./rex-osc7501.ts} "$out/index.ts"
+            '';
           in
           {
             imports = [ (import ./underclass.nix { settings = cfg; }) ];
@@ -95,10 +100,22 @@ in
                 ''
               );
             # r[impl onix.research-tools.omp]
-            system.build.omp-research-tools = lib.mkIf cfg.ompResearchTools researchExtension;
-            home-manager.users = lib.mkIf cfg.ompResearchTools {
-              ${cfg.ompResearchUser}.home.file.".omp/agent/extensions/research-tools".source = researchExtension;
-            };
+            system.build = lib.mkMerge [
+              (lib.mkIf cfg.ompResearchTools {
+                omp-research-tools = researchExtension;
+              })
+              (lib.mkIf hasOmp {
+                omp-rex-osc7501 = rexOsc7501Extension;
+              })
+            ];
+            home-manager.users = lib.mkMerge [
+              (lib.mkIf cfg.ompResearchTools {
+                ${cfg.ompResearchUser}.home.file.".omp/agent/extensions/research-tools".source = researchExtension;
+              })
+              (lib.mkIf hasOmp {
+                ${cfg.ompResearchUser}.home.file.".omp/agent/extensions/rex-osc7501".source = rexOsc7501Extension;
+              })
+            ];
           };
       };
   };

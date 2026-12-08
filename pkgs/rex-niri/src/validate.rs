@@ -75,6 +75,54 @@ pub fn block_app_id(host: &str, session: &str, block: &str) -> String {
     format!("{base}.{short}")
 }
 
+/// Builds all canonical Wayland `app_id` prefixes (`rex.<host>.<session>`) that could identify `(host, session)`.
+pub fn session_app_id_candidates(
+    host: &str,
+    session_label: &str,
+    session_id: &str,
+    local_hostname: &str,
+) -> Vec<String> {
+    let mut candidates = Vec::new();
+    let mut push_unique = |cand: String| {
+        if !candidates.contains(&cand) {
+            candidates.push(cand);
+        }
+    };
+    if !session_label.is_empty() {
+        push_unique(app_id(host, session_label));
+    }
+    if !session_id.is_empty() {
+        push_unique(app_id(host, session_id));
+    }
+    if is_local_host_label(host, local_hostname) && !local_hostname.is_empty() {
+        if !session_label.is_empty() {
+            push_unique(app_id(local_hostname, session_label));
+        }
+        if !session_id.is_empty() {
+            push_unique(app_id(local_hostname, session_id));
+        }
+        if !host.eq_ignore_ascii_case("local") {
+            if !session_label.is_empty() {
+                push_unique(app_id("local", session_label));
+            }
+            if !session_id.is_empty() {
+                push_unique(app_id("local", session_id));
+            }
+        }
+    }
+    candidates
+}
+
+/// Returns true if `candidate_app_id` matches any session `app_id` prefix (exact or `.<block_slug>`).
+pub fn app_id_matches_candidates(candidate_app_id: &str, session_candidates: &[String]) -> bool {
+    session_candidates.iter().any(|cand| {
+        candidate_app_id == cand
+            || (candidate_app_id.len() > cand.len()
+                && candidate_app_id.starts_with(cand)
+                && candidate_app_id.as_bytes()[cand.len()] == b'.')
+    })
+}
+
 /// Returns true if `host` is allowed to open desktop URLs (`client.url.open`) without
 /// an interactive confirmation prompt.
 ///

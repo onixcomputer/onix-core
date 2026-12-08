@@ -5,6 +5,7 @@
 {
   config,
   lib,
+  osConfig ? null,
   pkgs,
   ...
 }:
@@ -15,6 +16,8 @@ let
   # Keep instantfill-vm and unknown hosts confirmation-gated for remote open.
   trustedRemoteOpenHosts = "britton-desktop,aspen1,aspen2,britton-air,cproof-brittonr";
   portMeshPort = "18080";
+  isAspen3 = osConfig != null && (osConfig.networking.hostName or "") == "aspen3";
+  portMeshBaseUrl = "https://aspen3-1.bison-tailor.ts.net:7444";
 in
 {
   options.onix.rexNiri.packages = lib.mkOption {
@@ -35,6 +38,9 @@ in
       REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
       REX_NIRI_PORT_MESH_PORT = portMeshPort;
       REX_NIRI_IROH_GROUP = "bots.liquid";
+    }
+    // lib.optionalAttrs isAspen3 {
+      REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
     };
 
     systemd.user.services.rex-fleet-tunnels = {
@@ -76,7 +82,8 @@ in
           "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
           "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
           "REX_NIRI_IROH_GROUP=bots.liquid"
-        ];
+        ]
+        ++ lib.optional isAspen3 "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}";
         Restart = "on-failure";
         RestartSec = 3;
       };

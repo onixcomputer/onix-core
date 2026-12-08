@@ -22,7 +22,7 @@ use crate::endpoint::{
     rex_open_dir,
 };
 use crate::niri::run_niri_focus_watcher;
-use crate::pids::signal_app_id;
+use crate::pids::{has_live_rex_attach_for_candidates, signal_app_id, signal_session_rex_attach};
 use crate::port_mesh::{configured_port_mesh_port, format_mesh_url, run_port_mesh};
 use crate::snapshot::{HostSnapshot, capture_host_snapshot, save_host_snapshot};
 use crate::status::{
@@ -34,9 +34,10 @@ use crate::sync::{
 };
 use crate::terminal_launcher::{LaunchCommand, resolve_rex_niri_bin, spawn_detached};
 use crate::validate::{
-    app_id, generate_uuid_v4, highest_program_state, is_local_host_label, is_remote_open_allowed,
-    normalize_program_state, parse_file_open_url, sanitize_download_filename, sanitize_ui_text,
-    validate_host_label, validate_open_url, validate_rex_id_token, validate_safe_download_filename,
+    app_id_matches_candidates, generate_uuid_v4, highest_program_state, is_local_host_label,
+    is_remote_open_allowed, normalize_program_state, parse_file_open_url,
+    sanitize_download_filename, sanitize_ui_text, session_app_id_candidates, validate_host_label,
+    validate_open_url, validate_rex_id_token, validate_safe_download_filename,
 };
 use crate::wm::{
     MenuPickOutcome, WmBackend, confirm_dialog_async, copy_to_clipboard, detect_wm_backend,
@@ -319,17 +320,40 @@ fn parse_niri_focus_request(
     args: &Value,
 ) -> std::result::Result<(String, String, Option<String>), (&'static str, String)> {
     let hostname = local_hostname();
-    let canon_host = if is_local_host_label(host_name, &hostname) {
-        "local".to_owned()
-    } else {
-        validate_host_label(host_name).map_err(|e| ("refused", e.to_string()))?;
-        host_name.to_owned()
+    let requested_host = args
+        .get("host")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let canon_host = match requested_host {
+        Some(req_host) => {
+            if req_host.eq_ignore_ascii_case("local") && host_name != "local" {
+                validate_host_label(host_name).map_err(|e| ("refused", e.to_string()))?;
+                host_name.to_owned()
+            } else if is_local_host_label(req_host, &hostname) {
+                "local".to_owned()
+            } else {
+                validate_host_label(req_host).map_err(|e| ("refused", e.to_string()))?;
+                req_host.to_owned()
+            }
+        }
+        None => {
+            if is_local_host_label(host_name, &hostname) {
+                "local".to_owned()
+            } else {
+                validate_host_label(host_name).map_err(|e| ("refused", e.to_string()))?;
+                host_name.to_owned()
+            }
+        }
     };
 
     let session_id = args
-        .get("session_id")
+        .get("session")
         .and_then(Value::as_str)
+        .or_else(|| args.get("session_id").and_then(Value::as_str))
         .or_else(|| payload.get("session_id").and_then(Value::as_str))
+        .or_else(|| payload.get("session").and_then(Value::as_str))
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or(("bad_request", "missing session_id argument".to_owned()))?;
@@ -652,11 +676,19 @@ pub async fn handle_perform_payload_for_host(
                 };
 
             let allow_env = std::env::var("REX_NIRI_ALLOW_REMOTE_OPEN").ok();
+            let local_host = local_hostname();
             let allowed_direct =
-                is_remote_open_allowed(host_name, &local_hostname(), allow_env.as_deref());
+                is_remote_open_allowed(&canon_host, &local_host, allow_env.as_deref())
+                    && (host_name == "local"
+                        || is_remote_open_allowed(host_name, &local_host, allow_env.as_deref()));
             if !allowed_direct {
+                let prompt_host = if canon_host == "local" {
+                    host_name
+                } else {
+                    canon_host.as_str()
+                };
                 let confirmed = confirm_remote_open(
-                    host_name,
+                    prompt_host,
                     &format!("Focus session: {session_query}"),
                     "Focus Niri window?",
                     "Focus",
@@ -666,14 +698,17 @@ pub async fn handle_perform_payload_for_host(
                 if !confirmed {
                     return Some(client::Reply::new(call_id).error(client::ReplyError::new(
                         "refused",
-                        format!("declined focusing Niri window from {host_name}"),
+                        format!("declined focusing Niri window from {prompt_host}"),
                     )));
                 }
             }
 
+            let same_host = canon_host == host_name
+                || (canon_host == "local" && is_local_host_label(host_name, &local_host));
+            let verify_ep = if same_host { endpoint } else { None };
             let resolved_session_id = match verify_focus_target_exists(
-                host_name,
-                endpoint,
+                &canon_host,
+                verify_ep,
                 &session_query,
                 block_id.as_deref(),
             )
@@ -829,26 +864,67 @@ pub fn is_session_focused(
     let Some(focused) = focused_app_id.filter(|s| !s.is_empty()) else {
         return false;
     };
-    let mut candidates = Vec::new();
-    if !session_label.is_empty() {
-        candidates.push(app_id(host, session_label));
+    let candidates = session_app_id_candidates(host, session_label, session_id, local_hostname);
+    app_id_matches_candidates(focused, &candidates)
+}
+
+/// Returns true if `client` is an active non-`rex-niri` mobile/app viewer (`kind == "app"`).
+pub fn is_mobile_app_client(c: &client::Client) -> bool {
+    if c.connection_state.as_deref() == Some("lost") {
+        return false;
     }
-    if !session_id.is_empty() {
-        candidates.push(app_id(host, session_id));
-    }
-    if is_local_host_label(host, local_hostname) && !local_hostname.is_empty() {
-        if !session_label.is_empty() {
-            candidates.push(app_id(local_hostname, session_label));
+    let Some(info) = c.info.as_ref() else {
+        return false;
+    };
+    info.kind.as_deref() == Some("app") && info.name.as_deref() != Some("rex-niri")
+}
+
+/// Extracts every block's current owner `client_id` from a `session.view` response.
+pub fn collect_view_block_owners(view: &session::ViewResponse) -> Vec<Option<String>> {
+    let mut owners = Vec::new();
+    for win in &view.windows {
+        for layer in &win.layers {
+            for blk in &layer.blocks {
+                owners.push(blk.owner.clone());
+            }
         }
-        if !session_id.is_empty() {
-            candidates.push(app_id(local_hostname, session_id));
-        }
     }
-    candidates.iter().any(|cand| {
-        focused == cand
-            || (focused.len() > cand.len()
-                && focused.starts_with(cand)
-                && focused.as_bytes()[cand.len()] == b'.')
+    owners
+}
+
+/// Decides whether local `rex-attach` PTY ownership for `(host, session_id)` should yield (`SIGUSR2`)
+/// to a connected mobile/app client (`Rhubarb`, `Chompy`, `Rex` iOS, etc.).
+pub fn should_yield_pty_to_mobile(
+    clients: &[client::Client],
+    host: &str,
+    session_id: &str,
+    session_label: &str,
+    focused_app_id: Option<&str>,
+    local_hostname: &str,
+    block_owners: &[Option<String>],
+) -> bool {
+    if is_session_focused(
+        focused_app_id,
+        host,
+        session_label,
+        session_id,
+        local_hostname,
+    ) {
+        return false;
+    }
+
+    let mobile_ids: HashSet<&str> = clients
+        .iter()
+        .filter(|c| is_mobile_app_client(c) && c.session_ids.iter().any(|s| s == session_id))
+        .map(|c| c.client_id.as_str())
+        .collect();
+    if mobile_ids.is_empty() {
+        return false;
+    }
+
+    block_owners.iter().any(|owner| match owner {
+        Some(owner_id) => !mobile_ids.contains(owner_id.as_str()),
+        None => false,
     })
 }
 
@@ -1091,6 +1167,8 @@ pub fn daemon_keymap() -> client::Keymap {
         .args(json!({
             "type": "object",
             "properties": {
+                "host": { "type": "string" },
+                "session": { "type": "string" },
                 "session_id": { "type": "string" },
                 "block_id": { "type": "string" }
             },
@@ -1107,6 +1185,7 @@ struct SharedDaemonCtx {
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     cache_notify: Arc<Notify>,
     focused_app_id: Arc<Mutex<Option<String>>>,
+    focus_gen_tx: watch::Sender<u64>,
     clipboard_slot: Arc<Mutex<Option<ClipboardJob>>>,
     clipboard_notify: Arc<Notify>,
 }
@@ -1369,6 +1448,9 @@ async fn run_host_session(
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<DaemonMsg>();
     let mut active_prompts: HashMap<String, oneshot::Sender<()>> = HashMap::new();
     let mut pending_session_refresh: Vec<String> = Vec::new();
+    let mut pending_mobile_yield: HashSet<String> = HashSet::new();
+    let mut yield_check_all = !state.sessions.is_empty();
+    let mut focus_gen_rx = ctx.focus_gen_tx.subscribe();
     let mut snapshot_dirty = false;
     let mut snapshot_tick = tokio::time::interval(SNAPSHOT_INTERVAL);
     snapshot_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1394,6 +1476,8 @@ async fn run_host_session(
                 ctx,
                 &mut cache_dirty,
                 &mut pending_session_refresh,
+                &mut pending_mobile_yield,
+                &mut yield_check_all,
             )
             .await;
             if cache_dirty {
@@ -1419,6 +1503,13 @@ async fn run_host_session(
             update_host_cache(ctx, state.to_probe_result(host_name)).await;
         }
 
+        if yield_check_all || !pending_mobile_yield.is_empty() {
+            let check_all = std::mem::take(&mut yield_check_all);
+            let check_ids = std::mem::take(&mut pending_mobile_yield);
+            reconcile_mobile_pty_yield(&mut client, host_name, &state, ctx, check_all, &check_ids)
+                .await;
+        }
+
         tokio::select! {
             ev_res = client.next_event() => {
                 let ev = ev_res?;
@@ -1439,10 +1530,15 @@ async fn run_host_session(
                     ctx,
                     &mut cache_dirty,
                     &mut pending_session_refresh,
+                    &mut pending_mobile_yield,
+                    &mut yield_check_all,
                 ).await;
                 if cache_dirty {
                     update_host_cache(ctx, state.to_probe_result(host_name)).await;
                 }
+            }
+            Ok(()) = focus_gen_rx.changed() => {
+                yield_check_all = true;
             }
             _ = snapshot_tick.tick() => {
                 snapshot_dirty = false;
@@ -1501,6 +1597,81 @@ fn extract_session_created_fields(payload: &Value) -> Option<(String, String)> {
     Some((id.to_owned(), label.to_owned()))
 }
 
+async fn reconcile_mobile_pty_yield(
+    client: &mut rexrs::AsyncRexClient<crate::endpoint::WsTransport>,
+    host_name: &str,
+    state: &HostSessionState,
+    ctx: &SharedDaemonCtx,
+    check_all: bool,
+    check_ids: &HashSet<String>,
+) {
+    let focused_app_id = ctx.focused_app_id.lock().await.clone();
+    let local_host = local_hostname();
+
+    let mut targets: Vec<(&SessionStatus, Vec<String>)> = Vec::new();
+    for sess in state.sessions.values() {
+        if !check_all && !check_ids.contains(&sess.id) {
+            continue;
+        }
+        if is_session_focused(
+            focused_app_id.as_deref(),
+            host_name,
+            &sess.label,
+            &sess.id,
+            &local_host,
+        ) {
+            continue;
+        }
+        let candidates = session_app_id_candidates(host_name, &sess.label, &sess.id, &local_host);
+        if has_live_rex_attach_for_candidates(&candidates) {
+            targets.push((sess, candidates));
+        }
+    }
+
+    if targets.is_empty() {
+        return;
+    }
+
+    let Ok(Ok(list)) = tokio::time::timeout(
+        Duration::from_millis(1200),
+        client.call(client::List::new().kinds(["app"])),
+    )
+    .await
+    else {
+        return;
+    };
+
+    for (sess, candidates) in targets {
+        let has_mobile_viewer = list
+            .clients
+            .iter()
+            .any(|c| is_mobile_app_client(c) && c.session_ids.iter().any(|s| s == &sess.id));
+        if !has_mobile_viewer {
+            continue;
+        }
+        let Ok(Ok(view)) = tokio::time::timeout(
+            Duration::from_millis(1200),
+            client.call(session::View::new(&sess.id)),
+        )
+        .await
+        else {
+            continue;
+        };
+        let block_owners = collect_view_block_owners(&view);
+        if should_yield_pty_to_mobile(
+            &list.clients,
+            host_name,
+            &sess.id,
+            &sess.label,
+            focused_app_id.as_deref(),
+            &local_host,
+            &block_owners,
+        ) {
+            let _ = signal_session_rex_attach(&candidates, libc::SIGUSR2);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_daemon_event(
     host_name: &str,
@@ -1512,6 +1683,8 @@ async fn handle_daemon_event(
     ctx: &SharedDaemonCtx,
     cache_dirty: &mut bool,
     pending_session_refresh: &mut Vec<String>,
+    pending_mobile_yield: &mut HashSet<String>,
+    yield_check_all: &mut bool,
 ) {
     match event.name.as_str() {
         "client_prompt_requested" => {
@@ -1620,12 +1793,46 @@ async fn handle_daemon_event(
                 ctx.noctalia_notify.notify_one();
             }
         }
+        "client_joined" | "client_changed" => {
+            let payload_client = event.payload.get("client").unwrap_or(&event.payload);
+            let kind = payload_client
+                .get("info")
+                .and_then(|i| i.get("kind"))
+                .and_then(Value::as_str);
+            let name = payload_client
+                .get("info")
+                .and_then(|i| i.get("name"))
+                .and_then(Value::as_str);
+            if kind == Some("app") && name != Some("rex-niri") {
+                if let Some(sids) = payload_client.get("session_ids").and_then(Value::as_array) {
+                    for sid in sids.iter().filter_map(Value::as_str) {
+                        pending_mobile_yield.insert(sid.to_owned());
+                    }
+                } else {
+                    *yield_check_all = true;
+                }
+            } else if kind.is_none() {
+                *yield_check_all = true;
+            }
+        }
+        "client_connected" | "client_attached" | "block_owner_changed" => {
+            if let Some(sid) = event
+                .session_id
+                .as_deref()
+                .or_else(|| event.payload.get("session_id").and_then(Value::as_str))
+            {
+                pending_mobile_yield.insert(sid.to_owned());
+            }
+        }
         "block_created" | "block_closed" | "session_view_changed" => {
             if let Some(sid) = event
                 .session_id
                 .as_deref()
                 .or_else(|| event.payload.get("session_id").and_then(Value::as_str))
             {
+                if event.name == "session_view_changed" {
+                    pending_mobile_yield.insert(sid.to_owned());
+                }
                 if event.name == "block_closed"
                     && let Some(bid) = event.payload.get("block_id").and_then(Value::as_str)
                 {
@@ -1890,6 +2097,7 @@ async fn iroh_sync_pull_worker(mut shutdown: watch::Receiver<bool>) {
 
 /// Runs the `rex-niri daemon` event supervisor across local and fleet Rex sockets.
 pub async fn run_daemon() -> Result<()> {
+    let (focus_gen_tx, _focus_gen_rx) = watch::channel(0u64);
     let ctx = SharedDaemonCtx {
         notify_state: Arc::new(Mutex::new(NotifyState::new())),
         noctalia_notify: Arc::new(Notify::new()),
@@ -1897,6 +2105,7 @@ pub async fn run_daemon() -> Result<()> {
         fleet_cache: Arc::new(Mutex::new(BTreeMap::new())),
         cache_notify: Arc::new(Notify::new()),
         focused_app_id: Arc::new(Mutex::new(None)),
+        focus_gen_tx: focus_gen_tx.clone(),
         clipboard_slot: Arc::new(Mutex::new(None)),
         clipboard_notify: Arc::new(Notify::new()),
     };
@@ -1989,6 +2198,8 @@ pub async fn run_daemon() -> Result<()> {
                 {
                     let _ = signal_app_id(&app_id, libc::SIGUSR1);
                 }
+                let next_gen = focus_gen_tx.borrow().wrapping_add(1);
+                let _ = focus_gen_tx.send(next_gen);
             }
             _ = sigterm.recv() => break,
             _ = sigint.recv() => break,
@@ -2307,5 +2518,168 @@ mod tests {
             extract_session_created_fields(&flat),
             Some(("session:flat".to_owned(), "session:flat".to_owned()))
         );
+    }
+
+    #[test]
+    fn niri_focus_supports_host_and_session_beam_args() {
+        let km = serde_json::to_value(daemon_keymap()).unwrap();
+        let focus_action = km["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["name"] == "client.niri.focus")
+            .unwrap();
+        let props = focus_action["args"]["properties"].as_object().unwrap();
+        assert!(props.contains_key("host"));
+        assert!(props.contains_key("session"));
+        assert!(props.contains_key("session_id"));
+        assert!(props.contains_key("block_id"));
+
+        // Beam from remote origin host onto local daemon.
+        let cmd = build_niri_focus_command(
+            "local",
+            &json!({}),
+            &json!({ "host": "remote-workstation", "session": "dev" }),
+        )
+        .unwrap();
+        assert_eq!(
+            cmd.args,
+            vec!["open", "remote-workstation", "dev", "--existing-only"]
+        );
+
+        // Beam from remote Rex server where origin sent host="local".
+        let cmd2 = build_niri_focus_command(
+            "aspen1",
+            &json!({}),
+            &json!({ "host": "local", "session": "session:9" }),
+        )
+        .unwrap();
+        assert_eq!(
+            cmd2.args,
+            vec!["open", "aspen1", "session:9", "--existing-only"]
+        );
+    }
+
+    #[test]
+    fn mobile_app_pty_yield_decision_matrix() {
+        let rex_niri = client::Client {
+            client_id: "c-daemon".to_owned(),
+            info: Some(client::Info {
+                kind: Some("app".to_owned()),
+                name: Some("rex-niri".to_owned()),
+                ..Default::default()
+            }),
+            session_ids: vec!["session:1".to_owned()],
+            ..Default::default()
+        };
+        let rex_attach = client::Client {
+            client_id: "c-attach".to_owned(),
+            info: Some(client::Info {
+                kind: Some("cli".to_owned()),
+                name: Some("rex-attach".to_owned()),
+                ..Default::default()
+            }),
+            session_ids: vec!["session:1".to_owned()],
+            ..Default::default()
+        };
+        let rhubarb = client::Client {
+            client_id: "c-rhubarb".to_owned(),
+            info: Some(client::Info {
+                kind: Some("app".to_owned()),
+                name: Some("Rhubarb".to_owned()),
+                platform: Some("android".to_owned()),
+                ..Default::default()
+            }),
+            session_ids: vec!["session:1".to_owned()],
+            ..Default::default()
+        };
+        let rhubarb_lost = client::Client {
+            connection_state: Some("lost".to_owned()),
+            ..rhubarb.clone()
+        };
+
+        let owners_attach = vec![Some("c-attach".to_owned())];
+        let owners_mobile = vec![Some("c-rhubarb".to_owned())];
+        let owners_none = vec![None];
+
+        // 1. Mobile app connected + Niri unfocused + rex-attach owns block -> yield!
+        assert!(should_yield_pty_to_mobile(
+            &[rex_niri.clone(), rex_attach.clone(), rhubarb.clone()],
+            "local",
+            "session:1",
+            "redox",
+            Some("firefox"),
+            "aspen3",
+            &owners_attach,
+        ));
+        assert!(should_yield_pty_to_mobile(
+            &[rex_attach.clone(), rhubarb.clone()],
+            "local",
+            "session:1",
+            "redox",
+            None,
+            "aspen3",
+            &owners_attach,
+        ));
+
+        // 2. Corresponding Niri window IS focused -> keep desktop ownership!
+        assert!(!should_yield_pty_to_mobile(
+            &[rex_attach.clone(), rhubarb.clone()],
+            "local",
+            "session:1",
+            "redox",
+            Some("rex.local.redox"),
+            "aspen3",
+            &owners_attach,
+        ));
+        assert!(!should_yield_pty_to_mobile(
+            &[rex_attach.clone(), rhubarb.clone()],
+            "local",
+            "session:1",
+            "redox",
+            Some("rex.aspen3.redox.a3f9f5ff"),
+            "aspen3",
+            &owners_attach,
+        ));
+
+        // 3. Lost mobile app or only rex-niri daemon -> do not yield.
+        assert!(!should_yield_pty_to_mobile(
+            &[rex_niri.clone(), rex_attach.clone(), rhubarb_lost],
+            "local",
+            "session:1",
+            "redox",
+            None,
+            "aspen3",
+            &owners_attach,
+        ));
+        assert!(!should_yield_pty_to_mobile(
+            &[rex_niri, rex_attach.clone()],
+            "local",
+            "session:1",
+            "redox",
+            None,
+            "aspen3",
+            &owners_attach,
+        ));
+
+        // 4. Already owned by mobile app or unowned -> no redundant SIGUSR2.
+        assert!(!should_yield_pty_to_mobile(
+            &[rex_attach.clone(), rhubarb.clone()],
+            "local",
+            "session:1",
+            "redox",
+            None,
+            "aspen3",
+            &owners_mobile,
+        ));
+        assert!(!should_yield_pty_to_mobile(
+            &[rex_attach, rhubarb],
+            "local",
+            "session:1",
+            "redox",
+            None,
+            "aspen3",
+            &owners_none,
+        ));
     }
 }

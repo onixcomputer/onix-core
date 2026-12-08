@@ -16,6 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, watch};
+use url::Url;
 
 use crate::endpoint::local_hostname;
 use crate::status::HostProbeResult;
@@ -26,6 +27,7 @@ use crate::validate::sanitize_slug;
 
 pub const DEFAULT_PORT_MESH_PORT: u16 = 18080;
 pub const PORT_MESH_ENV: &str = "REX_NIRI_PORT_MESH_PORT";
+pub const PORT_MESH_BASE_URL_ENV: &str = "REX_NIRI_PORT_MESH_BASE_URL";
 const MAX_HTTP_HEAD_BYTES: usize = 64 * 1024;
 const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE_TUNNEL_TTL: Duration = Duration::from_secs(600);
@@ -46,6 +48,82 @@ pub fn parse_port_mesh_port(raw: Option<&str>) -> Option<u16> {
 /// Returns the configured Port Mesh bind port, or `None` when disabled (`0`).
 pub fn configured_port_mesh_port() -> Option<u16> {
     parse_port_mesh_port(std::env::var(PORT_MESH_ENV).ok().as_deref())
+}
+
+fn is_valid_dns_label(label: &str) -> bool {
+    !label.is_empty()
+        && label.len() <= 63
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// Returns true if `host` is a valid Tailscale MagicDNS hostname (`*.ts.net`, at least one label).
+pub fn is_valid_ts_net_host(host: &str) -> bool {
+    let lower = host.trim().to_ascii_lowercase();
+    let Some(prefix) = lower.strip_suffix(".ts.net") else {
+        return false;
+    };
+    !prefix.is_empty() && prefix.split('.').all(is_valid_dns_label)
+}
+
+/// Returns true if `host` is a valid `<sublabels>.localhost` name.
+fn is_valid_localhost_sub_host(host: &str) -> bool {
+    let lower = host.trim().to_ascii_lowercase();
+    let Some(prefix) = lower.strip_suffix(".localhost") else {
+        return false;
+    };
+    !prefix.is_empty() && prefix.split('.').all(is_valid_dns_label)
+}
+
+/// Validates `REX_NIRI_PORT_MESH_BASE_URL` strictly to `https://*.ts.net:<port>` or `http://127.0.0.1:<port>`.
+pub fn parse_port_mesh_base_url(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw.map(str::trim).filter(|s| !s.is_empty())?;
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    let parsed = Url::parse(trimmed).ok()?;
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    if !parsed.path().is_empty() && parsed.path() != "/" {
+        return None;
+    }
+
+    let scheme = parsed.scheme();
+    let host = parsed.host_str()?.to_ascii_lowercase();
+
+    // Extract explicit `:<port>` from the raw authority so `:0` and omitted ports are rejected,
+    // while `:443` / `:80` (normalized to `None` by `url::Url::port()`) remain explicit.
+    let after_scheme = trimmed.split_once("://")?.1;
+    let authority = after_scheme.split('/').next()?;
+    let (_, port_str) = authority.rsplit_once(':')?;
+    if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let port = port_str.parse::<u16>().ok().filter(|&p| p > 0)?;
+
+    match scheme {
+        "https" if is_valid_ts_net_host(&host) => Some(format!("https://{host}:{port}")),
+        "http" if host == "127.0.0.1" => Some(format!("http://127.0.0.1:{port}")),
+        _ => None,
+    }
+}
+
+/// Returns the validated `REX_NIRI_PORT_MESH_BASE_URL`, if configured.
+pub fn configured_port_mesh_base_url() -> Option<String> {
+    parse_port_mesh_base_url(std::env::var(PORT_MESH_BASE_URL_ENV).ok().as_deref())
+}
+
+/// Returns `http://127.0.0.1:<mesh_port>`.
+pub fn local_mesh_dashboard_url(mesh_port: u16) -> String {
+    format!("http://127.0.0.1:{mesh_port}")
 }
 
 /// Formats `http://<port>.<host-slug>.localhost:<mesh_port>`.
@@ -80,20 +158,55 @@ pub enum MeshRoute {
     NotFound,
 }
 
-fn strip_host_port(raw: &str) -> String {
-    let trimmed = raw.trim().to_ascii_lowercase();
-    if let Some(rest) = trimmed.strip_prefix('[')
-        && let Some(end) = rest.find(']')
-    {
-        return rest[..end].to_owned();
+/// Strictly validates an incoming HTTP `Host` header against the anti-DNS-rebinding allowlist:
+/// `127.0.0.1`, `[::1]`, `localhost`, `*.localhost` (for local Port Mesh proxy routes), or `*.ts.net`,
+/// each with an optional valid non-zero port. Returns the normalized lowercase hostname without port.
+pub fn validate_mesh_host_header(host_header: Option<&str>) -> Option<String> {
+    let raw = host_header?.trim();
+    if raw.is_empty() || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
     }
-    if let Some((host, port_part)) = trimmed.rsplit_once(':')
-        && !host.contains(':')
-        && port_part.chars().all(|c| c.is_ascii_digit())
+
+    let host_part = if let Some(rest) = raw.strip_prefix('[') {
+        let close = rest.find(']')?;
+        let inner = &rest[..close];
+        if inner != "::1" {
+            return None;
+        }
+        let after = &rest[close + 1..];
+        if !after.is_empty() {
+            let port_str = after.strip_prefix(':')?;
+            if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let port = port_str.parse::<u16>().ok()?;
+            if port == 0 {
+                return None;
+            }
+        }
+        return Some("::1".to_owned());
+    } else if let Some((host, port_str)) = raw.split_once(':') {
+        if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let port = port_str.parse::<u16>().ok()?;
+        if port == 0 {
+            return None;
+        }
+        host
+    } else {
+        raw
+    };
+
+    let lower = host_part.to_ascii_lowercase();
+    if matches!(lower.as_str(), "127.0.0.1" | "localhost")
+        || is_valid_ts_net_host(&lower)
+        || is_valid_localhost_sub_host(&lower)
     {
-        return host.to_owned();
+        Some(lower)
+    } else {
+        None
     }
-    trimmed
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
@@ -162,10 +275,13 @@ pub fn resolve_mesh_route(
     hosts: &[HostProbeResult],
     local_hostname: &str,
 ) -> MeshRoute {
-    let host_no_port = host_header.map(strip_host_port).unwrap_or_default();
+    let Some(host_no_port) = validate_mesh_host_header(host_header) else {
+        return MeshRoute::NotFound;
+    };
     let path_only = target.split('?').next().unwrap_or(target);
 
-    if host_no_port.is_empty() || matches!(host_no_port.as_str(), "127.0.0.1" | "localhost" | "::1")
+    if matches!(host_no_port.as_str(), "127.0.0.1" | "localhost" | "::1")
+        || is_valid_ts_net_host(&host_no_port)
     {
         if matches!(method, "GET" | "HEAD") {
             return match path_only {
@@ -249,6 +365,22 @@ fn escape_html(input: &str) -> String {
 
 /// Builds JSON payload for `GET /api/ports`.
 pub fn render_ports_json(hosts: &[HostProbeResult], mesh_port: u16) -> Value {
+    render_ports_json_with_base_url(hosts, mesh_port, configured_port_mesh_base_url().as_deref())
+}
+
+/// Builds JSON payload for `GET /api/ports` with an explicit optional `base_url`.
+pub fn render_ports_json_with_base_url(
+    hosts: &[HostProbeResult],
+    mesh_port: u16,
+    base_url: Option<&str>,
+) -> Value {
+    let validated_base = parse_port_mesh_base_url(base_url);
+    let tailnet_url = validated_base
+        .as_ref()
+        .filter(|u| u.starts_with("https://"))
+        .cloned();
+    let local_url = local_mesh_dashboard_url(mesh_port);
+
     let mut rows = Vec::new();
     for host in hosts {
         if !host.reachable {
@@ -270,10 +402,18 @@ pub fn render_ports_json(hosts: &[HostProbeResult], mesh_port: u16) -> Value {
             }
         }
     }
-    json!({
+    let mut payload = json!({
         "mesh_port": mesh_port,
+        "local_url": local_url,
         "ports": rows,
-    })
+    });
+    if let Some(base) = validated_base {
+        payload["base_url"] = json!(base);
+    }
+    if let Some(ts) = tailnet_url {
+        payload["tailnet_url"] = json!(ts);
+    }
+    payload
 }
 
 /// Builds dark-mode HTML dashboard for `GET /`.
@@ -281,6 +421,21 @@ pub fn render_dashboard_html(
     hosts: &[HostProbeResult],
     mesh_port: u16,
     local_hostname: &str,
+) -> String {
+    render_dashboard_html_with_base_url(
+        hosts,
+        mesh_port,
+        local_hostname,
+        configured_port_mesh_base_url().as_deref(),
+    )
+}
+
+/// Builds dark-mode HTML dashboard for `GET /` with an explicit optional `base_url`.
+pub fn render_dashboard_html_with_base_url(
+    hosts: &[HostProbeResult],
+    mesh_port: u16,
+    local_hostname: &str,
+    base_url: Option<&str>,
 ) -> String {
     let mut rows_html = String::new();
     let mut count = 0usize;
@@ -325,11 +480,24 @@ pub fn render_dashboard_html(
         rows_html
     };
 
+    let local_url = local_mesh_dashboard_url(mesh_port);
+    let local_escaped = escape_html(&local_url);
+    let tailnet_segment = match parse_port_mesh_base_url(base_url) {
+        Some(ts_url) if ts_url != local_url => {
+            let ts_escaped = escape_html(&ts_url);
+            format!(" · Tailnet: <a href=\"{ts_escaped}\">{ts_escaped}</a>")
+        }
+        _ => String::new(),
+    };
+
     format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Rex Port Mesh ({})</title>\n<style>\n:root {{ color-scheme: dark; }}\nbody {{ margin: 0; padding: 2rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}\nh1 {{ font-size: 1.25rem; margin: 0 0 0.5rem; }}\np.meta {{ color: #8b949e; margin: 0 0 1.5rem; font-size: 0.875rem; }}\ntable {{ width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }}\nth, td {{ text-align: left; padding: 0.65rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; }}\nth {{ background: #1f242c; color: #8b949e; font-weight: 600; }}\na {{ color: #58a6ff; text-decoration: none; }}\na:hover {{ text-decoration: underline; }}\ntd.empty {{ color: #8b949e; text-align: center; padding: 1.5rem; }}\n</style>\n</head>\n<body>\n<h1>Rex Port Mesh</h1>\n<p class=\"meta\">Host: {} · {} live port(s) · <a href=\"/api/ports\">/api/ports</a></p>\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Rex Port Mesh ({})</title>\n<style>\n:root {{ color-scheme: dark; }}\nbody {{ margin: 0; padding: 2rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}\nh1 {{ font-size: 1.25rem; margin: 0 0 0.5rem; }}\np.meta {{ color: #8b949e; margin: 0 0 1.5rem; font-size: 0.875rem; }}\ntable {{ width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }}\nth, td {{ text-align: left; padding: 0.65rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; }}\nth {{ background: #1f242c; color: #8b949e; font-weight: 600; }}\na {{ color: #58a6ff; text-decoration: none; }}\na:hover {{ text-decoration: underline; }}\ntd.empty {{ color: #8b949e; text-align: center; padding: 1.5rem; }}\n</style>\n</head>\n<body>\n<h1>Rex Port Mesh</h1>\n<p class=\"meta\">Host: {} · {} live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a></p>\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>\n</body>\n</html>\n",
         escape_html(local_hostname),
         escape_html(local_hostname),
         count,
+        local_escaped,
+        local_escaped,
+        tailnet_segment,
         table_body,
     )
 }
@@ -581,6 +749,20 @@ async fn handle_mesh_connection(
         }
     };
 
+    let send_body = !parsed.method.eq_ignore_ascii_case("HEAD");
+    if validate_mesh_host_header(parsed.host.as_deref()).is_none() {
+        let msg = "403 Forbidden — disallowed Host header\n";
+        write_http_response(
+            &mut client,
+            "403 Forbidden",
+            "text/plain; charset=utf-8",
+            msg.as_bytes(),
+            send_body,
+        )
+        .await?;
+        return Ok(());
+    }
+
     let hosts: Vec<HostProbeResult> = {
         let guard = fleet_cache.lock().await;
         guard.values().cloned().collect()
@@ -593,7 +775,6 @@ async fn handle_mesh_connection(
         &hosts,
         &hostname,
     );
-    let send_body = !parsed.method.eq_ignore_ascii_case("HEAD");
 
     match route {
         MeshRoute::Dashboard => {
@@ -1048,5 +1229,162 @@ mod tests {
         drop(guard);
         pool.reap_idle(Duration::from_secs(600)).await;
         assert!(pool.tunnels.is_empty());
+    }
+
+    #[test]
+    fn validates_port_mesh_base_url_and_host_headers() {
+        assert_eq!(
+            parse_port_mesh_base_url(Some("https://aspen3-1.bison-tailor.ts.net:7444/")).as_deref(),
+            Some("https://aspen3-1.bison-tailor.ts.net:7444")
+        );
+        assert_eq!(
+            parse_port_mesh_base_url(Some("https://aspen3.tail1234.ts.net:443")).as_deref(),
+            Some("https://aspen3.tail1234.ts.net:443")
+        );
+        assert_eq!(
+            parse_port_mesh_base_url(Some("http://127.0.0.1:18080")).as_deref(),
+            Some("http://127.0.0.1:18080")
+        );
+
+        for bad in [
+            "",
+            "https://aspen3-1.bison-tailor.ts.net",
+            "https://aspen3-1.bison-tailor.ts.net:0",
+            "http://aspen3-1.bison-tailor.ts.net:7444",
+            "https://127.0.0.1:18080",
+            "http://127.0.0.1",
+            "https://ts.net:7444",
+            "https://evil.com:7444",
+            "https://aspen3.ts.net:7444/admin",
+            "https://user@aspen3.ts.net:7444",
+            "https://aspen3.ts.net:7444?x=1",
+        ] {
+            assert!(
+                parse_port_mesh_base_url(Some(bad)).is_none(),
+                "{bad:?} should be rejected"
+            );
+        }
+
+        assert_eq!(
+            validate_mesh_host_header(Some("127.0.0.1:18080")).as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            validate_mesh_host_header(Some("[::1]:18080")).as_deref(),
+            Some("::1")
+        );
+        assert_eq!(
+            validate_mesh_host_header(Some("[::1]")).as_deref(),
+            Some("::1")
+        );
+        assert_eq!(
+            validate_mesh_host_header(Some("localhost")).as_deref(),
+            Some("localhost")
+        );
+        assert_eq!(
+            validate_mesh_host_header(Some("aspen3-1.bison-tailor.ts.net:7444")).as_deref(),
+            Some("aspen3-1.bison-tailor.ts.net")
+        );
+        assert_eq!(
+            validate_mesh_host_header(Some("3000.local.localhost:18080")).as_deref(),
+            Some("3000.local.localhost")
+        );
+
+        for bad_host in [
+            None,
+            Some(""),
+            Some("evil.example.com"),
+            Some("rebind.evil.com:18080"),
+            Some("ts.net:7444"),
+            Some(".ts.net"),
+            Some("localhost.evil.com"),
+            Some("127.0.0.1:0"),
+            Some("127.0.0.1:notaport"),
+            Some("[::2]:18080"),
+            Some("169.254.169.254"),
+        ] {
+            assert!(
+                validate_mesh_host_header(bad_host).is_none(),
+                "{bad_host:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn renders_both_local_and_tailnet_urls_and_routes_ts_net_dashboard() {
+        let hosts = sample_hosts();
+        let json_val = render_ports_json_with_base_url(
+            &hosts,
+            18080,
+            Some("https://aspen3-1.bison-tailor.ts.net:7444"),
+        );
+        assert_eq!(json_val["local_url"], "http://127.0.0.1:18080");
+        assert_eq!(
+            json_val["tailnet_url"],
+            "https://aspen3-1.bison-tailor.ts.net:7444"
+        );
+        assert_eq!(
+            json_val["base_url"],
+            "https://aspen3-1.bison-tailor.ts.net:7444"
+        );
+
+        let html = render_dashboard_html_with_base_url(
+            &hosts,
+            18080,
+            "aspen3",
+            Some("https://aspen3-1.bison-tailor.ts.net:7444"),
+        );
+        assert!(html.contains("http://127.0.0.1:18080"));
+        assert!(html.contains("https://aspen3-1.bison-tailor.ts.net:7444"));
+
+        assert_eq!(
+            resolve_mesh_route(
+                Some("aspen3-1.bison-tailor.ts.net:7444"),
+                "GET",
+                "/",
+                &hosts,
+                "aspen3"
+            ),
+            MeshRoute::Dashboard
+        );
+        assert_eq!(
+            resolve_mesh_route(
+                Some("aspen3-1.bison-tailor.ts.net:7444"),
+                "GET",
+                "/api/ports",
+                &hosts,
+                "aspen3"
+            ),
+            MeshRoute::DashboardApi
+        );
+    }
+
+    #[tokio::test]
+    async fn port_mesh_blocks_dns_rebinding_and_allows_ts_net_dashboard() {
+        let cache = Arc::new(Mutex::new(BTreeMap::new()));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener(listener, cache, stop_rx));
+
+        let mut bad = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        bad.write_all(b"GET /api/ports HTTP/1.1\r\nHost: evil.rebind.test:18080\r\n\r\n")
+            .await
+            .unwrap();
+        let mut bad_resp = String::new();
+        bad.read_to_string(&mut bad_resp).await.unwrap();
+        assert!(bad_resp.starts_with("HTTP/1.1 403 Forbidden"));
+
+        let mut ts = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        ts.write_all(b"GET /api/ports HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n")
+            .await
+            .unwrap();
+        let mut ts_resp = String::new();
+        ts.read_to_string(&mut ts_resp).await.unwrap();
+        assert!(ts_resp.starts_with("HTTP/1.1 200 OK"));
+        assert!(ts_resp.contains(&format!("http://127.0.0.1:{port}")));
+
+        let _ = stop_tx.send(true);
+        srv.await.unwrap().unwrap();
     }
 }

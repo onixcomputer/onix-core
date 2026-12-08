@@ -38,15 +38,92 @@ let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").
       "%,
 
       _clip_copy = m%"
-        function _clip_copy --description 'Copy stdin to the clipboard: Wayland, macOS, else OSC 52 to the terminal'
+        function _clip_copy --description 'Copy stdin to the clipboard: Wayland/macOS plus OSC 52 when inside Rex'
+          set -l tmp (mktemp)
+          cat > "$tmp"
+          set -l copied 0
           if set -q WAYLAND_DISPLAY; and command -q wl-copy
-            wl-copy
+            wl-copy < "$tmp"
+            set copied 1
           else if command -q pbcopy
-            pbcopy
-          else
-            # OSC 52 reaches the local terminal's clipboard across SSH.
-            printf '\e]52;c;%s\a' (base64 | string join '') > /dev/tty
+            pbcopy < "$tmp"
+            set copied 1
           end
+
+          set -l in_rex 0
+          if set -q REX_SESSION; and test -n "$REX_SESSION"
+            set in_rex 1
+          else if set -q REX_BLOCK; and test -n "$REX_BLOCK"
+            set in_rex 1
+          end
+
+          if test $copied -eq 0; or test $in_rex -eq 1
+            if test -w /dev/tty; and sh -c ': >/dev/tty' 2>/dev/null
+              set -l size (wc -c < "$tmp" | string trim)
+              if test "$size" -le 102400
+                # OSC 52 reaches the local/Pixel terminal clipboard across SSH and Rex.
+                printf '\e]52;c;%s\a' (base64 < "$tmp" | string join '') > /dev/tty
+              end
+            end
+          end
+          rm -f -- "$tmp"
+        end
+      "%,
+
+      beam = m%"
+        function beam --description 'Teleport current Rex pane to Niri monitor'
+          rex-niri beam $argv
+        end
+      "%,
+
+      clip = m%"
+        function clip --description 'Copy stdin or file(s) to the clipboard'
+          if test (count $argv) -gt 0
+            cat -- $argv | _clip_copy
+          else
+            _clip_copy
+          end
+        end
+      "%,
+
+      rx = m%"
+        function rx --description 'Shorthand for rex-niri'
+          rex-niri $argv
+        end
+      "%,
+
+      lastupload = m%"
+        function lastupload --description 'Print path of most recent Rex upload (pass -c to copy)'
+          set -l copy 0
+          for arg in $argv
+            switch $arg
+              case -c --copy
+                set copy 1
+              case -h --help
+                echo "Usage: lastupload [-c|--copy]"
+                return 0
+              case '*'
+                echo "lastupload: unknown argument: $arg" >&2
+                return 1
+            end
+          end
+
+          set -l found ""
+          if test -d /tmp/rex-uploads
+            set found (find /tmp/rex-uploads -maxdepth 3 -type f -printf '%T@\t%p\n' 2>/dev/null | sort -nr | head -n 1 | cut -f2-)
+          end
+          if test -z "$found"
+            set found (find "$PWD" -maxdepth 2 -type f -mmin -10 -printf '%T@\t%p\n' 2>/dev/null | sort -nr | head -n 1 | cut -f2-)
+          end
+          if test -z "$found"
+            echo "lastupload: no recent upload found" >&2
+            return 1
+          end
+
+          if test $copy -eq 1
+            printf '%s' "$found" | _clip_copy 2>/dev/null
+          end
+          echo "$found"
         end
       "%,
 
@@ -299,6 +376,90 @@ let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").
         complete -c onix-doctor -f
         complete -c onix-doctor -l json -d 'Print one JSON document'
         complete -c onix-doctor -s h -l help -d 'Show usage'
+      "%,
+
+      rex_osc7501 = m%"
+        function _rex_osc7501_tty_ok
+          if not set -q REX_SESSION; or test -z "$REX_SESSION"
+            if not set -q REX_BLOCK; or test -z "$REX_BLOCK"
+              return 1
+            end
+          end
+          test -w /dev/tty; and sh -c ': >/dev/tty' 2>/dev/null
+        end
+
+        function _rex_osc7501_sanitize
+          string replace -ra '[\x00-\x1f\x7f\x{80}-\x{9f}]' ' ' -- "$argv[1]" \
+            | string replace -a ';' ' ' \
+            | string replace -ra '\s+' ' ' \
+            | string trim \
+            | string sub -l 48
+        end
+
+        function _rex_osc7501_preexec --on-event fish_preexec
+          if not _rex_osc7501_tty_ok
+            return
+          end
+
+          set -l clean (_rex_osc7501_sanitize "$argv[1]")
+          if test -z "$clean"
+            return
+          end
+
+          set -l cmd ""
+          for tok in (string split -n ' ' -- "$clean")
+            if string match -qr '^[A-Za-z_][A-Za-z0-9_]*=' -- "$tok"
+              continue
+            end
+            set cmd (string replace -r '^.*/' '' -- "$tok")
+            break
+          end
+
+          if test -z "$cmd"
+            return
+          end
+
+          if contains -- "$cmd" ls eza cd pwd clear cat bat echo nvim vim vi hx less man htop btop top fish bash zsh nu ssh omp claude codex hermes lazygit yazi rex-attach rex-niri zellij tmux
+            return
+          end
+
+          set -g _rex_osc7501_active 1
+          set -g _rex_osc7501_title "$clean"
+          printf '\e]9;4;3\a\e]7501;state=working;title=%s\a' "$clean" > /dev/tty 2>/dev/null
+        end
+
+        function _rex_osc7501_postexec --on-event fish_postexec
+          set -l last_status $status
+          if not set -q _rex_osc7501_active
+            return
+          end
+
+          set -l title "$_rex_osc7501_title"
+          set -e _rex_osc7501_active _rex_osc7501_title
+
+          if not _rex_osc7501_tty_ok
+            return
+          end
+
+          printf '\e]9;4;0\a' > /dev/tty 2>/dev/null
+
+          set -l dur 0
+          if set -q CMD_DURATION; and test -n "$CMD_DURATION"
+            set dur $CMD_DURATION
+          end
+
+          if test "$dur" -ge 5000; or begin; test "$last_status" -ne 0; and test "$dur" -ge 2000; end
+            set -l secs (math -s0 "round($dur / 1000)")
+            if test "$last_status" -eq 0
+              printf '\e]7501;state=done;title=%s;msg=%ss\a' "$title" "$secs" > /dev/tty 2>/dev/null
+            else
+              printf '\e]7501;state=error;title=%s;msg=exit %s (%ss)\a' "$title" "$last_status" "$secs" > /dev/tty 2>/dev/null
+            end
+          else
+            # Canonical Rex idle state clears the active working indicator.
+            printf '\e]7501;state=idle\a' > /dev/tty 2>/dev/null
+          end
+        end
       "%,
     },
 }

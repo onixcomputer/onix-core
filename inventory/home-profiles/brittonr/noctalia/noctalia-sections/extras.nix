@@ -24,7 +24,7 @@ let
   mkRexHook =
     args: "${config.onix.rexNiri.packages.rex-niri}/bin/rex-niri ${args} >/dev/null 2>&1 || true";
   rexDeskSave = mkRexHook "desk save";
-  rexDisownAll = mkRexHook "disown-all";
+  rexDisownAll = mkRexHook "disown-all --handoff";
 in
 {
   theme = {

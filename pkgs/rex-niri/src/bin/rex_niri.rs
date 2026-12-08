@@ -10,6 +10,7 @@ use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, Layout, session, terminal};
 use serde::Serialize;
 
+use rex_niri::beam::execute_beam;
 use rex_niri::desk::{build_desk_state, load_desk_state, plan_desk_restore, save_desk_state};
 use rex_niri::endpoint::{
     MAX_UPLOAD_BYTES, RexEndpoint, connect_control, fleet_dir, list_fleet_sockets, local_hostname,
@@ -82,8 +83,10 @@ enum Commands {
     Preview(PreviewArgs),
     /// Jump directly to the highest-priority blocked/error Rex session across the fleet.
     NextAttention(NextAttentionArgs),
+    /// Teleport/focus a Rex session from any pane onto the desktop Niri/OmniWM monitor.
+    Beam(BeamArgs),
     /// Release Rex block resize ownership on all local `rex-attach` windows (`SIGUSR2`).
-    DisownAll,
+    DisownAll(DisownAllArgs),
     /// Forward a listening dev-server port from a Rex host to localhost and open it in the browser.
     Forward(ForwardArgs),
     /// Probe local and tunnelled Rex hosts and report status.
@@ -292,6 +295,28 @@ struct NextAttentionArgs {
     /// Also spawn `onix-deck --spawn` beside the tile when pending cards exist.
     #[arg(long)]
     pair: bool,
+}
+
+#[derive(Debug, Args)]
+struct BeamArgs {
+    /// Rex session label or ID (defaults to `$REX_SESSION`).
+    session: Option<String>,
+    /// Origin Rex host label where the session runs (defaults to local hostname or `"local"`).
+    #[arg(long)]
+    host: Option<String>,
+    /// Target desktop host running the Niri/OmniWM bridge (e.g. `aspen3`).
+    #[arg(long)]
+    target: Option<String>,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct DisownAllArgs {
+    /// Capture local snapshot, save desk layout, and best-effort push via Iroh before disowning.
+    #[arg(long)]
+    handoff: bool,
 }
 
 #[derive(Debug, Args)]
@@ -893,7 +918,71 @@ async fn run_next_attention(args: NextAttentionArgs) -> Result<()> {
     Ok(())
 }
 
-fn run_disown_all() -> Result<()> {
+async fn run_beam(args: BeamArgs) -> Result<()> {
+    reject_leading_dash(args.session.as_deref(), "SESSION")?;
+    reject_leading_dash(args.host.as_deref(), "--host")?;
+    reject_leading_dash(args.target.as_deref(), "--target")?;
+
+    let result = execute_beam(
+        args.session.as_deref(),
+        args.host.as_deref(),
+        args.target.as_deref(),
+    )
+    .await?;
+
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+    } else {
+        println!(
+            "beamed {}:{} -> {} ({})",
+            result.host, result.session, result.target_host, result.client_id
+        );
+    }
+    Ok(())
+}
+
+async fn run_disown_all(args: DisownAllArgs) -> Result<()> {
+    if args.handoff {
+        if let Ok((ep, _)) = resolve_attach_endpoint(None, Some("local"))
+            && let Ok(Err(err)) = tokio::time::timeout(
+                Duration::from_secs(3),
+                capture_and_save_host_snapshot("local", &ep),
+            )
+            .await
+        {
+            eprintln!("rex-niri disown-all --handoff: snapshot warning: {err:#}");
+        }
+
+        let (windows, fleet) = tokio::join!(
+            list_wm_windows(Duration::from_millis(600)),
+            collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false)
+        );
+        let state = build_desk_state(&windows, &fleet, &local_hostname());
+        if let Err(err) = save_desk_state(&state) {
+            eprintln!("rex-niri disown-all --handoff: desk save warning: {err:#}");
+        }
+
+        if iroh_sync_enabled() {
+            let group = iroh_sync_group();
+            if validate_iroh_group(&group).is_ok() {
+                match tokio::time::timeout(
+                    Duration::from_secs(4),
+                    push_all_local_state_via_iroh(&group),
+                )
+                .await
+                {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(err)) => {
+                        eprintln!("rex-niri disown-all --handoff: iroh push warning: {err:#}");
+                    }
+                    Err(_) => {
+                        eprintln!("rex-niri disown-all --handoff: iroh push timed out (offline?)");
+                    }
+                }
+            }
+        }
+    }
+
     let _ = signal_all_rex_attach(libc::SIGUSR2);
     Ok(())
 }
@@ -1832,7 +1921,8 @@ async fn main() {
         Commands::Place(args) => run_place(args).await,
         Commands::Preview(args) => run_preview(args).await,
         Commands::NextAttention(args) => run_next_attention(args).await,
-        Commands::DisownAll => run_disown_all(),
+        Commands::Beam(args) => run_beam(args).await,
+        Commands::DisownAll(args) => run_disown_all(args).await,
         Commands::Forward(args) => run_forward(args).await,
         Commands::Status(args) => run_status(args).await,
         Commands::Picker(args) => run_picker(args).await,
@@ -1918,7 +2008,38 @@ mod tests {
             Cli::try_parse_from(["rex-niri", "disown-all"])
                 .unwrap()
                 .command,
-            Commands::DisownAll
+            Commands::DisownAll(d) if !d.handoff
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "disown-all", "--handoff"])
+                .unwrap()
+                .command,
+            Commands::DisownAll(d) if d.handoff
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "beam"])
+                .unwrap()
+                .command,
+            Commands::Beam(b) if b.session.is_none() && b.host.is_none() && b.target.is_none() && !b.json
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "rex-niri",
+                "beam",
+                "dev",
+                "--host",
+                "britton-desktop",
+                "--target",
+                "aspen3",
+                "--json"
+            ])
+            .unwrap()
+            .command,
+            Commands::Beam(b)
+                if b.session.as_deref() == Some("dev")
+                    && b.host.as_deref() == Some("britton-desktop")
+                    && b.target.as_deref() == Some("aspen3")
+                    && b.json
         ));
         match Cli::try_parse_from(["rex-niri", "forward", "aspen1", "3000"])
             .unwrap()

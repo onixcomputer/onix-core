@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 
 use crate::endpoint::fleet_dir;
+use crate::validate::app_id_matches_candidates;
 
 /// Returns `$XDG_RUNTIME_DIR/rex-fleet/pids`.
 pub fn pids_dir() -> PathBuf {
@@ -226,6 +227,77 @@ pub fn signal_all_rex_attach(sig: libc::c_int) -> usize {
     signal_all_rex_attach_in(&pids_dir(), sig)
 }
 
+fn matching_session_pid_files_in(dir: &Path, session_candidates: &[String]) -> Vec<PathBuf> {
+    if session_candidates.is_empty() {
+        return Vec::new();
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut matches = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("pid") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if app_id_matches_candidates(stem, session_candidates) {
+            matches.push(path);
+        }
+    }
+    matches.sort();
+    matches
+}
+
+/// Returns true if any verified live `rex-attach` PID file in `dir` matches `session_candidates`,
+/// pruning any stale PID files encountered for those candidates.
+pub fn has_live_rex_attach_for_candidates_in(dir: &Path, session_candidates: &[String]) -> bool {
+    let mut any_live = false;
+    for path in matching_session_pid_files_in(dir, session_candidates) {
+        if verify_live_rex_attach_pid(&path).is_some() {
+            any_live = true;
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    any_live
+}
+
+/// Returns true if any verified live `rex-attach` PID file under `$XDG_RUNTIME_DIR/rex-fleet/pids`
+/// matches `session_candidates`.
+pub fn has_live_rex_attach_for_candidates(session_candidates: &[String]) -> bool {
+    has_live_rex_attach_for_candidates_in(&pids_dir(), session_candidates)
+}
+
+/// Sends `sig` to every verified live `rex-attach` PID in `dir` matching `session_candidates`,
+/// pruning stale PID files. Returns the number of signaled processes.
+pub fn signal_session_rex_attach_in(
+    dir: &Path,
+    session_candidates: &[String],
+    sig: libc::c_int,
+) -> usize {
+    let mut signaled = 0usize;
+    for path in matching_session_pid_files_in(dir, session_candidates) {
+        match verify_live_rex_attach_pid(&path) {
+            Some(pid) if send_signal(pid, sig) => {
+                signaled += 1;
+            }
+            _ => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    signaled
+}
+
+/// Sends `sig` to every verified live `rex-attach` PID under `$XDG_RUNTIME_DIR/rex-fleet/pids`
+/// matching `session_candidates`.
+pub fn signal_session_rex_attach(session_candidates: &[String], sig: libc::c_int) -> usize {
+    signal_session_rex_attach_in(&pids_dir(), session_candidates, sig)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +354,29 @@ mod tests {
         assert!(cmdline_is_rex_attach(b"rex-attach\0"));
         assert!(!cmdline_is_rex_attach(b"/bin/bash\0-c\0rex-attach\0"));
         assert!(!cmdline_is_rex_attach(b"/usr/bin/python3\0rex-attach\0"));
+    }
+
+    #[test]
+    fn matches_session_and_block_pid_files_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("rex.local.redox.pid"), "99999999\n").unwrap();
+        std::fs::write(
+            tmp.path().join("rex.local.redox.a3f9f5ff.pid"),
+            "99999999\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.path().join("rex.local.redox2.pid"), "99999999\n").unwrap();
+
+        let candidates = vec!["rex.local.redox".to_owned()];
+        let matched = matching_session_pid_files_in(tmp.path(), &candidates);
+        assert_eq!(matched.len(), 2);
+        assert!(!has_live_rex_attach_for_candidates_in(
+            tmp.path(),
+            &candidates
+        ));
+        // Stale matched files pruned; unrelated rex.local.redox2.pid untouched.
+        assert!(!tmp.path().join("rex.local.redox.pid").exists());
+        assert!(!tmp.path().join("rex.local.redox.a3f9f5ff.pid").exists());
+        assert!(tmp.path().join("rex.local.redox2.pid").exists());
     }
 }
