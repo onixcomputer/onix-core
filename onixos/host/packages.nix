@@ -132,6 +132,8 @@ let
     # tailscale
     tailscale = cfg.services.tailscale.package;
     jq = bin pkgs.jq;
+    # rex
+    rex = self.inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
     # host-common
     fish = cfg.programs.fish.package or pkgs.fish;
     inherit (pkgs) direnv;

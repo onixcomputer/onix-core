@@ -100,6 +100,7 @@
     "procps": "/nix/store/y733samykhd49crbck70qzsl315zq3hw-procps-4.0.7",
     "prometheus": "/nix/store/mjbxjhas7z2ancmadn4f5k3n6ymlqhpn-prometheus-3.15.0",
     "radeontop": "/nix/store/s6jpyjlskxd6nq6a8dpcvr54vs4msd4p-radeontop-1.4",
+    "rex": "/nix/store/4nldawqd9pjqkw47ina23158a3spfk9b-rex-1.0.1",
     "rocm-clr-icd": "/nix/store/4mgq5rv8fdg6mydnv93q4dpgyzzr29hj-clr-7.2.4-icd",
     "rocm-smi": "/nix/store/v11712nls903br595ksbpm9wmqclhskz-rocm-smi-7.2.4",
     "rocminfo": "/nix/store/bwvxvxz4rs8j0fv5371qy20dv5iqadvy-rocminfo-7.2.4",

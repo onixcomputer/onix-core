@@ -23,6 +23,7 @@ fun onix =>
     import "services/nix-signing-key.ncl",
     import "services/openssh-keys.ncl",
     import "services/prometheus.ncl",
+    import "services/rex.ncl",
     import "services/sshd.ncl",
     import "services/tailscale.ncl",
     import "services/users.ncl",

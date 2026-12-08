@@ -157,4 +157,9 @@ in
     service = "vllm-cluster-network",
     roles.host.machines = ["aspen2"],
   },
+
+  rex = {
+    service = "rex",
+    roles.host.machines = ["aspen2"],
+  },
 }
