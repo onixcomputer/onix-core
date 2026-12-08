@@ -1,6 +1,8 @@
 //! Pure-Rust, terminal-emulator-agnostic Rex client and Niri/Noctalia bridge.
 
 pub mod beam;
+pub mod cockpit_rpc;
+pub mod cockpit_ui;
 pub mod daemon;
 pub mod desk;
 pub mod endpoint;

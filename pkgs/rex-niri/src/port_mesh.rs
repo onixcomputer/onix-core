@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
+use base64::Engine as _;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -18,6 +19,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, watch};
 use url::Url;
 
+use crate::cockpit_rpc;
+use crate::cockpit_ui;
 use crate::endpoint::local_hostname;
 use crate::status::HostProbeResult;
 use crate::tunnels::{
@@ -30,6 +33,7 @@ pub const PORT_MESH_ENV: &str = "REX_NIRI_PORT_MESH_PORT";
 pub const PORT_MESH_BASE_URL_ENV: &str = "REX_NIRI_PORT_MESH_BASE_URL";
 const MAX_HTTP_HEAD_BYTES: usize = 64 * 1024;
 const MAX_ACTION_BODY_BYTES: usize = 4 * 1024;
+const MAX_UPLOAD_JSON_BODY_BYTES: usize = 14 * 1024 * 1024;
 const MAX_HTML_REWRITE_BYTES: usize = 2 * 1024 * 1024;
 const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 const UPSTREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -173,12 +177,20 @@ pub enum MeshRoute {
     DashboardApi,
     StatusApi,
     EventsApi,
+    PeekApi,
+    KilnApi,
     Manifest,
     Icon,
     ServiceWorker,
     ActionBeam,
     ActionDeskSave,
     ActionDeskRestore,
+    ActionInput,
+    ActionUpload,
+    ActionKilnAnswer,
+    ActionSpawn,
+    ActionTeleport,
+    ActionTranscribe,
     Proxy(MeshTarget),
     PathProxy {
         target: MeshTarget,
@@ -576,6 +588,8 @@ fn resolve_mesh_route_with_mesh_port(
                 "/api/ports" => return MeshRoute::DashboardApi,
                 "/api/status" => return MeshRoute::StatusApi,
                 "/api/events" => return MeshRoute::EventsApi,
+                "/api/peek" => return MeshRoute::PeekApi,
+                "/api/kiln" => return MeshRoute::KilnApi,
                 "/manifest.webmanifest" => return MeshRoute::Manifest,
                 "/icon.svg" => return MeshRoute::Icon,
                 "/sw.js" => return MeshRoute::ServiceWorker,
@@ -587,6 +601,12 @@ fn resolve_mesh_route_with_mesh_port(
                 "/api/action/beam" => return MeshRoute::ActionBeam,
                 "/api/action/desk-save" => return MeshRoute::ActionDeskSave,
                 "/api/action/desk-restore" => return MeshRoute::ActionDeskRestore,
+                "/api/action/input" => return MeshRoute::ActionInput,
+                "/api/action/upload" => return MeshRoute::ActionUpload,
+                "/api/action/kiln-answer" => return MeshRoute::ActionKilnAnswer,
+                "/api/action/spawn" => return MeshRoute::ActionSpawn,
+                "/api/action/teleport" => return MeshRoute::ActionTeleport,
+                "/api/action/transcribe" => return MeshRoute::ActionTranscribe,
                 _ => {}
             }
         }
@@ -642,21 +662,6 @@ fn resolve_mesh_route_with_mesh_port(
     }
 
     MeshRoute::NotFound
-}
-
-fn escape_html(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
-    }
-    out
 }
 
 /// Builds JSON payload for `GET /api/ports`.
@@ -879,487 +884,55 @@ pub fn render_dashboard_html_for_request(
     base_url: Option<&str>,
     request_host: Option<&str>,
 ) -> String {
-    let parsed_base = parse_port_mesh_base_url(base_url);
-    let request_is_ts_net = request_host
-        .and_then(|h| validate_mesh_host_header(Some(h)))
-        .is_some_and(|h| is_valid_ts_net_host(&h));
-    let prefer_path_links = parsed_base.is_some() || request_is_ts_net;
-
-    let mut host_chips_html = String::new();
-    let mut sorted_sessions: Vec<(u8, &HostProbeResult, &crate::status::SessionStatus)> =
-        Vec::new();
-    let mut attention_count = 0usize;
-    let mut rows_html = String::new();
-    let mut count = 0usize;
-
-    for host in hosts {
-        let chip_cls = if host.reachable {
-            "chip ok"
-        } else {
-            "chip off"
-        };
-        let chip_meta = if host.reachable {
-            format!("{}s", host.sessions.len())
-        } else {
-            "offline".to_owned()
-        };
-        host_chips_html.push_str(&format!(
-            "<span class=\"{chip_cls}\"><span class=\"dot\"></span>{} <small>{}</small></span>",
-            escape_html(&host.name),
-            chip_meta,
-        ));
-
-        if !host.reachable {
-            continue;
-        }
-        for sess in &host.sessions {
-            if matches!(sess.status.as_str(), "blocked" | "error") {
-                attention_count += 1;
-            }
-            sorted_sessions.push((session_status_rank(&sess.status), host, sess));
-
-            for p in &sess.ports {
-                count += 1;
-                let mesh_url = format_mesh_url(&host.name, p.port, mesh_port);
-                let path_url = format_path_mesh_path(&host.name, p.port);
-                let sess_url = format_session_mesh_url(&host.name, &sess.label, mesh_port);
-                let proc_display = if p.process.is_empty() {
-                    "—".to_owned()
-                } else {
-                    escape_html(&p.process)
-                };
-                let addr_display = if p.addr.is_empty() {
-                    "127.0.0.1".to_owned()
-                } else {
-                    escape_html(&p.addr)
-                };
-                let mesh_escaped = escape_html(&mesh_url);
-                let path_escaped = escape_html(&path_url);
-                let sess_escaped = escape_html(&sess_url);
-                let (sess_href, primary_href, primary_label, secondary_href, secondary_label) =
-                    if prefer_path_links {
-                        (
-                            &path_escaped,
-                            &path_escaped,
-                            &path_escaped,
-                            &mesh_escaped,
-                            &mesh_escaped,
-                        )
-                    } else {
-                        (
-                            &sess_escaped,
-                            &mesh_escaped,
-                            &mesh_escaped,
-                            &path_escaped,
-                            &path_escaped,
-                        )
-                    };
-                rows_html.push_str(&format!(
-                    "<tr><td>{}</td><td><a href=\"{}\">{}</a></td><td>:{}</td><td>{}</td><td>{}</td><td><a class=\"primary\" href=\"{}\">{}</a><div class=\"sub\"><a href=\"{}\">{}</a></div></td></tr>\n",
-                    escape_html(&host.name),
-                    sess_href,
-                    escape_html(&sess.label),
-                    p.port,
-                    proc_display,
-                    addr_display,
-                    primary_href,
-                    primary_label,
-                    secondary_href,
-                    secondary_label,
-                ));
-            }
-        }
-    }
-
-    sorted_sessions.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then(a.1.name.cmp(&b.1.name))
-            .then(a.2.label.cmp(&b.2.label))
-    });
-
-    let mut sessions_html = String::new();
-    for (_, host, sess) in &sorted_sessions {
-        let badge_cls = match sess.status.as_str() {
-            "blocked" => "badge blocked",
-            "error" => "badge error",
-            "working" => "badge working",
-            "done" => "badge done",
-            _ => "badge idle",
-        };
-        let msg_html = sess
-            .attention_message
-            .as_deref()
-            .filter(|m| !m.is_empty())
-            .map(|m| format!("<div class=\"smsg\">{}</div>", escape_html(m)))
-            .unwrap_or_default();
-        let port_links: String = sess
-            .ports
-            .iter()
-            .map(|p| {
-                let href = if prefer_path_links {
-                    escape_html(&format_path_mesh_path(&host.name, p.port))
-                } else {
-                    escape_html(&format_mesh_url(&host.name, p.port, mesh_port))
-                };
-                format!("<a class=\"port-pill\" href=\"{href}\">:{}</a>", p.port)
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        let ports_html = if port_links.is_empty() {
-            String::new()
-        } else {
-            format!("<div class=\"sports\">{port_links}</div>")
-        };
-        let host_escaped = escape_html(&host.name);
-        let sess_id_escaped = escape_html(&sess.id);
-        let actions_html = format!(
-            "<div class=\"sactions\"><button type=\"button\" class=\"btn beam-btn\" data-host=\"{host_escaped}\" data-session=\"{sess_id_escaped}\">Beam → Desk</button></div>"
-        );
-        sessions_html.push_str(&format!(
-            "<div class=\"scard\"><div class=\"shead\"><span class=\"{badge_cls}\">{}</span><span class=\"shost\">{}</span><span class=\"slabel\">{}</span></div>{}{}{}</div>\n",
-            escape_html(&sess.status),
-            host_escaped,
-            escape_html(&sess.label),
-            msg_html,
-            ports_html,
-            actions_html,
-        ));
-    }
-
-    let sessions_section = if sorted_sessions.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "<h2>Fleet Sessions <small>({} total · {} needs attention)</small></h2>\n<div class=\"sgrid\">\n{}</div>\n",
-            sorted_sessions.len(),
-            attention_count,
-            sessions_html,
-        )
-    };
-
-    let hosts_bar = if host_chips_html.is_empty() {
-        String::new()
-    } else {
-        format!("<div class=\"chips\">{host_chips_html}</div>\n")
-    };
-
-    let table_body = if count == 0 {
-        "<tr><td colspan=\"6\" class=\"empty\">No listening dev-server ports discovered across reachable Rex hosts.</td></tr>".to_owned()
-    } else {
-        rows_html
-    };
-
-    let local_url = local_mesh_dashboard_url(mesh_port);
-    let local_escaped = escape_html(&local_url);
-    let tailnet_segment = match parsed_base {
-        Some(ts_url) if ts_url != local_url => {
-            let ts_escaped = escape_html(&ts_url);
-            format!(" · Tailnet: <a href=\"{ts_escaped}\">{ts_escaped}</a>")
-        }
-        _ => String::new(),
-    };
-
-    let js_init = DASHBOARD_JS
-        .replace(
-            "__PREFER_PATH__",
-            if prefer_path_links { "true" } else { "false" },
-        )
-        .replace("__MESH_PORT__", &mesh_port.to_string());
-
-    format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"theme-color\" content=\"#0d1117\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"/icon.svg\">\n<title>Rex Port Mesh ({})</title>\n<style>\n{}\n</style>\n</head>\n<body>\n<header><div class=\"htitle\"><h1>Rex Port Mesh</h1><span id=\"sse-pill\" class=\"sse-pill\" title=\"Live SSE stream\">LIVE</span></div><div class=\"hactions\"><button type=\"button\" class=\"btn\" id=\"btn-desk-save\">Desk Save</button><button type=\"button\" class=\"btn\" id=\"btn-desk-restore\">Desk Restore</button><button type=\"button\" class=\"btn\" id=\"btn-alerts\" aria-pressed=\"false\">Alerts: Off</button><label class=\"refresh\"><input type=\"checkbox\" id=\"auto-refresh\"> Auto-refresh (5s)</label></div></header>\n<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\"></div>\n<p class=\"meta\">Host: {} · <span id=\"live-port-count\">{}</span> live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a> · <a href=\"/api/status\">/api/status</a></p>\n<div id=\"hosts-bar\">{}</div>\n<div id=\"sessions-section\">{}</div>\n<h2>Live Dev Ports</h2>\n<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody id=\"ports-tbody\">\n{}</tbody>\n</table>\n</div>\n<script>\n{}\n</script>\n</body>\n</html>\n",
-        escape_html(local_hostname),
-        DASHBOARD_CSS,
-        escape_html(local_hostname),
-        count,
-        local_escaped,
-        local_escaped,
-        tailnet_segment,
-        hosts_bar,
-        sessions_section,
-        table_body,
-        js_init,
+    cockpit_ui::render_cockpit_html(
+        hosts,
+        mesh_port,
+        local_hostname,
+        base_url,
+        request_host,
+        None,
+        configured_speaches_url().is_some(),
     )
 }
 
-const DASHBOARD_CSS: &str = r##":root { color-scheme: dark; }
-body { margin: 0; padding: 1.25rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
-.htitle { display: inline-flex; align-items: center; gap: 0.5rem; }
-.hactions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
-h1 { font-size: 1.25rem; margin: 0; }
-h2 { font-size: 0.95rem; margin: 1.25rem 0 0.6rem; color: #c9d1d9; }
-h2 small { color: #8b949e; font-weight: 400; }
-p.meta { color: #8b949e; margin: 0 0 0.9rem; font-size: 0.82rem; word-break: break-word; }
-.sse-pill { font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.42rem; border-radius: 999px; background: #21262d; color: #8b949e; border: 1px solid #30363d; letter-spacing: 0.04em; }
-.sse-pill.on { background: #23863633; color: #56d364; border-color: #23863688; }
-.btn { background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 0.3rem 0.62rem; font: inherit; font-size: 0.78rem; cursor: pointer; }
-.btn:hover { background: #1f242c; border-color: #58a6ff; }
-.btn.active { background: #1f6feb33; border-color: #58a6ff; color: #79c0ff; }
-.btn:disabled { opacity: 0.55; cursor: default; }
-.beam-btn { font-size: 0.74rem; padding: 0.2rem 0.5rem; }
-.toast { min-height: 1.1rem; margin-bottom: 0.4rem; font-size: 0.78rem; color: #79c0ff; }
-.toast.err { color: #ff7b72; }
-.refresh { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: #8b949e; cursor: pointer; user-select: none; }
-.chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1rem; }
-.chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: #161b22; border: 1px solid #30363d; font-size: 0.78rem; }
-.chip small { color: #8b949e; }
-.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #3fb950; }
-.chip.off { opacity: 0.55; }
-.chip.off .dot { background: #6e7681; }
-.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.65rem; margin-bottom: 1rem; }
-.scard { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 0.7rem 0.85rem; }
-.shead { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-.badge { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.12rem 0.42rem; border-radius: 4px; }
-.badge.blocked { background: #d2992233; color: #f0b429; border: 1px solid #d2992288; }
-.badge.error { background: #f8514933; color: #ff7b72; border: 1px solid #f8514988; }
-.badge.working { background: #1f6feb33; color: #79c0ff; border: 1px solid #1f6feb88; }
-.badge.done { background: #23863633; color: #56d364; border: 1px solid #23863688; }
-.badge.idle { background: #30363d88; color: #8b949e; }
-.shost { color: #8b949e; font-size: 0.78rem; }
-.slabel { font-weight: 600; font-size: 0.85rem; word-break: break-word; }
-.smsg { margin-top: 0.35rem; font-size: 0.78rem; color: #c9d1d9; word-break: break-word; }
-.sports { margin-top: 0.45rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.sactions { margin-top: 0.5rem; display: flex; gap: 0.4rem; }
-.port-pill { display: inline-block; padding: 0.15rem 0.45rem; border-radius: 4px; background: #1f6feb26; border: 1px solid #388bfd66; color: #58a6ff; font-size: 0.78rem; font-weight: 600; }
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }
-th, td { text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; vertical-align: top; }
-th { background: #1f242c; color: #8b949e; font-weight: 600; }
-a { color: #58a6ff; text-decoration: none; }
-a:hover { text-decoration: underline; }
-a.primary { font-weight: 600; }
-div.sub { margin-top: 0.2rem; font-size: 0.75rem; color: #8b949e; }
-div.sub a { color: #8b949e; }
-td.empty { color: #8b949e; text-align: center; padding: 1.5rem; }"##;
+fn configured_kiln_url() -> Option<String> {
+    cockpit_rpc::parse_kiln_base_url(std::env::var(cockpit_rpc::KILN_URL_ENV).ok().as_deref())
+}
 
-const DASHBOARD_JS: &str = r##"(function(){
-  var preferPath = __PREFER_PATH__;
-  var meshPort = __MESH_PORT__;
-  var swReg = null;
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').then(function(r){ swReg = r; }).catch(function(){});
-  }
+fn configured_speaches_url() -> Option<String> {
+    cockpit_rpc::parse_speaches_base_url(
+        std::env::var(cockpit_rpc::SPEACHES_URL_ENV).ok().as_deref(),
+    )
+}
 
-  var toastEl = document.getElementById('toast');
-  var toastTimer = null;
-  function showToast(msg, isErr) {
-    if (!toastEl) return;
-    toastEl.textContent = msg;
-    toastEl.className = isErr ? 'toast err' : 'toast';
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function(){ toastEl.textContent = ''; }, 3500);
-  }
+fn configured_speaches_model() -> String {
+    std::env::var(cockpit_rpc::SPEACHES_MODEL_ENV)
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| cockpit_rpc::DEFAULT_SPEACHES_MODEL.to_owned())
+}
 
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function slug(s, fallback) {
-    var out = String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    return out || fallback;
-  }
-
-  function postAction(path, body, btn) {
-    if (btn) btn.disabled = true;
-    return fetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Rex-Cockpit': '1' },
-      body: body ? JSON.stringify(body) : '{}'
-    }).then(function(resp){
-      return resp.text().then(function(txt){
-        if (!resp.ok) throw new Error(txt || ('HTTP ' + resp.status));
-        showToast('OK: ' + path.replace('/api/action/', ''), false);
-      });
-    }).catch(function(err){
-      showToast('Failed: ' + (err && err.message ? err.message : err), true);
-    }).finally(function(){
-      if (btn) btn.disabled = false;
-    });
-  }
-
-  var btnSave = document.getElementById('btn-desk-save');
-  if (btnSave) btnSave.addEventListener('click', function(){ postAction('/api/action/desk-save', null, btnSave); });
-  var btnRestore = document.getElementById('btn-desk-restore');
-  if (btnRestore) btnRestore.addEventListener('click', function(){ postAction('/api/action/desk-restore', null, btnRestore); });
-
-  var sessionsEl = document.getElementById('sessions-section');
-  if (sessionsEl) {
-    sessionsEl.addEventListener('click', function(ev){
-      var btn = ev.target && ev.target.closest ? ev.target.closest('.beam-btn') : null;
-      if (!btn) return;
-      var host = btn.getAttribute('data-host');
-      var session = btn.getAttribute('data-session');
-      if (host && session) {
-        postAction('/api/action/beam', { host: host, session: session }, btn);
-      }
-    });
-  }
-
-  var alertsEnabled = false;
-  var btnAlerts = document.getElementById('btn-alerts');
-  function syncAlertsBtn() {
-    if (!btnAlerts) return;
-    btnAlerts.textContent = alertsEnabled ? 'Alerts: On' : 'Alerts: Off';
-    btnAlerts.setAttribute('aria-pressed', alertsEnabled ? 'true' : 'false');
-    btnAlerts.className = alertsEnabled ? 'btn active' : 'btn';
-  }
-  try { alertsEnabled = localStorage.getItem('rex_mesh_alerts') === '1' && ('Notification' in window) && Notification.permission === 'granted'; } catch(e) {}
-  syncAlertsBtn();
-  if (btnAlerts) {
-    btnAlerts.addEventListener('click', function(){
-      if (!('Notification' in window)) {
-        showToast('Browser notifications unsupported', true);
-        return;
-      }
-      if (alertsEnabled) {
-        alertsEnabled = false;
-        try { localStorage.setItem('rex_mesh_alerts', '0'); } catch(e) {}
-        syncAlertsBtn();
-        return;
-      }
-      Notification.requestPermission().then(function(perm){
-        alertsEnabled = perm === 'granted';
-        try { localStorage.setItem('rex_mesh_alerts', alertsEnabled ? '1' : '0'); } catch(e) {}
-        syncAlertsBtn();
-        showToast(alertsEnabled ? 'Alerts enabled' : 'Notification permission denied', !alertsEnabled);
-      });
-    });
-  }
-
-  var prevStatuses = null;
-  function notifyIfUrgent(sessions) {
-    var nextMap = Object.create(null);
-    for (var i = 0; i < sessions.length; i++) {
-      var s = sessions[i];
-      var key = s.host + '\0' + s.id;
-      nextMap[key] = s.status;
-      if (prevStatuses !== null && alertsEnabled && ('Notification' in window) && Notification.permission === 'granted') {
-        var prev = prevStatuses[key];
-        if ((s.status === 'blocked' || s.status === 'error') && prev !== 'blocked' && prev !== 'error') {
-          var title = 'Rex: ' + String(s.status).toUpperCase() + ' — ' + s.label;
-          var body = s.host + (s.attention_message ? ': ' + s.attention_message : '');
-          if (swReg && swReg.showNotification) {
-            swReg.showNotification(title, { body: body, icon: '/icon.svg', tag: key });
-          } else {
-            try { new Notification(title, { body: body, icon: '/icon.svg', tag: key }); } catch(e) {}
-          }
+fn parse_query_params(target: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Some((_, query)) = target.split_once('?') else {
+        return out;
+    };
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
         }
-      }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = percent_encoding::percent_decode_str(&k.replace('+', " "))
+            .decode_utf8_lossy()
+            .into_owned();
+        let val = percent_encoding::percent_decode_str(&v.replace('+', " "))
+            .decode_utf8_lossy()
+            .into_owned();
+        out.insert(key, val);
     }
-    prevStatuses = nextMap;
-  }
-
-  function renderSnapshot(data) {
-    if (!data || typeof data !== 'object') return;
-    var hosts = Array.isArray(data.hosts) ? data.hosts : [];
-    var sessions = Array.isArray(data.sessions) ? data.sessions : [];
-    var ports = Array.isArray(data.ports) ? data.ports : [];
-
-    var hostsBar = document.getElementById('hosts-bar');
-    if (hostsBar) {
-      if (hosts.length === 0) {
-        hostsBar.innerHTML = '';
-      } else {
-        var ch = '<div class="chips">';
-        for (var i = 0; i < hosts.length; i++) {
-          var h = hosts[i];
-          var cls = h.reachable ? 'chip ok' : 'chip off';
-          var meta = h.reachable ? (String(h.session_count || 0) + 's') : 'offline';
-          ch += '<span class="' + cls + '"><span class="dot"></span>' + esc(h.name) + ' <small>' + esc(meta) + '</small></span>';
-        }
-        ch += '</div>';
-        hostsBar.innerHTML = ch;
-      }
-    }
-
-    if (sessionsEl) {
-      if (sessions.length === 0) {
-        sessionsEl.innerHTML = '';
-      } else {
-        var sh = '<h2>Fleet Sessions <small>(' + sessions.length + ' total · ' + (data.attention_count || 0) + ' needs attention)</small></h2><div class="sgrid">';
-        for (var j = 0; j < sessions.length; j++) {
-          var s = sessions[j];
-          var bcls = (s.status === 'blocked' || s.status === 'error' || s.status === 'working' || s.status === 'done') ? ('badge ' + s.status) : 'badge idle';
-          var msg = s.attention_message ? ('<div class="smsg">' + esc(s.attention_message) + '</div>') : '';
-          var phtml = '';
-          if (Array.isArray(s.ports) && s.ports.length > 0) {
-            var links = [];
-            var hslug = slug(s.host, 'local');
-            for (var k = 0; k < s.ports.length; k++) {
-              var pn = s.ports[k];
-              var href = preferPath ? ('/p/' + hslug + '/' + pn + '/') : ('http://' + pn + '.' + hslug + '.localhost:' + meshPort);
-              links.push('<a class="port-pill" href="' + esc(href) + '">:' + esc(pn) + '</a>');
-            }
-            phtml = '<div class="sports">' + links.join(' ') + '</div>';
-          }
-          var act = '<div class="sactions"><button type="button" class="btn beam-btn" data-host="' + esc(s.host) + '" data-session="' + esc(s.id) + '">Beam → Desk</button></div>';
-          sh += '<div class="scard"><div class="shead"><span class="' + bcls + '">' + esc(s.status) + '</span><span class="shost">' + esc(s.host) + '</span><span class="slabel">' + esc(s.label) + '</span></div>' + msg + phtml + act + '</div>';
-        }
-        sh += '</div>';
-        sessionsEl.innerHTML = sh;
-      }
-    }
-
-    var countEl = document.getElementById('live-port-count');
-    if (countEl) countEl.textContent = String(ports.length);
-    var tbody = document.getElementById('ports-tbody');
-    if (tbody) {
-      if (ports.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="empty">No listening dev-server ports discovered across reachable Rex hosts.</td></tr>';
-      } else {
-        var rh = '';
-        for (var m = 0; m < ports.length; m++) {
-          var p = ports[m];
-          var proc = p.process ? esc(p.process) : '—';
-          var addr = p.addr ? esc(p.addr) : '127.0.0.1';
-          var murl = esc(p.mesh_url || '');
-          var purl = esc(p.path_url || '');
-          var surl = esc(p.session_mesh_url || '');
-          var sessHref = preferPath ? purl : surl;
-          var primHref = preferPath ? purl : murl;
-          var secHref = preferPath ? murl : purl;
-          rh += '<tr><td>' + esc(p.host) + '</td><td><a href="' + sessHref + '">' + esc(p.session_label) + '</a></td><td>:' + esc(p.port) + '</td><td>' + proc + '</td><td>' + addr + '</td><td><a class="primary" href="' + primHref + '">' + primHref + '</a><div class="sub"><a href="' + secHref + '">' + secHref + '</a></div></td></tr>';
-        }
-        tbody.innerHTML = rh;
-      }
-    }
-
-    notifyIfUrgent(sessions);
-  }
-
-  var ssePill = document.getElementById('sse-pill');
-  if ('EventSource' in window) {
-    try {
-      var es = new EventSource('/api/events');
-      es.addEventListener('open', function(){ if (ssePill) ssePill.className = 'sse-pill on'; });
-      es.addEventListener('error', function(){ if (ssePill) ssePill.className = 'sse-pill'; });
-      es.addEventListener('status', function(ev){
-        if (ssePill) ssePill.className = 'sse-pill on';
-        try { renderSnapshot(JSON.parse(ev.data)); } catch(e) {}
-      });
-    } catch(e) {}
-  }
-
-  var cb = document.getElementById('auto-refresh');
-  if (!cb) return;
-  var t = null;
-  function arm(){
-    if (t) clearInterval(t);
-    t = cb.checked ? setInterval(function(){ location.reload(); }, 5000) : null;
-  }
-  try { cb.checked = sessionStorage.getItem('rex_mesh_ar') === '1'; } catch(e) {}
-  arm();
-  cb.addEventListener('change', function(){
-    try { sessionStorage.setItem('rex_mesh_ar', cb.checked ? '1' : '0'); } catch(e) {}
-    arm();
-  });
-})();"##;
+    out
+}
 
 struct CachedPortTunnel {
     local_port: u16,
@@ -2371,17 +1944,26 @@ async fn handle_sse_events(
         return Ok(());
     }
 
-    let snapshot_json = |hosts: &[HostProbeResult]| -> Result<String> {
-        Ok(serde_json::to_string(&render_status_json(
-            hosts, mesh_port,
-        ))?)
+    let kiln_url = configured_kiln_url();
+    let mut cached_kiln: Option<Value> = if let Some(ref url) = kiln_url {
+        Some(cockpit_rpc::fetch_kiln_snapshot(Some(url.as_str())).await)
+    } else {
+        None
+    };
+
+    let build_snapshot = |hosts: &[HostProbeResult], kiln: Option<&Value>| -> Result<String> {
+        let mut status = render_status_json(hosts, mesh_port);
+        if let Some(k) = kiln {
+            status["kiln"] = k.clone();
+        }
+        Ok(serde_json::to_string(&status)?)
     };
 
     let initial_hosts: Vec<HostProbeResult> = {
         let guard = fleet_cache.lock().await;
         guard.values().cloned().collect()
     };
-    let mut last_payload = snapshot_json(&initial_hosts)?;
+    let mut last_payload = build_snapshot(&initial_hosts, cached_kiln.as_ref())?;
     let initial_event = format!("event: status\ndata: {last_payload}\n\n");
     client.write_all(initial_event.as_bytes()).await?;
     client.flush().await?;
@@ -2392,6 +1974,7 @@ async fn handle_sse_events(
     }
 
     let mut last_sent = Instant::now();
+    let mut poll_count: u64 = 0;
     let mut poll_tick = tokio::time::interval(SSE_POLL_INTERVAL);
     poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Consume the immediate first tick so subsequent polls happen every 2 seconds.
@@ -2412,11 +1995,17 @@ async fn handle_sse_events(
                 }
             }
             _ = poll_tick.tick() => {
+                poll_count = poll_count.wrapping_add(1);
+                if poll_count.is_multiple_of(3)
+                    && let Some(ref url) = kiln_url
+                {
+                    cached_kiln = Some(cockpit_rpc::fetch_kiln_snapshot(Some(url.as_str())).await);
+                }
                 let hosts: Vec<HostProbeResult> = {
                     let guard = fleet_cache.lock().await;
                     guard.values().cloned().collect()
                 };
-                let next_payload = snapshot_json(&hosts)?;
+                let next_payload = build_snapshot(&hosts, cached_kiln.as_ref())?;
                 if next_payload != last_payload {
                     let event = format!("event: status\ndata: {next_payload}\n\n");
                     if client.write_all(event.as_bytes()).await.is_err()
@@ -2517,12 +2106,19 @@ async fn handle_mesh_connection(
 
     match route {
         MeshRoute::Dashboard => {
-            let html = render_dashboard_html_for_request(
+            let kiln_snap = if let Some(url) = configured_kiln_url() {
+                Some(cockpit_rpc::fetch_kiln_snapshot(Some(url.as_str())).await)
+            } else {
+                None
+            };
+            let html = cockpit_ui::render_cockpit_html(
                 &hosts,
                 mesh_port,
                 &hostname,
                 configured_port_mesh_base_url().as_deref(),
                 parsed.host.as_deref(),
+                kiln_snap.as_ref(),
+                configured_speaches_url().is_some(),
             );
             write_http_response(
                 &mut client,
@@ -2545,7 +2141,11 @@ async fn handle_mesh_connection(
             .await?;
         }
         MeshRoute::StatusApi => {
-            let json = serde_json::to_vec_pretty(&render_status_json(&hosts, mesh_port))?;
+            let mut status = render_status_json(&hosts, mesh_port);
+            if let Some(url) = configured_kiln_url() {
+                status["kiln"] = cockpit_rpc::fetch_kiln_snapshot(Some(url.as_str())).await;
+            }
+            let json = serde_json::to_vec_pretty(&status)?;
             write_http_response(
                 &mut client,
                 "200 OK",
@@ -2557,6 +2157,101 @@ async fn handle_mesh_connection(
         }
         MeshRoute::EventsApi => {
             handle_sse_events(&mut client, mesh_port, fleet_cache, shutdown, send_body).await?;
+        }
+        MeshRoute::PeekApi => {
+            let params = parse_query_params(&parsed.target);
+            let Some(host_req) = params.get("host").map(String::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing query param 'host'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(sess_req) = params.get("session").map(String::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing query param 'session'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let lines = params
+                .get("lines")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(35)
+                .clamp(1, 100);
+            let Some((matched_host, matched_sess)) =
+                find_reachable_session(&hosts, host_req, sess_req, &hostname)
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "session not found in reachable fleet" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "404 Not Found",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            match cockpit_rpc::capture_session_peek(&matched_host.name, &matched_sess.id, lines)
+                .await
+            {
+                Ok(peek) => {
+                    let body = serde_json::to_vec(&peek)?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::KilnApi => {
+            let snap = if let Some(url) = configured_kiln_url() {
+                cockpit_rpc::fetch_kiln_snapshot(Some(url.as_str())).await
+            } else {
+                json!({ "reachable": false, "decisions": [], "claims_count": 0, "claims": [] })
+            };
+            let body = serde_json::to_vec_pretty(&snap)?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
         }
         MeshRoute::Manifest => {
             let json = serde_json::to_vec_pretty(&render_manifest_json(&hostname))?;
@@ -2778,6 +2473,759 @@ async fn handle_mesh_connection(
                 send_body,
             )
             .await?;
+        }
+        MeshRoute::ActionInput => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                16 * 1024,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let (Some(host_req), Some(sess_req), Some(action_req)) = (
+                req_val.get("host").and_then(Value::as_str),
+                req_val.get("session").and_then(Value::as_str),
+                req_val.get("action").and_then(Value::as_str),
+            ) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing host, session, or action" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some((matched_host, matched_sess)) =
+                find_reachable_session(&hosts, host_req, sess_req, &hostname)
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "session not found in reachable fleet" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "404 Not Found",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let text_req = req_val.get("text").and_then(Value::as_str);
+            let press_enter = req_val
+                .get("enter")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            if let Err(err) = cockpit_rpc::resolve_input_payload(action_req, text_req, press_enter)
+            {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            match cockpit_rpc::send_session_input(
+                &matched_host.name,
+                &matched_sess.id,
+                action_req,
+                text_req,
+                press_enter,
+            )
+            .await
+            {
+                Ok(res) => {
+                    let body = serde_json::to_vec(&res)?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ActionUpload => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_UPLOAD_JSON_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized upload body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let (Some(host_req), Some(sess_req), Some(filename), Some(b64)) = (
+                req_val.get("host").and_then(Value::as_str),
+                req_val.get("session").and_then(Value::as_str),
+                req_val.get("filename").and_then(Value::as_str),
+                req_val
+                    .get("data_base64")
+                    .or_else(|| req_val.get("content_base64"))
+                    .and_then(Value::as_str),
+            ) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing host, session, filename, or data_base64" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some((matched_host, matched_sess)) =
+                find_reachable_session(&hosts, host_req, sess_req, &hostname)
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "session not found in reachable fleet" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "404 Not Found",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid base64 payload" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let paste_path = req_val
+                .get("paste_path")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match cockpit_rpc::upload_file_to_session(
+                &matched_host.name,
+                &matched_sess.id,
+                filename,
+                &decoded,
+                paste_path,
+            )
+            .await
+            {
+                Ok(res) => {
+                    let body = serde_json::to_vec(&res)?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ActionKilnAnswer => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                16 * 1024,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let (Some(decision_id), Some(text)) = (
+                req_val
+                    .get("decision_id")
+                    .or_else(|| req_val.get("decision"))
+                    .and_then(Value::as_str),
+                req_val.get("text").and_then(Value::as_str),
+            ) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing decision_id or text" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            if let Err(err) = cockpit_rpc::validate_decision_id(decision_id) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            match cockpit_rpc::answer_kiln_decision(
+                configured_kiln_url().as_deref(),
+                decision_id,
+                text,
+            )
+            .await
+            {
+                Ok(res) => {
+                    let body = serde_json::to_vec(&res)?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ActionSpawn => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                16 * 1024,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(agent) = req_val.get("agent").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'agent'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            if let Err(err) = cockpit_rpc::resolve_agent_argv(agent) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let host = req_val.get("host").and_then(Value::as_str);
+            let cwd = req_val
+                .get("cwd")
+                .or_else(|| req_val.get("repo"))
+                .and_then(Value::as_str);
+            let label = req_val.get("label").and_then(Value::as_str);
+            let prompt = req_val.get("prompt").and_then(Value::as_str);
+            match cockpit_rpc::spawn_liquid_session(host, agent, cwd, label, prompt).await {
+                Ok(res) => {
+                    let body = serde_json::to_vec(&res)?;
+                    write_http_response(
+                        &mut client,
+                        "201 Created",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ActionTeleport => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_ACTION_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let (Some(src_host), Some(sess_req), Some(target_host)) = (
+                req_val.get("source_host").and_then(Value::as_str),
+                req_val.get("session").and_then(Value::as_str),
+                req_val.get("target_host").and_then(Value::as_str),
+            ) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing source_host, session, or target_host" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some((matched_host, matched_sess)) =
+                find_reachable_session(&hosts, src_host, sess_req, &hostname)
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "source session not found in reachable fleet" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "404 Not Found",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let target_reachable = target_host == "local"
+                || target_host.eq_ignore_ascii_case(&hostname)
+                || hosts
+                    .iter()
+                    .any(|h| h.reachable && host_matches_slug(h, target_host, &hostname));
+            if !target_reachable {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "target host is not reachable" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "404 Not Found",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            match cockpit_rpc::teleport_session(&matched_host.name, &matched_sess.id, target_host)
+                .await
+            {
+                Ok(res) => {
+                    let body = serde_json::to_vec(&res)?;
+                    write_http_response(
+                        &mut client,
+                        "201 Created",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ActionTranscribe => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Some(speaches_url) = configured_speaches_url() else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "REX_NIRI_SPEACHES_URL not configured" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "501 Not Implemented",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_UPLOAD_JSON_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized audio body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(b64) = req_val.get("audio_base64").and_then(Value::as_str) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "missing audio_base64" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(audio) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid base64 audio" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let filename = req_val
+                .get("filename")
+                .and_then(Value::as_str)
+                .unwrap_or("voice.webm");
+            let content_type = req_val
+                .get("content_type")
+                .and_then(Value::as_str)
+                .unwrap_or("audio/webm");
+            let model = configured_speaches_model();
+            match cockpit_rpc::transcribe_audio_via_speaches(
+                &speaches_url,
+                &model,
+                filename,
+                content_type,
+                &audio,
+            )
+            .await
+            {
+                Ok(text) => {
+                    let body = serde_json::to_vec(&json!({ "ok": true, "text": text }))?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
         }
         MeshRoute::Redirect(location) => {
             write_redirect_response(&mut client, &location, send_body).await?;

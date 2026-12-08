@@ -494,6 +494,10 @@ local function onOpenPortMeshSecondary()
   openUrl(secondary)
 end
 
+local function onOpenCockpit()
+  openUrl(tailnetPortMeshUrl)
+end
+
 local function onQuickPourOrOpen()
   local command = rexNiriCommand()
   if command == "" then
@@ -613,7 +617,7 @@ local function render()
       glyph = "world",
       glyphSize = 13,
       variant = "ghost",
-      tooltip = `Port Mesh: {primaryMeshUrl} (right-click: {secondaryMeshUrl})`,
+      tooltip = `Rex Cockpit PWA (left: {primaryMeshUrl} / right: {secondaryMeshUrl})`,
       onClick = onOpenPortMeshPrimary,
       onRightClick = onOpenPortMeshSecondary,
     }),
@@ -708,6 +712,8 @@ function onIpc(event: string, _payload: string?)
     onDeskRestore()
   elseif event == "port-mesh" then
     onOpenPortMeshPrimary()
+  elseif event == "cockpit" then
+    onOpenCockpit()
   elseif event == "pour-desktop" then
     onQuickPourOrOpen()
   end
