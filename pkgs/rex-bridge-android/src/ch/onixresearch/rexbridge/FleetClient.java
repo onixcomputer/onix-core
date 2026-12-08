@@ -41,11 +41,17 @@ public final class FleetClient {
     }
 
     public static List<String> candidateUrls(Context ctx) {
+        String active = BridgePrefs.getActiveUrl(ctx);
         String primary = BridgePrefs.getPrimaryUrl(ctx);
         String fallback = BridgePrefs.getFallbackUrl(ctx);
-        List<String> urls = new ArrayList<>(2);
-        urls.add(primary);
-        if (!fallback.equals(primary)) {
+        List<String> urls = new ArrayList<>(3);
+        if (active != null && !active.isEmpty()) {
+            urls.add(active);
+        }
+        if (!urls.contains(primary)) {
+            urls.add(primary);
+        }
+        if (!urls.contains(fallback)) {
             urls.add(fallback);
         }
         return urls;

@@ -12,16 +12,16 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Minimal At-a-Glance Header (Zero Buttons, Pure Breathing Room) -->
+        <!-- Material 3 At-a-Glance Header with Tonal Assist Chip -->
         <LinearLayout
             android:id="@+id/launcher_glance"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingStart="24dp"
-            android:paddingTop="28dp"
+            android:paddingTop="24dp"
             android:paddingEnd="24dp"
-            android:paddingBottom="18dp">
+            android:paddingBottom="14dp">
 
             <TextView
                 android:id="@+id/launcher_date"
@@ -29,44 +29,43 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-light"
                 android:letterSpacing="-0.02"
-                android:shadowColor="#80000000"
+                android:shadowColor="#66000000"
                 android:shadowDx="0"
                 android:shadowDy="2"
                 android:shadowRadius="6"
                 android:text="Tue, Dec 8"
-                android:textColor="@color/text_primary"
-                android:textSize="28sp" />
+                android:textColor="@color/m3_on_surface"
+                android:textSize="30sp" />
 
             <LinearLayout
                 android:id="@+id/launcher_whisper_row"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_height="34dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_m3_assist_chip"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp">
 
                 <View
                     android:id="@+id/launcher_live_dot"
-                    android:layout_width="7dp"
-                    android:layout_height="7dp"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_dot_circle"
-                    android:backgroundTint="@color/status_ok" />
+                    android:backgroundTint="@color/m3_primary" />
 
                 <TextView
                     android:id="@+id/launcher_whisper"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:fontFamily="sans-serif"
+                    android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
-                    android:shadowColor="#80000000"
-                    android:shadowDx="0"
-                    android:shadowDy="1"
-                    android:shadowRadius="4"
                     android:text="Connecting…"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13.5sp" />
+                    android:textColor="@color/m3_on_secondary_container"
+                    android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -149,7 +148,7 @@
                 android:backgroundTint="@color/text_muted" />
         </LinearLayout>
 
-        <!-- Floating Frosted Glass Pill Dock (Swipe up for All Apps & Search) -->
+        <!-- Material 3 Borderless Floating Tonal Dock -->
         <LinearLayout
             android:id="@+id/launcher_dock"
             android:layout_width="match_parent"
@@ -165,6 +164,61 @@
             android:paddingTop="8dp"
             android:paddingEnd="10dp"
             android:paddingBottom="8dp" />
+
+        <!-- Signature Google Pixel Material 3 Bottom Search Pill -->
+        <LinearLayout
+            android:id="@+id/launcher_pixel_search"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_m3_pixel_search"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="12dp"
+                android:contentDescription="Search"
+                android:src="@drawable/ic_search"
+                android:tint="@color/m3_primary" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:text="Search sessions, apps, ports…"
+                android:textColor="@color/m3_on_surface_variant"
+                android:textSize="14.5sp" />
+
+            <ImageButton
+                android:id="@+id/launcher_pill_voice"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_icon_circle_accent"
+                android:contentDescription="Voice command"
+                android:padding="9dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_mic"
+                android:tint="@color/m3_on_primary_container" />
+
+            <ImageButton
+                android:id="@+id/launcher_pill_fleet"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="Fleet Space"
+                android:padding="9dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_globe"
+                android:tint="@color/m3_primary" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Page 1: Clean Material 3 Fleet / Kiln / Port Mesh Space (Swipe Left from Home) -->

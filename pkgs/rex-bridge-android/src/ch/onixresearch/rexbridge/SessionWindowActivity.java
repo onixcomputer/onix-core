@@ -709,10 +709,10 @@ public final class SessionWindowActivity extends Activity {
         btn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         btn.setGravity(Gravity.CENTER);
         btn.setBackgroundResource(R.drawable.bg_key_cap);
-        btn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        btn.setPadding(dp(9), dp(5), dp(9), dp(5));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
-        lp.setMarginEnd(dp(6));
+        lp.setMarginEnd(dp(5));
         btn.setLayoutParams(lp);
 
         btn.setOnClickListener(new View.OnClickListener() {

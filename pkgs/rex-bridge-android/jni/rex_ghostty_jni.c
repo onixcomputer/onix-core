@@ -254,7 +254,7 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRestoreSnapshot(
     (*env)->ReleaseByteArrayElements(env, snapshotBytes, bytes, JNI_ABORT);
 
     if (r != GHOSTTY_SUCCESS || !decoded) {
-        LOGE("ghostty_snapshot_decoder_decode failed: %d", (int)r);
+        __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, "snapshot decode returned %d (will use VT restore)", (int)r);
         if (decoded) ghostty_terminal_free(decoded);
         return JNI_FALSE;
     }

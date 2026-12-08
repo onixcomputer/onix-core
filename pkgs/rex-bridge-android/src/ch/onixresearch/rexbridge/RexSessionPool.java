@@ -575,7 +575,29 @@ public final class RexSessionPool {
                             if (ok) {
                                 notifyFrameAvailable();
                             } else {
-                                notifyToast("Snapshot decode fallback", true);
+                                // Rex 1.0.1 GHOSTSNP schema differs from libghostty-vt; seamlessly fetch
+                                // full TrueColor VT restore via com.superlogical.terminal.format (same as rex-attach).
+                                final RexSocketClient activeClient = holder[0];
+                                FleetClient.runAsync(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (destroyed.get() || rexClient != activeClient) return;
+                                        String vt = activeClient.fetchVtRestore();
+                                        if (vt == null || vt.isEmpty() || destroyed.get() || rexClient != activeClient) {
+                                            return;
+                                        }
+                                        byte[] vtBytes = vt.getBytes(StandardCharsets.UTF_8);
+                                        synchronized (nativeLock) {
+                                            if (!destroyed.get() && nativeHandle != 0L) {
+                                                GhosttyNative.nativeReset(nativeHandle);
+                                                GhosttyNative.nativeResize(
+                                                        nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
+                                                GhosttyNative.nativeWriteVt(nativeHandle, vtBytes, 0, vtBytes.length);
+                                            }
+                                        }
+                                        notifyFrameAvailable();
+                                    }
+                                });
                             }
                         }
 

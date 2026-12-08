@@ -732,6 +732,62 @@ public final class RexSocketClient {
         return pc.payload;
     }
 
+    public String fetchVtRestore() {
+        if (closed.get() || controlWs == null || blockId == null || blockId.isEmpty()) return "";
+        try {
+            JSONObject args = new JSONObject();
+            args.put("format", "vt");
+            args.put("extra_cursor", true);
+            args.put("extra_modes", true);
+            args.put("extra_kitty_keyboard", true);
+            args.put("extra_keyboard", true);
+            args.put("extra_style", true);
+            args.put("extra_scrolling_region", true);
+            args.put("extra_hyperlink", true);
+            args.put("extra_pwd", true);
+            args.put("max_bytes", 524288);
+
+            JSONObject payload = new JSONObject();
+            payload.put("session_id", sessionId);
+            payload.put("block_id", blockId);
+            payload.put("args", args);
+
+            JSONObject resp = callControl("com.superlogical.terminal.format", payload, 5000);
+            StringBuilder out = new StringBuilder();
+            String content = resp.optString("content", "");
+            out.append(content);
+
+            if (resp.has("id") && !resp.isNull("id")) {
+                long blobId = resp.optLong("id", 0L);
+                if (blobId > 0L) {
+                    long offset = content.getBytes(StandardCharsets.UTF_8).length;
+                    for (int iter = 0; iter < 64 && !closed.get(); iter++) {
+                        JSONObject rArgs = new JSONObject();
+                        rArgs.put("id", blobId);
+                        rArgs.put("offset", offset);
+                        JSONObject rPayload = new JSONObject();
+                        rPayload.put("session_id", sessionId);
+                        rPayload.put("block_id", blockId);
+                        rPayload.put("args", rArgs);
+                        JSONObject chunk = callControl("com.superlogical.terminal.blob_read", rPayload, 4000);
+                        String data = chunk.optString("data", "");
+                        if (!data.isEmpty()) {
+                            out.append(data);
+                            offset += data.getBytes(StandardCharsets.UTF_8).length;
+                        }
+                        if (chunk.optBoolean("eof", true) || data.isEmpty()) {
+                            break;
+                        }
+                    }
+                }
+            }
+            return out.toString();
+        } catch (Exception e) {
+            Log.d(TAG, "fetchVtRestore failed: " + e.getMessage());
+            return "";
+        }
+    }
+
     public void sendInput(final String utf8Text) {
         final String curBlock = blockId;
         if (closed.get() || controlWs == null || curBlock == null || curBlock.isEmpty()

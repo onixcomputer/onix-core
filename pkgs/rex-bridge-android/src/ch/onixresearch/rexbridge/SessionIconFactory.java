@@ -4,21 +4,15 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.util.LruCache;
 
 import java.util.Locale;
 
 /**
- * Procedurally crafts jewel-like, anti-aliased OLED squircle Android app icons for Rex sessions,
- * harmonized with Android 16 Material You dynamic colors.
- *
- * Each icon is shared between the Home screen App Grid and Android Recents (TaskDescription)
- * so every Rex session looks, behaves, and switches like its own native Android app.
+ * Generates native Google Pixel Material You Themed Circular App Icons for Rex sessions,
+ * driven 100% by Android 16's live wallpaper-harmonized Material 3 dynamic color roles.
  */
 public final class SessionIconFactory {
     private static final LruCache<String, Bitmap> CACHE = new LruCache<>(96);
@@ -40,12 +34,21 @@ public final class SessionIconFactory {
         String normStatus = status != null ? status.trim().toLowerCase(Locale.US) : "idle";
 
         int m3Primary = ctx != null ? ctx.getColor(R.color.m3_primary) : 0xFFA8C7FA;
-        int m3SurfaceHigh = ctx != null ? ctx.getColor(R.color.m3_surface_container_high) : 0xFF212836;
+        int m3PrimaryCont = ctx != null ? ctx.getColor(R.color.m3_primary_container) : 0xFF1B3A6B;
+        int m3OnPrimaryCont = ctx != null ? ctx.getColor(R.color.m3_on_primary_container) : 0xFFD3E3FD;
+        int m3SecondaryCont = ctx != null ? ctx.getColor(R.color.m3_secondary_container) : 0xFF253244;
+        int m3SurfaceHighest = ctx != null ? ctx.getColor(R.color.m3_surface_container_highest) : 0xFF2B3344;
+        int m3SurfaceLowest = ctx != null ? ctx.getColor(R.color.m3_surface_container_lowest) : 0xFF06080C;
+        int m3OnSurfaceVar = ctx != null ? ctx.getColor(R.color.m3_on_surface_variant) : 0xFFA8B3C4;
+        int m3Tertiary = ctx != null ? ctx.getColor(R.color.m3_tertiary) : 0xFF7DD3FC;
+        int m3Error = ctx != null ? ctx.getColor(R.color.m3_error) : 0xFFFFB4AB;
+        int m3ErrorCont = ctx != null ? ctx.getColor(R.color.m3_error_container) : 0xFF5C1A1B;
 
-        String key = normTitle + "|" + normHost + "|" + normStatus
+        String key = "m3v2|" + normTitle + "|" + normHost + "|" + normStatus
                 + "|" + (warmLive ? "1" : "0")
                 + "|" + Integer.toHexString(m3Primary)
-                + "|" + Integer.toHexString(m3SurfaceHigh);
+                + "|" + Integer.toHexString(m3PrimaryCont)
+                + "|" + Integer.toHexString(m3SurfaceHighest);
 
         Bitmap cached = CACHE.get(key);
         if (cached != null && !cached.isRecycled()) {
@@ -53,123 +56,105 @@ public final class SessionIconFactory {
         }
 
         int size = 192;
+        float cx = size * 0.5f;
+        float cy = size * 0.5f;
+        float r = 82f;
+
         Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
 
-        // Pick subtle host-tinted obsidian palette harmonized with Material You dynamic surface
-        int[] palette = hostGradient(normHost);
-        int topColor = blendColor(palette[0], m3SurfaceHigh, 0.24f);
-        int botColor = blendColor(palette[1], m3SurfaceHigh, 0.14f);
-        int accent = blendColor(palette[2], m3Primary, 0.22f);
+        // Pick Material 3 tonal surface + foreground role based on live session state
+        int fillColor;
+        int glyphColor;
+        int hostColor;
+        int ringColor = 0;
 
-        float pad = 10f;
-        float radius = 44f;
-        RectF rect = new RectF(pad, pad, size - pad, size - pad);
-
-        // 0. Subtle live outer glow ring for hot 0ms-ready sessions
-        int liveColor = resolveRimColor(normStatus, m3Primary, warmLive);
-        if (warmLive) {
-            Paint outerGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
-            outerGlow.setStyle(Paint.Style.STROKE);
-            outerGlow.setStrokeWidth(8.0f);
-            outerGlow.setColor(withAlpha(liveColor, 0x42));
-            c.drawRoundRect(rect, radius, radius, outerGlow);
+        if ("error".equals(normStatus)) {
+            fillColor = m3ErrorCont;
+            glyphColor = m3Error;
+            hostColor = withAlpha(m3Error, 0xCC);
+            ringColor = m3Error;
+        } else if ("blocked".equals(normStatus)) {
+            fillColor = blendColor(m3PrimaryCont, 0xFF4A3408, 0.42f);
+            glyphColor = 0xFFFDE68A;
+            hostColor = 0xCCFDDF8A;
+            ringColor = 0xFFF59E0B;
+        } else if ("working".equals(normStatus) || warmLive) {
+            fillColor = m3PrimaryCont;
+            glyphColor = m3OnPrimaryCont;
+            hostColor = withAlpha(m3OnPrimaryCont, 0xB8);
+            ringColor = m3Primary;
+        } else if ("done".equals(normStatus)) {
+            fillColor = m3SecondaryCont;
+            glyphColor = m3Primary;
+            hostColor = withAlpha(m3OnSurfaceVar, 0xCC);
+        } else {
+            fillColor = m3SurfaceHighest;
+            glyphColor = m3Primary;
+            hostColor = withAlpha(m3OnSurfaceVar, 0xB0);
         }
 
-        // 1. Base rich OLED squircle gradient
-        Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bgPaint.setShader(new LinearGradient(
-                0f, pad, size * 0.35f, size - pad,
-                topColor, botColor, Shader.TileMode.CLAMP));
-        c.drawRoundRect(rect, radius, radius, bgPaint);
+        // Subtle Material You elevation shadow
+        Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        shadow.setColor(0x2E000000);
+        c.drawCircle(cx, cy + 3f, r + 1f, shadow);
 
-        // 2. Subtle top-left glass sheen tinted softly with Material You primary
-        int sheenTop = withAlpha(blendColor(0xFFFFFFFF, m3Primary, 0.28f), warmLive ? 0x2A : 0x20);
-        Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
-        sheen.setShader(new LinearGradient(
-                pad, pad, pad, size * 0.52f,
-                sheenTop, 0x00FFFFFF, Shader.TileMode.CLAMP));
-        c.drawRoundRect(rect, radius, radius, sheen);
+        // Primary Material You adaptive circle fill
+        Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        circlePaint.setColor(fillColor);
+        c.drawCircle(cx, cy, r, circlePaint);
 
-        // 3. Crisp glass rim (Material You harmonized; luminous ring on warmLive or attention)
-        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(warmLive ? 3.8f : 3.2f);
-        rim.setColor(liveColor);
-        c.drawRoundRect(rect, radius, radius, rim);
-
-        if (warmLive) {
-            RectF innerRect = new RectF(pad + 3.6f, pad + 3.6f, size - pad - 3.6f, size - pad - 3.6f);
-            Paint innerRing = new Paint(Paint.ANTI_ALIAS_FLAG);
-            innerRing.setStyle(Paint.Style.STROKE);
-            innerRing.setStrokeWidth(1.4f);
-            innerRing.setColor(withAlpha(blendColor(m3Primary, 0xFFFFFFFF, 0.35f), 0x52));
-            c.drawRoundRect(innerRect, radius - 3.0f, radius - 3.0f, innerRing);
+        // Expressive M3 active ring for working / warm-live / blocked sessions
+        if (ringColor != 0) {
+            Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(5.5f);
+            ring.setColor(ringColor);
+            c.drawCircle(cx, cy, r - 2.75f, ring);
         }
 
-        // 4. Center crisp 2-letter geometric monogram
+        // Crisp Material You geometric 2-letter monogram
         String mono = extractMonogram(normTitle);
         Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(0xFFF4F7FB);
+        textPaint.setColor(glyphColor);
         textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(mono.length() == 1 ? 74f : 64f);
-        textPaint.setLetterSpacing(0.02f);
+        textPaint.setTextSize(mono.length() == 1 ? 68f : 58f);
+        textPaint.setLetterSpacing(0.01f);
         Paint.FontMetrics fm = textPaint.getFontMetrics();
-        float textY = (size * 0.47f) - ((fm.ascent + fm.descent) * 0.5f);
-        c.drawText(mono, size * 0.5f, textY, textPaint);
+        float textY = (size * 0.46f) - ((fm.ascent + fm.descent) * 0.5f);
+        c.drawText(mono, cx, textY, textPaint);
 
-        // 5. Subtle micro host pill / label near bottom edge
+        // Clean micro host tag tucked inside bottom arc
         Paint hostPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        hostPaint.setColor(accent);
-        hostPaint.setAlpha(195);
-        hostPaint.setTypeface(Typeface.MONOSPACE);
+        hostPaint.setColor(hostColor);
+        hostPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         hostPaint.setTextAlign(Paint.Align.CENTER);
-        hostPaint.setTextSize(22f);
+        hostPaint.setTextSize(21f);
         String shortHost = normHost.length() > 4 ? normHost.substring(0, 4) : normHost;
-        c.drawText(shortHost, size * 0.5f, size - 26f, hostPaint);
+        c.drawText(shortHost, cx, size - 35f, hostPaint);
 
-        // 6. Live status dot badge in top-right corner (only for active/attention/done)
-        int statusDot = statusDotColor(normStatus);
-        if (statusDot != 0) {
-            float cx = size - 32f;
-            float cy = 32f;
+        // Clean M3 notification dot badge on top-right edge for attention/working/done
+        int dotColor = 0;
+        if ("blocked".equals(normStatus)) dotColor = 0xFFF59E0B;
+        else if ("error".equals(normStatus)) dotColor = m3Error;
+        else if ("working".equals(normStatus)) dotColor = m3Primary;
+        else if ("done".equals(normStatus)) dotColor = m3Tertiary;
 
-            // Soft glow halo
-            Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-            glow.setColor((statusDot & 0x00FFFFFF) | 0x48000000);
-            c.drawCircle(cx, cy, 19f, glow);
+        if (dotColor != 0) {
+            float bx = size - 36f;
+            float by = 36f;
+            Paint cutout = new Paint(Paint.ANTI_ALIAS_FLAG);
+            cutout.setColor(m3SurfaceLowest);
+            c.drawCircle(bx, by, 16f, cutout);
 
-            // Dark cutout ring for clean separation
-            Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-            ring.setColor(0xFF06090F);
-            c.drawCircle(cx, cy, 13.5f, ring);
-
-            // Solid vibrant dot
             Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-            dot.setColor(statusDot);
-            c.drawCircle(cx, cy, 9.5f, dot);
+            dot.setColor(dotColor);
+            c.drawCircle(bx, by, 11f, dot);
         }
 
         CACHE.put(key, bmp);
         return bmp;
-    }
-
-    private static int resolveRimColor(String normStatus, int m3Primary, boolean warmLive) {
-        if ("blocked".equals(normStatus)) {
-            return warmLive ? 0xFFF59E0B : 0xDDF59E0B;
-        }
-        if ("error".equals(normStatus)) {
-            return warmLive ? 0xFFFB7185 : 0xDDFB7185;
-        }
-        if ("working".equals(normStatus)) {
-            return warmLive ? 0xEE38BDF8 : 0xAA38BDF8;
-        }
-        if (warmLive) {
-            int liveHue = blendColor(m3Primary, 0xFF34D399, 0.35f);
-            return withAlpha(liveHue, 0xCC);
-        }
-        return withAlpha(m3Primary, 0x4A);
     }
 
     private static int blendColor(int base, int overlay, float ratio) {
@@ -177,56 +162,22 @@ public final class SessionIconFactory {
         int r = Math.round(Color.red(base) * inv + Color.red(overlay) * ratio);
         int g = Math.round(Color.green(base) * inv + Color.green(overlay) * ratio);
         int b = Math.round(Color.blue(base) * inv + Color.blue(overlay) * ratio);
-        return Color.argb(0xFF, clampByte(r), clampByte(g), clampByte(b));
+        return Color.argb(0xFF, Math.max(0, Math.min(255, r)),
+                Math.max(0, Math.min(255, g)), Math.max(0, Math.min(255, b)));
     }
 
     private static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
     }
 
-    private static int clampByte(int v) {
-        return Math.max(0, Math.min(255, v));
-    }
-
-    private static int[] hostGradient(String hostSlug) {
-        switch (hostSlug) {
-            case "bd": // Britton Desktop — Sapphire Obsidian
-                return new int[] { 0xFF17253B, 0xFF0A101B, 0xFF7DD3FC };
-            case "a3": // Aspen3 — Emerald Obsidian
-                return new int[] { 0xFF122B26, 0xFF081412, 0xFF6EE7B7 };
-            case "a1": // Aspen1 — Indigo Obsidian
-                return new int[] { 0xFF1F1B3A, 0xFF0D0B1A, 0xFFA5B4FC };
-            case "a2": // Aspen2 — Plum Obsidian
-                return new int[] { 0xFF2B1833, 0xFF120A17, 0xFFD8B4FE };
-            case "air": // Britton Air — Warm Titanium
-                return new int[] { 0xFF2A241E, 0xFF12100E, 0xFFFDE68A };
-            case "if": // InstantFill VM — Warm Amber Obsidian
-                return new int[] { 0xFF2E2012, 0xFF140E08, 0xFFFDBA74 };
-            default:
-                return new int[] { 0xFF1C222D, 0xFF0B0E14, 0xFF94A3B8 };
-        }
-    }
-
-    private static int statusDotColor(String status) {
-        switch (status) {
-            case "blocked": return 0xFFF59E0B;
-            case "error": return 0xFFFB7185;
-            case "working": return 0xFF38BDF8;
-            case "done": return 0xFF34D399;
-            default: return 0;
-        }
-    }
-
     public static String extractMonogram(String title) {
         if (title == null) return "RX";
         String cleaned = title.trim();
         if (cleaned.isEmpty()) return "RX";
-        // Split on '-', '_', '/', ' ', '.'
         String[] parts = cleaned.split("[-_/\\s.]+");
         StringBuilder out = new StringBuilder(2);
         for (String p : parts) {
             if (p.isEmpty()) continue;
-            // Skip noise prefixes like "session"
             if ("session".equalsIgnoreCase(p) && parts.length > 1) continue;
             char ch = p.charAt(0);
             if (Character.isLetterOrDigit(ch)) {

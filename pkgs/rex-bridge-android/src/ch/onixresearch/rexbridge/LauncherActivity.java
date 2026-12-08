@@ -403,6 +403,29 @@ public final class LauncherActivity extends Activity {
             }
         });
 
+        findViewById(R.id.launcher_pixel_search).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openDrawer(true);
+            }
+        });
+
+        findViewById(R.id.launcher_pill_voice).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                startActivity(new Intent(LauncherActivity.this, AssistActivity.class));
+            }
+        });
+
+        findViewById(R.id.launcher_pill_fleet).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                openFleetPage();
+            }
+        });
+
         findViewById(R.id.fleet_btn_back).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -2038,22 +2061,25 @@ public final class LauncherActivity extends Activity {
                 return cell;
             }
 
-            // 3. Final icon: subtle "+ New" glass squircle
+            // 3. Final icon: Material You circular "+ New" action
             FrameLayout sq = new FrameLayout(LauncherActivity.this);
-            sq.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(58)));
-            sq.setBackgroundResource(R.drawable.bg_session_group);
+            LinearLayout.LayoutParams sqlp = new LinearLayout.LayoutParams(dp(56), dp(56));
+            sqlp.topMargin = dp(3);
+            sqlp.bottomMargin = dp(3);
+            sq.setLayoutParams(sqlp);
+            sq.setBackgroundResource(R.drawable.bg_icon_circle);
 
             ImageView plus = new ImageView(LauncherActivity.this);
             FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(24), dp(24));
             plp.gravity = Gravity.CENTER;
             plus.setLayoutParams(plp);
             plus.setImageResource(R.drawable.ic_plus);
-            plus.setImageTintList(ColorStateList.valueOf(getColor(R.color.text_muted)));
+            plus.setImageTintList(ColorStateList.valueOf(getColor(R.color.m3_primary)));
             sq.addView(plus);
             cell.addView(sq);
 
             TextView lbl = makeIconLabel("New");
-            lbl.setTextColor(getColor(R.color.text_muted));
+            lbl.setTextColor(getColor(R.color.m3_on_surface_variant));
             cell.addView(lbl);
 
             cell.setOnClickListener(new View.OnClickListener() {
