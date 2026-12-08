@@ -156,7 +156,7 @@ let { Machines, .. } = import "contracts.ncl" in
       # The bare aspen2 name no longer resolves; the live tailscale device is
       # aspen2-1. Pin the deploy target to its tailscale address like aspen3.
       deploy.targetHost = "root@100.82.25.30",
-      deploy.buildHost = "britton-desktop",
+      deploy.buildHost = "brittonr@britton-desktop",
     },
 
     aspen3 = {
