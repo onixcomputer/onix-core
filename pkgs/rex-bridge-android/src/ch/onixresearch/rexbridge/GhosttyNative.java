@@ -9,16 +9,18 @@ public final class GhosttyNative {
     private static final String TAG = "GhosttyNative";
     private static volatile boolean loaded = false;
 
-    public static final int STYLE_BOLD          = 1 << 0;
-    public static final int STYLE_ITALIC        = 1 << 1;
-    public static final int STYLE_UNDERLINE     = 1 << 2;
-    public static final int STYLE_STRIKETHROUGH = 1 << 3;
-    public static final int STYLE_FAINT         = 1 << 4;
-    public static final int STYLE_INVERSE       = 1 << 5;
-    public static final int STYLE_INVISIBLE     = 1 << 6;
-    public static final int STYLE_WIDE          = 1 << 7;
-    public static final int STYLE_SPACER_TAIL   = 1 << 8;
-    public static final int STYLE_SPACER_HEAD   = 1 << 9;
+    public static final int STYLE_BOLD             = 1 << 0;
+    public static final int STYLE_ITALIC           = 1 << 1;
+    public static final int STYLE_UNDERLINE        = 1 << 2;
+    public static final int STYLE_STRIKETHROUGH    = 1 << 3;
+    public static final int STYLE_FAINT            = 1 << 4;
+    public static final int STYLE_INVERSE          = 1 << 5;
+    public static final int STYLE_INVISIBLE        = 1 << 6;
+    public static final int STYLE_WIDE             = 1 << 7;
+    public static final int STYLE_SPACER_TAIL      = 1 << 8;
+    public static final int STYLE_SPACER_HEAD      = 1 << 9;
+    public static final int STYLE_UNDERLINE_CURLY  = 1 << 10;
+    public static final int STYLE_UNDERLINE_DOUBLE = 1 << 11;
 
     static {
         try {
@@ -45,4 +47,10 @@ public final class GhosttyNative {
     public static native void nativeScrollViewport(long handle, int deltaRows);
     public static native void nativeScrollToBottom(long handle);
     public static native int nativeRenderFrame(long handle, int[] outHeader, int[] outCells);
+    public static native int nativeRenderFrameEx(
+            long handle, int[] outHeader, int[] outCells,
+            byte[] outGraphemes, int[] outGraphemeMeta);
+    public static native boolean nativeGetScrollbar(long handle, int[] outThree);
+    public static native String nativeGetViewportText(
+            long handle, int startCol, int startRow, int endCol, int endRow);
 }

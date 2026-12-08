@@ -34,13 +34,15 @@ import javax.net.ssl.SSLSocketFactory;
  * - Data channel:    wss://<host>:7443/api/data    (rex.data.terminal.v1)
  *
  * Performs the complete binary HELLO/WELCOME handshake, buffers and delivers the
- * native GHOSTSNP\x01\x00 binary snapshot straight to libghostty-vt, strips rex1 APC
- * envelopes, and streams live VT bytes with sub-10ms latency.
+ * native GHOSTSNP\x01\x00 binary snapshot straight to libghostty-vt, parses rex1 APC
+ * metadata envelopes and Rex control events (status, title, pwd, OSC 52 clipboard),
+ * and streams live VT bytes with sub-10ms latency.
  */
 public final class RexSocketClient {
     private static final String TAG = "RexSocketClient";
     private static final int REX_PORT = 7443;
     private static final int API_REVISION = 37;
+    private static final int MAX_CLIPBOARD_BYTES = 256 * 1024;
     private static final byte[] GHOSTSNP_MAGIC = new byte[] {
             'G', 'H', 'O', 'S', 'T', 'S', 'N', 'P', 0x01, 0x00
     };
@@ -51,6 +53,8 @@ public final class RexSocketClient {
         void onSnapshot(byte[] snapshotBytes, int len);
         void onVtBytes(byte[] vtBytes, int offset, int len);
         void onDisconnected(String reason);
+        default void onMetadata(String status, String title, String pwd) {}
+        default void onClipboardWritten(String text) {}
     }
 
     private final String fqdn;
@@ -59,13 +63,16 @@ public final class RexSocketClient {
     private final Callback callback;
 
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final AtomicBoolean disconnectNotified = new AtomicBoolean(false);
     private final AtomicInteger nextReqId = new AtomicInteger(0);
     private final ConcurrentHashMap<String, PendingCall> pending = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> programStatuses = new ConcurrentHashMap<>();
 
-    private SimpleWebSocket controlWs;
-    private SimpleWebSocket dataWs;
-    private Thread controlReader;
-    private Thread dataReader;
+    private volatile long dataNonce = 0L;
+    private volatile SimpleWebSocket controlWs;
+    private volatile SimpleWebSocket dataWs;
+    private volatile Thread controlReader;
+    private volatile Thread dataReader;
 
     private static final class PendingCall {
         final CountDownLatch latch = new CountDownLatch(1);
@@ -128,7 +135,7 @@ public final class RexSocketClient {
                 } catch (Exception e) {
                     Log.w(TAG, "Direct Rex WS connect failed (" + fqdn + "): " + e.getMessage());
                     if (!closed.get()) {
-                        callback.onDisconnected(e.getMessage() != null ? e.getMessage() : "connect failed");
+                        notifyDisconnectedOnce(e.getMessage() != null ? e.getMessage() : "connect failed");
                     }
                     close();
                 }
@@ -137,7 +144,14 @@ public final class RexSocketClient {
     }
 
     private void connectBlocking(int initCols, int initRows, int cellW, int cellH) throws Exception {
-        controlWs = SimpleWebSocket.connect(fqdn, REX_PORT, "/api/control", "rex.control.v1", 5000);
+        if (closed.get()) return;
+
+        SimpleWebSocket cws = SimpleWebSocket.connect(fqdn, REX_PORT, "/api/control", "rex.control.v1", 5000);
+        controlWs = cws;
+        if (closed.get()) {
+            cws.closeQuietly();
+            return;
+        }
 
         // 1. Send control HELLO
         JSONObject clientInfo = new JSONObject();
@@ -151,10 +165,10 @@ public final class RexSocketClient {
         hello.put("api_revision", API_REVISION);
         hello.put("api_min_revision", 1);
         hello.put("client", clientInfo);
-        controlWs.sendText(hello.toString());
+        cws.sendText(hello.toString());
 
         // 2. Read WELCOME
-        SimpleWebSocket.Frame welcomeFrame = controlWs.readFrame();
+        SimpleWebSocket.Frame welcomeFrame = cws.readFrame();
         if (welcomeFrame == null || welcomeFrame.opcode != 1) {
             throw new IOException("expected text welcome on /api/control");
         }
@@ -164,14 +178,15 @@ public final class RexSocketClient {
         }
 
         // Start background control reader
-        controlReader = new Thread(new Runnable() {
+        Thread cr = new Thread(new Runnable() {
             @Override
             public void run() {
                 readControlLoop();
             }
         }, "RexControlReader");
-        controlReader.setDaemon(true);
-        controlReader.start();
+        cr.setDaemon(true);
+        controlReader = cr;
+        cr.start();
 
         // 3. session.attach
         JSONObject attachPayload = new JSONObject();
@@ -210,7 +225,13 @@ public final class RexSocketClient {
         }
 
         // 6. Open /api/data WebSocket and perform binary HELLO/WELCOME handshake
-        dataWs = SimpleWebSocket.connect(fqdn, REX_PORT, "/api/data", "rex.data.terminal.v1", 5000);
+        SimpleWebSocket dws = SimpleWebSocket.connect(fqdn, REX_PORT, "/api/data", "rex.data.terminal.v1", 5000);
+        dataWs = dws;
+        if (closed.get()) {
+            dws.closeQuietly();
+            return;
+        }
+
         byte[] rawTicket = Base64.decode(ticket, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
         if (rawTicket.length != 16) {
             throw new IOException("unexpected data ticket len: " + rawTicket.length);
@@ -218,26 +239,39 @@ public final class RexSocketClient {
         byte[] dataHello = new byte[17];
         dataHello[0] = 0x01;
         System.arraycopy(rawTicket, 0, dataHello, 1, 16);
-        dataWs.sendBinary(dataHello);
+        dws.sendBinary(dataHello);
 
-        SimpleWebSocket.Frame dw = dataWs.readFrame();
+        SimpleWebSocket.Frame dw = dws.readFrame();
         if (dw == null || dw.opcode != 2 || dw.data.length != 32 || (dw.data[0] & 0xFF) != 0x81) {
             throw new IOException("invalid /api/data WELCOME frame");
         }
 
+        // Bytes 24..32 carry the little-endian 64-bit nonce authenticating rex1 APC metadata envelopes
+        long nonce = 0L;
+        for (int i = 0; i < 8; i++) {
+            nonce |= ((long) (dw.data[24 + i] & 0xFF)) << (i * 8);
+        }
+        dataNonce = nonce;
+
+        if (closed.get()) {
+            dws.closeQuietly();
+            return;
+        }
+
         callback.onConnected(blockId);
 
-        // Start live data reader thread (GHOSTSNP snapshot + live VT bytes)
-        dataReader = new Thread(new Runnable() {
+        // Start live data reader thread (GHOSTSNP snapshot + live VT bytes + rex1 APC metadata)
+        Thread dr = new Thread(new Runnable() {
             @Override
             public void run() {
                 readDataLoop();
             }
         }, "RexDataReader");
-        dataReader.setDaemon(true);
-        dataReader.start();
+        dr.setDaemon(true);
+        dataReader = dr;
+        dr.start();
 
-        // Send initial terminal resize so desktop PTY matches Pixel Fold geometry
+        // Send initial terminal resize so desktop PTY matches mobile geometry
         if (initCols >= 20 && initRows >= 6) {
             sendResize(initCols, initRows, cellW, cellH);
         }
@@ -245,16 +279,18 @@ public final class RexSocketClient {
 
     private void readControlLoop() {
         try {
-            while (!closed.get()) {
-                SimpleWebSocket.Frame f = controlWs.readFrame();
+            SimpleWebSocket ws = controlWs;
+            while (!closed.get() && ws != null) {
+                SimpleWebSocket.Frame f = ws.readFrame();
                 if (f == null || f.opcode == 8) break;
                 if (f.opcode == 9) {
-                    controlWs.sendPong(f.data);
+                    ws.sendPong(f.data);
                     continue;
                 }
                 if (f.opcode != 1) continue;
                 JSONObject obj = new JSONObject(new String(f.data, StandardCharsets.UTF_8));
-                if ("response".equals(obj.optString("type"))) {
+                String type = obj.optString("type", "");
+                if ("response".equals(type)) {
                     String id = obj.optString("id", "");
                     PendingCall pc = pending.remove(id);
                     if (pc != null) {
@@ -267,6 +303,8 @@ public final class RexSocketClient {
                         }
                         pc.latch.countDown();
                     }
+                } else if ("event".equals(type)) {
+                    handleControlEvent(obj);
                 }
             }
         } catch (Exception e) {
@@ -277,21 +315,330 @@ public final class RexSocketClient {
                 pc.latch.countDown();
             }
             pending.clear();
+            if (!closed.get()) {
+                SimpleWebSocket dws = dataWs;
+                if (dws != null) dws.closeQuietly();
+                notifyDisconnectedOnce("control closed");
+            }
         }
+    }
+
+    private void handleControlEvent(JSONObject obj) {
+        try {
+            JSONObject payload = obj.optJSONObject("payload");
+            String evSessionId = obj.optString("session_id", "");
+            if (evSessionId.isEmpty() && payload != null) {
+                evSessionId = payload.optString("session_id", "");
+            }
+            if (!evSessionId.isEmpty() && !sessionId.isEmpty() && !sessionId.equals(evSessionId)) {
+                return;
+            }
+
+            String evName = optFirstNonEmpty(obj, "name", "event");
+            JSONObject body = payload != null ? payload : obj;
+
+            if ("block_event".equals(evName) && payload != null) {
+                String evBlockId = payload.optString("block_id", "");
+                String curBlock = blockId;
+                if (!evBlockId.isEmpty() && curBlock != null && !curBlock.isEmpty() && !curBlock.equals(evBlockId)) {
+                    return;
+                }
+                evName = optFirstNonEmpty(payload, "name", "event");
+                JSONObject inner = payload.optJSONObject("payload");
+                body = inner != null ? inner : payload;
+            }
+
+            dispatchEventPayload(evName, body);
+        } catch (Exception e) {
+            Log.d(TAG, "Ignored control event parse error: " + e.getMessage());
+        }
+    }
+
+    private void handleApcMetadata(JSONObject obj) {
+        if (obj == null) return;
+        try {
+            String evName = optFirstNonEmpty(obj, "type", "event", "name", "kind");
+            JSONObject inner = obj.optJSONObject("payload");
+            JSONObject body = inner != null ? inner : obj;
+            dispatchEventPayload(evName, body);
+        } catch (Exception e) {
+            Log.d(TAG, "Ignored APC metadata parse error: " + e.getMessage());
+        }
+    }
+
+    private void dispatchEventPayload(String evName, JSONObject body) {
+        if (body == null) return;
+        String name = evName != null ? evName.trim().toLowerCase(Locale.US) : "";
+
+        switch (name) {
+            case "clipboard_written":
+                handleClipboardEvent(body);
+                return;
+            case "title_changed": {
+                String title = optFirstNonEmpty(body, "title");
+                if (title != null) {
+                    callback.onMetadata(null, title, null);
+                }
+                return;
+            }
+            case "program_status_changed":
+            case "program_status":
+                handleProgramStatusEvent(body);
+                return;
+            case "program_status_removed":
+                handleProgramStatusRemoved(body);
+                return;
+            case "pwd_changed":
+            case "cwd_changed":
+            case "pwd":
+            case "cwd": {
+                String pwd = optFirstNonEmpty(body, "pwd", "cwd", "working_directory", "directory", "path");
+                if (pwd != null) {
+                    callback.onMetadata(null, null, pwd);
+                }
+                return;
+            }
+            default:
+                break;
+        }
+
+        // Generic metadata / clipboard envelope fallback (e.g. direct rex1 APC JSON objects)
+        if (body.has("clipboard_written")) {
+            Object cw = body.opt("clipboard_written");
+            if (cw instanceof JSONObject) {
+                handleClipboardEvent((JSONObject) cw);
+            } else if (cw instanceof String && !((String) cw).isEmpty()) {
+                callback.onClipboardWritten((String) cw);
+            }
+        }
+
+        String rawStatus = extractStatusString(body);
+        String normStatus = normalizeStatus(rawStatus);
+        String title = optFirstNonEmpty(body, "title");
+        String pwd = optFirstNonEmpty(body, "pwd", "cwd", "working_directory", "directory");
+        if (normStatus != null || title != null || pwd != null) {
+            callback.onMetadata(normStatus, title, pwd);
+        }
+    }
+
+    private void handleClipboardEvent(JSONObject body) {
+        if (body == null) return;
+        String inlineText = "";
+        if (body.has("text") && !body.isNull("text")) {
+            inlineText = body.optString("text", "");
+        }
+        if (inlineText.isEmpty() && body.has("data") && !body.isNull("data")) {
+            inlineText = body.optString("data", "");
+        }
+
+        long copyId = body.optLong("id", 0L);
+        long declaredBytes = (body.has("bytes") && !body.isNull("bytes")) ? body.optLong("bytes", -1L) : -1L;
+        if (declaredBytes == 0L) return;
+
+        boolean inlineComplete = !inlineText.isEmpty()
+                && (declaredBytes < 0L || declaredBytes == inlineText.getBytes(StandardCharsets.UTF_8).length);
+        if (inlineComplete) {
+            callback.onClipboardWritten(inlineText);
+            return;
+        }
+
+        final String fallbackInline = inlineText;
+        if (copyId > 0L || declaredBytes > 0L) {
+            fetchFullClipboardAsync(copyId, fallbackInline);
+        } else if (!fallbackInline.isEmpty()) {
+            callback.onClipboardWritten(fallbackInline);
+        }
+    }
+
+    private void fetchFullClipboardAsync(final long copyId, final String fallbackInline) {
+        FleetClient.runAsync(new Runnable() {
+            @Override
+            public void run() {
+                String curBlock = blockId;
+                if (closed.get() || controlWs == null || curBlock == null || curBlock.isEmpty()) {
+                    if (fallbackInline != null && !fallbackInline.isEmpty()) {
+                        callback.onClipboardWritten(fallbackInline);
+                    }
+                    return;
+                }
+                try {
+                    long offset = 0L;
+                    long activeId = copyId;
+                    StringBuilder sb = new StringBuilder();
+                    while (!closed.get() && sb.length() < MAX_CLIPBOARD_BYTES) {
+                        JSONObject args = new JSONObject();
+                        if (activeId > 0L) args.put("id", activeId);
+                        args.put("offset", offset);
+                        args.put("max_bytes", 49152);
+
+                        JSONObject payload = new JSONObject();
+                        payload.put("session_id", sessionId);
+                        payload.put("block_id", curBlock);
+                        payload.put("args", args);
+
+                        JSONObject resp = callControl("com.superlogical.terminal.clipboard_read", payload, 4000);
+                        if (resp == null) break;
+                        long respId = resp.optLong("id", activeId);
+                        if (respId > 0L) activeId = respId;
+                        String chunk = resp.optString("data", "");
+                        if (chunk.isEmpty()) break;
+                        sb.append(chunk);
+                        offset += chunk.getBytes(StandardCharsets.UTF_8).length;
+                        if (resp.optBoolean("eof", true)) break;
+                    }
+                    String result = sb.toString();
+                    if (!result.isEmpty()) {
+                        callback.onClipboardWritten(result);
+                    } else if (fallbackInline != null && !fallbackInline.isEmpty()) {
+                        callback.onClipboardWritten(fallbackInline);
+                    }
+                } catch (Exception e) {
+                    Log.d(TAG, "clipboard_read fallback: " + e.getMessage());
+                    if (fallbackInline != null && !fallbackInline.isEmpty()) {
+                        callback.onClipboardWritten(fallbackInline);
+                    }
+                }
+            }
+        });
+    }
+
+    private void handleProgramStatusEvent(JSONObject body) {
+        String recId = body.optString("id", "default");
+        JSONObject rec = body.optJSONObject("record");
+        String rawState = rec != null
+                ? optFirstNonEmpty(rec, "state", "status")
+                : extractStatusString(body);
+        String norm = normalizeStatus(rawState);
+        String pwd = optFirstNonEmpty(body, "pwd", "cwd", "working_directory", "directory");
+        if (pwd == null && rec != null) {
+            pwd = optFirstNonEmpty(rec, "pwd", "cwd", "working_directory", "directory");
+        }
+        String title = (rec == null) ? optFirstNonEmpty(body, "title") : null;
+
+        if (norm != null) {
+            programStatuses.put(recId, norm);
+            callback.onMetadata(highestProgramStatus(), title, pwd);
+        } else if (title != null || pwd != null) {
+            callback.onMetadata(null, title, pwd);
+        }
+    }
+
+    private void handleProgramStatusRemoved(JSONObject body) {
+        JSONArray ids = body.optJSONArray("ids");
+        if (ids != null) {
+            for (int i = 0; i < ids.length(); i++) {
+                String id = ids.optString(i, "");
+                if (!id.isEmpty()) {
+                    programStatuses.remove(id);
+                }
+            }
+        } else {
+            programStatuses.clear();
+        }
+        callback.onMetadata(highestProgramStatus(), null, null);
+    }
+
+    private String highestProgramStatus() {
+        String best = "idle";
+        int bestRank = 0;
+        for (String st : programStatuses.values()) {
+            int r = statusPriority(st);
+            if (r > bestRank) {
+                bestRank = r;
+                best = st;
+            }
+        }
+        return best;
+    }
+
+    private static int statusPriority(String st) {
+        if (st == null) return 0;
+        switch (st) {
+            case "blocked": return 4;
+            case "error": return 3;
+            case "working": return 2;
+            case "done": return 1;
+            default: return 0;
+        }
+    }
+
+    private static String extractStatusString(JSONObject body) {
+        if (body == null) return null;
+        String direct = optFirstNonEmpty(body, "status", "state");
+        if (direct != null) return direct;
+        Object ps = body.opt("program_status");
+        if (ps instanceof String) {
+            String s = ((String) ps).trim();
+            return s.isEmpty() ? null : s;
+        }
+        if (ps instanceof JSONObject) {
+            return optFirstNonEmpty((JSONObject) ps, "state", "status");
+        }
+        JSONObject rec = body.optJSONObject("record");
+        if (rec != null) {
+            return optFirstNonEmpty(rec, "state", "status");
+        }
+        return null;
+    }
+
+    private static String normalizeStatus(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim().toLowerCase(Locale.US);
+        if (s.isEmpty()) return null;
+        switch (s) {
+            case "working":
+            case "running":
+            case "busy":
+                return "working";
+            case "blocked":
+            case "waiting":
+            case "attention":
+            case "needs_input":
+                return "blocked";
+            case "done":
+            case "completed":
+            case "success":
+                return "done";
+            case "error":
+            case "failed":
+                return "error";
+            case "idle":
+            case "ready":
+                return "idle";
+            default:
+                return null;
+        }
+    }
+
+    private static String optFirstNonEmpty(JSONObject obj, String... keys) {
+        if (obj == null) return null;
+        for (String k : keys) {
+            if (obj.has(k) && !obj.isNull(k)) {
+                String v = obj.optString(k, "").trim();
+                if (!v.isEmpty()) return v;
+            }
+        }
+        return null;
     }
 
     private void readDataLoop() {
         ByteArrayOutputStream snapBuf = new ByteArrayOutputStream(65536);
         boolean snapshotDone = false;
         int scanPos = 0;
-        ApcStripper apcStripper = new ApcStripper();
+        ApcStripper apcStripper = new ApcStripper(dataNonce, new ApcStripper.MetadataListener() {
+            @Override
+            public void onApcJson(JSONObject obj) {
+                handleApcMetadata(obj);
+            }
+        });
 
         try {
-            while (!closed.get()) {
-                SimpleWebSocket.Frame f = dataWs.readFrame();
+            SimpleWebSocket ws = dataWs;
+            while (!closed.get() && ws != null) {
+                SimpleWebSocket.Frame f = ws.readFrame();
                 if (f == null || f.opcode == 8) break;
                 if (f.opcode == 9) {
-                    dataWs.sendPong(f.data);
+                    ws.sendPong(f.data);
                     continue;
                 }
                 if (f.opcode != 2 || f.data.length == 0) continue;
@@ -350,13 +697,20 @@ public final class RexSocketClient {
             Log.d(TAG, "Data loop ended: " + e.getMessage());
         } finally {
             if (!closed.get()) {
-                callback.onDisconnected("stream closed");
+                notifyDisconnectedOnce("stream closed");
             }
         }
     }
 
+    private void notifyDisconnectedOnce(String reason) {
+        if (disconnectNotified.compareAndSet(false, true)) {
+            callback.onDisconnected(reason);
+        }
+    }
+
     private JSONObject callControl(String method, JSONObject payload, long timeoutMs) throws Exception {
-        if (closed.get() || controlWs == null) throw new IOException("control socket closed");
+        SimpleWebSocket ws = controlWs;
+        if (closed.get() || ws == null) throw new IOException("control socket closed");
         String id = String.valueOf(nextReqId.incrementAndGet());
         PendingCall pc = new PendingCall();
         pending.put(id, pc);
@@ -366,7 +720,7 @@ public final class RexSocketClient {
         req.put("id", id);
         req.put("method", method);
         req.put("payload", payload);
-        controlWs.sendText(req.toString());
+        ws.sendText(req.toString());
 
         if (!pc.latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
             pending.remove(id);
@@ -379,7 +733,8 @@ public final class RexSocketClient {
     }
 
     public void sendInput(final String utf8Text) {
-        if (closed.get() || controlWs == null || blockId == null || blockId.isEmpty()
+        final String curBlock = blockId;
+        if (closed.get() || controlWs == null || curBlock == null || curBlock.isEmpty()
                 || utf8Text == null || utf8Text.isEmpty()) return;
         FleetClient.runAsync(new Runnable() {
             @Override
@@ -389,7 +744,7 @@ public final class RexSocketClient {
                     args.put("data", utf8Text);
                     JSONObject payload = new JSONObject();
                     payload.put("session_id", sessionId);
-                    payload.put("block_id", blockId);
+                    payload.put("block_id", curBlock);
                     payload.put("args", args);
                     callControl("com.superlogical.terminal.write", payload, 3000);
                 } catch (Exception e) {
@@ -399,8 +754,19 @@ public final class RexSocketClient {
         });
     }
 
+    /**
+     * Sends text wrapped in xterm bracketed-paste escapes (`ESC[200~ ... ESC[201~`),
+     * stripping any raw closing `ESC[201~` sequence from the clipboard content first.
+     */
+    public void sendBracketedPaste(String text) {
+        if (text == null || text.isEmpty()) return;
+        String safe = text.replace("\u001b[201~", "");
+        sendInput("\u001b[200~" + safe + "\u001b[201~");
+    }
+
     public void sendResize(final int cols, final int rows, final int cellW, final int cellH) {
-        if (closed.get() || controlWs == null || blockId == null || blockId.isEmpty()) return;
+        final String curBlock = blockId;
+        if (closed.get() || controlWs == null || curBlock == null || curBlock.isEmpty()) return;
         FleetClient.runAsync(new Runnable() {
             @Override
             public void run() {
@@ -414,7 +780,7 @@ public final class RexSocketClient {
                     }
                     JSONObject payload = new JSONObject();
                     payload.put("session_id", sessionId);
-                    payload.put("block_id", blockId);
+                    payload.put("block_id", curBlock);
                     payload.put("args", args);
                     callControl("com.superlogical.terminal.resize", payload, 3000);
                 } catch (Exception e) {
@@ -426,8 +792,10 @@ public final class RexSocketClient {
 
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        if (dataWs != null) dataWs.closeQuietly();
-        if (controlWs != null) controlWs.closeQuietly();
+        SimpleWebSocket dws = dataWs;
+        SimpleWebSocket cws = controlWs;
+        if (dws != null) dws.closeQuietly();
+        if (cws != null) cws.closeQuietly();
     }
 
     private static String findFirstBlockId(JSONObject obj) {
@@ -463,11 +831,28 @@ public final class RexSocketClient {
     }
 
     /**
-     * Strips Rex's in-band APC metadata frames (`ESC _ rex1 ... ESC \`) while passing all
-     * genuine terminal VT bytes untouched to libghostty-vt.
+     * Parses and strips Rex's in-band APC metadata envelopes
+     * (`ESC _ rex1;<nonce>;<json> ESC \` and `ESC _ rex1 <json> ESC \`)
+     * while passing all genuine terminal VT bytes untouched to libghostty-vt.
      */
     private static final class ApcStripper {
+        private static final int MAX_APC_BYTES = 256 * 1024;
+
+        interface MetadataListener {
+            void onApcJson(JSONObject obj);
+        }
+
+        private final long expectedNonce;
+        private final String expectedNonceStr;
+        private final MetadataListener listener;
+        private final ByteArrayOutputStream apcBuf = new ByteArrayOutputStream(256);
         private int state = 0; // 0=normal, 1=saw ESC, 2=in APC body, 3=in APC saw ESC
+
+        ApcStripper(long expectedNonce, MetadataListener listener) {
+            this.expectedNonce = expectedNonce;
+            this.expectedNonceStr = Long.toUnsignedString(expectedNonce);
+            this.listener = listener;
+        }
 
         byte[] filter(byte[] src, int off, int len) {
             ByteArrayOutputStream out = new ByteArrayOutputStream(len);
@@ -483,6 +868,7 @@ public final class RexSocketClient {
                         break;
                     case 1:
                         if (b == '_') {
+                            apcBuf.reset();
                             state = 2; // Enter APC
                         } else if (b == 0x1B) {
                             out.write(0x1B);
@@ -496,19 +882,65 @@ public final class RexSocketClient {
                         if (b == 0x1B) {
                             state = 3;
                         } else if (b == 0x07) {
+                            finishApc();
                             state = 0;
+                        } else if (apcBuf.size() < MAX_APC_BYTES) {
+                            apcBuf.write(b);
                         }
                         break;
                     case 3:
                         if (b == '\\') {
+                            finishApc();
                             state = 0; // Exit APC (ST)
-                        } else if (b != 0x1B) {
+                        } else if (b == 0x1B) {
+                            if (apcBuf.size() < MAX_APC_BYTES) apcBuf.write(0x1B);
+                        } else if (b == 0x07) {
+                            if (apcBuf.size() < MAX_APC_BYTES) apcBuf.write(0x1B);
+                            finishApc();
+                            state = 0;
+                        } else {
+                            if (apcBuf.size() + 2 <= MAX_APC_BYTES) {
+                                apcBuf.write(0x1B);
+                                apcBuf.write(b);
+                            }
                             state = 2;
                         }
                         break;
                 }
             }
             return out.toByteArray();
+        }
+
+        private void finishApc() {
+            if (apcBuf.size() < 6 || listener == null) {
+                apcBuf.reset();
+                return;
+            }
+            String raw = new String(apcBuf.toByteArray(), StandardCharsets.UTF_8);
+            apcBuf.reset();
+
+            String jsonStr = null;
+            if (raw.startsWith("rex1;")) {
+                int secondSemi = raw.indexOf(';', 5);
+                if (secondSemi > 5) {
+                    String nonceStr = raw.substring(5, secondSemi).trim();
+                    if (expectedNonce == 0L || expectedNonceStr.equals(nonceStr)) {
+                        jsonStr = raw.substring(secondSemi + 1).trim();
+                    }
+                }
+            } else if (raw.startsWith("rex1 ") || raw.startsWith("rex1\t") || raw.startsWith("rex1{")) {
+                int brace = raw.indexOf('{', 4);
+                if (brace >= 0) {
+                    jsonStr = raw.substring(brace).trim();
+                }
+            }
+
+            if (jsonStr == null || !jsonStr.startsWith("{")) {
+                return;
+            }
+            try {
+                listener.onApcJson(new JSONObject(jsonStr));
+            } catch (Exception ignored) {}
         }
     }
 
@@ -586,7 +1018,9 @@ public final class RexSocketClient {
             int prev = -1;
             while (true) {
                 int b = is.read();
-                if (b == -1) return buf.size() == 0 ? null : buf.toString("US-ASCII");
+                if (b == -1) {
+                    return buf.size() == 0 ? null : new String(buf.toByteArray(), StandardCharsets.US_ASCII);
+                }
                 if (b == '\n' && prev == '\r') {
                     byte[] arr = buf.toByteArray();
                     return new String(arr, 0, Math.max(0, arr.length - 1), StandardCharsets.US_ASCII);

@@ -3,6 +3,9 @@ package ch.onixresearch.rexbridge;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public final class BridgePrefs {
     public static final String DEFAULT_PRIMARY_URL = "https://britton-desktop.bison-tailor.ts.net:7444";
     public static final String DEFAULT_FALLBACK_URL = "https://aspen3-1.bison-tailor.ts.net:7444";
@@ -14,6 +17,7 @@ public final class BridgePrefs {
     private static final String KEY_MONITOR_ENABLED = "monitor_enabled";
     private static final String KEY_LAST_STATUS_JSON = "last_status_json";
     private static final String KEY_LAST_UPDATED_MS = "last_updated_ms";
+    private static final String KEY_PINNED_HOME_PACKAGES = "pinned_home_packages";
 
     private BridgePrefs() {}
 
@@ -87,5 +91,46 @@ public final class BridgePrefs {
 
     public static long getLastUpdatedMs(Context ctx) {
         return prefs(ctx).getLong(KEY_LAST_UPDATED_MS, 0L);
+    }
+
+    public static List<String> getPinnedHomePackages(Context ctx) {
+        List<String> out = new ArrayList<>();
+        String raw = prefs(ctx).getString(KEY_PINNED_HOME_PACKAGES, "");
+        if (raw == null || raw.isEmpty()) return out;
+        String[] parts = raw.split("\n");
+        for (String p : parts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty() && !out.contains(trimmed)) {
+                out.add(trimmed);
+            }
+        }
+        return out;
+    }
+
+    public static boolean isPinnedHomePackage(Context ctx, String pkg) {
+        if (pkg == null || pkg.trim().isEmpty()) return false;
+        return getPinnedHomePackages(ctx).contains(pkg.trim());
+    }
+
+    public static boolean togglePinnedHomePackage(Context ctx, String pkg) {
+        if (pkg == null) return false;
+        String normalized = pkg.trim();
+        if (normalized.isEmpty()) return false;
+        List<String> current = getPinnedHomePackages(ctx);
+        boolean nowPinned;
+        if (current.contains(normalized)) {
+            current.remove(normalized);
+            nowPinned = false;
+        } else {
+            current.add(normalized);
+            nowPinned = true;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < current.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(current.get(i));
+        }
+        prefs(ctx).edit().putString(KEY_PINNED_HOME_PACKAGES, sb.toString()).apply();
+        return nowPinned;
     }
 }

@@ -3,6 +3,7 @@ package ch.onixresearch.rexbridge;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -13,21 +14,38 @@ import android.util.LruCache;
 import java.util.Locale;
 
 /**
- * Procedurally crafts jewel-like, anti-aliased OLED squircle Android app icons for Rex sessions.
+ * Procedurally crafts jewel-like, anti-aliased OLED squircle Android app icons for Rex sessions,
+ * harmonized with Android 16 Material You dynamic colors.
  *
  * Each icon is shared between the Home screen App Grid and Android Recents (TaskDescription)
  * so every Rex session looks, behaves, and switches like its own native Android app.
  */
 public final class SessionIconFactory {
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<>(64);
+    private static final LruCache<String, Bitmap> CACHE = new LruCache<>(96);
 
     private SessionIconFactory() {}
 
     public static Bitmap createIcon(Context ctx, String cleanTitle, String hostSlug, String status) {
+        return createIcon(ctx, cleanTitle, hostSlug, status, false);
+    }
+
+    public static Bitmap createIcon(
+            Context ctx,
+            String cleanTitle,
+            String hostSlug,
+            String status,
+            boolean warmLive) {
         String normTitle = cleanTitle != null ? cleanTitle.trim() : "RX";
         String normHost = hostSlug != null ? hostSlug.trim().toLowerCase(Locale.US) : "bd";
         String normStatus = status != null ? status.trim().toLowerCase(Locale.US) : "idle";
-        String key = normTitle + "|" + normHost + "|" + normStatus;
+
+        int m3Primary = ctx != null ? ctx.getColor(R.color.m3_primary) : 0xFFA8C7FA;
+        int m3SurfaceHigh = ctx != null ? ctx.getColor(R.color.m3_surface_container_high) : 0xFF212836;
+
+        String key = normTitle + "|" + normHost + "|" + normStatus
+                + "|" + (warmLive ? "1" : "0")
+                + "|" + Integer.toHexString(m3Primary)
+                + "|" + Integer.toHexString(m3SurfaceHigh);
 
         Bitmap cached = CACHE.get(key);
         if (cached != null && !cached.isRecycled()) {
@@ -38,15 +56,25 @@ public final class SessionIconFactory {
         Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
 
-        // Pick subtle host-tinted obsidian palette
+        // Pick subtle host-tinted obsidian palette harmonized with Material You dynamic surface
         int[] palette = hostGradient(normHost);
-        int topColor = palette[0];
-        int botColor = palette[1];
-        int accent = palette[2];
+        int topColor = blendColor(palette[0], m3SurfaceHigh, 0.24f);
+        int botColor = blendColor(palette[1], m3SurfaceHigh, 0.14f);
+        int accent = blendColor(palette[2], m3Primary, 0.22f);
 
         float pad = 10f;
         float radius = 44f;
         RectF rect = new RectF(pad, pad, size - pad, size - pad);
+
+        // 0. Subtle live outer glow ring for hot 0ms-ready sessions
+        int liveColor = resolveRimColor(normStatus, m3Primary, warmLive);
+        if (warmLive) {
+            Paint outerGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            outerGlow.setStyle(Paint.Style.STROKE);
+            outerGlow.setStrokeWidth(8.0f);
+            outerGlow.setColor(withAlpha(liveColor, 0x42));
+            c.drawRoundRect(rect, radius, radius, outerGlow);
+        }
 
         // 1. Base rich OLED squircle gradient
         Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -55,27 +83,29 @@ public final class SessionIconFactory {
                 topColor, botColor, Shader.TileMode.CLAMP));
         c.drawRoundRect(rect, radius, radius, bgPaint);
 
-        // 2. Subtle top-left radial glass sheen
+        // 2. Subtle top-left glass sheen tinted softly with Material You primary
+        int sheenTop = withAlpha(blendColor(0xFFFFFFFF, m3Primary, 0.28f), warmLive ? 0x2A : 0x20);
         Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         sheen.setShader(new LinearGradient(
                 pad, pad, pad, size * 0.52f,
-                0x20FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                sheenTop, 0x00FFFFFF, Shader.TileMode.CLAMP));
         c.drawRoundRect(rect, radius, radius, sheen);
 
-        // 3. Crisp glass rim (tinted on blocked/working for instant peripheral glanceability)
+        // 3. Crisp glass rim (Material You harmonized; luminous ring on warmLive or attention)
         Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(3.2f);
-        if ("blocked".equals(normStatus)) {
-            rim.setColor(0xDDF59E0B);
-        } else if ("error".equals(normStatus)) {
-            rim.setColor(0xDDFB7185);
-        } else if ("working".equals(normStatus)) {
-            rim.setColor(0xAA38BDF8);
-        } else {
-            rim.setColor(0x2EFFFFFF);
-        }
+        rim.setStrokeWidth(warmLive ? 3.8f : 3.2f);
+        rim.setColor(liveColor);
         c.drawRoundRect(rect, radius, radius, rim);
+
+        if (warmLive) {
+            RectF innerRect = new RectF(pad + 3.6f, pad + 3.6f, size - pad - 3.6f, size - pad - 3.6f);
+            Paint innerRing = new Paint(Paint.ANTI_ALIAS_FLAG);
+            innerRing.setStyle(Paint.Style.STROKE);
+            innerRing.setStrokeWidth(1.4f);
+            innerRing.setColor(withAlpha(blendColor(m3Primary, 0xFFFFFFFF, 0.35f), 0x52));
+            c.drawRoundRect(innerRect, radius - 3.0f, radius - 3.0f, innerRing);
+        }
 
         // 4. Center crisp 2-letter geometric monogram
         String mono = extractMonogram(normTitle);
@@ -92,7 +122,7 @@ public final class SessionIconFactory {
         // 5. Subtle micro host pill / label near bottom edge
         Paint hostPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         hostPaint.setColor(accent);
-        hostPaint.setAlpha(185);
+        hostPaint.setAlpha(195);
         hostPaint.setTypeface(Typeface.MONOSPACE);
         hostPaint.setTextAlign(Paint.Align.CENTER);
         hostPaint.setTextSize(22f);
@@ -123,6 +153,39 @@ public final class SessionIconFactory {
 
         CACHE.put(key, bmp);
         return bmp;
+    }
+
+    private static int resolveRimColor(String normStatus, int m3Primary, boolean warmLive) {
+        if ("blocked".equals(normStatus)) {
+            return warmLive ? 0xFFF59E0B : 0xDDF59E0B;
+        }
+        if ("error".equals(normStatus)) {
+            return warmLive ? 0xFFFB7185 : 0xDDFB7185;
+        }
+        if ("working".equals(normStatus)) {
+            return warmLive ? 0xEE38BDF8 : 0xAA38BDF8;
+        }
+        if (warmLive) {
+            int liveHue = blendColor(m3Primary, 0xFF34D399, 0.35f);
+            return withAlpha(liveHue, 0xCC);
+        }
+        return withAlpha(m3Primary, 0x4A);
+    }
+
+    private static int blendColor(int base, int overlay, float ratio) {
+        float inv = 1f - ratio;
+        int r = Math.round(Color.red(base) * inv + Color.red(overlay) * ratio);
+        int g = Math.round(Color.green(base) * inv + Color.green(overlay) * ratio);
+        int b = Math.round(Color.blue(base) * inv + Color.blue(overlay) * ratio);
+        return Color.argb(0xFF, clampByte(r), clampByte(g), clampByte(b));
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private static int clampByte(int v) {
+        return Math.max(0, Math.min(255, v));
     }
 
     private static int[] hostGradient(String hostSlug) {

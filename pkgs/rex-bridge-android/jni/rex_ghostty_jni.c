@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -9,6 +10,7 @@
 #include <ghostty/vt/color.h>
 #include <ghostty/vt/render.h>
 #include <ghostty/vt/screen.h>
+#include <ghostty/vt/sgr.h>
 #include <ghostty/vt/snapshot.h>
 #include <ghostty/vt/style.h>
 #include <ghostty/vt/terminal.h>
@@ -18,16 +20,18 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 /* Style bitmask packed into outCells[i * 4 + 3] */
-#define STYLE_BOLD          (1 << 0)
-#define STYLE_ITALIC        (1 << 1)
-#define STYLE_UNDERLINE     (1 << 2)
-#define STYLE_STRIKETHROUGH (1 << 3)
-#define STYLE_FAINT         (1 << 4)
-#define STYLE_INVERSE       (1 << 5)
-#define STYLE_INVISIBLE     (1 << 6)
-#define STYLE_WIDE          (1 << 7)
-#define STYLE_SPACER_TAIL   (1 << 8)
-#define STYLE_SPACER_HEAD   (1 << 9)
+#define STYLE_BOLD              (1 << 0)
+#define STYLE_ITALIC            (1 << 1)
+#define STYLE_UNDERLINE         (1 << 2)
+#define STYLE_STRIKETHROUGH     (1 << 3)
+#define STYLE_FAINT             (1 << 4)
+#define STYLE_INVERSE           (1 << 5)
+#define STYLE_INVISIBLE         (1 << 6)
+#define STYLE_WIDE              (1 << 7)
+#define STYLE_SPACER_TAIL       (1 << 8)
+#define STYLE_SPACER_HEAD       (1 << 9)
+#define STYLE_UNDERLINE_CURLY   (1 << 10)
+#define STYLE_UNDERLINE_DOUBLE  (1 << 11)
 
 typedef struct {
     pthread_mutex_t lock;
@@ -43,11 +47,56 @@ typedef struct {
     uint32_t default_bg_rgb;
 } RexGhosttyCtx;
 
+typedef struct {
+    jchar* data;
+    size_t len;
+    size_t cap;
+} Utf16Buf;
+
+static bool utf16_reserve(Utf16Buf* b, size_t extra) {
+    if (b->len + extra <= b->cap) return true;
+    size_t nextCap = b->cap ? b->cap * 2 : 256;
+    while (nextCap < b->len + extra) {
+        if (nextCap > (SIZE_MAX / 2)) return false;
+        nextCap *= 2;
+    }
+    jchar* next = (jchar*)realloc(b->data, nextCap * sizeof(jchar));
+    if (!next) return false;
+    b->data = next;
+    b->cap = nextCap;
+    return true;
+}
+
+static bool utf16_push(Utf16Buf* b, jchar ch) {
+    if (!utf16_reserve(b, 1)) return false;
+    b->data[b->len++] = ch;
+    return true;
+}
+
+static bool utf16_push_codepoint(Utf16Buf* b, uint32_t cp) {
+    if (cp == 0) return true;
+    if (cp <= 0xFFFFu) {
+        return utf16_push(b, (jchar)cp);
+    }
+    if (cp <= 0x10FFFFu) {
+        if (!utf16_reserve(b, 2)) return false;
+        uint32_t u = cp - 0x10000u;
+        b->data[b->len++] = (jchar)(0xD800u + (u >> 10));
+        b->data[b->len++] = (jchar)(0xDC00u + (u & 0x3FFu));
+        return true;
+    }
+    return true;
+}
+
 static inline int32_t rgb_to_argb(GhosttyColorRgb c) {
     return (int32_t)(0xFF000000u
             | ((uint32_t)c.r << 16)
             | ((uint32_t)c.g << 8)
             | ((uint32_t)c.b));
+}
+
+static inline jint clamp_u64_to_jint(uint64_t v) {
+    return (v > (uint64_t)INT32_MAX) ? (jint)INT32_MAX : (jint)v;
 }
 
 static void apply_default_colors(GhosttyTerminal term, uint32_t fg_rgb, uint32_t bg_rgb) {
@@ -281,9 +330,37 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeScrollToBottom(
     pthread_mutex_unlock(&ctx->lock);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_ch_onixresearch_rexbridge_GhosttyNative_nativeGetScrollbar(
+        JNIEnv* env, jclass clazz, jlong handle, jintArray outThree) {
+    (void)clazz;
+    RexGhosttyCtx* ctx = (RexGhosttyCtx*)(uintptr_t)handle;
+    if (!ctx || !outThree) return JNI_FALSE;
+    if ((*env)->GetArrayLength(env, outThree) < 3) return JNI_FALSE;
+
+    GhosttyTerminalScrollbar sb;
+    memset(&sb, 0, sizeof(sb));
+
+    pthread_mutex_lock(&ctx->lock);
+    if (!ctx->terminal) {
+        pthread_mutex_unlock(&ctx->lock);
+        return JNI_FALSE;
+    }
+    GhosttyResult r = ghostty_terminal_get(ctx->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb);
+    pthread_mutex_unlock(&ctx->lock);
+
+    if (r != GHOSTTY_SUCCESS) return JNI_FALSE;
+
+    jint vals[3];
+    vals[0] = clamp_u64_to_jint(sb.total);
+    vals[1] = clamp_u64_to_jint(sb.offset);
+    vals[2] = clamp_u64_to_jint(sb.len);
+    (*env)->SetIntArrayRegion(env, outThree, 0, 3, vals);
+    return JNI_TRUE;
+}
+
 /**
- * Updates GhosttyRenderState from the GhosttyTerminal and packs the entire visible grid
- * into caller-provided int[] buffers with zero JNI allocations per frame.
+ * Shared implementation for nativeRenderFrame and nativeRenderFrameEx.
  *
  * outHeader (>= 10 ints):
  *   [0] cols
@@ -298,16 +375,19 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeScrollToBottom(
  *   [9] dirty (0=clean, 1=partial, 2=full)
  *
  * outCells (>= cols * rows * 4 ints):
- *   [idx*4 + 0] codepoint (primary Unicode scalar, 0 if empty)
+ *   [idx*4 + 0] codepoint (primary Unicode scalar, 0 if empty;
+ *               or -(extraIdx + 1) when multi-codepoint grapheme was packed
+ *               into outGraphemes/outGraphemeMeta)
  *   [idx*4 + 1] fgARGB
  *   [idx*4 + 2] bgARGB
  *   [idx*4 + 3] styleFlags
+ *
+ * Optional outGraphemes (byte[]) + outGraphemeMeta (int[], pairs of [byteOffset, byteLen]).
  */
-JNIEXPORT jint JNICALL
-Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrame(
-        JNIEnv* env, jclass clazz, jlong handle,
-        jintArray outHeader, jintArray outCells) {
-    (void)clazz;
+static jint render_frame_impl(
+        JNIEnv* env, jlong handle,
+        jintArray outHeader, jintArray outCells,
+        jbyteArray outGraphemes, jintArray outGraphemeMeta) {
     RexGhosttyCtx* ctx = (RexGhosttyCtx*)(uintptr_t)handle;
     if (!ctx || !outHeader || !outCells) return 0;
 
@@ -381,6 +461,32 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrame(
         return 0;
     }
 
+    jbyte* graphemesOut = NULL;
+    jint* metaOut = NULL;
+    jsize graphemesCap = 0;
+    jsize metaCap = 0;
+    if (outGraphemes && outGraphemeMeta) {
+        graphemesCap = (*env)->GetArrayLength(env, outGraphemes);
+        metaCap = (*env)->GetArrayLength(env, outGraphemeMeta);
+        if (graphemesCap > 0 && metaCap >= 2) {
+            graphemesOut = (*env)->GetByteArrayElements(env, outGraphemes, NULL);
+            metaOut = (*env)->GetIntArrayElements(env, outGraphemeMeta, NULL);
+            if (!graphemesOut || !metaOut) {
+                if (graphemesOut) {
+                    (*env)->ReleaseByteArrayElements(env, outGraphemes, graphemesOut, JNI_ABORT);
+                    graphemesOut = NULL;
+                }
+                if (metaOut) {
+                    (*env)->ReleaseIntArrayElements(env, outGraphemeMeta, metaOut, JNI_ABORT);
+                    metaOut = NULL;
+                }
+            }
+        }
+    }
+
+    int graphemeBytesUsed = 0;
+    int extraCount = 0;
+
     if (ghostty_render_state_get(ctx->render_state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &ctx->row_iter) == GHOSTTY_SUCCESS) {
         int r = 0;
         while (ghostty_render_state_row_iterator_next(ctx->row_iter) && r < rows) {
@@ -391,25 +497,76 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrame(
                 int c = 0;
                 while (ghostty_render_state_row_cells_next(ctx->row_cells) && c < cols) {
                     int base = (r * cols + c) * 4;
-                    uint32_t cp = 0;
+                    jint packedCp = 0;
                     uint32_t gLen = 0;
                     if (ghostty_render_state_row_cells_get(
                             ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &gLen) == GHOSTTY_SUCCESS
                             && gLen > 0) {
-                        uint32_t buf[8];
-                        if (gLen <= 8) {
+                        if (gLen == 1) {
+                            uint32_t singleCp = 0;
                             if (ghostty_render_state_row_cells_get(
-                                    ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, buf) == GHOSTTY_SUCCESS) {
-                                cp = buf[0];
+                                    ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &singleCp) == GHOSTTY_SUCCESS) {
+                                packedCp = (jint)singleCp;
                             }
                         } else {
-                            uint32_t* dyn = (uint32_t*)malloc(gLen * sizeof(uint32_t));
-                            if (dyn) {
-                                if (ghostty_render_state_row_cells_get(
-                                        ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, dyn) == GHOSTTY_SUCCESS) {
-                                    cp = dyn[0];
+                            bool packedExtra = false;
+                            if (graphemesOut && metaOut && (extraCount + 1) * 2 <= metaCap) {
+                                uint8_t utf8Stack[128];
+                                GhosttyBuffer gbuf;
+                                gbuf.ptr = utf8Stack;
+                                gbuf.cap = sizeof(utf8Stack);
+                                gbuf.len = 0;
+                                GhosttyResult gr = ghostty_render_state_row_cells_get(
+                                        ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &gbuf);
+                                if (gr == GHOSTTY_SUCCESS && gbuf.len > 0
+                                        && (size_t)graphemeBytesUsed + gbuf.len <= (size_t)graphemesCap) {
+                                    memcpy(graphemesOut + graphemeBytesUsed, utf8Stack, gbuf.len);
+                                    metaOut[extraCount * 2 + 0] = (jint)graphemeBytesUsed;
+                                    metaOut[extraCount * 2 + 1] = (jint)gbuf.len;
+                                    graphemeBytesUsed += (int)gbuf.len;
+                                    extraCount++;
+                                    packedCp = (jint)(-extraCount);
+                                    packedExtra = true;
+                                } else if (gr == GHOSTTY_OUT_OF_SPACE && gbuf.len > 0
+                                        && (size_t)graphemeBytesUsed + gbuf.len <= (size_t)graphemesCap) {
+                                    uint8_t* dynUtf8 = (uint8_t*)malloc(gbuf.len);
+                                    if (dynUtf8) {
+                                        gbuf.ptr = dynUtf8;
+                                        gbuf.cap = gbuf.len;
+                                        gbuf.len = 0;
+                                        if (ghostty_render_state_row_cells_get(
+                                                ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &gbuf) == GHOSTTY_SUCCESS
+                                                && gbuf.len > 0
+                                                && (size_t)graphemeBytesUsed + gbuf.len <= (size_t)graphemesCap) {
+                                            memcpy(graphemesOut + graphemeBytesUsed, dynUtf8, gbuf.len);
+                                            metaOut[extraCount * 2 + 0] = (jint)graphemeBytesUsed;
+                                            metaOut[extraCount * 2 + 1] = (jint)gbuf.len;
+                                            graphemeBytesUsed += (int)gbuf.len;
+                                            extraCount++;
+                                            packedCp = (jint)(-extraCount);
+                                            packedExtra = true;
+                                        }
+                                        free(dynUtf8);
+                                    }
                                 }
-                                free(dyn);
+                            }
+                            if (!packedExtra) {
+                                uint32_t buf[8];
+                                if (gLen <= 8) {
+                                    if (ghostty_render_state_row_cells_get(
+                                            ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, buf) == GHOSTTY_SUCCESS) {
+                                        packedCp = (jint)buf[0];
+                                    }
+                                } else {
+                                    uint32_t* dyn = (uint32_t*)malloc(gLen * sizeof(uint32_t));
+                                    if (dyn) {
+                                        if (ghostty_render_state_row_cells_get(
+                                                ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, dyn) == GHOSTTY_SUCCESS) {
+                                            packedCp = (jint)dyn[0];
+                                        }
+                                        free(dyn);
+                                    }
+                                }
                             }
                         }
                     }
@@ -436,7 +593,14 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrame(
                                 ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &st) == GHOSTTY_SUCCESS) {
                             if (st.bold) flags |= STYLE_BOLD;
                             if (st.italic) flags |= STYLE_ITALIC;
-                            if (st.underline != 0) flags |= STYLE_UNDERLINE;
+                            if (st.underline != GHOSTTY_SGR_UNDERLINE_NONE) {
+                                flags |= STYLE_UNDERLINE;
+                                if (st.underline == GHOSTTY_SGR_UNDERLINE_CURLY) {
+                                    flags |= STYLE_UNDERLINE_CURLY;
+                                } else if (st.underline == GHOSTTY_SGR_UNDERLINE_DOUBLE) {
+                                    flags |= STYLE_UNDERLINE_DOUBLE;
+                                }
+                            }
                             if (st.strikethrough) flags |= STYLE_STRIKETHROUGH;
                             if (st.faint) flags |= STYLE_FAINT;
                             if (st.inverse) {
@@ -460,7 +624,7 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrame(
                         }
                     }
 
-                    cellsOut[base + 0] = (jint)cp;
+                    cellsOut[base + 0] = packedCp;
                     cellsOut[base + 1] = fg;
                     cellsOut[base + 2] = bg;
                     cellsOut[base + 3] = flags;
@@ -483,7 +647,154 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrame(
     ghostty_render_state_set(ctx->render_state, GHOSTTY_RENDER_STATE_OPTION_DIRTY, &clean);
     pthread_mutex_unlock(&ctx->lock);
 
+    if (graphemesOut) {
+        (*env)->ReleaseByteArrayElements(env, outGraphemes, graphemesOut, 0);
+    }
+    if (metaOut) {
+        (*env)->ReleaseIntArrayElements(env, outGraphemeMeta, metaOut, 0);
+    }
     (*env)->ReleaseIntArrayElements(env, outCells, cellsOut, 0);
     (*env)->SetIntArrayRegion(env, outHeader, 0, 10, hdr);
     return totalCells;
+}
+
+JNIEXPORT jint JNICALL
+Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrame(
+        JNIEnv* env, jclass clazz, jlong handle,
+        jintArray outHeader, jintArray outCells) {
+    (void)clazz;
+    return render_frame_impl(env, handle, outHeader, outCells, NULL, NULL);
+}
+
+JNIEXPORT jint JNICALL
+Java_ch_onixresearch_rexbridge_GhosttyNative_nativeRenderFrameEx(
+        JNIEnv* env, jclass clazz, jlong handle,
+        jintArray outHeader, jintArray outCells,
+        jbyteArray outGraphemes, jintArray outGraphemeMeta) {
+    (void)clazz;
+    return render_frame_impl(env, handle, outHeader, outCells, outGraphemes, outGraphemeMeta);
+}
+
+JNIEXPORT jstring JNICALL
+Java_ch_onixresearch_rexbridge_GhosttyNative_nativeGetViewportText(
+        JNIEnv* env, jclass clazz, jlong handle,
+        jint startCol, jint startRow, jint endCol, jint endRow) {
+    (void)clazz;
+    RexGhosttyCtx* ctx = (RexGhosttyCtx*)(uintptr_t)handle;
+    jchar emptyCh = 0;
+    if (!ctx) return (*env)->NewString(env, &emptyCh, 0);
+
+    Utf16Buf out = { NULL, 0, 0 };
+
+    pthread_mutex_lock(&ctx->lock);
+    if (!ctx->terminal || !ctx->render_state) {
+        pthread_mutex_unlock(&ctx->lock);
+        return (*env)->NewString(env, &emptyCh, 0);
+    }
+
+    uint16_t cols = 0;
+    uint16_t rows = 0;
+    ghostty_render_state_get(ctx->render_state, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
+    ghostty_render_state_get(ctx->render_state, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
+    if (cols == 0 || rows == 0) {
+        ghostty_render_state_update(ctx->render_state, ctx->terminal);
+        ghostty_render_state_get(ctx->render_state, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
+        ghostty_render_state_get(ctx->render_state, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
+    }
+
+    if (cols == 0 || rows == 0) {
+        pthread_mutex_unlock(&ctx->lock);
+        return (*env)->NewString(env, &emptyCh, 0);
+    }
+
+    int r0 = (int)startRow;
+    int c0 = (int)startCol;
+    int r1 = (int)endRow;
+    int c1 = (int)endCol;
+    if (r0 > r1 || (r0 == r1 && c0 > c1)) {
+        int tr = r0; r0 = r1; r1 = tr;
+        int tc = c0; c0 = c1; c1 = tc;
+    }
+    if (r0 < 0) r0 = 0;
+    if (r1 >= (int)rows) r1 = (int)rows - 1;
+    if (c0 < 0) c0 = 0;
+    if (c0 >= (int)cols) c0 = (int)cols - 1;
+    if (c1 < 0) c1 = 0;
+    if (c1 >= (int)cols) c1 = (int)cols - 1;
+
+    if (r0 <= r1
+            && ghostty_render_state_get(ctx->render_state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &ctx->row_iter) == GHOSTTY_SUCCESS) {
+        int r = 0;
+        while (ghostty_render_state_row_iterator_next(ctx->row_iter) && r <= r1) {
+            if (r >= r0) {
+                int colStart = (r == r0) ? c0 : 0;
+                int colEnd = (r == r1) ? c1 : ((int)cols - 1);
+                size_t rowBeginIdx = out.len;
+
+                if (ghostty_render_state_row_get(ctx->row_iter, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &ctx->row_cells) == GHOSTTY_SUCCESS) {
+                    int c = 0;
+                    while (ghostty_render_state_row_cells_next(ctx->row_cells) && c <= colEnd) {
+                        if (c >= colStart) {
+                            bool skipCell = false;
+                            GhosttyCell rawCell = 0;
+                            if (ghostty_render_state_row_cells_get(
+                                    ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &rawCell) == GHOSTTY_SUCCESS) {
+                                GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+                                if (ghostty_cell_get(rawCell, GHOSTTY_CELL_DATA_WIDE, &wide) == GHOSTTY_SUCCESS) {
+                                    if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) {
+                                        skipCell = true;
+                                    }
+                                }
+                            }
+                            if (!skipCell) {
+                                uint32_t gLen = 0;
+                                if (ghostty_render_state_row_cells_get(
+                                        ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &gLen) == GHOSTTY_SUCCESS
+                                        && gLen > 0) {
+                                    uint32_t stackCps[16];
+                                    if (gLen <= 16) {
+                                        if (ghostty_render_state_row_cells_get(
+                                                ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, stackCps) == GHOSTTY_SUCCESS) {
+                                            for (uint32_t k = 0; k < gLen; k++) {
+                                                utf16_push_codepoint(&out, stackCps[k]);
+                                            }
+                                        }
+                                    } else {
+                                        uint32_t* dynCps = (uint32_t*)malloc(gLen * sizeof(uint32_t));
+                                        if (dynCps) {
+                                            if (ghostty_render_state_row_cells_get(
+                                                    ctx->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, dynCps) == GHOSTTY_SUCCESS) {
+                                                for (uint32_t k = 0; k < gLen; k++) {
+                                                    utf16_push_codepoint(&out, dynCps[k]);
+                                                }
+                                            }
+                                            free(dynCps);
+                                        }
+                                    }
+                                } else {
+                                    utf16_push(&out, (jchar)' ');
+                                }
+                            }
+                        }
+                        c++;
+                    }
+                }
+
+                /* Trim trailing spaces from this row slice */
+                while (out.len > rowBeginIdx && out.data[out.len - 1] == (jchar)' ') {
+                    out.len--;
+                }
+                if (r < r1) {
+                    utf16_push(&out, (jchar)'\n');
+                }
+            }
+            r++;
+        }
+    }
+
+    pthread_mutex_unlock(&ctx->lock);
+
+    jstring result = (*env)->NewString(env, out.data ? out.data : &emptyCh, (jsize)out.len);
+    free(out.data);
+    return result;
 }

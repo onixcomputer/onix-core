@@ -71,6 +71,7 @@
             android:exported="false"
             android:maxRecents="24"
             android:resizeableActivity="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.RexBridge.Oled"
             android:windowSoftInputMode="adjustResize|stateHidden" />
 

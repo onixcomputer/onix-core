@@ -1,14 +1,18 @@
 package ch.onixresearch.rexbridge;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -19,27 +23,42 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.animation.AlphaAnimation;
 import android.view.animation.Animation;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * Standalone native Android app window for an individual Rex session, powered by native
- * libghostty-vt (ARM64 SIMD JNI) and direct Rex wss://.../api/control + /api/data streaming.
+ * libghostty-vt (ARM64 SIMD JNI) and process-wide persistent {@link RexSessionPool}.
  *
- * Each session opens as its own document task in Android Recents with its custom squircle icon,
- * supports Pixel Fold split-screen & bottom-bar switching, direct soft-keyboard PTY typing,
- * native GHOSTSNP snapshot restoration, 24-bit TrueColor rendering, pinch-to-zoom, and scrollback.
+ * Each session opens as its own canonical document task in Android Recents (no duplicates),
+ * switches in 0ms without reconnecting, supports Pixel 9 Pro Fold unfolded session rail +
+ * native split-screen, sticky Material 3 modifier keys + cursor trackpad, inline voice-to-PTY
+ * dictation, selection copy & tap-to-open URL, slide-over Port Mesh preview drawer, and
+ * cross-session floating attention pills.
  */
 public final class SessionWindowActivity extends Activity {
     public static final String EXTRA_HOST = "host";
@@ -52,18 +71,57 @@ public final class SessionWindowActivity extends Activity {
     public static final String EXTRA_STATUS = "status";
     public static final String EXTRA_BASE_URL = "base_url";
 
-    private static final long FALLBACK_POLL_MS = 1200L;
+    private static final int UNFOLDED_DP_THRESHOLD = 580;
+    private static final int REQ_RECORD_AUDIO = 301;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    // Views
     private LinearLayout rootLayout;
     private View statusDot;
     private TextView titleView;
     private TextView subtitleView;
     private TextView toastView;
+    private ImageButton portsBtn;
+    private ImageButton voiceBtn;
     private GhosttyTerminalView ghosttyView;
     private LinearLayout keybar;
 
+    // Fold rail
+    private ScrollView foldRailScroll;
+    private View foldRailDivider;
+    private LinearLayout foldRail;
+
+    // Floating overlay pills
+    private LinearLayout attentionPill;
+    private View attentionDot;
+    private TextView attentionText;
+    private TextView attentionApproveBtn;
+    private TextView attentionJumpBtn;
+    private LinearLayout copyPill;
+    private TextView copyPillText;
+    private LinearLayout voicePill;
+    private View voiceDot;
+    private TextView voiceText;
+
+    // Slide-over Port Mesh preview drawer
+    private View portDrawerDivider;
+    private LinearLayout portDrawer;
+    private TextView portTitleView;
+    private LinearLayout portPillsRow;
+    private WebView portWebView;
+    private boolean portWebViewInitialized = false;
+    private String activePreviewUrl = "";
+
+    // Sticky modifier chips
+    private TextView ctrlChip;
+    private TextView altChip;
+    private TextView shiftChip;
+    private boolean ctrlLatched = false;
+    private boolean altLatched = false;
+    private boolean shiftLatched = false;
+
+    // Session identity
     private String host = "";
     private String hostId = "";
     private String sessionId = "";
@@ -74,15 +132,37 @@ public final class SessionWindowActivity extends Activity {
     private String status = "idle";
     private String activeBaseUrl = "";
 
-    private RexSocketClient rexClient;
-    private volatile boolean directConnected = false;
-    private volatile boolean fallbackActive = false;
-    private String lastFallbackText = "";
+    // Persistent pool + live state
+    private RexSessionPool.PooledSession pooledSession;
+    private String lastTaskDescKey = "";
+    private String selectedTerminalText = "";
+    private FleetModels.SessionInfo currentAttentionOther;
+    private boolean receiverRegistered = false;
+
+    // Inline speech-to-PTY dictation
+    private SpeechRecognizer speechRecognizer;
+    private boolean voiceListening = false;
 
     public static void launch(Context ctx, FleetModels.SessionInfo session, String activeBaseUrl) {
         if (session == null) return;
         FleetClient.disownAllAsync(ctx);
+        Intent intent = buildLaunchIntent(ctx, session, activeBaseUrl,
+                Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(intent);
+    }
 
+    public static void launchSplitAdjacent(Context ctx, FleetModels.SessionInfo session, String activeBaseUrl) {
+        if (session == null) return;
+        FleetClient.disownAllAsync(ctx);
+        Intent intent = buildLaunchIntent(ctx, session, activeBaseUrl,
+                Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
+                        | Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(intent);
+    }
+
+    private static Intent buildLaunchIntent(Context ctx, FleetModels.SessionInfo session,
+                                            String activeBaseUrl, int flags) {
         String clean = session.cleanTitle();
         String slug = session.hostSlug(activeBaseUrl);
         String resolved = session.resolvedHostName(activeBaseUrl);
@@ -91,9 +171,7 @@ public final class SessionWindowActivity extends Activity {
         intent.setAction(Intent.ACTION_VIEW);
         intent.setData(Uri.parse("rex://session/"
                 + Uri.encode(session.host) + "/" + Uri.encode(session.id)));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT
-                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-                | Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.addFlags(flags);
         intent.putExtra(EXTRA_HOST, session.host);
         intent.putExtra(EXTRA_HOST_ID, session.hostId);
         intent.putExtra(EXTRA_SESSION_ID, session.id);
@@ -103,22 +181,58 @@ public final class SessionWindowActivity extends Activity {
         intent.putExtra(EXTRA_RESOLVED_HOST, resolved);
         intent.putExtra(EXTRA_STATUS, session.status);
         intent.putExtra(EXTRA_BASE_URL, activeBaseUrl != null ? activeBaseUrl : "");
-        ctx.startActivity(intent);
+        return intent;
     }
-
-    private final Runnable fallbackPollTask = new Runnable() {
-        @Override
-        public void run() {
-            if (!fallbackActive || directConnected) return;
-            pollFallbackOnce();
-            mainHandler.postDelayed(this, FALLBACK_POLL_MS);
-        }
-    };
 
     private final Runnable clearToastRunnable = new Runnable() {
         @Override
         public void run() {
             toastView.setVisibility(View.GONE);
+        }
+    };
+
+    private final Runnable hideCopyPillRunnable = new Runnable() {
+        @Override
+        public void run() {
+            hideCopyPill();
+        }
+    };
+
+    private final BroadcastReceiver fleetUpdateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (isFinishing() || isDestroyed()) return;
+            refreshFleetOverlays();
+        }
+    };
+
+    private final RexSessionPool.SessionUiListener poolListener = new RexSessionPool.SessionUiListener() {
+        @Override
+        public void onStateChanged(final RexSessionPool.PooledSession s) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing() || isDestroyed() || s != pooledSession) return;
+                    syncHeaderFromPool(s);
+                }
+            });
+        }
+
+        @Override
+        public void onFrameAvailable(RexSessionPool.PooledSession s) {
+            if (s != pooledSession || ghosttyView == null) return;
+            ghosttyView.requestRedraw();
+        }
+
+        @Override
+        public void onToast(final String message, final boolean error) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    showBanner(message, error);
+                }
+            });
         }
     };
 
@@ -132,36 +246,74 @@ public final class SessionWindowActivity extends Activity {
         buildKeybar();
         wireControls();
         loadFromIntent(getIntent());
+        updateAdaptiveLayout(getResources().getConfiguration());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        detachPoolSession();
         setIntent(intent);
-        disconnectStream();
+        hideCopyPill();
         loadFromIntent(intent);
-        connectStream();
+        attachPoolSession();
+        refreshFleetOverlays();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        connectStream();
+        updateAdaptiveLayout(getResources().getConfiguration());
+        attachPoolSession();
+        registerFleetReceiver();
+        refreshFleetOverlays();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        disconnectStream();
+        unregisterFleetReceiver();
+        stopInlineVoice(false);
+        detachPoolSession();
     }
 
     @Override
     protected void onDestroy() {
-        disconnectStream();
-        if (ghosttyView != null) {
-            ghosttyView.destroyNative();
+        mainHandler.removeCallbacksAndMessages(null);
+        unregisterFleetReceiver();
+        stopInlineVoice(false);
+        if (speechRecognizer != null) {
+            try {
+                speechRecognizer.destroy();
+            } catch (Exception ignored) {}
+            speechRecognizer = null;
+        }
+        detachPoolSession();
+        if (portWebView != null) {
+            try {
+                portWebView.stopLoading();
+                portWebView.destroy();
+            } catch (Exception ignored) {}
         }
         super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateAdaptiveLayout(newConfig);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startInlineVoice();
+            } else {
+                showBanner("Microphone permission denied", true);
+            }
+        }
     }
 
     private void bindViews() {
@@ -170,8 +322,33 @@ public final class SessionWindowActivity extends Activity {
         titleView = findViewById(R.id.session_title);
         subtitleView = findViewById(R.id.session_subtitle);
         toastView = findViewById(R.id.session_toast);
+        portsBtn = findViewById(R.id.session_btn_ports);
+        voiceBtn = findViewById(R.id.session_btn_voice);
         ghosttyView = findViewById(R.id.session_ghostty_view);
         keybar = findViewById(R.id.session_keybar);
+
+        foldRailScroll = findViewById(R.id.session_fold_rail_scroll);
+        foldRailDivider = findViewById(R.id.session_fold_rail_divider);
+        foldRail = findViewById(R.id.session_fold_rail);
+
+        attentionPill = findViewById(R.id.session_attention_pill);
+        attentionDot = findViewById(R.id.session_attention_dot);
+        attentionText = findViewById(R.id.session_attention_text);
+        attentionApproveBtn = findViewById(R.id.session_attention_approve);
+        attentionJumpBtn = findViewById(R.id.session_attention_jump);
+
+        copyPill = findViewById(R.id.session_copy_pill);
+        copyPillText = findViewById(R.id.session_copy_text);
+
+        voicePill = findViewById(R.id.session_voice_pill);
+        voiceDot = findViewById(R.id.session_voice_dot);
+        voiceText = findViewById(R.id.session_voice_text);
+
+        portDrawerDivider = findViewById(R.id.session_port_drawer_divider);
+        portDrawer = findViewById(R.id.session_port_drawer);
+        portTitleView = findViewById(R.id.session_port_title);
+        portPillsRow = findViewById(R.id.session_port_pills);
+        portWebView = findViewById(R.id.session_port_webview);
     }
 
     @SuppressWarnings("deprecation")
@@ -190,6 +367,29 @@ public final class SessionWindowActivity extends Activity {
         });
     }
 
+    private boolean isUnfolded() {
+        return getResources().getConfiguration().screenWidthDp >= UNFOLDED_DP_THRESHOLD;
+    }
+
+    private void updateAdaptiveLayout(Configuration cfg) {
+        int sw = cfg != null ? cfg.screenWidthDp : getResources().getConfiguration().screenWidthDp;
+        boolean unfolded = sw >= UNFOLDED_DP_THRESHOLD;
+
+        int railVis = unfolded ? View.VISIBLE : View.GONE;
+        foldRailScroll.setVisibility(railVis);
+        foldRailDivider.setVisibility(railVis);
+        if (unfolded) {
+            refreshFoldRail(FleetClient.getCachedSnapshot(this));
+        }
+
+        // Adapt Port Mesh preview drawer width cleanly between Fold cover and unfolded inner display
+        ViewGroup.LayoutParams lp = portDrawer.getLayoutParams();
+        if (lp != null) {
+            lp.width = unfolded ? dp(360) : dp(Math.max(260, Math.min(320, sw - 56)));
+            portDrawer.setLayoutParams(lp);
+        }
+    }
+
     private void loadFromIntent(Intent intent) {
         if (intent == null) return;
         host = safeStr(intent.getStringExtra(EXTRA_HOST), "local");
@@ -205,13 +405,89 @@ public final class SessionWindowActivity extends Activity {
         titleView.setText(title);
         subtitleView.setText(resolvedHost + " · libghostty");
         applyStatusDot(status, false);
-        applyTaskDescription();
+        applyTaskDescription(false);
+    }
+
+    private String currentSessionKey() {
+        return host + "/" + sessionId;
+    }
+
+    private void attachPoolSession() {
+        if (sessionId.isEmpty()) return;
+        RexSessionPool pool = RexSessionPool.getInstance(this);
+        pooledSession = pool.getOrCreate(
+                host, hostId, sessionId, blockId, title,
+                hostSlug, resolvedHost, status, activeBaseUrl);
+
+        long handle = pooledSession.getNativeHandle();
+        if (handle != 0L) {
+            ghosttyView.attachNativeHandle(handle);
+        } else {
+            subtitleView.setText(resolvedHost + " · libghostty unavailable");
+        }
+
+        pooledSession.attachUi(
+                poolListener,
+                ghosttyView.getGridCols(),
+                ghosttyView.getGridRows(),
+                ghosttyView.getCellWidthPx(),
+                ghosttyView.getCellHeightPx());
+        syncHeaderFromPool(pooledSession);
+    }
+
+    private void detachPoolSession() {
+        RexSessionPool.PooledSession s = pooledSession;
+        if (s != null) {
+            s.detachUi(poolListener);
+        }
+        if (ghosttyView != null) {
+            ghosttyView.detachNativeHandle();
+        }
+    }
+
+    private void syncHeaderFromPool(RexSessionPool.PooledSession s) {
+        if (s == null) return;
+        if (s.blockId != null && !s.blockId.isEmpty()) {
+            blockId = s.blockId;
+        }
+        if (s.title != null && !s.title.isEmpty()) {
+            title = s.title;
+            titleView.setText(title);
+        }
+        if (s.status != null && !s.status.isEmpty()) {
+            status = s.status;
+        }
+
+        String pwd = s.pwd != null ? s.pwd.trim() : "";
+        String modeLabel;
+        if (s.liveDirect) {
+            modeLabel = "live libghostty";
+        } else if (s.connecting) {
+            modeLabel = "connecting…";
+        } else if (s.fallbackPeek) {
+            modeLabel = "mesh peek";
+        } else {
+            modeLabel = "libghostty";
+        }
+
+        if (!pwd.isEmpty()) {
+            String shortPwd = pwd.replace("/home/brittonr", "~");
+            subtitleView.setText(resolvedHost + " · " + shortPwd + (s.liveDirect ? " · live" : ""));
+        } else {
+            subtitleView.setText(resolvedHost + " · " + modeLabel);
+        }
+
+        applyStatusDot(status, s.liveDirect);
+        applyTaskDescription(s.liveDirect);
     }
 
     @SuppressWarnings("deprecation")
-    private void applyTaskDescription() {
+    private void applyTaskDescription(boolean warmLive) {
+        String descKey = title + "|" + hostSlug + "|" + status + "|" + warmLive;
+        if (descKey.equals(lastTaskDescKey)) return;
+        lastTaskDescKey = descKey;
         try {
-            Bitmap icon = SessionIconFactory.createIcon(this, title, hostSlug, status);
+            Bitmap icon = SessionIconFactory.createIcon(this, title, hostSlug, status, warmLive);
             ActivityManager.TaskDescription td = new ActivityManager.TaskDescription(title, icon, 0xFF000000);
             setTaskDescription(td);
         } catch (Exception ignored) {}
@@ -220,27 +496,22 @@ public final class SessionWindowActivity extends Activity {
     private void applyStatusDot(String st, boolean liveStream) {
         int col;
         boolean pulse = false;
-        if (liveStream) {
+        String lower = st == null ? "" : st.toLowerCase(Locale.US);
+        if ("blocked".equals(lower)) {
+            col = getColor(R.color.status_blocked);
+            pulse = true;
+        } else if ("error".equals(lower)) {
+            col = getColor(R.color.status_error);
+        } else if (liveStream) {
             col = getColor(R.color.status_ok);
-            pulse = "working".equalsIgnoreCase(st);
+            pulse = "working".equals(lower);
+        } else if ("working".equals(lower)) {
+            col = getColor(R.color.accent_blue);
+            pulse = true;
         } else {
-            switch (st == null ? "" : st.toLowerCase(Locale.US)) {
-                case "blocked":
-                    col = getColor(R.color.status_blocked);
-                    pulse = true;
-                    break;
-                case "error":
-                    col = getColor(R.color.status_error);
-                    break;
-                case "working":
-                    col = getColor(R.color.accent_blue);
-                    pulse = true;
-                    break;
-                default:
-                    col = getColor(R.color.status_idle);
-                    break;
-            }
+            col = getColor(R.color.status_idle);
         }
+
         statusDot.setBackgroundTintList(ColorStateList.valueOf(col));
         statusDot.clearAnimation();
         if (pulse) {
@@ -252,146 +523,33 @@ public final class SessionWindowActivity extends Activity {
         }
     }
 
-    private void connectStream() {
-        disconnectStream();
-        if (sessionId.isEmpty()) return;
-
-        if (!ghosttyView.isNativeReady()) {
-            subtitleView.setText(resolvedHost + " · libghostty failed to load");
-            return;
-        }
-
-        subtitleView.setText(resolvedHost + " · connecting…");
-        rexClient = new RexSocketClient(host, activeBaseUrl, sessionId, blockId, new RexSocketClient.Callback() {
-            @Override
-            public void onConnected(final String liveBlockId) {
-                directConnected = true;
-                fallbackActive = false;
-                if (liveBlockId != null && !liveBlockId.isEmpty()) {
-                    blockId = liveBlockId;
-                }
-                mainHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        subtitleView.setText(resolvedHost + " · live libghostty");
-                        applyStatusDot(status, true);
-                    }
-                });
-            }
-
-            @Override
-            public void onSnapshot(byte[] snapshotBytes, int len) {
-                boolean ok = ghosttyView.restoreSnapshot(snapshotBytes, len);
-                if (!ok) {
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            showBanner("Snapshot decode fallback", true);
-                        }
-                    });
-                }
-            }
-
-            @Override
-            public void onVtBytes(byte[] vtBytes, int offset, int len) {
-                ghosttyView.writeVtBytes(vtBytes, offset, len);
-            }
-
-            @Override
-            public void onDisconnected(final String reason) {
-                directConnected = false;
-                mainHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        subtitleView.setText(resolvedHost + " · mesh peek");
-                        applyStatusDot(status, false);
-                        startFallbackPeek();
-                    }
-                });
-            }
-        });
-
-        rexClient.connectAsync(
-                ghosttyView.getGridCols(),
-                ghosttyView.getGridRows(),
-                ghosttyView.getCellWidthPx(),
-                ghosttyView.getCellHeightPx());
-    }
-
-    private void disconnectStream() {
-        directConnected = false;
-        fallbackActive = false;
-        mainHandler.removeCallbacks(fallbackPollTask);
-        RexSocketClient c = rexClient;
-        rexClient = null;
-        if (c != null) {
-            c.close();
-        }
-    }
-
-    private void startFallbackPeek() {
-        if (fallbackActive || directConnected) return;
-        fallbackActive = true;
-        mainHandler.removeCallbacks(fallbackPollTask);
-        pollFallbackOnce();
-        mainHandler.postDelayed(fallbackPollTask, FALLBACK_POLL_MS);
-    }
-
-    private void pollFallbackOnce() {
-        FleetClient.runAsync(new Runnable() {
-            @Override
-            public void run() {
-                final FleetModels.ActionResult res = FleetClient.fetchPeek(
-                        SessionWindowActivity.this, host, sessionId, 160);
-                mainHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!fallbackActive || directConnected || isFinishing() || isDestroyed()) return;
-                        if (res.ok && res.json != null) {
-                            String pwd = res.json.optString("pwd", "");
-                            if (!pwd.isEmpty()) {
-                                subtitleView.setText(resolvedHost + " · " + pwd.replace("/home/brittonr", "~"));
-                            }
-                            String content = FleetClient.extractPeekText(res.json);
-                            if (!content.equals(lastFallbackText)) {
-                                lastFallbackText = content;
-                                ghosttyView.resetTerminal();
-                                String vt = content.replace("\n", "\r\n");
-                                byte[] b = vt.getBytes(StandardCharsets.UTF_8);
-                                ghosttyView.writeVtBytes(b, 0, b.length);
-                            }
-                        }
-                    }
-                });
-            }
-        });
-    }
-
-    private void sendToSession(final String utf8Data) {
+    private void sendToSession(String utf8Data) {
         if (utf8Data == null || utf8Data.isEmpty()) return;
-        if (directConnected && rexClient != null) {
-            rexClient.sendInput(utf8Data);
+        RexSessionPool.PooledSession s = pooledSession;
+        if (s != null) {
+            s.sendInput(utf8Data);
             return;
         }
+        final String payload = utf8Data;
         FleetClient.runAsync(new Runnable() {
             @Override
             public void run() {
-                FleetClient.sendRawKeys(SessionWindowActivity.this, host, sessionId, utf8Data);
-                if (fallbackActive) {
-                    mainHandler.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            pollFallbackOnce();
-                        }
-                    }, 220L);
-                }
+                FleetClient.sendRawKeys(SessionWindowActivity.this, host, sessionId, payload);
             }
         });
     }
 
     private void buildKeybar() {
         keybar.removeAllViews();
+
+        // Sticky Material 3 Modifier Chips (Ctrl / Alt / Shift)
+        ctrlChip = addModifierChip("Ctrl", 0);
+        altChip = addModifierChip("Alt", 1);
+        shiftChip = addModifierChip("Shift", 2);
+
+        // Tactile Cursor Trackpad Pill (drag finger to emit arrow keys!)
+        keybar.addView(buildTrackpadPill());
+
         addKeyCap("esc", "\u001b", R.color.m3_on_surface_variant);
         addKeyCap("^C", "\u0003", R.color.m3_error);
         addKeyCap("tab", "\t", R.color.m3_on_surface_variant);
@@ -402,6 +560,145 @@ public final class SessionWindowActivity extends Activity {
         addKeyCap("↵", "\r", R.color.m3_primary);
         addKeyCap("✓ y", "y\r", R.color.status_ok);
         addKeyCap("kbd", "KBD", R.color.m3_on_surface_variant);
+    }
+
+    private TextView addModifierChip(String label, final int modIndex) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextColor(getColor(R.color.m3_on_surface_variant));
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        chip.setGravity(Gravity.CENTER);
+        chip.setBackgroundResource(R.drawable.bg_key_cap);
+        chip.setPadding(dp(11), dp(6), dp(11), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+        lp.setMarginEnd(dp(6));
+        chip.setLayoutParams(lp);
+
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                if (modIndex == 0) ctrlLatched = !ctrlLatched;
+                else if (modIndex == 1) altLatched = !altLatched;
+                else shiftLatched = !shiftLatched;
+                syncModifierVisuals();
+                ghosttyView.setPendingModifiers(ctrlLatched, altLatched, shiftLatched);
+            }
+        });
+        keybar.addView(chip);
+        return chip;
+    }
+
+    private void syncModifierVisuals() {
+        applyChipVisual(ctrlChip, ctrlLatched);
+        applyChipVisual(altChip, altLatched);
+        applyChipVisual(shiftChip, shiftLatched);
+    }
+
+    private void applyChipVisual(TextView chip, boolean latched) {
+        if (chip == null) return;
+        chip.setBackgroundResource(latched ? R.drawable.bg_m3_chip_active : R.drawable.bg_key_cap);
+        chip.setTextColor(getColor(latched ? R.color.m3_on_primary_container : R.color.m3_on_surface_variant));
+    }
+
+    private void clearModifiers() {
+        if (!ctrlLatched && !altLatched && !shiftLatched) return;
+        ctrlLatched = false;
+        altLatched = false;
+        shiftLatched = false;
+        syncModifierVisuals();
+        if (ghosttyView != null) {
+            ghosttyView.setPendingModifiers(false, false, false);
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private View buildTrackpadPill() {
+        final TextView pad = new TextView(this);
+        pad.setText("↔");
+        pad.setTextColor(getColor(R.color.m3_primary));
+        pad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        pad.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        pad.setGravity(Gravity.CENTER);
+        pad.setBackgroundResource(R.drawable.bg_key_cap);
+        pad.setPadding(dp(14), dp(6), dp(14), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(34));
+        lp.setMarginEnd(dp(6));
+        pad.setLayoutParams(lp);
+
+        final float stepPx = dp(18);
+        pad.setOnTouchListener(new View.OnTouchListener() {
+            private float anchorX;
+            private float anchorY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        anchorX = event.getRawX();
+                        anchorY = event.getRawY();
+                        moved = false;
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        pad.setBackgroundResource(R.drawable.bg_m3_chip_active);
+                        pad.setTextColor(getColor(R.color.m3_on_primary_container));
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - anchorX;
+                        float dy = event.getRawY() - anchorY;
+                        while (Math.abs(dx) >= stepPx) {
+                            moved = true;
+                            boolean right = dx > 0;
+                            anchorX += right ? stepPx : -stepPx;
+                            dx = event.getRawX() - anchorX;
+                            vibrateTick();
+                            ghosttyView.scrollToBottom();
+                            sendToSession(applyModifiersToArrow(right ? 'C' : 'D'));
+                        }
+                        while (Math.abs(dy) >= stepPx) {
+                            moved = true;
+                            boolean down = dy > 0;
+                            anchorY += down ? stepPx : -stepPx;
+                            dy = event.getRawY() - anchorY;
+                            vibrateTick();
+                            ghosttyView.scrollToBottom();
+                            sendToSession(applyModifiersToArrow(down ? 'B' : 'A'));
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        pad.setBackgroundResource(R.drawable.bg_key_cap);
+                        pad.setTextColor(getColor(R.color.m3_primary));
+                        if (!moved && event.getActionMasked() == MotionEvent.ACTION_UP) {
+                            vibrateTick();
+                            ghosttyView.scrollToBottom();
+                        }
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+        return pad;
+    }
+
+    private String applyModifiersToArrow(char dir) {
+        int modCode = 1
+                + (shiftLatched ? 1 : 0)
+                + (altLatched ? 2 : 0)
+                + (ctrlLatched ? 4 : 0);
+        if (modCode > 1) {
+            clearModifiers();
+            return "\u001b[1;" + modCode + dir;
+        }
+        return "\u001b[" + dir;
     }
 
     private void addKeyCap(final String label, final String seq, int colorRes) {
@@ -431,7 +728,21 @@ public final class SessionWindowActivity extends Activity {
                     return;
                 }
                 ghosttyView.scrollToBottom();
-                sendToSession(seq);
+                String out = seq;
+                if ("\r".equals(seq) && shiftLatched) {
+                    out = "\u001b[13;2u";
+                    clearModifiers();
+                } else if ("\t".equals(seq) && shiftLatched) {
+                    out = "\u001b[Z";
+                    clearModifiers();
+                } else if (seq.startsWith("\u001b[") && seq.length() == 3
+                        && (ctrlLatched || altLatched || shiftLatched)) {
+                    out = applyModifiersToArrow(seq.charAt(2));
+                } else if (altLatched && !seq.startsWith("\u001b")) {
+                    out = "\u001b" + seq;
+                    clearModifiers();
+                }
+                sendToSession(out);
             }
         });
         keybar.addView(btn);
@@ -441,14 +752,51 @@ public final class SessionWindowActivity extends Activity {
         ghosttyView.setListener(new GhosttyTerminalView.Listener() {
             @Override
             public void onTerminalResize(int cols, int rows, int cellWidthPx, int cellHeightPx) {
-                if (directConnected && rexClient != null) {
-                    rexClient.sendResize(cols, rows, cellWidthPx, cellHeightPx);
+                RexSessionPool.PooledSession s = pooledSession;
+                if (s != null) {
+                    s.sendResize(cols, rows, cellWidthPx, cellHeightPx);
                 }
             }
 
             @Override
             public void onTerminalInput(String utf8Bytes) {
                 sendToSession(utf8Bytes);
+            }
+
+            @Override
+            public void onTextSelected(final String text) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (text == null || text.trim().isEmpty()) {
+                            hideCopyPill();
+                        } else {
+                            showCopyPill(text);
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onUrlTapped(final String url) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed() || url == null || url.trim().isEmpty()) return;
+                        handleTappedUrl(url.trim());
+                    }
+                });
+            }
+
+            @Override
+            public void onModifierConsumed() {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        clearModifiers();
+                    }
+                });
             }
         });
 
@@ -459,6 +807,18 @@ public final class SessionWindowActivity extends Activity {
                 home.addCategory(Intent.CATEGORY_HOME);
                 home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(home);
+            }
+        });
+
+        portsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                if (portDrawer.getVisibility() == View.VISIBLE) {
+                    closePortDrawer();
+                } else {
+                    openFirstOrPickPort();
+                }
             }
         });
 
@@ -497,56 +857,740 @@ public final class SessionWindowActivity extends Activity {
         findViewById(R.id.session_btn_more).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                vibrateTick();
                 showMoreMenu();
             }
         });
 
-        findViewById(R.id.session_btn_voice).setOnClickListener(new View.OnClickListener() {
+        voiceBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 vibrateTick();
+                if (voiceListening) {
+                    stopInlineVoice(true);
+                } else {
+                    startInlineVoice();
+                }
+            }
+        });
+
+        voiceBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                vibrateTick();
+                stopInlineVoice(false);
                 startActivity(new Intent(SessionWindowActivity.this, AssistActivity.class));
+                return true;
+            }
+        });
+
+        copyPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                String txt = selectedTerminalText;
+                if (txt != null && !txt.isEmpty()) {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("rex-terminal", txt));
+                    }
+                    showBanner("Copied " + txt.length() + " chars", false);
+                }
+                hideCopyPill();
+            }
+        });
+
+        attentionApproveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final FleetModels.SessionInfo other = currentAttentionOther;
+                if (other == null) return;
+                vibrateTick();
+                attentionPill.setVisibility(View.GONE);
+                showBanner("Approved " + other.cleanTitle() + " ✓", false);
+                FleetClient.runAsync(new Runnable() {
+                    @Override
+                    public void run() {
+                        final FleetModels.ActionResult res = FleetClient.sendApprove(
+                                SessionWindowActivity.this, other.host, other.id);
+                        if (!res.ok) {
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    showBanner("Approve failed: " + res.message, true);
+                                }
+                            });
+                        }
+                    }
+                });
+            }
+        });
+
+        attentionJumpBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FleetModels.SessionInfo other = currentAttentionOther;
+                if (other == null) return;
+                vibrateTick();
+                FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(SessionWindowActivity.this);
+                String baseUrl = snap != null ? snap.activeBaseUrl : activeBaseUrl;
+                SessionWindowActivity.launch(SessionWindowActivity.this, other, baseUrl);
+            }
+        });
+
+        findViewById(R.id.session_port_btn_close).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                closePortDrawer();
+            }
+        });
+
+        findViewById(R.id.session_port_btn_external).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                if (!activePreviewUrl.isEmpty()) {
+                    ChompyLauncher.openUrlInBrowser(SessionWindowActivity.this, activePreviewUrl);
+                }
             }
         });
     }
 
-    private void showMoreMenu() {
-        String[] options = new String[] {
-                "Reconnect live libghostty",
-                "Paste Pixel Clipboard into terminal",
-                "Pull Fleet Clipboard → Pixel",
-                "Push Pixel Clipboard → Fleet",
-                "Open in Chompy",
-                "Close Session Window"
-        };
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(title + " · " + resolvedHost)
-                .setItems(options, new DialogInterface.OnClickListener() {
+    // -------------------------------------------------------------------------
+    // Inline Direct Voice-to-Terminal Dictation
+    // -------------------------------------------------------------------------
+
+    private void startInlineVoice() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_RECORD_AUDIO);
+            showBanner("Grant microphone permission for dictation", false);
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            startActivity(new Intent(this, AssistActivity.class));
+            return;
+        }
+
+        try {
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
                     @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        switch (which) {
-                            case 0:
-                                connectStream();
-                                break;
-                            case 1:
-                                pasteClipboardToPty();
-                                break;
-                            case 2:
-                                pullClipboard();
-                                break;
-                            case 3:
-                                pushClipboard();
-                                break;
-                            case 4:
-                                ChompyLauncher.openPane(SessionWindowActivity.this, hostId, sessionId, blockId);
-                                break;
-                            case 5:
-                                finishAndRemoveTask();
-                                break;
+                    public void onReadyForSpeech(Bundle params) {
+                        voiceText.setText("Listening…");
+                    }
+
+                    @Override
+                    public void onBeginningOfSpeech() {}
+
+                    @Override
+                    public void onRmsChanged(float rmsdB) {}
+
+                    @Override
+                    public void onBufferReceived(byte[] buffer) {}
+
+                    @Override
+                    public void onEndOfSpeech() {
+                        voiceText.setText("Processing…");
+                    }
+
+                    @Override
+                    public void onError(int error) {
+                        stopInlineVoice(false);
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH
+                                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            showBanner("No speech heard", false);
+                        } else if (error == SpeechRecognizer.ERROR_CLIENT
+                                || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                                || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            startActivity(new Intent(SessionWindowActivity.this, AssistActivity.class));
+                        } else {
+                            showBanner("Dictation error (" + error + ")", true);
                         }
                     }
-                })
-                .show();
+
+                    @Override
+                    public void onResults(Bundle results) {
+                        stopInlineVoice(false);
+                        ArrayList<String> matches = results != null
+                                ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
+                        if (matches != null && !matches.isEmpty()) {
+                            String text = matches.get(0);
+                            if (text != null && !text.trim().isEmpty()) {
+                                String cleaned = text.trim();
+                                ghosttyView.scrollToBottom();
+                                sendToSession(cleaned);
+                                String preview = cleaned.length() > 36
+                                        ? (cleaned.substring(0, 36) + "…") : cleaned;
+                                showBanner("Dictated → PTY: " + preview, false);
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onPartialResults(Bundle partialResults) {
+                        ArrayList<String> partial = partialResults != null
+                                ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
+                        if (partial != null && !partial.isEmpty()) {
+                            String txt = partial.get(0);
+                            if (txt != null && !txt.trim().isEmpty()) {
+                                voiceText.setText(txt.trim());
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onEvent(int eventType, Bundle params) {}
+                });
+            }
+
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+
+            voiceListening = true;
+            setVoiceVisualsActive(true);
+            speechRecognizer.startListening(intent);
+        } catch (Exception e) {
+            stopInlineVoice(false);
+            startActivity(new Intent(this, AssistActivity.class));
+        }
+    }
+
+    private void stopInlineVoice(boolean stopRecognizer) {
+        voiceListening = false;
+        setVoiceVisualsActive(false);
+        if (speechRecognizer != null) {
+            try {
+                if (stopRecognizer) {
+                    speechRecognizer.stopListening();
+                } else {
+                    speechRecognizer.cancel();
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void setVoiceVisualsActive(boolean active) {
+        if (active) {
+            voiceBtn.setImageTintList(ColorStateList.valueOf(getColor(R.color.status_error)));
+            AlphaAnimation pulse = new AlphaAnimation(1.0f, 0.45f);
+            pulse.setDuration(650L);
+            pulse.setRepeatMode(Animation.REVERSE);
+            pulse.setRepeatCount(Animation.INFINITE);
+            voiceBtn.startAnimation(pulse);
+            voiceDot.startAnimation(pulse);
+            voiceText.setText("Listening…");
+            voicePill.setVisibility(View.VISIBLE);
+        } else {
+            voiceBtn.clearAnimation();
+            voiceDot.clearAnimation();
+            voiceBtn.setImageTintList(ColorStateList.valueOf(getColor(R.color.m3_on_primary_container)));
+            voicePill.setVisibility(View.GONE);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Selection Copy Pill & Tap-to-Open URL
+    // -------------------------------------------------------------------------
+
+    private void showCopyPill(String text) {
+        selectedTerminalText = text;
+        copyPillText.setText("Copy (" + text.length() + ")");
+        copyPill.setVisibility(View.VISIBLE);
+        mainHandler.removeCallbacks(hideCopyPillRunnable);
+        mainHandler.postDelayed(hideCopyPillRunnable, 8000L);
+    }
+
+    private void hideCopyPill() {
+        selectedTerminalText = "";
+        copyPill.setVisibility(View.GONE);
+        mainHandler.removeCallbacks(hideCopyPillRunnable);
+    }
+
+    private void handleTappedUrl(String rawUrl) {
+        String url = rawUrl;
+        if (url.startsWith("localhost:") || url.startsWith("127.0.0.1:")) {
+            url = "http://" + url;
+        }
+        // Rewrite localhost:<port> through live Port Mesh if available
+        if (url.startsWith("http://localhost:") || url.startsWith("http://127.0.0.1:")) {
+            String mapped = resolveLocalhostViaPortMesh(url);
+            if (mapped != null) {
+                url = mapped;
+            }
+        }
+        vibrateTick();
+        if (isUnfolded() && (url.startsWith("https://") || url.startsWith("http://"))) {
+            openPortDrawer(url, url);
+        } else {
+            ChompyLauncher.openUrlInBrowser(this, url);
+        }
+    }
+
+    private String resolveLocalhostViaPortMesh(String localUrl) {
+        try {
+            Uri uri = Uri.parse(localUrl);
+            int port = uri.getPort();
+            if (port <= 0) return null;
+            FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(this);
+            if (snap == null) return null;
+            for (FleetModels.PortEntry p : snap.ports) {
+                if (p.port == port) {
+                    String base = !p.tailnetUrl.isEmpty() ? p.tailnetUrl : p.pathUrl;
+                    if (base != null && !base.isEmpty()) {
+                        String path = uri.getEncodedPath();
+                        String query = uri.getEncodedQuery();
+                        StringBuilder out = new StringBuilder(base);
+                        if (path != null && !path.isEmpty() && !"/".equals(path)) {
+                            if (base.endsWith("/") && path.startsWith("/")) {
+                                out.append(path.substring(1));
+                            } else {
+                                out.append(path);
+                            }
+                        }
+                        if (query != null && !query.isEmpty()) {
+                            out.append('?').append(query);
+                        }
+                        return out.toString();
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Fold Unfolded Session Rail, Cross-Session Attention Pill & Port Mesh Drawer
+    // -------------------------------------------------------------------------
+
+    private void registerFleetReceiver() {
+        if (receiverRegistered) return;
+        IntentFilter filter = new IntentFilter(FleetMonitorService.ACTION_BROADCAST_UPDATE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(fleetUpdateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(fleetUpdateReceiver, filter);
+        }
+        receiverRegistered = true;
+    }
+
+    private void unregisterFleetReceiver() {
+        if (!receiverRegistered) return;
+        try {
+            unregisterReceiver(fleetUpdateReceiver);
+        } catch (Exception ignored) {}
+        receiverRegistered = false;
+    }
+
+    private void refreshFleetOverlays() {
+        FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(this);
+        refreshAttentionPill(snap);
+        refreshPortsState(snap);
+        if (isUnfolded()) {
+            refreshFoldRail(snap);
+        }
+    }
+
+    private void refreshAttentionPill(FleetModels.FleetSnapshot snap) {
+        currentAttentionOther = null;
+        if (snap != null) {
+            String selfKey = currentSessionKey();
+            for (FleetModels.SessionInfo s : snap.sessions) {
+                if (s.needsAttention() && !selfKey.equals(s.uniqueKey())) {
+                    currentAttentionOther = s;
+                    break;
+                }
+            }
+        }
+        if (currentAttentionOther == null) {
+            attentionPill.setVisibility(View.GONE);
+            attentionDot.clearAnimation();
+            return;
+        }
+        boolean isError = "error".equalsIgnoreCase(currentAttentionOther.status);
+        attentionDot.setBackgroundTintList(ColorStateList.valueOf(
+                getColor(isError ? R.color.status_error : R.color.status_blocked)));
+        attentionText.setText(currentAttentionOther.cleanTitle()
+                + (isError ? " error" : " needs approval"));
+        attentionApproveBtn.setVisibility(isError ? View.GONE : View.VISIBLE);
+        attentionPill.setVisibility(View.VISIBLE);
+    }
+
+    private void refreshFoldRail(FleetModels.FleetSnapshot snap) {
+        foldRail.removeAllViews();
+        if (snap == null || snap.sessions.isEmpty()) return;
+
+        final String selfKey = currentSessionKey();
+        final String baseUrl = snap.activeBaseUrl != null ? snap.activeBaseUrl : activeBaseUrl;
+        final RexSessionPool pool = RexSessionPool.getInstance(this);
+
+        for (final FleetModels.SessionInfo s : snap.sessions) {
+            final boolean isSelf = selfKey.equals(s.uniqueKey());
+            FrameLayout row = new FrameLayout(this);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+            rlp.bottomMargin = dp(4);
+            row.setLayoutParams(rlp);
+            row.setBackgroundResource(R.drawable.bg_row_ripple);
+
+            if (isSelf) {
+                View indicator = new View(this);
+                FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(dp(3), dp(24));
+                indLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+                indicator.setLayoutParams(indLp);
+                indicator.setBackgroundColor(getColor(R.color.m3_primary));
+                row.addView(indicator);
+            }
+
+            ImageView iv = new ImageView(this);
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(42), dp(42));
+            ilp.gravity = Gravity.CENTER;
+            iv.setLayoutParams(ilp);
+            iv.setAlpha(isSelf ? 1.0f : 0.86f);
+            boolean warm = pool.isWarmLive(s.uniqueKey());
+            iv.setImageBitmap(SessionIconFactory.createIcon(
+                    this, s.cleanTitle(), s.hostSlug(baseUrl), s.status, warm));
+            row.addView(iv);
+
+            if (!isSelf) {
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        vibrateTick();
+                        SessionWindowActivity.launch(SessionWindowActivity.this, s, baseUrl);
+                    }
+                });
+                row.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override
+                    public boolean onLongClick(View v) {
+                        vibrateTick();
+                        SessionWindowActivity.launchSplitAdjacent(SessionWindowActivity.this, s, baseUrl);
+                        return true;
+                    }
+                });
+            }
+            foldRail.addView(row);
+        }
+
+        // Subtle '+' spawn shortcut at bottom of the rail
+        FrameLayout addWrap = new FrameLayout(this);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        alp.topMargin = dp(6);
+        addWrap.setLayoutParams(alp);
+        addWrap.setBackgroundResource(R.drawable.bg_icon_circle);
+
+        ImageView plus = new ImageView(this);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(18), dp(18));
+        plp.gravity = Gravity.CENTER;
+        plus.setLayoutParams(plp);
+        plus.setImageResource(R.drawable.ic_plus);
+        plus.setImageTintList(ColorStateList.valueOf(getColor(R.color.m3_on_surface_variant)));
+        addWrap.addView(plus);
+        addWrap.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                vibrateTick();
+                showSpawnSheet();
+            }
+        });
+        foldRail.addView(addWrap);
+    }
+
+    private void refreshPortsState(FleetModels.FleetSnapshot snap) {
+        boolean hasPorts = snap != null && !snap.ports.isEmpty();
+        portsBtn.setVisibility(hasPorts ? View.VISIBLE : View.GONE);
+        if (portDrawer.getVisibility() == View.VISIBLE) {
+            renderPortPills(snap);
+        }
+    }
+
+    private void renderPortPills(FleetModels.FleetSnapshot snap) {
+        portPillsRow.removeAllViews();
+        if (snap == null || snap.ports.isEmpty()) return;
+        for (final FleetModels.PortEntry p : snap.ports) {
+            final String url = !p.tailnetUrl.isEmpty() ? p.tailnetUrl : p.pathUrl;
+            if (url == null || url.isEmpty()) continue;
+            final String label = ":" + p.port + (p.process.isEmpty() ? "" : " " + p.process);
+            boolean active = url.equals(activePreviewUrl);
+
+            TextView pill = new TextView(this);
+            pill.setText(label);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            pill.setBackgroundResource(active ? R.drawable.bg_m3_chip_active : R.drawable.bg_pill_filter);
+            pill.setTextColor(getColor(active ? R.color.m3_on_primary_container : R.color.m3_on_surface_variant));
+            pill.setPadding(dp(10), dp(5), dp(10), dp(5));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(6));
+            pill.setLayoutParams(lp);
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    vibrateTick();
+                    openPortDrawer(url, label);
+                }
+            });
+            portPillsRow.addView(pill);
+        }
+    }
+
+    private void openFirstOrPickPort() {
+        FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(this);
+        if (snap == null || snap.ports.isEmpty()) {
+            showBanner("No live dev ports", false);
+            return;
+        }
+        if (!activePreviewUrl.isEmpty()) {
+            openPortDrawer(activePreviewUrl, portTitleView.getText().toString());
+            return;
+        }
+        for (FleetModels.PortEntry p : snap.ports) {
+            String url = !p.tailnetUrl.isEmpty() ? p.tailnetUrl : p.pathUrl;
+            if (url != null && !url.isEmpty()) {
+                String label = ":" + p.port + (p.process.isEmpty() ? "" : " · " + p.process);
+                openPortDrawer(url, label);
+                return;
+            }
+        }
+        showBanner("No live dev ports", false);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void openPortDrawer(String url, String label) {
+        if (!portWebViewInitialized) {
+            portWebViewInitialized = true;
+            WebSettings settings = portWebView.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setLoadWithOverviewMode(true);
+            settings.setUseWideViewPort(true);
+            portWebView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return false;
+                }
+            });
+        }
+        activePreviewUrl = url;
+        portTitleView.setText(label != null && !label.isEmpty() ? label : url);
+        portDrawerDivider.setVisibility(View.VISIBLE);
+        portDrawer.setVisibility(View.VISIBLE);
+        renderPortPills(FleetClient.getCachedSnapshot(this));
+        portWebView.loadUrl(url);
+    }
+
+    private void closePortDrawer() {
+        portDrawer.setVisibility(View.GONE);
+        portDrawerDivider.setVisibility(View.GONE);
+    }
+
+    // -------------------------------------------------------------------------
+    // Material 3 Expressive Bottom Sheets (Zero AlertDialogs!)
+    // -------------------------------------------------------------------------
+
+    private void showMoreMenu() {
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                "Reconnect live libghostty",
+                "Refresh direct wss:// terminal stream",
+                R.drawable.ic_terminal,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (pooledSession != null) {
+                            pooledSession.forceReconnect();
+                        } else {
+                            attachPoolSession();
+                        }
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Paste Pixel Clipboard",
+                "Bracketed paste straight into PTY",
+                R.drawable.ic_clipboard,
+                R.color.m3_on_surface,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        pasteClipboardToPty();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Live Ports Preview",
+                "Inspect :3000 / :5173 beside terminal",
+                R.drawable.ic_globe,
+                R.color.status_ok,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showLivePortsSheet();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Open Split-Screen Session",
+                "Launch another session side-by-side",
+                R.drawable.ic_split,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showSplitPickerSheet();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Pull Fleet Clipboard → Pixel",
+                "Copy shared fleet clipboard to Android",
+                R.drawable.ic_clipboard,
+                R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        pullClipboard();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Push Pixel Clipboard → Fleet",
+                "Share Android clipboard across hosts",
+                R.drawable.ic_send,
+                R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        pushClipboard();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Open in Chompy",
+                "Hand off pane to Chompy client",
+                R.drawable.ic_beam,
+                R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        ChompyLauncher.openPane(SessionWindowActivity.this, hostId, sessionId, blockId);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Close Session Window",
+                "Disconnect pooled stream & remove Recents task",
+                R.drawable.ic_close,
+                R.color.m3_error,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        closeSessionWindow();
+                    }
+                }));
+
+        M3BottomSheet.showActions(this, title, resolvedHost + " · " + status, items);
+    }
+
+    private void showLivePortsSheet() {
+        FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(this);
+        if (snap == null || snap.ports.isEmpty()) {
+            showBanner("No live dev ports", false);
+            return;
+        }
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        for (final FleetModels.PortEntry p : snap.ports) {
+            final String url = !p.tailnetUrl.isEmpty() ? p.tailnetUrl : p.pathUrl;
+            if (url == null || url.isEmpty()) continue;
+            String slug = FleetModels.canonicalHostSlug(p.host, false, snap.activeBaseUrl);
+            final String label = ":" + p.port + (p.process.isEmpty() ? "" : " · " + p.process);
+            items.add(new M3BottomSheet.ActionItem(
+                    label,
+                    (slug != null ? slug : p.host) + " · " + url,
+                    R.drawable.ic_globe,
+                    R.color.status_ok,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            openPortDrawer(url, label);
+                        }
+                    }));
+        }
+        if (items.isEmpty()) {
+            showBanner("No live dev ports", false);
+            return;
+        }
+        M3BottomSheet.showActions(this, "Live Port Mesh", "Opens in slide-over preview drawer", items);
+    }
+
+    private void showSplitPickerSheet() {
+        FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(this);
+        if (snap == null || snap.sessions.isEmpty()) {
+            showBanner("No other active sessions", false);
+            return;
+        }
+        final String selfKey = currentSessionKey();
+        final String baseUrl = snap.activeBaseUrl != null ? snap.activeBaseUrl : activeBaseUrl;
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        for (final FleetModels.SessionInfo s : snap.sessions) {
+            if (selfKey.equals(s.uniqueKey())) continue;
+            items.add(new M3BottomSheet.ActionItem(
+                    s.cleanTitle(),
+                    s.resolvedHostName(baseUrl) + " · " + s.status,
+                    R.drawable.ic_split,
+                    R.color.m3_primary,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            SessionWindowActivity.launchSplitAdjacent(SessionWindowActivity.this, s, baseUrl);
+                        }
+                    }));
+        }
+        if (items.isEmpty()) {
+            showBanner("No other active sessions", false);
+            return;
+        }
+        M3BottomSheet.showActions(this, "Open Side-by-Side", "Launches in native Android Split-Screen", items);
+    }
+
+    private void showSpawnSheet() {
+        M3BottomSheet.showSpawnSheet(this, new M3BottomSheet.SpawnCallback() {
+            @Override
+            public void onSpawn(final String targetHost, final String agent, final String cwd) {
+                showBanner("Spawning " + agent + " on " + targetHost + "…", false);
+                FleetClient.runAsync(new Runnable() {
+                    @Override
+                    public void run() {
+                        final FleetModels.ActionResult res = FleetClient.spawnSession(
+                                SessionWindowActivity.this,
+                                targetHost,
+                                agent,
+                                (cwd == null || cwd.trim().isEmpty()) ? "~" : cwd.trim(),
+                                "",
+                                "");
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                showBanner(res.ok ? ("Spawned " + agent) : ("Spawn failed: " + res.message), !res.ok);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    private void closeSessionWindow() {
+        RexSessionPool.PooledSession s = pooledSession;
+        pooledSession = null;
+        if (ghosttyView != null) {
+            ghosttyView.detachNativeHandle();
+        }
+        if (s != null) {
+            s.detachUi(poolListener);
+            s.closeAndDestroy();
+        } else if (!sessionId.isEmpty()) {
+            RexSessionPool.getInstance(this).closeSession(currentSessionKey());
+        }
+        finishAndRemoveTask();
     }
 
     private void pasteClipboardToPty() {
@@ -558,8 +1602,15 @@ public final class SessionWindowActivity extends Activity {
         }
         CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
         if (cs != null && cs.length() > 0) {
-            sendToSession(cs.toString());
-            showBanner("Pasted " + cs.length() + " chars", false);
+            String text = cs.toString();
+            ghosttyView.scrollToBottom();
+            RexSessionPool.PooledSession s = pooledSession;
+            if (s != null) {
+                s.sendPaste(text);
+            } else {
+                sendToSession(text);
+            }
+            showBanner("Pasted " + text.length() + " chars", false);
         }
     }
 

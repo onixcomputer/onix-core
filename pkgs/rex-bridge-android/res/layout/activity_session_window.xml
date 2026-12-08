@@ -73,10 +73,23 @@
         </LinearLayout>
 
         <ImageButton
+            android:id="@+id/session_btn_ports"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="2dp"
+            android:background="@drawable/bg_row_ripple"
+            android:contentDescription="Live Ports Preview"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_globe"
+            android:tint="@color/status_ok"
+            android:visibility="gone" />
+
+        <ImageButton
             android:id="@+id/session_btn_approve"
             android:layout_width="38dp"
             android:layout_height="38dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="2dp"
             android:background="@drawable/bg_row_ripple"
             android:contentDescription="Approve"
             android:padding="9dp"
@@ -122,21 +135,297 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <!-- Full-Bleed Native libghostty-vt Hardware-Accelerated Terminal Surface -->
-    <ch.onixresearch.rexbridge.GhosttyTerminalView
-        android:id="@+id/session_ghostty_view"
+    <!-- Adaptive Fold Content Area: Optional 58dp Session Rail | Terminal Surface | Optional Port Mesh Drawer -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:paddingStart="6dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="6dp"
-        android:paddingBottom="4dp" />
+        android:orientation="horizontal">
+
+        <!-- Unfolded Pixel 9 Pro Fold Session Rail (>= 580dp) -->
+        <ScrollView
+            android:id="@+id/session_fold_rail_scroll"
+            android:layout_width="58dp"
+            android:layout_height="match_parent"
+            android:background="@color/m3_surface_container_lowest"
+            android:overScrollMode="never"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/session_fold_rail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingTop="8dp"
+                android:paddingBottom="10dp" />
+        </ScrollView>
+
+        <View
+            android:id="@+id/session_fold_rail_divider"
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:background="@color/oled_hairline"
+            android:visibility="gone" />
+
+        <!-- Terminal Viewport + Top-Right Floating Pills -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+
+            <!-- Full-Bleed Native libghostty-vt Hardware-Accelerated Terminal Surface -->
+            <ch.onixresearch.rexbridge.GhosttyTerminalView
+                android:id="@+id/session_ghostty_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingStart="6dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="4dp" />
+
+            <!-- Top-Right Material 3 Floating Overlay Stack -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_margin="10dp"
+                android:gravity="end"
+                android:orientation="vertical">
+
+                <!-- Cross-Session Floating Attention Pill -->
+                <LinearLayout
+                    android:id="@+id/session_attention_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_m3_floating_pill"
+                    android:elevation="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="5dp"
+                    android:visibility="gone">
+
+                    <View
+                        android:id="@+id/session_attention_dot"
+                        android:layout_width="7dp"
+                        android:layout_height="7dp"
+                        android:layout_marginEnd="7dp"
+                        android:background="@drawable/bg_dot_circle"
+                        android:backgroundTint="@color/status_blocked" />
+
+                    <TextView
+                        android:id="@+id/session_attention_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFamily="sans-serif-medium"
+                        android:maxLines="1"
+                        android:maxWidth="170dp"
+                        android:text="needs approval"
+                        android:textColor="@color/m3_on_surface"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/session_attention_approve"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_pill_approve"
+                        android:fontFamily="sans-serif-medium"
+                        android:paddingStart="9dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="4dp"
+                        android:text="✓"
+                        android:textColor="@color/status_ok"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/session_attention_jump"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:background="@drawable/bg_m3_chip_active"
+                        android:fontFamily="sans-serif-medium"
+                        android:paddingStart="10dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="4dp"
+                        android:text="Jump"
+                        android:textColor="@color/m3_on_primary_container"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <!-- Selection Copy Floating Pill -->
+                <LinearLayout
+                    android:id="@+id/session_copy_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_m3_floating_pill"
+                    android:elevation="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingTop="7dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="7dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:layout_marginEnd="6dp"
+                        android:contentDescription="Copy selection"
+                        android:src="@drawable/ic_copy"
+                        android:tint="@color/m3_primary" />
+
+                    <TextView
+                        android:id="@+id/session_copy_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="Copy"
+                        android:textColor="@color/m3_on_surface"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Inline Voice Dictation Badge -->
+                <LinearLayout
+                    android:id="@+id/session_voice_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_m3_floating_pill"
+                    android:elevation="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="6dp"
+                    android:visibility="gone">
+
+                    <View
+                        android:id="@+id/session_voice_dot"
+                        android:layout_width="7dp"
+                        android:layout_height="7dp"
+                        android:layout_marginEnd="7dp"
+                        android:background="@drawable/bg_dot_circle"
+                        android:backgroundTint="@color/status_error" />
+
+                    <TextView
+                        android:id="@+id/session_voice_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFamily="sans-serif-medium"
+                        android:maxLines="1"
+                        android:maxWidth="220dp"
+                        android:text="Listening…"
+                        android:textColor="@color/m3_on_surface"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <View
+            android:id="@+id/session_port_drawer_divider"
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:background="@color/m3_outline_variant"
+            android:visibility="gone" />
+
+        <!-- Slide-Over Port Mesh Preview Drawer -->
+        <LinearLayout
+            android:id="@+id/session_port_drawer"
+            android:layout_width="340dp"
+            android:layout_height="match_parent"
+            android:background="@color/m3_surface_container_low"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:background="@color/m3_surface_container"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingEnd="6dp">
+
+                <TextView
+                    android:id="@+id/session_port_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="middle"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="Port Mesh Preview"
+                    android:textColor="@color/m3_on_surface"
+                    android:textSize="12.5sp" />
+
+                <ImageButton
+                    android:id="@+id/session_port_btn_external"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_row_ripple"
+                    android:contentDescription="Open in browser"
+                    android:padding="8dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_beam"
+                    android:tint="@color/m3_on_surface_variant" />
+
+                <ImageButton
+                    android:id="@+id/session_port_btn_close"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_row_ripple"
+                    android:contentDescription="Close preview"
+                    android:padding="8dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_close"
+                    android:tint="@color/m3_on_surface_variant" />
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:id="@+id/session_port_pills_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/m3_surface_container_low"
+                android:overScrollMode="never"
+                android:paddingStart="8dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="6dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/session_port_pills"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <WebView
+                android:id="@+id/session_port_webview"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@color/oled_black" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!-- Material 3 Expressive Tonal Keyboard Accessory Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="46dp"
+        android:layout_height="48dp"
         android:background="@color/m3_surface_container_low"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -149,7 +438,7 @@
             android:layout_height="34dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_icon_circle_accent"
-            android:contentDescription="Voice command"
+            android:contentDescription="Voice dictation"
             android:padding="8dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_mic"

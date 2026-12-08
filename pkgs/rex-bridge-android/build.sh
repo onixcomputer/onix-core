@@ -9,7 +9,7 @@ KEYSTORE="${REX_BRIDGE_KEYSTORE:-$HOME/.android/debug.keystore}"
 
 mkdir -p "$OUT_DIR"
 rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR/gen" "$WORK_DIR/classes" "$WORK_DIR/dex" "$WORK_DIR/jni/lib/arm64-v8a"
+mkdir -p "$WORK_DIR/gen" "$WORK_DIR/classes" "$WORK_DIR/dex" "$WORK_DIR/jni/lib/arm64-v8a" "$WORK_DIR/assets/fonts"
 
 if [[ -z "${ANDROID_SDK_ROOT:-}" ]]; then
   ANDROID_SDK_PKG="$(nix build --option builders '' --impure --no-link --print-out-paths --expr '
@@ -75,6 +75,29 @@ if [[ -z "${LIBGHOSTTY_ANDROID_PREFIX:-}" ]]; then
   LIBGHOSTTY_ANDROID_PREFIX="$LIBGHOSTTY_CACHE"
 fi
 
+if [[ -z "${NERD_FONT_DIR:-}" ]]; then
+  NERD_FONT_PKG="$(nix build --option builders '' --impure --no-link --print-out-paths --expr '
+    let fl = builtins.getFlake "'"$SCRIPT_DIR/../.."'";
+        pkgs = import fl.inputs.nixpkgs { system = "x86_64-linux"; };
+    in pkgs.nerd-fonts.caskaydia-mono
+  ')"
+  NERD_FONT_DIR="$NERD_FONT_PKG/share/fonts/truetype/NerdFonts/CaskaydiaMono"
+fi
+
+declare -A FONT_MAP=(
+  ["CaskaydiaMonoNerdFontMono-Regular.ttf"]="nerd-regular.ttf"
+  ["CaskaydiaMonoNerdFontMono-Bold.ttf"]="nerd-bold.ttf"
+  ["CaskaydiaMonoNerdFontMono-Italic.ttf"]="nerd-italic.ttf"
+  ["CaskaydiaMonoNerdFontMono-BoldItalic.ttf"]="nerd-bolditalic.ttf"
+)
+for src_ttf in "${!FONT_MAP[@]}"; do
+  if [[ ! -f "$NERD_FONT_DIR/$src_ttf" ]]; then
+    echo "error: missing Nerd Font file $NERD_FONT_DIR/$src_ttf" >&2
+    exit 1
+  fi
+  cp "$NERD_FONT_DIR/$src_ttf" "$WORK_DIR/assets/fonts/${FONT_MAP[$src_ttf]}"
+done
+
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 
@@ -117,6 +140,7 @@ echo "==> [2/7] aapt2 link"
   --manifest "$SCRIPT_DIR/AndroidManifest.xml" \
   --java "$WORK_DIR/gen" \
   -R "$WORK_DIR/res.zip" \
+  -A "$WORK_DIR/assets" \
   --auto-add-overlay \
   --min-sdk-version 31 \
   --target-sdk-version 35

@@ -75,6 +75,7 @@ pkgs.stdenvNoCC.mkDerivation {
     export JAVA_HOME="${pkgs.jdk21_headless}"
     export ANDROID_NDK_CC="${androidNdkCc}"
     export LIBGHOSTTY_ANDROID_PREFIX="${libghosttyVtAndroid}"
+    export NERD_FONT_DIR="${pkgs.nerd-fonts.caskaydia-mono}/share/fonts/truetype/NerdFonts/CaskaydiaMono"
     export REX_BRIDGE_OUT_DIR="$TMPDIR/out"
     export REX_BRIDGE_KEYSTORE="$TMPDIR/debug.keystore"
     bash ./build.sh
