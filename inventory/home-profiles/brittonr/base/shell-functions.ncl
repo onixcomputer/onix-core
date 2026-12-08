@@ -378,6 +378,14 @@ let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").
         complete -c onix-doctor -s h -l help -d 'Show usage'
       "%,
 
+      rex_browser = m%"
+        if begin; set -q REX_SESSION; and test -n "$REX_SESSION"; end; or begin; set -q REX_BLOCK; and test -n "$REX_BLOCK"; end
+          if command -q rex-open-mesh
+            set -gx BROWSER rex-open-mesh
+          end
+        end
+      "%,
+
       rex_osc7501 = m%"
         function _rex_osc7501_tty_ok
           if not set -q REX_SESSION; or test -z "$REX_SESSION"

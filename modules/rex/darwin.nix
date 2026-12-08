@@ -20,7 +20,71 @@ let
   # Bind Rex's extra listener to a loopback-only HTTP port and expose it via
   # Tailscale Serve on tailnet-only HTTPS :7443 instead.
   tailscaleServeLocalPort = 17443;
-  portMeshBaseUrl = "https://aspen3-1.bison-tailor.ts.net:7444";
+  portMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:7444";
+
+  rexOpenMesh = pkgs.writeShellApplication {
+    name = "rex-open-mesh";
+    runtimeInputs = [
+      pkgs.coreutils
+      rex
+    ];
+    text = ''
+      if [ "$#" -lt 1 ]; then
+        echo "Usage: rex-open-mesh <url-or-path> [...]" >&2
+        exit 1
+      fi
+
+      in_rex=0
+      if [ -n "''${REX_SESSION:-}" ] || [ -n "''${REX_BLOCK:-}" ]; then
+        in_rex=1
+      fi
+
+      base_url="''${REX_NIRI_PORT_MESH_BASE_URL:-${portMeshBaseUrl}}"
+      base_url="''${base_url%/}"
+
+      short_host="''${REX_OPEN_MESH_HOST:-$(uname -n | tr '[:upper:]' '[:lower:]')}"
+      short_host="''${short_host%%.*}"
+      case "$short_host" in
+        brittonrs-macbook-air) short_host="britton-air" ;;
+        "") short_host="local" ;;
+      esac
+
+      rewrite_url() {
+        local url="$1"
+        local port rest suffix
+        shopt -s nocasematch
+        if [[ "$url" =~ ^https?://(localhost|127\.0\.0\.1|\[::1\]):([0-9]+)([/?#].*)?$ ]]; then
+          shopt -u nocasematch
+          port="''${BASH_REMATCH[2]}"
+          rest="''${BASH_REMATCH[3]:-}"
+          if [[ "$port" != 0* ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; then
+            if [ -z "$rest" ]; then
+              suffix="/"
+            elif [[ "$rest" == /* ]]; then
+              suffix="$rest"
+            else
+              suffix="/''${rest}"
+            fi
+            printf '%s/p/%s/%s%s\n' "$base_url" "$short_host" "$port" "$suffix"
+            return 0
+          fi
+        else
+          shopt -u nocasematch
+        fi
+        printf '%s\n' "$url"
+      }
+
+      if [ "$in_rex" -eq 1 ]; then
+        rewritten_args=()
+        for arg in "$@"; do
+          rewritten_args+=("$(rewrite_url "$arg")")
+        done
+        exec rex open "''${rewritten_args[@]}"
+      fi
+
+      exec /usr/bin/open "$@"
+    '';
+  };
 
   fleetEndpoints = {
     britton-desktop = "https://britton-desktop.bison-tailor.ts.net:${toString tailscaleServePort}";
@@ -142,7 +206,10 @@ let
 in
 {
   # r[impl onix.rex.mac-server]
-  environment.systemPackages = [ rex ];
+  environment.systemPackages = [
+    rex
+    rexOpenMesh
+  ];
 
   # Run Rex in the user's Aqua launchd domain (instead of a system LaunchDaemon
   # with UserName) so boot does not race /nix mount (EX_CONFIG 78) and Rex
@@ -167,6 +234,7 @@ in
         PATH = rexPath;
         REX_TERM = "xterm-256color";
         REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+        BROWSER = "rex-open-mesh";
       };
       WorkingDirectory = home;
       RunAtLoad = true;

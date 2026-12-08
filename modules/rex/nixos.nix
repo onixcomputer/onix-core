@@ -15,7 +15,70 @@ let
   portMeshServeEnabled = config.onix.rex.portMeshServe.enable;
   portMeshServePort = 7444;
   portMeshLocalPort = config.onix.rex.portMeshServe.localPort;
-  portMeshBaseUrl = "https://aspen3-1.bison-tailor.ts.net:${toString portMeshServePort}";
+  portMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:${toString portMeshServePort}";
+  isBrittonDesktop = config.networking.hostName == "britton-desktop";
+
+  rexOpenMesh = pkgs.writeShellApplication {
+    name = "rex-open-mesh";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.xdg-utils
+      rex
+    ];
+    text = ''
+      if [ "$#" -lt 1 ]; then
+        echo "Usage: rex-open-mesh <url-or-path> [...]" >&2
+        exit 1
+      fi
+
+      in_rex=0
+      if [ -n "''${REX_SESSION:-}" ] || [ -n "''${REX_BLOCK:-}" ]; then
+        in_rex=1
+      fi
+
+      base_url="''${REX_NIRI_PORT_MESH_BASE_URL:-${portMeshBaseUrl}}"
+      base_url="''${base_url%/}"
+
+      short_host="''${REX_OPEN_MESH_HOST:-$(uname -n | tr '[:upper:]' '[:lower:]')}"
+      short_host="''${short_host%%.*}"
+      short_host="''${short_host:-local}"
+
+      rewrite_url() {
+        local url="$1"
+        local port rest suffix
+        shopt -s nocasematch
+        if [[ "$url" =~ ^https?://(localhost|127\.0\.0\.1|\[::1\]):([0-9]+)([/?#].*)?$ ]]; then
+          shopt -u nocasematch
+          port="''${BASH_REMATCH[2]}"
+          rest="''${BASH_REMATCH[3]:-}"
+          if [[ "$port" != 0* ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; then
+            if [ -z "$rest" ]; then
+              suffix="/"
+            elif [[ "$rest" == /* ]]; then
+              suffix="$rest"
+            else
+              suffix="/''${rest}"
+            fi
+            printf '%s/p/%s/%s%s\n' "$base_url" "$short_host" "$port" "$suffix"
+            return 0
+          fi
+        else
+          shopt -u nocasematch
+        fi
+        printf '%s\n' "$url"
+      }
+
+      if [ "$in_rex" -eq 1 ]; then
+        rewritten_args=()
+        for arg in "$@"; do
+          rewritten_args+=("$(rewrite_url "$arg")")
+        done
+        exec rex open "''${rewritten_args[@]}"
+      fi
+
+      exec xdg-open "$@"
+    '';
+  };
 
   fleetEndpoints = {
     britton-desktop = "https://britton-desktop.bison-tailor.ts.net:${toString tailscaleServePort}";
@@ -165,7 +228,7 @@ in
   options.onix.rex.portMeshServe = {
     enable = lib.mkOption {
       type = lib.types.bool;
-      default = config.networking.hostName == "aspen3";
+      default = config.networking.hostName == "aspen3" || isBrittonDesktop;
       description = ''
         Expose the local rex-niri Port Mesh HTTP dashboard/proxy
         (127.0.0.1:<localPort>) over Tailscale Serve on tailnet-only HTTPS port
@@ -177,7 +240,7 @@ in
 
     localPort = lib.mkOption {
       type = lib.types.port;
-      default = 18080;
+      default = if isBrittonDesktop then 18088 else 18080;
       description = ''
         Local loopback port on which rex-niri's Port Mesh HTTP server listens.
         Override away from 18080 on hosts where Traefik owns 127.0.0.1:18080.
@@ -198,6 +261,7 @@ in
     environment.systemPackages = [
       rex
       rexNiri
+      rexOpenMesh
     ];
     users.users.brittonr.linger = true;
 
@@ -209,6 +273,7 @@ in
             "/etc/profiles/per-user/brittonr"
             "/run/current-system/sw"
             rexNiri
+            rexOpenMesh
             pkgs.curl
           ];
           wantedBy = [ "default.target" ];
@@ -219,6 +284,7 @@ in
             GODEBUG = "";
             REX_CGROUP_DELEGATED = "1";
             REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+            BROWSER = "rex-open-mesh";
           };
           serviceConfig = {
             Type = "notify";
@@ -229,6 +295,39 @@ in
             OOMPolicy = "continue";
             Delegate = true;
             DelegateSubgroup = "server";
+          };
+        };
+
+        rex-port-mesh = lib.mkIf (portMeshServeEnabled && isBrittonDesktop) {
+          description = "Always-on headless Rex Port Mesh daemon (britton-desktop :${toString portMeshServePort})";
+          path = [
+            "/etc/profiles/per-user/brittonr"
+            "/run/current-system/sw"
+            rex
+            rexNiri
+            pkgs.curl
+          ];
+          after = [
+            "network-online.target"
+            "rex.service"
+          ];
+          wants = [ "rex.service" ];
+          wantedBy = [ "default.target" ];
+          unitConfig.ConditionUser = "brittonr";
+          environment = {
+            REX_NIRI_PORT_MESH_PORT = toString portMeshLocalPort;
+            REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+            REX_NIRI_KILN_URL = "http://100.110.43.11:8095";
+            REX_NIRI_SPEACHES_URL = "http://aspen3-1.bison-tailor.ts.net:13305";
+            REX_NIRI_SPEACHES_MODEL = "Whisper-Large-v3-Turbo";
+            REX_NIRI_ALLOW_REMOTE_OPEN = "aspen3,aspen1,aspen2,britton-air,cproof-brittonr";
+            REX_NIRI_IROH_GROUP = "bots.liquid";
+          };
+          serviceConfig = {
+            Type = "simple";
+            ExecStart = "${lib.getExe' rexNiri "rex-niri"} daemon";
+            Restart = "on-failure";
+            RestartSec = "3s";
           };
         };
 

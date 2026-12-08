@@ -27,8 +27,10 @@ let
       18080
   );
   kilnUrl = "http://100.110.43.11:8095";
-  isAspen3 = osConfig != null && (osConfig.networking.hostName or "") == "aspen3";
-  portMeshBaseUrl = "https://aspen3-1.bison-tailor.ts.net:7444";
+  hostName = if osConfig != null then (osConfig.networking.hostName or "") else "";
+  isAspen3 = hostName == "aspen3";
+  isBrittonDesktop = hostName == "britton-desktop";
+  portMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:7444";
   # OpenAI-compatible Whisper transcription endpoint: lemonade-aspen3 serves
   # Whisper-Large-v3-Turbo on :13305/v1/audio/transcriptions (no Speaches
   # container is deployed on britton-desktop).
@@ -329,6 +331,283 @@ let
       esac
     '';
   };
+  onixPixelSync = pkgs.writeShellApplication {
+    name = "onix-pixel-sync";
+    runtimeInputs = [
+      pkgs.android-tools
+      pkgs.coreutils
+      pkgs.gawk
+      pkgs.gnugrep
+      adbIroh
+    ];
+    text = ''
+      usage() {
+        cat >&2 <<'EOF'
+      Usage:
+        onix-pixel-sync [options]
+
+      Options:
+        --device, -s <serial>  ADB device serial (auto-detects local adb, then adb-iroh)
+        --iroh-host <host>     Host for adb-iroh fallback (default: aspen3)
+        --apk <path>           Install APK via `adb install -r -t <path>` before reconciling
+        --set-assistant        Set ch.onixresearch.rexbridge as Android Assistant
+        -h, --help             Show this help
+      EOF
+      }
+
+      device=""
+      iroh_host="aspen3"
+      apk_path=""
+      set_assistant=0
+
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --device | -s)
+            if [ "$#" -lt 2 ]; then
+              echo "onix-pixel-sync: $1 requires an argument" >&2
+              exit 1
+            fi
+            device="$2"
+            shift 2
+            ;;
+          --iroh-host)
+            if [ "$#" -lt 2 ]; then
+              echo "onix-pixel-sync: --iroh-host requires an argument" >&2
+              exit 1
+            fi
+            iroh_host="$2"
+            shift 2
+            ;;
+          --apk)
+            if [ "$#" -lt 2 ]; then
+              echo "onix-pixel-sync: --apk requires an argument" >&2
+              exit 1
+            fi
+            apk_path="$2"
+            shift 2
+            ;;
+          --set-assistant)
+            set_assistant=1
+            shift
+            ;;
+          -h | --help)
+            usage
+            exit 0
+            ;;
+          *)
+            echo "onix-pixel-sync: unknown argument: $1" >&2
+            usage
+            exit 1
+            ;;
+        esac
+      done
+
+      if [ -n "$apk_path" ] && [ ! -f "$apk_path" ]; then
+        echo "onix-pixel-sync: APK not found: $apk_path" >&2
+        exit 1
+      fi
+
+      list_online_devices() {
+        awk 'NR > 1 && $2 == "device" { print $1 }'
+      }
+
+      use_iroh=0
+      transport_label="local"
+
+      local_devices="$(adb devices 2>/dev/null | list_online_devices || true)"
+      if [ -n "$device" ]; then
+        if printf '%s\n' "$local_devices" | grep -Fxq "$device"; then
+          use_iroh=0
+          transport_label="local"
+        else
+          iroh_devices="$(adb-iroh run "$iroh_host" -- devices 2>/dev/null | list_online_devices || true)"
+          if printf '%s\n' "$iroh_devices" | grep -Fxq "$device"; then
+            use_iroh=1
+            transport_label="adb-iroh:''${iroh_host}"
+          else
+            echo "onix-pixel-sync: device '$device' not online locally or via adb-iroh ($iroh_host)" >&2
+            exit 1
+          fi
+        fi
+      else
+        if [ -n "$local_devices" ]; then
+          device="$(printf '%s\n' "$local_devices" | head -n 1)"
+          use_iroh=0
+          transport_label="local"
+        else
+          iroh_devices="$(adb-iroh run "$iroh_host" -- devices 2>/dev/null | list_online_devices || true)"
+          if [ -n "$iroh_devices" ]; then
+            device="$(printf '%s\n' "$iroh_devices" | head -n 1)"
+            use_iroh=1
+            transport_label="adb-iroh:''${iroh_host}"
+          else
+            echo "onix-pixel-sync: no online ADB device found locally or via adb-iroh ($iroh_host)" >&2
+            exit 1
+          fi
+        fi
+      fi
+
+      run_adb() {
+        if [ "$use_iroh" -eq 1 ]; then
+          adb-iroh run "$iroh_host" -- -s "$device" "$@"
+        else
+          adb -s "$device" "$@"
+        fi
+      }
+
+      is_installed() {
+        local pkg="$1"
+        run_adb shell pm path "$pkg" 2>/dev/null | tr -d '\r' | grep -q '^package:'
+      }
+
+      perm_granted() {
+        local pkg="$1"
+        local perm="$2"
+        if run_adb shell dumpsys package "$pkg" 2>/dev/null | tr -d '\r' | grep -Eq "''${perm}: granted=true"; then
+          printf 'granted'
+        else
+          printf 'denied'
+        fi
+      }
+
+      appop_mode() {
+        local pkg="$1"
+        local op="$2"
+        local raw
+        raw="$(run_adb shell cmd appops get "$pkg" "$op" 2>/dev/null | tr -d '\r' | head -n 1 || true)"
+        if [ -z "$raw" ]; then
+          printf 'unknown'
+        else
+          printf '%s' "$raw"
+        fi
+      }
+
+      apk_status="skipped"
+      if [ -n "$apk_path" ]; then
+        echo "Installing APK: $apk_path" >&2
+        run_adb install -r -t "$apk_path" >&2
+        apk_status="installed ($apk_path)"
+      fi
+
+      has_rhubarb=0
+      has_chompy=0
+      has_tailscale=0
+      has_rexbridge=0
+
+      is_installed "dev.jwise.rhubarb" && has_rhubarb=1 || true
+      is_installed "com.jeffarese.chompy" && has_chompy=1 || true
+      is_installed "com.tailscale.ipn" && has_tailscale=1 || true
+      is_installed "ch.onixresearch.rexbridge" && has_rexbridge=1 || true
+
+      # Android 16 Live Updates (promoted notifications)
+      if [ "$has_rhubarb" -eq 1 ]; then
+        run_adb shell cmd appops set dev.jwise.rhubarb POST_PROMOTED_NOTIFICATIONS allow >/dev/null
+      fi
+      if [ "$has_rexbridge" -eq 1 ]; then
+        run_adb shell cmd appops set ch.onixresearch.rexbridge POST_PROMOTED_NOTIFICATIONS allow >/dev/null
+      fi
+
+      # Doze whitelist
+      whitelist_pkgs=()
+      [ "$has_rhubarb" -eq 1 ] && whitelist_pkgs+=(dev.jwise.rhubarb)
+      [ "$has_chompy" -eq 1 ] && whitelist_pkgs+=(com.jeffarese.chompy)
+      [ "$has_tailscale" -eq 1 ] && whitelist_pkgs+=(com.tailscale.ipn)
+      [ "$has_rexbridge" -eq 1 ] && whitelist_pkgs+=(ch.onixresearch.rexbridge)
+      for pkg in "''${whitelist_pkgs[@]}"; do
+        run_adb shell dumpsys deviceidle whitelist "+''${pkg}" >/dev/null
+      done
+
+      # Runtime permissions
+      if [ "$has_rhubarb" -eq 1 ]; then
+        run_adb shell pm grant dev.jwise.rhubarb android.permission.CAMERA 2>/dev/null || true
+      fi
+
+      qs_tile="custom(ch.onixresearch.rexbridge/.FleetTileService)"
+      qs_status="n/a (not installed)"
+      if [ "$has_rexbridge" -eq 1 ]; then
+        run_adb shell pm grant ch.onixresearch.rexbridge android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+        run_adb shell pm grant ch.onixresearch.rexbridge android.permission.RECORD_AUDIO 2>/dev/null || true
+
+        current_tiles="$(run_adb shell settings get secure sysui_qs_tiles 2>/dev/null | tr -d '\r\n' || true)"
+        if [ -z "$current_tiles" ] || [ "$current_tiles" = "null" ]; then
+          run_adb shell settings put secure sysui_qs_tiles "default,''${qs_tile}"
+          qs_status="added (with default tiles)"
+        else
+          case ",''${current_tiles}," in
+            *",''${qs_tile},"*)
+              qs_status="present"
+              ;;
+            *)
+              run_adb shell settings put secure sysui_qs_tiles "''${current_tiles},''${qs_tile}"
+              qs_status="appended"
+              ;;
+          esac
+        fi
+      fi
+
+      assistant_action="unchanged"
+      if [ "$set_assistant" -eq 1 ]; then
+        if [ "$has_rexbridge" -ne 1 ]; then
+          echo "onix-pixel-sync: --set-assistant requested, but ch.onixresearch.rexbridge is not installed" >&2
+          exit 1
+        fi
+        run_adb shell cmd role add-role-holder android.app.role.ASSISTANT ch.onixresearch.rexbridge >/dev/null 2>&1 || true
+        run_adb shell settings put secure assistant "ch.onixresearch.rexbridge/.AssistActivity"
+        assistant_action="set"
+      fi
+
+      model="$(run_adb shell getprop ro.product.model 2>/dev/null | tr -d '\r\n' || true)"
+      whitelist_dump="$(run_adb shell dumpsys deviceidle whitelist 2>/dev/null | tr -d '\r' || true)"
+      assistant_now="$(run_adb shell settings get secure assistant 2>/dev/null | tr -d '\r\n' || true)"
+
+      in_doze_whitelist() {
+        local pkg="$1"
+        if printf '%s\n' "$whitelist_dump" | grep -Eq "(^|,| )''${pkg}(,|$)"; then
+          printf 'yes'
+        else
+          printf 'no'
+        fi
+      }
+
+      printf 'onix-pixel-sync summary\n'
+      printf '  device:    %s (%s) [%s]\n' "$device" "''${model:-unknown}" "$transport_label"
+      printf '  apk:       %s\n' "$apk_status"
+
+      if [ "$has_rhubarb" -eq 1 ]; then
+        printf '  rhubarb:   installed | doze=%s | camera=%s | promoted=[%s]\n' \
+          "$(in_doze_whitelist dev.jwise.rhubarb)" \
+          "$(perm_granted dev.jwise.rhubarb android.permission.CAMERA)" \
+          "$(appop_mode dev.jwise.rhubarb POST_PROMOTED_NOTIFICATIONS)"
+      else
+        printf '  rhubarb:   not installed\n'
+      fi
+
+      if [ "$has_chompy" -eq 1 ]; then
+        printf '  chompy:    installed | doze=%s\n' "$(in_doze_whitelist com.jeffarese.chompy)"
+      else
+        printf '  chompy:    not installed\n'
+      fi
+
+      if [ "$has_tailscale" -eq 1 ]; then
+        printf '  tailscale: installed | doze=%s\n' "$(in_doze_whitelist com.tailscale.ipn)"
+      else
+        printf '  tailscale: not installed\n'
+      fi
+
+      if [ "$has_rexbridge" -eq 1 ]; then
+        printf '  rexbridge: installed | doze=%s | notif=%s | mic=%s | promoted=[%s]\n' \
+          "$(in_doze_whitelist ch.onixresearch.rexbridge)" \
+          "$(perm_granted ch.onixresearch.rexbridge android.permission.POST_NOTIFICATIONS)" \
+          "$(perm_granted ch.onixresearch.rexbridge android.permission.RECORD_AUDIO)" \
+          "$(appop_mode ch.onixresearch.rexbridge POST_PROMOTED_NOTIFICATIONS)"
+      else
+        printf '  rexbridge: not installed\n'
+      fi
+
+      printf '  qs_tile:   %s\n' "$qs_status"
+      printf '  assistant: %s (%s)\n' "''${assistant_now:-unset}" "$assistant_action"
+    '';
+  };
 in
 {
   options.onix.rexNiri.packages = lib.mkOption {
@@ -346,6 +625,7 @@ in
       rexNiri
       rexAwayNotify
       adbIroh
+      onixPixelSync
     ]
     ++ lib.optional isAspen3 adbIrohServe;
 
@@ -353,10 +633,8 @@ in
       REX_NIRI_TERMINAL = config.apps.terminal.command;
       REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
       REX_NIRI_PORT_MESH_PORT = portMeshPort;
-      REX_NIRI_IROH_GROUP = "bots.liquid";
-    }
-    // lib.optionalAttrs isAspen3 {
       REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+      REX_NIRI_IROH_GROUP = "bots.liquid";
     };
 
     systemd.user.services = {
@@ -380,7 +658,7 @@ in
         };
       };
 
-      rex-niri-daemon = {
+      rex-niri-daemon = lib.mkIf (!isBrittonDesktop) {
         Unit = {
           Description = "Rex-to-Niri desktop bridge daemon";
           After = [
@@ -398,13 +676,13 @@ in
             "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
             "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
             "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
+            "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"
             "REX_NIRI_IROH_GROUP=bots.liquid"
             "REX_NIRI_KILN_URL=${kilnUrl}"
             "REX_NIRI_SPEACHES_URL=${speachesUrl}"
             "REX_NIRI_SPEACHES_MODEL=${speachesModel}"
           ]
           ++ lib.optionals isAspen3 [
-            "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"
             "REX_NIRI_AWAY_NOTIFY_CMD=${lib.getExe rexAwayNotify}"
           ];
           Restart = "on-failure";

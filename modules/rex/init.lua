@@ -7,14 +7,14 @@
 -- and `onix_desk_restore`.
 
 local DEFAULT_KILN_URL = "http://100.110.43.11:8095"
-local DEFAULT_PORT_MESH_BASE_URL = "https://aspen3-1.bison-tailor.ts.net:7444"
+local DEFAULT_PORT_MESH_BASE_URL = "https://britton-desktop.bison-tailor.ts.net:7444"
 local DEFAULT_SPAWN_CWD = "~/git/onix-core"
 
 local FLEET_HOSTS = {
-  { id = "britton-desktop", title = "britton-desktop", subtitle = "Blackhole P150x2 workstation", icon = "server" },
+  { id = "britton-desktop", title = "britton-desktop", subtitle = "Blackhole P150x2 workstation / Port Mesh", icon = "server" },
   { id = "aspen1", title = "aspen1", subtitle = "Strix Halo ROCm / Radicle forge", icon = "server" },
   { id = "aspen2", title = "aspen2", subtitle = "OnixOS compute node", icon = "server" },
-  { id = "aspen3", title = "aspen3", subtitle = "Strix Halo laptop / Port Mesh", icon = "server" },
+  { id = "aspen3", title = "aspen3", subtitle = "Strix Halo laptop / Port Mesh backup", icon = "server" },
   { id = "britton-air", title = "britton-air", subtitle = "macOS Apple Silicon / MLX", icon = "server" },
 }
 

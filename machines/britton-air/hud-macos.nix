@@ -43,6 +43,7 @@ let
   };
   trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,cproof-brittonr";
   portMeshPort = "18080";
+  portMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:7444";
   # Speaches on britton-desktop was removed in 680b84c3; match the Linux fleet's
   # OpenAI-compatible Whisper STT backend on aspen3's Lemonade server.
   speachesUrl = "http://aspen3-1.bison-tailor.ts.net:13305";
@@ -264,6 +265,7 @@ in
         REX_NIRI_TERMINAL = kittyApp;
         REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
         REX_NIRI_PORT_MESH_PORT = portMeshPort;
+        REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
       };
 
       launchd.agents.rex-fleet-tunnels = {
@@ -303,6 +305,7 @@ in
             REX_NIRI_TERMINAL = kittyApp;
             REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
             REX_NIRI_PORT_MESH_PORT = portMeshPort;
+            REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
             REX_NIRI_KILN_URL = kiln.serverUrl;
             REX_NIRI_SPEACHES_URL = speachesUrl;
             REX_NIRI_SPEACHES_MODEL = speachesModel;
