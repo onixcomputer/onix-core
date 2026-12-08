@@ -18283,16 +18283,16 @@
         "unikraft": "unikraft"
       },
       "locked": {
-        "lastModified": 1796688081,
-        "narHash": "sha256-EloAnRhLmc9NII9Tw8g583tTsB+L3ax0ZgwPQDy3eE0=",
+        "lastModified": 1796691958,
+        "narHash": "sha256-s6oE6//44Z2MoEAEfmuPq3NLk8w3/XuQqVWihun4hT8=",
         "ref": "refs/heads/main",
-        "rev": "9874d98b75bda49f50c7c75e6b7eb6ea52c907cb",
-        "revCount": 1237,
+        "rev": "60d0a104cfe4ef259681cbba8ea07dd34ee18af6",
+        "revCount": 1238,
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln.git"
       },
       "original": {
-        "rev": "9874d98b75bda49f50c7c75e6b7eb6ea52c907cb",
+        "rev": "60d0a104cfe4ef259681cbba8ea07dd34ee18af6",
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln.git"
       }
