@@ -212,26 +212,32 @@ let
           cat "$state_dir/serve.ticket"
           return 0
         fi
+        local ssh_target="$host"
+        if [[ "$host" != *@* ]]; then
+          ssh_target="''${USER}@''${host}"
+        fi
+        local host_key="''${host#*@}"
         local ticket
-        ticket="$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$host" 'cat "''${XDG_STATE_HOME:-$HOME/.local/state}/adb-iroh/serve.ticket"' 2>/dev/null | tr -d ' \r\n' || true)"
+        ticket="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$ssh_target" sh -s <<< 'cat "''${XDG_STATE_HOME:-$HOME/.local/state}/adb-iroh/serve.ticket"' 2>/dev/null | tr -d ' \r\n' || true)"
         if [[ -z "$ticket" ]]; then
-          if [[ -s "$state_dir/$host.ticket" ]]; then
-            tr -d ' \r\n' < "$state_dir/$host.ticket"
+          if [[ -s "$state_dir/$host_key.ticket" ]]; then
+            tr -d ' \r\n' < "$state_dir/$host_key.ticket"
             return 0
           fi
-          printf 'adb-iroh: could not read serve.ticket from %s\n' "$host" >&2
+          printf 'adb-iroh: could not read serve.ticket from %s\n' "$ssh_target" >&2
           return 1
         fi
         umask 077
-        printf '%s\n' "$ticket" > "$state_dir/$host.ticket"
-        chmod 0600 "$state_dir/$host.ticket"
+        printf '%s\n' "$ticket" > "$state_dir/$host_key.ticket"
+        chmod 0600 "$state_dir/$host_key.ticket"
         printf '%s\n' "$ticket"
       }
 
       connect_host() {
         local host="''${1:-aspen3}"
         local port="''${2:-15037}"
-        local unit="adb-iroh-''${host}"
+        local host_key="''${host#*@}"
+        local unit="adb-iroh-''${host_key}"
         local ticket
         ticket="$(fetch_ticket "$host")"
 
