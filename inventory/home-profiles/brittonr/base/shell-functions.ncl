@@ -419,7 +419,7 @@ let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").
             return
           end
 
-          if contains -- "$cmd" ls eza cd pwd clear cat bat echo nvim vim vi hx less man htop btop top fish bash zsh nu ssh omp claude codex hermes lazygit yazi rex-attach rex-niri zellij tmux
+          if contains -- "$cmd" ls eza cd pwd clear cat bat echo nvim vim vi hx less man htop btop top fish bash zsh nu ssh omp claude codex hermes agy agy-second lazygit yazi rex-attach rex-niri zellij tmux
             return
           end
 

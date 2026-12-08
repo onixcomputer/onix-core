@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Universal Rex OSC 7501 + OSC 9;4 status hook for Claude Code, Codex, Gemini CLI,
-# Hermes, and shell scripts. No-ops silently when not inside a Rex session or
-# without a writable controlling TTY.
+# Universal Rex OSC 7501 + OSC 9;4 status hook for Antigravity CLI, Claude Code,
+# Codex, Gemini CLI, Hermes, and shell scripts. No-ops silently when not inside
+# a Rex session or without a writable controlling TTY (still emitting `{}` on
+# stdout in `--antigravity` mode).
 set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
 Usage:
   rex-osc7501-hook <working|blocked|done|error|idle> [title] [msg] [kind]
+  rex-osc7501-hook --antigravity <SessionStart|PreInvocation|PostToolUse|PostInvocation|Stop>
   rex-osc7501-hook --claude <PreToolUse|PostToolUse|PermissionRequest|Notification|Stop|SubagentStop|UserPromptSubmit>
   rex-osc7501-hook --codex [json_payload]
   rex-osc7501-hook --gemini <BeforeAgent|BeforeTool|AfterTool|Notification|AfterAgent>
@@ -23,10 +25,16 @@ case "${1:-}" in
 esac
 
 if [ -z "${REX_SESSION:-}${REX_BLOCK:-}" ]; then
+  if [ "${1:-}" = "--antigravity" ]; then
+    printf '{}\n'
+  fi
   exit 0
 fi
 
 if [ ! -w /dev/tty ] || ! { : >/dev/tty; } 2>/dev/null; then
+  if [ "${1:-}" = "--antigravity" ]; then
+    printf '{}\n'
+  fi
   exit 0
 fi
 
@@ -108,6 +116,67 @@ jq_str() {
   fi
   printf '%s' "$payload" | jq -r "(${expr}) | if type == \"string\" then . else \"\" end" 2>/dev/null || true
 }
+
+if [ "${1:-}" = "--antigravity" ]; then
+  event="${2:-}"
+  if [ ! -t 0 ]; then
+    payload="$(cat 2>/dev/null || true)"
+  fi
+
+  case "$event" in
+    SessionStart)
+      emit_status "idle" "agy" "" "" "agy"
+      ;;
+    PreInvocation)
+      prompt="$(jq_str '.lastUserInput // ""')"
+      emit_status "working" "${prompt:-agy}" "" "" "agy"
+      ;;
+    PostToolUse)
+      tool="$(jq_str '.toolCall.name // ""')"
+      err_msg="$(jq_str 'if (.error | type) == "object" then (.error.message // (.error | tojson)) elif (.error | type) == "string" then .error elif .error then (.error | tostring) else "" end')"
+      prompt="$(jq_str '.lastUserInput // ""')"
+      title="${prompt:-agy}"
+      if [ -n "$err_msg" ]; then
+        if [ -n "$tool" ]; then
+          msg="tool failed: ${tool}"
+        else
+          msg="tool failed: ${err_msg}"
+        fi
+      elif [ -n "$tool" ]; then
+        msg="after ${tool}"
+      else
+        msg=""
+      fi
+      emit_status "working" "$title" "$msg" "" "agy"
+      ;;
+    PostInvocation)
+      prompt="$(jq_str '.lastUserInput // ""')"
+      emit_status "working" "${prompt:-agy}" "" "" "agy"
+      ;;
+    Stop)
+      reason="$(jq_str '.terminationReason // ""')"
+      err_msg="$(jq_str 'if (.error | type) == "object" then (.error.message // (.error | tojson)) elif (.error | type) == "string" then .error elif .error then (.error | tostring) else "" end')"
+      prompt="$(jq_str '.lastUserInput // ""')"
+      fully_idle="$(jq_str 'if (.fullyIdle | type) == "boolean" then (.fullyIdle | tostring) else "" end')"
+      title="${prompt:-agy}"
+      if [ "$reason" = "ERROR" ] || [ -n "$err_msg" ]; then
+        emit_status "error" "$title" "${err_msg:-agy error}" "" "agy"
+      elif [ "$reason" = "USER_CANCELED" ]; then
+        emit_status "idle" "$title" "" "" "agy"
+      else
+        msg=""
+        if [ "$fully_idle" = "false" ]; then
+          msg="background tasks active"
+        fi
+        emit_status "done" "$title" "$msg" "" "agy"
+      fi
+      ;;
+    *)
+      ;;
+  esac
+  printf '{}\n'
+  exit 0
+fi
 
 if [ "${1:-}" = "--claude" ]; then
   event="${2:-}"
