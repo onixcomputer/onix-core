@@ -2,13 +2,14 @@
 
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::oneshot;
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
 use crate::endpoint::runtime_dir;
 pub use crate::niri::{
@@ -294,6 +295,129 @@ pub fn wm_window_rex_app_id(win: &WmWindow) -> Option<String> {
     win.title
         .as_deref()
         .and_then(synthetic_rex_app_id_from_title)
+}
+
+/// Parses one NDJSON line from `omniwmctl subscribe focus --format ndjson`.
+///
+/// Returns `Some(focused_rex_or_app_id)` for `"focused-window"` events, or `None` for non-focus frames.
+pub fn parse_omniwm_focus_event(line: &str) -> Option<Option<String>> {
+    let val: Value = serde_json::from_str(line.trim()).ok()?;
+    if val.get("kind").and_then(Value::as_str) != Some("event") {
+        return None;
+    }
+    let result = val.get("result")?;
+    if result.get("kind").and_then(Value::as_str) != Some("focused-window") {
+        return None;
+    }
+    let payload = result.get("payload")?;
+    let Some(win) = payload.get("window").filter(|v| !v.is_null()) else {
+        return Some(None);
+    };
+    let title = win.get("title").and_then(Value::as_str);
+    if let Some(rex_id) = title.and_then(synthetic_rex_app_id_from_title) {
+        return Some(Some(rex_id));
+    }
+    let app_id = win
+        .get("app_id")
+        .or_else(|| win.get("appId"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            win.get("app")
+                .and_then(|a| a.get("bundleId").or_else(|| a.get("name")))
+                .and_then(Value::as_str)
+        })
+        .map(str::to_owned);
+    Some(app_id)
+}
+
+/// Continuously watches `omniwmctl subscribe focus --reconnect --format ndjson`, updating
+/// `focused_app_id` and emitting focus changes on `focus_tx`. Reconnects with backoff if OmniWM restarts.
+pub async fn run_omniwm_focus_watcher(
+    focused_app_id: Arc<Mutex<Option<String>>>,
+    focus_tx: mpsc::UnboundedSender<Option<String>>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    const MAX_BACKOFF: Duration = Duration::from_secs(30);
+    let mut backoff = Duration::from_secs(1);
+    let mut last_focused: Option<String> = None;
+
+    loop {
+        if *shutdown.borrow() {
+            break;
+        }
+        let Some(omniwmctl) = resolve_omniwmctl_bin() else {
+            tokio::select! {
+                _ = shutdown.changed() => break,
+                _ = tokio::time::sleep(backoff) => {}
+            }
+            backoff = (backoff * 2).min(MAX_BACKOFF);
+            continue;
+        };
+
+        let started = Instant::now();
+        let mut child = match Command::new(&omniwmctl)
+            .args(["subscribe", "focus", "--reconnect", "--format", "ndjson"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(_) => {
+                tokio::select! {
+                    _ = shutdown.changed() => break,
+                    _ = tokio::time::sleep(backoff) => {}
+                }
+                backoff = (backoff * 2).min(MAX_BACKOFF);
+                continue;
+            }
+        };
+
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill().await;
+            continue;
+        };
+        let mut lines = BufReader::new(stdout).lines();
+
+        loop {
+            tokio::select! {
+                _ = shutdown.changed() => {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    return;
+                }
+                line_res = lines.next_line() => {
+                    match line_res {
+                        Ok(Some(line)) => {
+                            if let Some(next) = parse_omniwm_focus_event(&line)
+                                && next != last_focused
+                            {
+                                last_focused = next.clone();
+                                {
+                                    let mut guard = focused_app_id.lock().await;
+                                    *guard = next.clone();
+                                }
+                                let _ = focus_tx.send(next);
+                            }
+                        }
+                        Ok(None) | Err(_) => break,
+                    }
+                }
+            }
+        }
+
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        if started.elapsed() >= Duration::from_secs(30) {
+            backoff = Duration::from_secs(1);
+        }
+        tokio::select! {
+            _ = shutdown.changed() => break,
+            _ = tokio::time::sleep(backoff) => {}
+        }
+        backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
 }
 
 /// Finds the first WM window whose `app_id` (or synthesized OSC 2 title `rex.*` ID) matches any candidate in priority order.
@@ -877,5 +1001,26 @@ mod tests {
             MenuPickOutcome::Cancelled
         );
         assert_eq!(build_choose_args("rex>"), vec!["-p", "rex>"]);
+    }
+
+    #[test]
+    fn parses_omniwm_focus_subscription_events() {
+        let subscribed = r#"{"kind":"subscribe","ok":true,"result":{"kind":"subscribed","payload":{"channels":["focus"]}}}"#;
+        assert_eq!(parse_omniwm_focus_event(subscribed), None);
+
+        let kitty_rex = r#"{"channel":"focus","kind":"event","ok":true,"result":{"kind":"focused-window","payload":{"window":{"app":{"bundleId":"net.kovidgoyal.kitty","name":"kitty"},"id":"ow_abc","title":"● [britton-desktop] kiln — agy ~/g/O/kiln"}}}}"#;
+        assert_eq!(
+            parse_omniwm_focus_event(kitty_rex),
+            Some(Some("rex.britton-desktop.kiln".to_owned()))
+        );
+
+        let safari = r#"{"channel":"focus","kind":"event","ok":true,"result":{"kind":"focused-window","payload":{"window":{"app":{"bundleId":"com.apple.Safari","name":"Safari"},"id":"ow_def","title":"Zulip"}}}}"#;
+        assert_eq!(
+            parse_omniwm_focus_event(safari),
+            Some(Some("com.apple.Safari".to_owned()))
+        );
+
+        let cleared = r#"{"channel":"focus","kind":"event","ok":true,"result":{"kind":"focused-window","payload":{"window":null}}}"#;
+        assert_eq!(parse_omniwm_focus_event(cleared), Some(None));
     }
 }

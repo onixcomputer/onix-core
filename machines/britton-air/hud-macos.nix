@@ -242,6 +242,24 @@ in
       ];
       home.packages = lib.attrValues config.onix.airHud.packages;
 
+      xdg.configFile."kitty/kitty.conf".text = ''
+        # macOS + OmniWM + Rex fleet terminal ergonomics
+        macos_quit_when_last_window_closed yes
+        confirm_os_window_close 0
+        macos_option_as_alt yes
+        macos_titlebar_color #0d1117
+        enable_audio_bell no
+        clipboard_control write-clipboard write-primary read-clipboard-ask
+        copy_on_select yes
+        background #0d1117
+        foreground #e6edf3
+        cursor #58a6ff
+        selection_background #1f6feb
+        selection_foreground #ffffff
+        font_size 13.0
+        window_padding_width 4
+      '';
+
       home.sessionVariables = {
         REX_NIRI_TERMINAL = kittyApp;
         REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
