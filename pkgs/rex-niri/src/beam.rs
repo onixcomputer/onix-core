@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use rexrs::ClientKind;
-use rexrs::api::client;
+use rexrs::api::{client, session};
 use serde::Serialize;
 use serde_json::json;
 
@@ -350,13 +350,40 @@ pub async fn execute_beam(
         )
     })?;
 
-    let req = client::Perform::new(&bridge.client_id, "client.niri.focus")
+    let mut resolved_session = session;
+    if !resolved_session.starts_with("session:")
+        && let Ok(Ok(listed)) =
+            tokio::time::timeout(BEAM_CONNECT_TIMEOUT, client.call(session::List::new())).await
+        && let Some(found) = listed
+            .sessions
+            .iter()
+            .find(|s| s.session_id == resolved_session)
+            .or_else(|| {
+                listed
+                    .sessions
+                    .iter()
+                    .find(|s| s.session_id.ends_with(&resolved_session))
+            })
+            .or_else(|| listed.sessions.iter().find(|s| s.label == resolved_session))
+            .or_else(|| {
+                listed
+                    .sessions
+                    .iter()
+                    .find(|s| s.label.eq_ignore_ascii_case(&resolved_session))
+            })
+    {
+        resolved_session = found.session_id.clone();
+    }
+
+    let mut req = client::Perform::new(&bridge.client_id, "client.niri.focus")
         .origin("cli")
-        .session_id(&session)
         .args(json!({
             "host": origin_host,
-            "session": session,
+            "session": resolved_session,
         }));
+    if resolved_session.starts_with("session:") {
+        req = req.session_id(&resolved_session);
+    }
     let perform_res = tokio::time::timeout(BEAM_CALL_TIMEOUT, client.call(req)).await;
     let _ = tokio::time::timeout(Duration::from_millis(150), client.close()).await;
 
@@ -369,7 +396,7 @@ pub async fn execute_beam(
     Ok(BeamResult {
         status: "beamed".to_owned(),
         host: origin_host,
-        session,
+        session: resolved_session,
         target_host: bridge.target_display_label,
         client_id: bridge.client_id,
         performed_by: resp.performed_by,

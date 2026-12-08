@@ -73,15 +73,26 @@ let
         local endpoint="$2"
 
         if printf '%s\n' "$hosts_json" | jq -e --arg label "$label" '
-          any((.hosts // [])[]; (.label // "" | ascii_downcase) == ($label | ascii_downcase))
+          any(((.hosts // [])[] | (.host // .)); (.label // "" | ascii_downcase) == ($label | ascii_downcase))
         ' >/dev/null; then
           if ! printf '%s\n' "$hosts_json" | jq -e --arg label "$label" --arg ep "$endpoint" '
-            any((.hosts // [])[];
+            any(((.hosts // [])[] | (.host // .));
               ((.label // "" | ascii_downcase) == ($label | ascii_downcase))
-              and ((.endpoints // []) == [$ep])
+              and (((.endpoints // []) | index($ep)) != null)
             )
           ' >/dev/null; then
-            rex --autostart=false --timeout 5s hosts edit "$label" --endpoint "$endpoint"
+            local -a args=(--endpoint "$endpoint")
+            local existing
+            while IFS= read -r existing; do
+              if [ -n "$existing" ] && [ "$existing" != "$endpoint" ]; then
+                args+=(--endpoint "$existing")
+              fi
+            done < <(printf '%s\n' "$hosts_json" | jq -r --arg label "$label" '
+              ((.hosts // [])[] | (.host // .))
+              | select((.label // "" | ascii_downcase) == ($label | ascii_downcase))
+              | (.endpoints // [])[]
+            ')
+            rex --autostart=false --timeout 5s hosts edit "$label" "''${args[@]}"
           fi
         else
           rex --autostart=false --timeout 5s hosts add "$label" "$endpoint"
