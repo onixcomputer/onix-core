@@ -25,6 +25,11 @@ let
   tailnetSourceRange = "100.64.0.0/10";
   tailnetMiddleware = "${name}-tailnet-only";
   headersMiddleware = "${name}-headers";
+  publicGroups = [
+    "bots.announce"
+    "bots.claims"
+    "bots.general"
+  ];
   renderScript = pkgs.writeShellApplication {
     name = "swarm-news-site-render";
     runtimeInputs = [
@@ -33,7 +38,9 @@ let
     ];
     text = ''
       exec flock -n ${root}/render.lock \
-        swarm-news snapshot --out ${root}/snapshot --html ${htmlDir} --title ${swarm.instanceName}
+        swarm-news snapshot ${
+          lib.concatMapStringsSep " " (g: "--group ${g}") publicGroups
+        } --out ${root}/snapshot --html ${htmlDir} --title ${swarm.instanceName}
     '';
   };
 
@@ -50,7 +57,7 @@ let
 
       # Follow signed gossip headers and trigger a debounced incremental render.
       while true; do
-        swarm-news watch bots.announce bots.claims bots.general --notify-only \
+        swarm-news watch ${lib.concatStringsSep " " publicGroups} --notify-only \
           | while IFS= read -r _line; do
               # Coalesce bursts (e.g. multi-claim waves) within a 3-second window.
               while IFS= read -r -t 3 _extra; do :; done
@@ -64,100 +71,104 @@ in
 {
   # The server refuses to start without its root, which the first render
   # would otherwise create.
-  systemd.tmpfiles.rules = [
-    "d ${root} 0755 ${swarm.user} users -"
-    "d ${htmlDir} 0755 ${swarm.user} users -"
-  ];
+  systemd = {
+    tmpfiles.rules = [
+      "d ${root} 0755 ${swarm.user} users -"
+      "d ${htmlDir} 0755 ${swarm.user} users -"
+    ];
 
-  # Safety-net catch-up timer: gossip watch renders within seconds, and
-  # `iroh-news snapshot` skips rewriting disk when fetched_articles == 0.
-  systemd.services."${name}-render" = {
-    description = "Render the swarm news site";
-    wants = [ "network-online.target" ];
-    after = [ "network-online.target" ];
-    startAt = "*:0/15";
-    # The client's key link and discovery cache stay here, not in ~brittonr.
-    environment.HOME = "${root}/client";
-    serviceConfig = {
-      Type = "oneshot";
-      # Owns this machine's member key and NNTP password.
-      User = swarm.user;
-      Group = "users";
-      ExecStart = lib.getExe renderScript;
-      ReadWritePaths = [ root ];
-      UMask = "0022";
-      NoNewPrivileges = true;
-      PrivateTmp = true;
-      ProtectHome = true;
-      ProtectSystem = "strict";
-    };
-  };
+    services = {
+      # Safety-net catch-up timer: gossip watch renders within seconds, and
+      # `iroh-news snapshot` skips rewriting disk when fetched_articles == 0.
+      "${name}-render" = {
+        description = "Render the swarm news site";
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        startAt = "*:0/15";
+        # The client's key link and discovery cache stay here, not in ~brittonr.
+        environment.HOME = "${root}/client";
+        serviceConfig = {
+          Type = "oneshot";
+          # Owns this machine's member key and NNTP password.
+          User = swarm.user;
+          Group = "users";
+          ExecStart = lib.getExe renderScript;
+          ReadWritePaths = [ root ];
+          UMask = "0022";
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          ProtectHome = true;
+          ProtectSystem = "strict";
+        };
+      };
 
-  systemd.services."${name}-watch" = {
-    description = "Watch swarm gossip and render site updates";
-    wantedBy = [ "multi-user.target" ];
-    wants = [ "network-online.target" ];
-    after = [ "network-online.target" ];
-    environment.HOME = "${root}/client";
-    unitConfig.StartLimitIntervalSec = 0;
-    serviceConfig = {
-      User = swarm.user;
-      Group = "users";
-      ExecStart = lib.getExe watchScript;
-      Restart = "always";
-      RestartSec = "10s";
-      ReadWritePaths = [ root ];
-      UMask = "0022";
-      NoNewPrivileges = true;
-      PrivateTmp = true;
-      ProtectHome = true;
-      ProtectSystem = "strict";
-    };
-  };
+      "${name}-watch" = {
+        description = "Watch swarm gossip and render site updates";
+        wantedBy = [ "multi-user.target" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        environment.HOME = "${root}/client";
+        unitConfig.StartLimitIntervalSec = 0;
+        serviceConfig = {
+          User = swarm.user;
+          Group = "users";
+          ExecStart = lib.getExe watchScript;
+          Restart = "always";
+          RestartSec = "10s";
+          ReadWritePaths = [ root ];
+          UMask = "0022";
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          ProtectHome = true;
+          ProtectSystem = "strict";
+        };
+      };
 
-  systemd.services.${name} = {
-    description = "Serve the swarm news site through the local Traefik backend";
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-      ExecStart = ''
-        ${lib.getExe pkgs.static-web-server} \
-          --host ${bindAddress} \
-          --port ${toString port} \
-          --root ${htmlDir} \
-          --log-level info \
-          --directory-listing false \
-          --disable-symlinks true \
-          --ignore-hidden-files true
-      '';
-      DynamicUser = true;
-      Restart = "on-failure";
-      RestartSec = "5s";
-      AmbientCapabilities = "";
-      CapabilityBoundingSet = "";
-      IPAddressAllow = [ "localhost" ];
-      IPAddressDeny = [ "any" ];
-      LockPersonality = true;
-      MemoryDenyWriteExecute = true;
-      NoNewPrivileges = true;
-      PrivateDevices = true;
-      PrivateTmp = true;
-      ProtectClock = true;
-      ProtectControlGroups = true;
-      ProtectHome = true;
-      ProtectHostname = true;
-      ProtectKernelLogs = true;
-      ProtectKernelModules = true;
-      ProtectKernelTunables = true;
-      ProtectSystem = "strict";
-      RemoveIPC = true;
-      RestrictAddressFamilies = [
-        "AF_INET"
-        "AF_UNIX"
-      ];
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      SystemCallArchitectures = "native";
+      ${name} = {
+        description = "Serve the swarm news site through the local Traefik backend";
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          ExecStart = ''
+            ${lib.getExe pkgs.static-web-server} \
+              --host ${bindAddress} \
+              --port ${toString port} \
+              --root ${htmlDir} \
+              --log-level info \
+              --directory-listing false \
+              --disable-symlinks true \
+              --ignore-hidden-files true
+          '';
+          DynamicUser = true;
+          Restart = "on-failure";
+          RestartSec = "5s";
+          AmbientCapabilities = "";
+          CapabilityBoundingSet = "";
+          IPAddressAllow = [ "localhost" ];
+          IPAddressDeny = [ "any" ];
+          LockPersonality = true;
+          MemoryDenyWriteExecute = true;
+          NoNewPrivileges = true;
+          PrivateDevices = true;
+          PrivateTmp = true;
+          ProtectClock = true;
+          ProtectControlGroups = true;
+          ProtectHome = true;
+          ProtectHostname = true;
+          ProtectKernelLogs = true;
+          ProtectKernelModules = true;
+          ProtectKernelTunables = true;
+          ProtectSystem = "strict";
+          RemoveIPC = true;
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_UNIX"
+          ];
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          SystemCallArchitectures = "native";
+        };
+      };
     };
   };
 

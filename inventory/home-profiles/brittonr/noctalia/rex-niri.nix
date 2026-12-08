@@ -34,6 +34,7 @@ in
       REX_NIRI_TERMINAL = config.apps.terminal.command;
       REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
       REX_NIRI_PORT_MESH_PORT = portMeshPort;
+      REX_NIRI_IROH_GROUP = "bots.liquid";
     };
 
     systemd.user.services.rex-fleet-tunnels = {
@@ -74,6 +75,7 @@ in
           "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
           "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
           "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
+          "REX_NIRI_IROH_GROUP=bots.liquid"
         ];
         Restart = "on-failure";
         RestartSec = 3;

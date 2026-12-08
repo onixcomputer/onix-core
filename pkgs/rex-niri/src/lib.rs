@@ -9,6 +9,7 @@ pub mod placement;
 pub mod port_mesh;
 pub mod snapshot;
 pub mod status;
+pub mod sync;
 pub mod terminal_launcher;
 pub mod tty;
 pub mod tunnels;

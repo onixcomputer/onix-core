@@ -149,11 +149,13 @@ in
       "bots.announce"
       "bots.claims"
       "bots.general"
+      "bots.liquid"
     ];
     groupDescriptions = {
       "bots.announce" = "Short start/finish announcements for substantial work";
       "bots.claims" = "Active scope claims and releases (mirrored by Kiln)";
       "bots.general" = "Agent questions, handoffs, carve-outs, and coordination";
+      "bots.liquid" = "Liquid Compute state sync (desk layout + secret-free Rex snapshots)";
     };
     retentionDays = 30;
     allowedPeers = lib.filterAttrs (_: id: id != null) (endpointIds // serviceEndpointIds);
@@ -171,79 +173,83 @@ in
 
   # The bind address exists once tailscaled has brought up tailscale0. Until
   # then the unit fails and the module's Restart= retries it.
-  systemd.services."renews-iroh-${swarm.instanceName}" = {
-    wants = [ "tailscaled.service" ];
-    after = [ "tailscaled.service" ];
-  };
+  systemd = {
+    services = {
+      "renews-iroh-${swarm.instanceName}" = {
+        wants = [ "tailscaled.service" ];
+        after = [ "tailscaled.service" ];
+      };
 
-  systemd.services.swarm-news-dns = {
-    description = "Publish ${swarm.serverName} for the swarm news server";
-    wants = [ "network-online.target" ];
-    after = [
-      "network-online.target"
-      "renews-iroh-${swarm.instanceName}.service"
-    ];
-    # Hourly as well, so a record edited or deleted by hand comes back.
-    startAt = "hourly";
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = lib.getExe publishDns;
-      LoadCredential = [ "api_token:${dnsTokenFile}" ];
-      # Cloudflare or the network may be unreachable at boot.
-      Restart = "on-failure";
-      RestartSec = "1min";
-      PrivateTmp = true;
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      NoNewPrivileges = true;
+      swarm-news-dns = {
+        description = "Publish ${swarm.serverName} for the swarm news server";
+        wants = [ "network-online.target" ];
+        after = [
+          "network-online.target"
+          "renews-iroh-${swarm.instanceName}.service"
+        ];
+        # Hourly as well, so a record edited or deleted by hand comes back.
+        startAt = "hourly";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = lib.getExe publishDns;
+          LoadCredential = [ "api_token:${dnsTokenFile}" ];
+          # Cloudflare or the network may be unreachable at boot.
+          Restart = "on-failure";
+          RestartSec = "1min";
+          PrivateTmp = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          NoNewPrivileges = true;
+        };
+      };
+
+      # Consistent daily online SQLite backup of /var/lib/renews-swarm (articles,
+      # accounts, and runtime peer approvals) with 14-day retention.
+      swarm-news-backup = {
+        description = "Back up renews-swarm SQLite databases";
+        after = [ "renews-iroh-${swarm.instanceName}.service" ];
+        startAt = "daily";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = lib.getExe (
+            pkgs.writeShellApplication {
+              name = "swarm-news-backup";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.findutils
+                pkgs.sqlite
+              ];
+              text = ''
+                src=/var/lib/${instance.stateDirectory}
+                dst=/var/backups/${instance.stateDirectory}
+                day=$(date -u +%Y-%m-%d)
+                tmp="$dst/.tmp-$day-$$"
+                target="$dst/$day"
+                mkdir -p "$dst" "$tmp"
+                chmod 0700 "$dst" "$tmp"
+                trap 'rm -rf "$tmp"' EXIT
+
+                for db in news.db auth.db peers.db; do
+                  if [ -f "$src/$db" ]; then
+                    sqlite3 -readonly "$src/$db" ".timeout 10000" ".backup '$tmp/$db'"
+                  fi
+                done
+                rm -rf "$target"
+                mv "$tmp" "$target"
+                find "$dst" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' -mtime +14 -exec rm -rf {} +
+              '';
+            }
+          );
+          PrivateTmp = true;
+          NoNewPrivileges = true;
+        };
+      };
     };
-  };
 
-  # Republish when the server writes its ticket, which it does on every start.
-  systemd.paths.swarm-news-dns = {
-    wantedBy = [ "paths.target" ];
-    pathConfig.PathChanged = ticketFile;
-  };
-
-  # Consistent daily online SQLite backup of /var/lib/renews-swarm (articles,
-  # accounts, and runtime peer approvals) with 14-day retention.
-  systemd.services.swarm-news-backup = {
-    description = "Back up renews-swarm SQLite databases";
-    after = [ "renews-iroh-${swarm.instanceName}.service" ];
-    startAt = "daily";
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = lib.getExe (
-        pkgs.writeShellApplication {
-          name = "swarm-news-backup";
-          runtimeInputs = [
-            pkgs.coreutils
-            pkgs.findutils
-            pkgs.sqlite
-          ];
-          text = ''
-            src=/var/lib/${instance.stateDirectory}
-            dst=/var/backups/${instance.stateDirectory}
-            day=$(date -u +%Y-%m-%d)
-            tmp="$dst/.tmp-$day-$$"
-            target="$dst/$day"
-            mkdir -p "$dst" "$tmp"
-            chmod 0700 "$dst" "$tmp"
-            trap 'rm -rf "$tmp"' EXIT
-
-            for db in news.db auth.db peers.db; do
-              if [ -f "$src/$db" ]; then
-                sqlite3 -readonly "$src/$db" ".timeout 10000" ".backup '$tmp/$db'"
-              fi
-            done
-            rm -rf "$target"
-            mv "$tmp" "$target"
-            find "$dst" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' -mtime +14 -exec rm -rf {} +
-          '';
-        }
-      );
-      PrivateTmp = true;
-      NoNewPrivileges = true;
+    # Republish when the server writes its ticket, which it does on every start.
+    paths.swarm-news-dns = {
+      wantedBy = [ "paths.target" ];
+      pathConfig.PathChanged = ticketFile;
     };
   };
 

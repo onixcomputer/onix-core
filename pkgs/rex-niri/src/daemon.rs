@@ -2,10 +2,10 @@
 //! origin attribution, trust-gated URL opening, rate-limited OSC 7501 desktop
 //! notifications, live daemon-cached fleet status, and Noctalia widget refresh triggers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
@@ -24,10 +24,13 @@ use crate::endpoint::{
 use crate::niri::run_niri_focus_watcher;
 use crate::pids::signal_app_id;
 use crate::port_mesh::{configured_port_mesh_port, format_mesh_url, run_port_mesh};
-use crate::snapshot::{capture_host_snapshot, save_host_snapshot};
+use crate::snapshot::{HostSnapshot, capture_host_snapshot, save_host_snapshot};
 use crate::status::{
     HostProbeResult, PortInfo, SessionStatus, collect_view_block_ids, extract_ports_from_response,
     find_matching_session, merge_ports, probe_session_status, write_daemon_status_cache,
+};
+use crate::sync::{
+    iroh_sync_enabled, iroh_sync_group, pull_state_via_iroh, push_snapshot_via_iroh,
 };
 use crate::terminal_launcher::{LaunchCommand, resolve_rex_niri_bin, spawn_detached};
 use crate::validate::{
@@ -47,6 +50,7 @@ const NOCTALIA_DEBOUNCE: Duration = Duration::from_millis(400);
 const CACHE_DEBOUNCE: Duration = Duration::from_millis(150);
 const CACHE_HEARTBEAT: Duration = Duration::from_secs(20);
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
+const IROH_PULL_INTERVAL: Duration = Duration::from_secs(120);
 const DEFAULT_PROMPT_TIMEOUT_MS: u64 = 60_000;
 const MIN_PROMPT_TIMEOUT_MS: u64 = 1_000;
 const MAX_PROMPT_TIMEOUT_MS: u64 = 3_600_000;
@@ -1356,8 +1360,10 @@ async fn run_host_session(
 
     if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
         && !snap.sessions.is_empty()
+        && save_host_snapshot(&snap).is_ok()
+        && host_name == "local"
     {
-        let _ = save_host_snapshot(&snap);
+        spawn_iroh_snapshot_push(snap);
     }
 
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<DaemonMsg>();
@@ -1442,16 +1448,20 @@ async fn run_host_session(
                 snapshot_dirty = false;
                 if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
                     && !snap.sessions.is_empty()
+                    && save_host_snapshot(&snap).is_ok()
+                    && host_name == "local"
                 {
-                    let _ = save_host_snapshot(&snap);
+                    spawn_iroh_snapshot_push(snap);
                 }
             }
             _ = snapshot_debounce.tick(), if snapshot_dirty => {
                 snapshot_dirty = false;
                 if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
                     && !snap.sessions.is_empty()
+                    && save_host_snapshot(&snap).is_ok()
+                    && host_name == "local"
                 {
-                    let _ = save_host_snapshot(&snap);
+                    spawn_iroh_snapshot_push(snap);
                 }
             }
             Some(msg) = reply_rx.recv() => {
@@ -1817,6 +1827,67 @@ async fn handle_daemon_event(
     }
 }
 
+static IROH_PUSH_INFLIGHT: LazyLock<std::sync::Mutex<HashSet<String>>> =
+    LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
+
+struct InFlightPushGuard {
+    host: String,
+}
+
+impl InFlightPushGuard {
+    fn try_acquire(host: &str) -> Option<Self> {
+        let mut guard = IROH_PUSH_INFLIGHT
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if guard.insert(host.to_owned()) {
+            Some(Self {
+                host: host.to_owned(),
+            })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for InFlightPushGuard {
+    fn drop(&mut self) {
+        let mut guard = IROH_PUSH_INFLIGHT
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        guard.remove(&self.host);
+    }
+}
+
+fn spawn_iroh_snapshot_push(snap: HostSnapshot) {
+    if !iroh_sync_enabled() || snap.sessions.is_empty() {
+        return;
+    }
+    let Some(inflight) = InFlightPushGuard::try_acquire(&snap.host) else {
+        return;
+    };
+    let group = iroh_sync_group();
+    tokio::spawn(async move {
+        let _guard = inflight;
+        let _ = push_snapshot_via_iroh(&snap, &group).await;
+    });
+}
+
+async fn iroh_sync_pull_worker(mut shutdown: watch::Receiver<bool>) {
+    let mut tick = tokio::time::interval(IROH_PULL_INTERVAL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {
+                if iroh_sync_enabled() {
+                    let group = iroh_sync_group();
+                    let _ = pull_state_via_iroh(&group, None).await;
+                }
+            }
+            _ = shutdown.changed() => return,
+        }
+    }
+}
+
 /// Runs the `rex-niri daemon` event supervisor across local and fleet Rex sockets.
 pub async fn run_daemon() -> Result<()> {
     let ctx = SharedDaemonCtx {
@@ -1845,6 +1916,7 @@ pub async fn run_daemon() -> Result<()> {
         Arc::clone(&ctx.clipboard_notify),
         global_rx.clone(),
     ));
+    let iroh_pull_handle = tokio::spawn(iroh_sync_pull_worker(global_rx.clone()));
     let (focus_tx, mut focus_rx) = mpsc::unbounded_channel::<Option<String>>();
     let focus_handle = if detect_wm_backend() == WmBackend::Niri {
         Some(tokio::spawn(run_niri_focus_watcher(
@@ -1936,6 +2008,7 @@ pub async fn run_daemon() -> Result<()> {
         let _ = handle.await;
     }
     let _ = clipboard_handle.await;
+    let _ = iroh_pull_handle.await;
     let _ = refresh_handle.await;
     let _ = cache_handle.await;
     let _ = std::fs::remove_file(daemon_status_cache_path());

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
@@ -46,23 +47,37 @@ pub fn snapshot_path_for_host(host: &str) -> Result<PathBuf> {
     Ok(snapshots_dir().join(format!("{host}.json")))
 }
 
+static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// Atomically writes `bytes` to `path` with `0700` parent directory and `0600` file permissions.
 pub fn atomic_write_0600(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
         std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
     }
-    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let stem = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state.json");
+    let tmp = path.with_file_name(format!(".{stem}.tmp.{}.{seq}", std::process::id()));
     let mut file = std::fs::OpenOptions::new()
-        .create(true)
+        .create_new(true)
         .write(true)
-        .truncate(true)
         .mode(0o600)
         .open(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    let write_res = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        Ok::<(), std::io::Error>(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.into());
+    }
     Ok(())
 }
 
@@ -748,5 +763,37 @@ mod tests {
             Some(&["cargo".to_owned(), "test".to_owned()][..])
         );
         assert_eq!(cmds[1], None);
+    }
+
+    #[test]
+    fn concurrent_atomic_write_0600_never_clobbers_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("snapshots/aspen3.json");
+        let handles: Vec<_> = (0..16)
+            .map(|tid| {
+                let p = target.clone();
+                std::thread::spawn(move || {
+                    for iter in 0..10 {
+                        let payload = format!(r#"{{"tid":{tid},"iter":{iter}}}"#);
+                        atomic_write_0600(&p, payload.as_bytes()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let final_bytes = std::fs::read(&target).unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&final_bytes).unwrap();
+        assert!(parsed.get("tid").is_some());
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        // No leftover temp files.
+        let leftover: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(leftover.is_empty(), "leftover tmp files: {leftover:?}");
     }
 }

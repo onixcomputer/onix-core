@@ -26,6 +26,11 @@ use rex_niri::status::{
     DEFAULT_STATUS_TIMEOUT_MS, FleetStatus, collect_fleet_status_with_options,
     collect_view_block_ids, format_human_status, quick_resolve_session,
 };
+use rex_niri::sync::{
+    iroh_sync_enabled, iroh_sync_group, pull_state_via_iroh_with_timeout,
+    push_all_local_state_via_iroh, push_desk_via_iroh_with_timeout, sync_status,
+    validate_iroh_group,
+};
 use rex_niri::terminal_launcher::{
     AttachInvocation, LaunchCommand, build_terminal_command, resolve_rex_attach_bin,
     select_terminal, spawn_detached,
@@ -69,6 +74,8 @@ enum Commands {
     Upload(UploadArgs),
     /// Save, restore, or inspect open Rex desktop tiles and Port Mesh URLs.
     Desk(DeskArgs),
+    /// Sync desk layout and secret-free host snapshots over Iroh (`swarm-news`).
+    Sync(SyncArgs),
     /// Recommend the best Rex host for a capability or battery state.
     Place(PlaceArgs),
     /// Open a dev-server port preview using Port Mesh (falling back to SSH port forward).
@@ -221,8 +228,38 @@ enum DeskAction {
     /// Save open `rex.*` tiles and active Port Mesh URLs to `~/.local/state/rex-niri/desk.json`.
     Save,
     /// Focus/open saved tiles that currently exist on their hosts, restoring focus last.
-    Restore,
+    Restore {
+        /// Skip best-effort Iroh pull and restore strictly from local `desk.json`.
+        #[arg(long)]
+        local_only: bool,
+    },
     /// Show the currently saved desk layout.
+    Status,
+}
+
+#[derive(Debug, Args)]
+struct SyncArgs {
+    /// Iroh newsgroup name (defaults to `REX_NIRI_IROH_GROUP` or `bots.liquid`).
+    #[arg(long, global = true)]
+    group: Option<String>,
+    /// Output machine-readable JSON.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    action: SyncAction,
+}
+
+#[derive(Debug, Subcommand)]
+enum SyncAction {
+    /// Push local desk layout and non-empty host snapshots to Iroh when changed.
+    Push,
+    /// Pull newer desk layout and host snapshots from Iroh.
+    Pull {
+        /// Only accept state published by this machine hostname.
+        #[arg(long, value_name = "MACHINE")]
+        from: Option<String>,
+    },
+    /// Show Iroh sync readiness, group name, and local desk/snapshot timestamps.
     Status,
 }
 
@@ -1548,12 +1585,21 @@ async fn run_desk(args: DeskArgs) -> Result<()> {
             );
             let state = build_desk_state(&windows, &fleet, &local_hostname());
             let path = save_desk_state(&state)?;
+            let iroh_pushed = if iroh_sync_enabled() {
+                let group = iroh_sync_group();
+                push_desk_via_iroh_with_timeout(&state, &group, Duration::from_secs(3))
+                    .await
+                    .unwrap_or(false)
+            } else {
+                false
+            };
             if args.json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "status": "saved",
                         "path": path.display().to_string(),
+                        "iroh_pushed": iroh_pushed,
                         "desk": state,
                     }))?
                 );
@@ -1566,7 +1612,16 @@ async fn run_desk(args: DeskArgs) -> Result<()> {
                 );
             }
         }
-        DeskAction::Restore => {
+        DeskAction::Restore { local_only } => {
+            let iroh_pulled = if !local_only && iroh_sync_enabled() {
+                let group = iroh_sync_group();
+                pull_state_via_iroh_with_timeout(&group, None, Duration::from_secs(3))
+                    .await
+                    .map(|r| r.desk_updated)
+                    .unwrap_or(false)
+            } else {
+                false
+            };
             let state = load_desk_state()?;
             let fleet = collect_fleet_status_with_options(DEFAULT_STATUS_TIMEOUT_MS, false).await;
             let (targets, skipped) = plan_desk_restore(&state, &fleet);
@@ -1590,6 +1645,7 @@ async fn run_desk(args: DeskArgs) -> Result<()> {
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "status": "restored",
+                        "iroh_pulled": iroh_pulled,
                         "restored": restored,
                         "skipped": skipped,
                         "targets": targets,
@@ -1632,6 +1688,91 @@ async fn run_desk(args: DeskArgs) -> Result<()> {
                 }
             }
         },
+    }
+    Ok(())
+}
+
+async fn run_sync(args: SyncArgs) -> Result<()> {
+    let group = args.group.unwrap_or_else(iroh_sync_group);
+    validate_iroh_group(&group)?;
+    match args.action {
+        SyncAction::Push => {
+            let report = push_all_local_state_via_iroh(&group).await?;
+            if args.json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if !report.enabled {
+                println!("iroh sync disabled (REX_NIRI_IROH_SYNC=0)");
+            } else {
+                println!(
+                    "iroh push ({}): desk={}, snapshots_pushed={}, snapshots_unchanged={}",
+                    report.group,
+                    if report.desk_pushed {
+                        "posted"
+                    } else {
+                        "unchanged"
+                    },
+                    report.snapshots_pushed.len(),
+                    report.snapshots_unchanged
+                );
+            }
+        }
+        SyncAction::Pull { from } => {
+            if let Some(ref m) = from {
+                validate_host_label(m)?;
+            }
+            let report =
+                pull_state_via_iroh_with_timeout(&group, from.as_deref(), Duration::from_secs(4))
+                    .await?;
+            if args.json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if !report.enabled {
+                println!("iroh sync disabled (REX_NIRI_IROH_SYNC=0)");
+            } else {
+                println!(
+                    "iroh pull ({}): read={} article(s), desk={}, snapshots_updated={:?}, skipped={}",
+                    report.group,
+                    report.articles_read,
+                    if report.desk_updated {
+                        "updated"
+                    } else {
+                        "unchanged"
+                    },
+                    report.snapshots_updated,
+                    report.snapshots_skipped
+                );
+            }
+        }
+        SyncAction::Status => {
+            let status = sync_status(&group);
+            if args.json {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            } else {
+                println!(
+                    "iroh sync: enabled={}, group={} (valid={}), swarm-news={}",
+                    status.enabled,
+                    status.group,
+                    status.group_valid,
+                    if status.swarm_news_available {
+                        "ok"
+                    } else {
+                        "missing"
+                    }
+                );
+                match status.local_desk_saved_at_ms {
+                    Some(ts) => println!(
+                        "  desk: {} window(s), saved_at_ms={}",
+                        status.local_desk_windows, ts
+                    ),
+                    None => println!("  desk: none"),
+                }
+                for snap in &status.synced_snapshots {
+                    println!(
+                        "  snapshot {}: {} session(s), captured_at_ms={}",
+                        snap.host, snap.sessions, snap.captured_at_ms
+                    );
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1687,6 +1828,7 @@ async fn main() {
         Commands::Resurrect(args) => run_resurrect(args).await,
         Commands::Upload(args) => run_upload(args).await,
         Commands::Desk(args) => run_desk(args).await,
+        Commands::Sync(args) => run_sync(args).await,
         Commands::Place(args) => run_place(args).await,
         Commands::Preview(args) => run_preview(args).await,
         Commands::NextAttention(args) => run_next_attention(args).await,
@@ -1859,6 +2001,34 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Desk(d) if d.json && matches!(d.action, DeskAction::Status)
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "desk", "restore", "--local-only"])
+                .unwrap()
+                .command,
+            Commands::Desk(d) if matches!(d.action, DeskAction::Restore { local_only: true })
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "sync", "push", "--group", "bots.liquid", "--json"])
+                .unwrap()
+                .command,
+            Commands::Sync(s) if s.json && s.group.as_deref() == Some("bots.liquid") && matches!(s.action, SyncAction::Push)
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "sync", "pull", "--from", "aspen3", "--json"])
+                .unwrap()
+                .command,
+            Commands::Sync(s) if s.json && matches!(s.action, SyncAction::Pull { ref from } if from.as_deref() == Some("aspen3"))
+        ));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "sync", "status", "--json"])
+                .unwrap()
+                .command,
+            Commands::Sync(s) if s.json && matches!(s.action, SyncAction::Status)
         ));
 
         assert!(matches!(
