@@ -144,7 +144,6 @@ let
       pkgs.android-tools
       pkgs.coreutils
       pkgs.dumbpipe
-      pkgs.gnugrep
     ];
     text = ''
       state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/adb-iroh"
@@ -166,14 +165,17 @@ let
 
       adb start-server >/dev/null 2>&1 || true
 
-      ticket="$(dumbpipe generate-ticket 2>/dev/null | grep -oE 'endpoint[a-zA-Z0-9]+' | tail -n 1 || true)"
-      if [[ -n "$ticket" ]]; then
-        umask 077
-        printf '%s\n' "$ticket" > "$ticket_file"
-        chmod 0600 "$ticket_file"
-      fi
-
-      exec dumbpipe listen-tcp --host 127.0.0.1:5037
+      exec dumbpipe listen-tcp --host 127.0.0.1:5037 2> >(
+        while IFS= read -r line; do
+          printf '%s\n' "$line" >&2
+          if [[ "$line" =~ (endpoint[a-zA-Z0-9]+) ]]; then
+            umask 077
+            printf '%s\n' "''${BASH_REMATCH[1]}" > "$ticket_file.tmp"
+            chmod 0600 "$ticket_file.tmp"
+            mv -f "$ticket_file.tmp" "$ticket_file"
+          fi
+        done
+      )
     '';
   };
 
