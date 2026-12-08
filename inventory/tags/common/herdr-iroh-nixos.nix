@@ -1,12 +1,13 @@
 {
   config,
-  inputs,
   pkgs,
   ...
 }:
 {
-  imports = [ inputs.herdr-iroh.nixosModules.herdr-iroh ];
-
+  # inputs.herdr-iroh.nixosModules.herdr-iroh is imported at top-level
+  # inventory/tags/nixos.nix so OnixOS machines (where nested modules receive
+  # `inputs` via `_module.args` rather than `specialArgs`) avoid infinite
+  # recursion during `imports` resolution.
   services.herdr-iroh = {
     enable = true;
     herdrPackage = pkgs.herdr;

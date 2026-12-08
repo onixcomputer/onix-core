@@ -14,6 +14,7 @@
     inputs.nix-index-database.nixosModules.nix-index
     inputs.multiverse.nixosModules.default
     inputs.underclass.nixosModules.default
+    inputs.herdr-iroh.nixosModules.herdr-iroh
     ../../modules/rex/nixos.nix
     ./common/fhs-compat.nix
     ./common/zswap.nix

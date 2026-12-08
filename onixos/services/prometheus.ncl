@@ -369,7 +369,7 @@ fun onix =>
                         after = ["network.target", "tailscaled.service"],
                         wantedBy = ["multi-user.target"],
                         # Nickel cannot put the package path into ExecStart.
-                        path = [args.package_paths.tailscalesd],
+                        path = [args.packages.tailscalesd],
                         script = "exec tailscalesd --localapi --localapi_socket /var/run/tailscale/tailscaled.sock",
                         serviceConfig = {
                           Restart = "always",
