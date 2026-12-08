@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="oled_black">#FF000000</color>
-    <color name="oled_surface">#FF0D1117</color>
-    <color name="oled_elevated">#FF161B22</color>
-    <color name="oled_border">#FF30363D</color>
-    <color name="text_primary">#FFE6EDF3</color>
-    <color name="text_muted">#FF8B949E</color>
-    <color name="accent_blue">#FF58A6FF</color>
-    <color name="accent_blue_bg">#FF13233A</color>
-    <color name="status_ok">#FF3FB950</color>
-    <color name="status_blocked">#FFD29922</color>
-    <color name="status_error">#FFF85149</color>
-    <color name="status_idle">#FF6E7681</color>
+    <color name="oled_surface">#FF0B0F17</color>
+    <color name="oled_elevated">#FF121824</color>
+    <color name="oled_border">#FF222B3A</color>
+    <color name="oled_hairline">#18FFFFFF</color>
+    <color name="text_primary">#FFF1F5F9</color>
+    <color name="text_secondary">#FFB8C4D4</color>
+    <color name="text_muted">#FF6E7C91</color>
+    <color name="accent_blue">#FF38BDF8</color>
+    <color name="accent_blue_bg">#FF0E2235</color>
+    <color name="accent_blue_soft">#2038BDF8</color>
+    <color name="status_ok">#FF34D399</color>
+    <color name="status_ok_soft">#2034D399</color>
+    <color name="status_blocked">#FFF59E0B</color>
+    <color name="status_blocked_soft">#22F59E0B</color>
+    <color name="status_error">#FFFB7185</color>
+    <color name="status_error_soft">#22FB7185</color>
+    <color name="status_idle">#FF5A6577</color>
+    <color name="dock_glass">#EB0B1018</color>
+    <color name="dock_border">#24FFFFFF</color>
+    <color name="ripple_light">#24FFFFFF</color>
     <color name="dialog_scrim">#CC000000</color>
 </resources>

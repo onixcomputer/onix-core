@@ -52,8 +52,9 @@
             android:exported="true"
             android:label="@string/launcher_label"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:stateNotNeeded="true"
-            android:theme="@style/Theme.RexBridge.Oled"
+            android:theme="@style/Theme.RexBridge.Launcher"
             android:windowSoftInputMode="adjustResize|stateHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

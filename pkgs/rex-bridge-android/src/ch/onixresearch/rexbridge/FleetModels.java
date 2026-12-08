@@ -63,6 +63,40 @@ public final class FleetModels {
             return id != null ? id : "session";
         }
 
+        /**
+         * Strips redundant leading "[host] " prefixes (e.g. "[britton-desktop] onix-core" -> "onix-core")
+         * so the title stays crisp and uncluttered while the host renders in its own badge.
+         */
+        public String cleanTitle() {
+            String raw = displayTitle().trim();
+            if (raw.startsWith("[")) {
+                int close = raw.indexOf(']');
+                if (close > 1 && close < 36) {
+                    String rest = raw.substring(close + 1).trim();
+                    if (!rest.isEmpty()) return rest;
+                }
+            }
+            return raw;
+        }
+
+        public String hostSlug(String activeBaseUrl) {
+            String slug = canonicalHostSlug(host, local, activeBaseUrl);
+            return slug != null ? slug : (host != null && !host.isEmpty() ? host : "host");
+        }
+
+        public String resolvedHostName(String activeBaseUrl) {
+            String slug = hostSlug(activeBaseUrl);
+            switch (slug) {
+                case "bd": return "britton-desktop";
+                case "a3": return "aspen3";
+                case "a1": return "aspen1";
+                case "a2": return "aspen2";
+                case "air": return "britton-air";
+                case "if": return "instantfill-vm";
+                default: return host != null && !host.isEmpty() ? host : slug;
+            }
+        }
+
         public boolean needsAttention() {
             return "blocked".equalsIgnoreCase(status) || "error".equalsIgnoreCase(status);
         }
