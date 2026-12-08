@@ -7,18 +7,17 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use rexrs::ClientKind;
-use rexrs::api::hosts;
 use serde::Deserialize;
 use tokio::process::Command;
 use tokio::sync::watch;
 
 use crate::endpoint::{
-    RexEndpoint, connect_control, fleet_dir, fleet_socket_path, local_socket_path,
+    extract_direct_remote_endpoints, fetch_local_hosts_registry, fleet_dir, fleet_socket_path,
+    local_hostname,
 };
 use crate::validate::{
-    SshEndpoint, is_local_host_label, parse_ssh_endpoint, validate_host_label,
-    validate_remote_socket_path,
+    SshEndpoint, is_local_host_label, parse_ssh_endpoint, strip_local_mdns_suffix,
+    validate_host_label, validate_remote_socket_path,
 };
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
@@ -29,19 +28,6 @@ pub struct TunnelSpec {
     pub label: String,
     pub local_sock: PathBuf,
     pub ssh: SshEndpoint,
-}
-
-#[derive(Debug, Deserialize)]
-struct CliHostsList {
-    #[serde(default)]
-    hosts: Vec<CliHostEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CliHostEntry {
-    label: String,
-    #[serde(default)]
-    endpoints: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,79 +92,70 @@ pub fn extract_ssh_tunnels(
 
 /// Discovers raw `(label, endpoints)` pairs from the local Rex control socket, falling back to `rex hosts list --json`.
 async fn fetch_host_endpoints() -> Vec<(String, Vec<String>)> {
-    let local_sock = local_socket_path();
-    if local_sock.exists()
-        && let Ok(mut client) = connect_control(
-            &RexEndpoint::Unix(local_sock),
-            ClientKind::Other,
-            "rex-niri-tunnels",
-            Duration::from_secs(2),
-        )
-        .await
-    {
-        let res = client.call(hosts::List::new()).await;
-        let _ = client.close().await;
-        if let Ok(list) = res {
-            return list
-                .hosts
-                .into_iter()
-                .map(|h| (h.label, h.endpoints))
-                .collect();
-        }
-    }
-
-    let Ok(Ok(output)) = tokio::time::timeout(
-        Duration::from_secs(3),
-        Command::new("rex")
-            .args(["--autostart=false", "hosts", "list", "--json"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output(),
-    )
-    .await
-    else {
-        return Vec::new();
-    };
-
-    if !output.status.success() {
-        return Vec::new();
-    }
-    let Ok(parsed) = serde_json::from_slice::<CliHostsList>(&output.stdout) else {
-        return Vec::new();
-    };
-    parsed
-        .hosts
-        .into_iter()
-        .map(|h| (h.label, h.endpoints))
-        .collect()
+    fetch_local_hosts_registry(Duration::from_secs(3)).await
 }
 
 /// Discovers SSH hosts from the local Rex control socket, falling back to `rex hosts list --json`.
 async fn discover_ssh_tunnels(fleet_path: &Path) -> Vec<TunnelSpec> {
-    let pairs = fetch_host_endpoints().await;
+    let hostname = local_hostname();
+    let pairs = fetch_host_endpoints()
+        .await
+        .into_iter()
+        .filter(|(label, _)| !is_local_host_label(label, &hostname))
+        .collect::<Vec<_>>();
     extract_ssh_tunnels(pairs, fleet_path)
 }
 
-/// Resolves the `ssh://` endpoint for `host` from the local Rex `hosts.list` registry.
-pub async fn lookup_ssh_endpoint_for_host(host: &str) -> Result<SshEndpoint> {
+/// Pure resolver choosing an [`SshEndpoint`] for `host` from `hosts.list` entries.
+///
+/// Prefers an explicit `ssh://` endpoint; when a configured host only exposes direct
+/// `https://`/`wss://` endpoints (such as Tailscale Serve `:7443`), falls back safely
+/// to the validated host alias so `~/.ssh/config` can open TCP port forwards.
+pub fn resolve_ssh_endpoint_from_hosts(
+    host: &str,
+    pairs: &[(String, Vec<String>)],
+) -> Result<SshEndpoint> {
     validate_host_label(host)?;
-    let pairs = fetch_host_endpoints().await;
-    for (label, endpoints) in &pairs {
+    let host_norm = strip_local_mdns_suffix(host);
+
+    for (label, endpoints) in pairs {
         if label == host
             && let Some(ssh) = endpoints.iter().find_map(|ep| parse_ssh_endpoint(ep).ok())
         {
             return Ok(ssh);
         }
     }
-    for (label, endpoints) in &pairs {
-        if label.eq_ignore_ascii_case(host)
+    for (label, endpoints) in pairs {
+        if (label.eq_ignore_ascii_case(host)
+            || strip_local_mdns_suffix(label).eq_ignore_ascii_case(host_norm))
             && let Some(ssh) = endpoints.iter().find_map(|ep| parse_ssh_endpoint(ep).ok())
         {
             return Ok(ssh);
         }
     }
-    bail!("no ssh:// endpoint configured in local Rex hosts.list for host {host:?}")
+    for (label, endpoints) in pairs {
+        if (label.eq_ignore_ascii_case(host)
+            || strip_local_mdns_suffix(label).eq_ignore_ascii_case(host_norm))
+            && !extract_direct_remote_endpoints(endpoints).is_empty()
+        {
+            let alias = strip_local_mdns_suffix(label);
+            validate_host_label(alias)?;
+            return Ok(SshEndpoint {
+                user: None,
+                host: alias.to_owned(),
+                port: None,
+                remote_socket: None,
+            });
+        }
+    }
+    bail!("no ssh:// or remote endpoint configured in local Rex hosts.list for host {host:?}")
+}
+
+/// Resolves the `ssh://` endpoint (or `~/.ssh/config` host alias for tailnet hosts) for `host`
+/// from the local Rex `hosts.list` registry.
+pub async fn lookup_ssh_endpoint_for_host(host: &str) -> Result<SshEndpoint> {
+    let pairs = fetch_host_endpoints().await;
+    resolve_ssh_endpoint_from_hosts(host, &pairs)
 }
 
 /// Picks a free local loopback TCP port, preferring `preferred` when unbound.
@@ -655,5 +632,34 @@ SOCK_CANDIDATES
             auth,
             "ssh probe failed for brittonr@aspen1: Permission denied (publickey)."
         );
+    }
+
+    #[test]
+    fn resolves_ssh_endpoint_with_tailnet_host_alias_fallback() {
+        let pairs = vec![
+            (
+                "aspen1".to_owned(),
+                vec!["https://aspen1.bison-tailor.ts.net:7443".to_owned()],
+            ),
+            (
+                "britton-air".to_owned(),
+                vec![
+                    "ssh://brittonr@britton-air".to_owned(),
+                    "https://brittonrs-macbook-air.bison-tailor.ts.net:7443".to_owned(),
+                ],
+            ),
+        ];
+
+        // Prefers explicit ssh:// when present.
+        let air = resolve_ssh_endpoint_from_hosts("britton-air", &pairs).unwrap();
+        assert_eq!(air.destination(), "brittonr@britton-air");
+
+        // Falls back to validated alias for https://-only tailnet hosts.
+        let aspen1 = resolve_ssh_endpoint_from_hosts("aspen1", &pairs).unwrap();
+        assert_eq!(aspen1.destination(), "aspen1");
+        assert_eq!(aspen1.port, None);
+
+        // Rejects unknown hosts.
+        assert!(resolve_ssh_endpoint_from_hosts("unknown-box", &pairs).is_err());
     }
 }

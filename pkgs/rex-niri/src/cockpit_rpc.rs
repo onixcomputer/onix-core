@@ -17,7 +17,7 @@ use url::Url;
 
 use crate::endpoint::{
     RexEndpoint, connect_control, fleet_socket_path, local_hostname, local_socket_path,
-    runtime_dir, upload_file_with_client,
+    resolve_attach_endpoint_async, runtime_dir, upload_file_with_client,
 };
 use crate::placement::compute_placement;
 use crate::snapshot::{pick_chosen_resume_record, shell_quote_argv};
@@ -54,7 +54,7 @@ pub struct PeekResult {
 }
 
 /// Resolves a cockpit host label (`"local"`, current hostname, or a validated fleet host)
-/// to its Rex Unix socket endpoint.
+/// to its Rex Unix socket endpoint (synchronous fast-path helper).
 pub fn endpoint_for_host(host: &str) -> Result<RexEndpoint> {
     let trimmed = host.trim();
     ensure!(!trimmed.is_empty(), "host must not be empty");
@@ -64,6 +64,15 @@ pub fn endpoint_for_host(host: &str) -> Result<RexEndpoint> {
     }
     validate_host_label(trimmed)?;
     Ok(RexEndpoint::Unix(fleet_socket_path(trimmed)?))
+}
+
+/// Resolves a cockpit host label to a live Rex endpoint, preferring an active Unix tunnel socket
+/// and falling back to direct `https://` / `wss://` endpoints from local `rex hosts`.
+pub async fn resolve_endpoint_for_host(host: &str) -> Result<RexEndpoint> {
+    let trimmed = host.trim();
+    ensure!(!trimmed.is_empty(), "host must not be empty");
+    let (ep, _) = resolve_attach_endpoint_async(None, Some(trimmed)).await?;
+    Ok(ep)
 }
 
 /// Strips ANSI CSI/OSC/DCS/ESC escape sequences and control characters, normalizes `\r\n`,
@@ -170,7 +179,7 @@ pub async fn capture_session_peek(
     max_lines: usize,
 ) -> Result<PeekResult> {
     validate_rex_id_token(session_id, "session_id")?;
-    let endpoint = endpoint_for_host(host)?;
+    let endpoint = resolve_endpoint_for_host(host).await?;
     let mut client = connect_control(
         &endpoint,
         ClientKind::Other,
@@ -313,7 +322,7 @@ pub async fn send_session_input(
 ) -> Result<Value> {
     validate_rex_id_token(session_id, "session_id")?;
     let payload = resolve_input_payload(action, text, press_enter)?;
-    let endpoint = endpoint_for_host(host)?;
+    let endpoint = resolve_endpoint_for_host(host).await?;
     let mut client = connect_control(
         &endpoint,
         ClientKind::Cli,
@@ -425,7 +434,7 @@ pub async fn upload_file_to_session(
     let clean_name = sanitize_download_filename(filename);
     let temp_guard = write_temp_upload_file(&clean_name, bytes)?;
 
-    let endpoint = endpoint_for_host(host)?;
+    let endpoint = resolve_endpoint_for_host(host).await?;
     let mut client = connect_control(
         &endpoint,
         ClientKind::Cli,
@@ -1022,7 +1031,7 @@ pub async fn spawn_liquid_session(
         }
     };
 
-    let endpoint = endpoint_for_host(&target_host)?;
+    let endpoint = resolve_endpoint_for_host(&target_host).await?;
     let mut client = connect_control(
         &endpoint,
         ClientKind::Cli,
@@ -1084,8 +1093,8 @@ pub async fn teleport_session(
     target_host: &str,
 ) -> Result<Value> {
     validate_rex_id_token(session_id, "session_id")?;
-    let source_ep = endpoint_for_host(source_host)?;
-    let target_ep = endpoint_for_host(target_host)?;
+    let source_ep = resolve_endpoint_for_host(source_host).await?;
+    let target_ep = resolve_endpoint_for_host(target_host).await?;
 
     let mut src_client = connect_control(
         &source_ep,

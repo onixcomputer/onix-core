@@ -123,6 +123,16 @@ pub fn app_id_matches_candidates(candidate_app_id: &str, session_candidates: &[S
     })
 }
 
+/// Strips an optional case-insensitive trailing `.local` mDNS suffix (common in macOS `gethostname()`).
+pub fn strip_local_mdns_suffix(host: &str) -> &str {
+    let trimmed = host.trim();
+    if trimmed.len() > 6 && trimmed[trimmed.len() - 6..].eq_ignore_ascii_case(".local") {
+        &trimmed[..trimmed.len() - 6]
+    } else {
+        trimmed
+    }
+}
+
 /// Returns true if `host` is allowed to open desktop URLs (`client.url.open`) without
 /// an interactive confirmation prompt.
 ///
@@ -135,22 +145,36 @@ pub fn is_remote_open_allowed(host: &str, local_hostname: &str, allow_env: Optio
     let Some(raw) = allow_env else {
         return false;
     };
+    let host_norm = strip_local_mdns_suffix(host);
     for entry in raw.split(',') {
         let trimmed = entry.trim();
-        if trimmed == "*" || (!trimmed.is_empty() && trimmed.eq_ignore_ascii_case(host)) {
+        if trimmed == "*"
+            || (!trimmed.is_empty()
+                && (trimmed.eq_ignore_ascii_case(host.trim())
+                    || strip_local_mdns_suffix(trimmed).eq_ignore_ascii_case(host_norm)))
+        {
             return true;
         }
     }
     false
 }
 
-/// Returns true when `host` refers to the local machine.
+/// Returns true when `host` refers to the local machine (handling macOS `.local` mDNS suffixes).
 pub fn is_local_host_label(host: &str, local_hostname: &str) -> bool {
     let trimmed = host.trim();
-    trimmed.is_empty()
+    if trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("local")
         || trimmed.eq_ignore_ascii_case("localhost")
-        || (!local_hostname.is_empty() && trimmed.eq_ignore_ascii_case(local_hostname))
+    {
+        return true;
+    }
+    let local_trimmed = local_hostname.trim();
+    if local_trimmed.is_empty() {
+        return false;
+    }
+    trimmed.eq_ignore_ascii_case(local_trimmed)
+        || strip_local_mdns_suffix(trimmed)
+            .eq_ignore_ascii_case(strip_local_mdns_suffix(local_trimmed))
 }
 
 /// Validates a host label used as a socket filename stem under `$XDG_RUNTIME_DIR/rex-fleet/`.
@@ -850,5 +874,20 @@ mod tests {
         );
         assert!(parse_pwd_to_path("-rf").is_none());
         assert!(parse_pwd_to_path("").is_none());
+    }
+
+    #[test]
+    fn mdns_local_suffix_normalization_handles_britton_air() {
+        assert_eq!(strip_local_mdns_suffix("britton-air.local"), "britton-air");
+        assert_eq!(strip_local_mdns_suffix("britton-air.LOCAL"), "britton-air");
+        assert_eq!(strip_local_mdns_suffix(".local"), ".local");
+        assert!(is_local_host_label("britton-air", "britton-air.local"));
+        assert!(is_local_host_label("britton-air.local", "britton-air"));
+        assert!(!is_local_host_label("britton-air", "britton-desktop"));
+        assert!(is_remote_open_allowed(
+            "britton-air.local",
+            "aspen3",
+            Some("britton-desktop,britton-air")
+        ));
     }
 }

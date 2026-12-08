@@ -15,7 +15,7 @@ use rexrs::{AsyncRexClient, ClientKind};
 use serde::{Deserialize, Serialize};
 
 use crate::endpoint::{
-    RexEndpoint, WsTransport, connect_control, resolve_attach_endpoint, runtime_dir,
+    RexEndpoint, WsTransport, connect_control, resolve_attach_endpoint_async, runtime_dir,
 };
 use crate::status::{collect_view_block_ids, now_epoch_ms};
 use crate::validate::{parse_pwd_to_path, validate_host_label};
@@ -516,7 +516,7 @@ pub async fn resurrect_host(
     resume_programs: bool,
 ) -> Result<ResurrectReport> {
     let snapshot = load_host_snapshot(host_name)?;
-    let (endpoint, _) = resolve_attach_endpoint(None, Some(host_name))?;
+    let (endpoint, _) = resolve_attach_endpoint_async(None, Some(host_name)).await?;
     let mut client = connect_control(
         &endpoint,
         ClientKind::Cli,

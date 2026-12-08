@@ -11,10 +11,13 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::endpoint::{
-    RexEndpoint, connect_control, fleet_dir, fleet_socket_path, list_fleet_sockets, local_hostname,
-    local_socket_path,
+    RexEndpoint, connect_control, discover_remote_fleet_endpoints, fleet_dir, fleet_socket_path,
+    local_hostname, local_socket_path, resolve_attach_endpoint_async,
 };
-use crate::validate::{is_local_host_label, validate_host_label, validate_rex_id_token};
+use crate::status::quick_resolve_session;
+use crate::validate::{
+    is_local_host_label, strip_local_mdns_suffix, validate_host_label, validate_rex_id_token,
+};
 
 const BEAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const BEAM_CALL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -64,26 +67,25 @@ pub fn resolve_beam_origin_host(
 ) -> Result<String> {
     if let Some(raw) = host_arg.map(str::trim).filter(|s| !s.is_empty()) {
         validate_host_label(raw)?;
-        return Ok(raw.to_owned());
+        return Ok(strip_local_mdns_suffix(raw).to_owned());
     }
     if targeting_local_server {
         return Ok("local".to_owned());
     }
-    let trimmed_local = local_host.trim();
-    if !trimmed_local.is_empty() && validate_host_label(trimmed_local).is_ok() {
-        Ok(trimmed_local.to_owned())
+    let norm_local = strip_local_mdns_suffix(local_host);
+    if !norm_local.is_empty() && validate_host_label(norm_local).is_ok() {
+        Ok(norm_local.to_owned())
     } else {
         Ok("local".to_owned())
     }
 }
 
-/// Builds the ordered list of Rex servers to probe for a `client.niri.focus` bridge client.
-///
-/// Always checks the local Rex server first, then tunnelled hosts under `$XDG_RUNTIME_DIR/rex-fleet/`.
-pub fn build_beam_endpoint_candidates(
+/// Builds the ordered list of Rex servers to probe for a `client.niri.focus` bridge client,
+/// combining the local server with SSH tunnel sockets and direct tailnet `https://`/`wss://` endpoints.
+pub fn build_beam_endpoint_candidates_from_endpoints(
     target: Option<&str>,
     local_ep: Option<RexEndpoint>,
-    fleet_sockets: Vec<(String, PathBuf)>,
+    fleet_endpoints: Vec<(String, Vec<RexEndpoint>)>,
     local_host: &str,
 ) -> Result<Vec<BeamEndpointCandidate>> {
     let mut out = Vec::new();
@@ -106,29 +108,90 @@ pub fn build_beam_endpoint_candidates(
     match target_clean {
         Some(ref t) if is_local_host_label(t, local_host) => {}
         Some(ref t) => {
-            if let Some((host, path)) = fleet_sockets
-                .into_iter()
-                .find(|(h, _)| h.eq_ignore_ascii_case(t))
-            {
-                out.push(BeamEndpointCandidate {
-                    host_label: host,
-                    is_local_server: false,
-                    endpoint: RexEndpoint::Unix(path),
-                });
+            let t_norm = strip_local_mdns_suffix(t);
+            for (host, endpoints) in fleet_endpoints {
+                if host.eq_ignore_ascii_case(t)
+                    || strip_local_mdns_suffix(&host).eq_ignore_ascii_case(t_norm)
+                {
+                    for ep in endpoints {
+                        out.push(BeamEndpointCandidate {
+                            host_label: host.clone(),
+                            is_local_server: false,
+                            endpoint: ep,
+                        });
+                    }
+                }
             }
         }
         None => {
-            for (host, path) in fleet_sockets {
-                out.push(BeamEndpointCandidate {
-                    host_label: host,
-                    is_local_server: false,
-                    endpoint: RexEndpoint::Unix(path),
-                });
+            for (host, endpoints) in fleet_endpoints {
+                for ep in endpoints {
+                    out.push(BeamEndpointCandidate {
+                        host_label: host.clone(),
+                        is_local_server: false,
+                        endpoint: ep,
+                    });
+                }
             }
         }
     }
 
     Ok(out)
+}
+
+/// Builds the ordered list of Rex servers to probe for a `client.niri.focus` bridge client.
+///
+/// Always checks the local Rex server first, then tunnelled hosts under `$XDG_RUNTIME_DIR/rex-fleet/`.
+pub fn build_beam_endpoint_candidates(
+    target: Option<&str>,
+    local_ep: Option<RexEndpoint>,
+    fleet_sockets: Vec<(String, PathBuf)>,
+    local_host: &str,
+) -> Result<Vec<BeamEndpointCandidate>> {
+    let converted = fleet_sockets
+        .into_iter()
+        .map(|(h, p)| (h, vec![RexEndpoint::Unix(p)]))
+        .collect();
+    build_beam_endpoint_candidates_from_endpoints(target, local_ep, converted, local_host)
+}
+
+/// Returns true if `client` is a known mobile / non-desktop client (`Rhubarb`, `Chompy`,
+/// Android/iOS apps) that must never be mistaken for a desktop Niri/OmniWM focus bridge.
+pub fn is_non_desktop_mobile_client(c: &client::Client) -> bool {
+    let Some(info) = c.info.as_ref() else {
+        return false;
+    };
+    if let Some(platform) = info.platform.as_deref() {
+        let p = platform.trim().to_ascii_lowercase();
+        if matches!(p.as_str(), "android" | "ios" | "ipados") {
+            return true;
+        }
+    }
+    if let Some(name) = info.name.as_deref() {
+        let n = name.trim().to_ascii_lowercase();
+        if n.contains("rhubarb")
+            || n.contains("chompy")
+            || matches!(n.as_str(), "rex-ios" | "rex-android")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns true if the session to beam lives on the same Rex server as `candidate`,
+/// meaning `client.perform` can safely carry a top-level `session_id` on that server.
+pub fn should_attach_perform_session_id(
+    origin_host: &str,
+    local_host: &str,
+    candidate: &BeamEndpointCandidate,
+) -> bool {
+    if candidate.is_local_server {
+        is_local_host_label(origin_host, local_host)
+    } else {
+        strip_local_mdns_suffix(origin_host)
+            .eq_ignore_ascii_case(strip_local_mdns_suffix(&candidate.host_label))
+    }
 }
 
 fn default_local_beam_endpoint() -> Option<RexEndpoint> {
@@ -149,15 +212,18 @@ fn client_target_matches(c: &client::Client, target: Option<&str>) -> bool {
     let Some(t) = target.map(str::trim).filter(|s| !s.is_empty()) else {
         return true;
     };
+    let t_norm = strip_local_mdns_suffix(t);
     c.info
         .as_ref()
         .and_then(|i| i.label.as_deref())
-        .is_some_and(|lbl| lbl.eq_ignore_ascii_case(t))
+        .is_some_and(|lbl| {
+            lbl.eq_ignore_ascii_case(t) || strip_local_mdns_suffix(lbl).eq_ignore_ascii_case(t_norm)
+        })
 }
 
 /// Orders connected Rex clients by preference for desktop `client.niri.focus` handling:
 /// 1. `kind == "app"` named `"rex-niri"` (persistent desktop bridge daemon)
-/// 2. Any other `kind == "app"`
+/// 2. Any other desktop `kind == "app"` (excluding mobile clients like `Rhubarb` and `Chompy`)
 /// 3. Fallback `cli`/`other` clients (e.g. `rex-attach`)
 ///
 /// Returns `(client_id, is_app_bridge, label_matches_target)`.
@@ -173,6 +239,9 @@ pub fn rank_bridge_clients(
             continue;
         }
         if c.connection_state.as_deref() == Some("lost") {
+            continue;
+        }
+        if is_non_desktop_mobile_client(c) {
             continue;
         }
         let kind = c.info.as_ref().and_then(|i| i.kind.as_deref());
@@ -240,6 +309,9 @@ async fn find_focus_bridge_on_endpoint(
             let Ok(inspect) = client.call(client::Inspect::new(&cid)).await else {
                 continue;
             };
+            if is_non_desktop_mobile_client(&inspect.client) {
+                continue;
+            }
             if inspect
                 .actions
                 .iter()
@@ -249,8 +321,10 @@ async fn find_focus_bridge_on_endpoint(
                     .client
                     .info
                     .as_ref()
-                    .and_then(|i| i.label.clone())
-                    .filter(|s| !s.trim().is_empty())
+                    .and_then(|i| i.label.as_deref())
+                    .map(strip_local_mdns_suffix)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
                     .unwrap_or_else(|| candidate.host_label.clone());
                 return Some(DiscoveredBridge {
                     candidate: candidate.clone(),
@@ -278,27 +352,31 @@ pub async fn execute_beam(
     let session = resolve_beam_session(session_arg, env_session.as_deref())?;
     let hostname = local_hostname();
 
-    let mut fleet_sockets = list_fleet_sockets(&fleet_dir());
+    let mut fleet_endpoints =
+        discover_remote_fleet_endpoints(&fleet_dir(), &hostname, BEAM_CONNECT_TIMEOUT).await;
     if let Some(t) = target_arg.map(str::trim).filter(|s| !s.is_empty()) {
         validate_host_label(t)?;
+        let t_norm = strip_local_mdns_suffix(t);
         if !is_local_host_label(t, &hostname)
-            && !fleet_sockets.iter().any(|(h, _)| h.eq_ignore_ascii_case(t))
+            && !fleet_endpoints.iter().any(|(h, _)| {
+                h.eq_ignore_ascii_case(t) || strip_local_mdns_suffix(h).eq_ignore_ascii_case(t_norm)
+            })
             && let Ok(sock) = fleet_socket_path(t)
             && sock.exists()
         {
-            fleet_sockets.push((t.to_owned(), sock));
+            fleet_endpoints.push((t.to_owned(), vec![RexEndpoint::Unix(sock)]));
         }
     }
 
-    let candidates = build_beam_endpoint_candidates(
+    let candidates = build_beam_endpoint_candidates_from_endpoints(
         target_arg,
         default_local_beam_endpoint(),
-        fleet_sockets,
+        fleet_endpoints,
         &hostname,
     )?;
     ensure!(
         !candidates.is_empty(),
-        "no local or fleet Rex server sockets found under {}",
+        "no local, tunnel, or tailnet Rex server endpoints found (checked {} and rex hosts)",
         fleet_dir().display()
     );
 
@@ -335,6 +413,7 @@ pub async fn execute_beam(
 
     let origin_host =
         resolve_beam_origin_host(host_arg, &hostname, bridge.candidate.is_local_server)?;
+    let same_server = should_attach_perform_session_id(&origin_host, &hostname, &bridge.candidate);
 
     let mut client = connect_control(
         &bridge.candidate.endpoint,
@@ -351,28 +430,36 @@ pub async fn execute_beam(
     })?;
 
     let mut resolved_session = session;
-    if !resolved_session.starts_with("session:")
-        && let Ok(Ok(listed)) =
-            tokio::time::timeout(BEAM_CONNECT_TIMEOUT, client.call(session::List::new())).await
-        && let Some(found) = listed
-            .sessions
-            .iter()
-            .find(|s| s.session_id == resolved_session)
-            .or_else(|| {
-                listed
+    if !resolved_session.starts_with("session:") {
+        if same_server {
+            if let Ok(Ok(listed)) =
+                tokio::time::timeout(BEAM_CONNECT_TIMEOUT, client.call(session::List::new())).await
+                && let Some(found) = listed
                     .sessions
                     .iter()
-                    .find(|s| s.session_id.ends_with(&resolved_session))
-            })
-            .or_else(|| listed.sessions.iter().find(|s| s.label == resolved_session))
-            .or_else(|| {
-                listed
-                    .sessions
-                    .iter()
-                    .find(|s| s.label.eq_ignore_ascii_case(&resolved_session))
-            })
-    {
-        resolved_session = found.session_id.clone();
+                    .find(|s| s.session_id == resolved_session)
+                    .or_else(|| {
+                        listed
+                            .sessions
+                            .iter()
+                            .find(|s| s.session_id.ends_with(&resolved_session))
+                    })
+                    .or_else(|| listed.sessions.iter().find(|s| s.label == resolved_session))
+                    .or_else(|| {
+                        listed
+                            .sessions
+                            .iter()
+                            .find(|s| s.label.eq_ignore_ascii_case(&resolved_session))
+                    })
+            {
+                resolved_session = found.session_id.clone();
+            }
+        } else if let Ok((origin_ep, _)) =
+            resolve_attach_endpoint_async(None, Some(&origin_host)).await
+            && let Some(found) = quick_resolve_session(&origin_ep, &resolved_session).await
+        {
+            resolved_session = found.session_id;
+        }
     }
 
     let mut req = client::Perform::new(&bridge.client_id, "client.niri.focus")
@@ -381,7 +468,7 @@ pub async fn execute_beam(
             "host": origin_host,
             "session": resolved_session,
         }));
-    if resolved_session.starts_with("session:") {
+    if same_server && resolved_session.starts_with("session:") {
         req = req.session_id(&resolved_session);
     }
     let perform_res = tokio::time::timeout(BEAM_CALL_TIMEOUT, client.call(req)).await;
@@ -517,10 +604,24 @@ mod tests {
             ),
             mk_client("c-self", Some("cli"), Some("rex-niri-beam"), None, false),
             mk_client(
-                "c-other-app",
+                "c-rhubarb",
                 Some("app"),
                 Some("Rhubarb"),
                 Some("pixel"),
+                false,
+            ),
+            mk_client(
+                "c-chompy",
+                Some("app"),
+                Some("Chompy"),
+                Some("aspen3"),
+                false,
+            ),
+            mk_client(
+                "c-other-desktop-app",
+                Some("app"),
+                Some("RexDesktop"),
+                Some("britton-air"),
                 false,
             ),
             mk_client(
@@ -534,12 +635,13 @@ mod tests {
         let ranked = rank_bridge_clients(&clients, Some("aspen3"), Some("c-self"), false);
         assert_eq!(ranked[0].0, "c-daemon");
         assert!(ranked[0].1);
+        // Rhubarb and Chompy are excluded even when Chompy carries a matching target label.
         assert_eq!(
             ranked
                 .iter()
                 .map(|(id, _, _)| id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["c-daemon", "c-other-app", "c-attach"]
+            vec!["c-daemon", "c-other-desktop-app", "c-attach"]
         );
 
         // Strict target filtering excludes non-matching labels on local relay server.
@@ -551,6 +653,108 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["c-daemon", "c-attach"]
         );
+    }
+
+    #[test]
+    fn filters_mobile_clients_handles_britton_air_and_tailnet_candidates() {
+        let mut android_app =
+            mk_client("c-android", Some("app"), Some("Rex"), Some("aspen3"), false);
+        android_app.info.as_mut().unwrap().platform = Some("android".to_owned());
+        let mut ios_app = mk_client(
+            "c-ios",
+            Some("app"),
+            Some("Rex"),
+            Some("britton-air"),
+            false,
+        );
+        ios_app.info.as_mut().unwrap().platform = Some("ios".to_owned());
+        let rhubarb = mk_client(
+            "c-rhubarb",
+            Some("app"),
+            Some("Rhubarb"),
+            Some("aspen3"),
+            false,
+        );
+        let chompy = mk_client(
+            "c-chompy",
+            Some("app"),
+            Some("Chompy"),
+            Some("britton-air"),
+            false,
+        );
+        let air_daemon = mk_client(
+            "c-air-daemon",
+            Some("app"),
+            Some("rex-niri"),
+            Some("britton-air.local"),
+            false,
+        );
+
+        assert!(is_non_desktop_mobile_client(&android_app));
+        assert!(is_non_desktop_mobile_client(&ios_app));
+        assert!(is_non_desktop_mobile_client(&rhubarb));
+        assert!(is_non_desktop_mobile_client(&chompy));
+        assert!(!is_non_desktop_mobile_client(&air_daemon));
+
+        let clients = vec![android_app, ios_app, rhubarb, chompy, air_daemon];
+        // Targeting `britton-air` strictly matches `britton-air.local` while excluding all mobile clients.
+        let ranked = rank_bridge_clients(&clients, Some("britton-air"), None, true);
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0].0, "c-air-daemon");
+
+        // Origin host strips macOS `.local` suffix.
+        assert_eq!(
+            resolve_beam_origin_host(None, "britton-air.local", false).unwrap(),
+            "britton-air"
+        );
+
+        // Tailnet https:// endpoints work without any SSH tunnel sockets.
+        let fleet_eps = vec![
+            (
+                "aspen3".to_owned(),
+                vec![RexEndpoint::parse("https://aspen3-1.bison-tailor.ts.net:7443").unwrap()],
+            ),
+            (
+                "britton-air".to_owned(),
+                vec![
+                    RexEndpoint::parse("https://brittonrs-macbook-air.bison-tailor.ts.net:7443")
+                        .unwrap(),
+                ],
+            ),
+        ];
+        let to_air = build_beam_endpoint_candidates_from_endpoints(
+            Some("britton-air"),
+            Some(RexEndpoint::Unix(PathBuf::from(
+                "/run/user/1555/rex/server.sock",
+            ))),
+            fleet_eps.clone(),
+            "britton-desktop",
+        )
+        .unwrap();
+        assert_eq!(to_air.len(), 2);
+        assert!(to_air[0].is_local_server);
+        assert_eq!(to_air[1].host_label, "britton-air");
+        assert_eq!(
+            to_air[1].endpoint.display_str(),
+            "wss://brittonrs-macbook-air.bison-tailor.ts.net:7443/"
+        );
+
+        // Cross-server beam (`britton-desktop` -> `aspen3` or `britton-air`) must not attach foreign session_id.
+        assert!(!should_attach_perform_session_id(
+            "britton-desktop",
+            "britton-desktop",
+            &to_air[1]
+        ));
+        assert!(should_attach_perform_session_id(
+            "local",
+            "britton-desktop",
+            &to_air[0]
+        ));
+        assert!(should_attach_perform_session_id(
+            "britton-air",
+            "britton-desktop",
+            &to_air[1]
+        ));
     }
 
     #[tokio::test]
@@ -708,6 +912,127 @@ mod tests {
         assert_eq!(performed["action"], "client.niri.focus");
         assert_eq!(performed["args"]["host"], "britton-desktop");
         assert_eq!(performed["args"]["session"], "session:123");
+        srv.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn find_focus_bridge_never_picks_rhubarb_or_chompy_and_matches_britton_air() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let srv = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_hdr_async(
+                stream,
+                |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                 mut resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                    let proto = req.headers().get("Sec-WebSocket-Protocol").unwrap().clone();
+                    resp.headers_mut().insert("Sec-WebSocket-Protocol", proto);
+                    Ok(resp)
+                },
+            )
+            .await
+            .unwrap();
+
+            let _hello = ws.next().await.unwrap().unwrap();
+            ws.send(Message::text(
+                json!({
+                    "type": "welcome",
+                    "protocol": "rex.control.v1",
+                    "limits": { "max_message_bytes": 1048576 },
+                    "client": { "id": "client:caller", "reconnect_token": "tok" },
+                    "api_revision": 31,
+                    "api_server_revision": 31
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+
+            while let Some(Ok(Message::Text(txt))) = ws.next().await {
+                let req: Value = serde_json::from_str(txt.as_str()).unwrap();
+                let id = req["id"].as_str().unwrap().to_owned();
+                match req["method"].as_str().unwrap_or("") {
+                    "client.list" => {
+                        ws.send(Message::text(
+                            json!({
+                                "type": "response",
+                                "id": id,
+                                "seq": 1,
+                                "payload": {
+                                    "clients": [
+                                        {
+                                            "client_id": "client:chompy",
+                                            "info": { "kind": "app", "name": "Chompy", "label": "britton-air" },
+                                            "principal": { "kind": "peer", "transport": "unix", "display": "uid 501" },
+                                            "connected_at": "2026-12-08T00:00:00Z"
+                                        },
+                                        {
+                                            "client_id": "client:rhubarb",
+                                            "info": { "kind": "app", "name": "Rhubarb", "platform": "android", "label": "britton-air" },
+                                            "principal": { "kind": "peer", "transport": "unix", "display": "uid 501" },
+                                            "connected_at": "2026-12-08T00:00:00Z"
+                                        },
+                                        {
+                                            "client_id": "client:air-daemon",
+                                            "info": { "kind": "app", "name": "rex-niri", "label": "britton-air.local" },
+                                            "principal": { "kind": "peer", "transport": "unix", "display": "uid 501" },
+                                            "connected_at": "2026-12-08T00:00:00Z"
+                                        }
+                                    ]
+                                }
+                            })
+                            .to_string(),
+                        ))
+                        .await
+                        .unwrap();
+                    }
+                    "client.inspect" => {
+                        let cid = req["payload"]["client_id"].as_str().unwrap();
+                        assert_ne!(
+                            cid, "client:chompy",
+                            "Chompy must never be inspected as a desktop bridge"
+                        );
+                        assert_ne!(
+                            cid, "client:rhubarb",
+                            "Rhubarb must never be inspected as a desktop bridge"
+                        );
+                        ws.send(Message::text(
+                            json!({
+                                "type": "response",
+                                "id": id,
+                                "seq": 2,
+                                "payload": {
+                                    "client": {
+                                        "client_id": cid,
+                                        "info": { "kind": "app", "name": "rex-niri", "label": "britton-air.local" },
+                                        "principal": { "kind": "peer", "transport": "unix", "display": "uid 501" },
+                                        "connected_at": "2026-12-08T00:00:00Z"
+                                    },
+                                    "actions": [{ "name": "client.niri.focus", "kind": "client" }]
+                                }
+                            })
+                            .to_string(),
+                        ))
+                        .await
+                        .unwrap();
+                    }
+                    _ => {}
+                }
+            }
+        });
+
+        let cand = BeamEndpointCandidate {
+            host_label: "britton-air".to_owned(),
+            is_local_server: false,
+            endpoint: RexEndpoint::parse(&format!("ws://{addr}")).unwrap(),
+        };
+        let bridge = find_focus_bridge_on_endpoint(&cand, Some("britton-air"), "britton-desktop")
+            .await
+            .unwrap();
+        assert_eq!(bridge.client_id, "client:air-daemon");
+        assert_eq!(bridge.target_display_label, "britton-air");
+        assert!(bridge.is_app_bridge);
         srv.await.unwrap();
     }
 }
