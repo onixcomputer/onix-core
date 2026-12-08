@@ -21,7 +21,11 @@ in
     interface = mkSettings.mkInterface schema.default;
 
     perInstance =
-      { extendSettings, ... }:
+      {
+        instanceName ? "llm-agents",
+        extendSettings,
+        ...
+      }:
       {
         nixosModule =
           {
@@ -33,6 +37,7 @@ in
           let
             ms = import ../../lib/mk-settings.nix { inherit lib; };
             cfg = extendSettings (ms.mkDefaults schema.default);
+            isPrimaryInstance = instanceName == "llm-agents";
             agentPkgs = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
             # llm-agents 4c0e549 ships hermes-agent 0.22.2, which pins
             # prompt-toolkit==3.0.52 and markdown==3.10.2 while nixpkgs has
@@ -79,6 +84,79 @@ in
               mkdir -p "$out"
               cp ${./rex-osc7501.ts} "$out/index.ts"
             '';
+            rexOsc7501Hook = pkgs.writeShellApplication {
+              name = "rex-osc7501-hook";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.gnused
+                pkgs.jq
+              ];
+              text = builtins.readFile ./rex-osc7501-hook.sh;
+            };
+            claudeRexOsc7501Setup = pkgs.writeShellApplication {
+              name = "claude-rex-osc7501-setup";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.jq
+              ];
+              text = ''
+                settings_file="$HOME/.claude/settings.json"
+                settings_dir="$(dirname "$settings_file")"
+                hook_bin="/run/current-system/sw/bin/rex-osc7501-hook"
+
+                mkdir -p -m 0700 "$settings_dir"
+                if [ -L "$settings_file" ]; then
+                  printf 'claude-rex-osc7501-setup: %s is a symlink; leaving unchanged\n' "$settings_file" >&2
+                  exit 0
+                fi
+                if [ ! -e "$settings_file" ] || [ ! -s "$settings_file" ]; then
+                  current="{}"
+                else
+                  if ! current="$(jq -e 'if type == "object" then . else error("not object") end' "$settings_file" 2>/dev/null)"; then
+                    printf 'claude-rex-osc7501-setup: %s is not a valid JSON object; leaving unchanged\n' "$settings_file" >&2
+                    exit 0
+                  fi
+                fi
+
+                updated="$(
+                  printf '%s\n' "$current" | jq --arg hook "$hook_bin" '
+                    .hooks = (if (.hooks | type) == "object" then .hooks else {} end)
+                    | reduce ("UserPromptSubmit", "PreToolUse", "PermissionRequest", "Notification", "Stop") as $ev (
+                        .;
+                        .hooks[$ev] = (
+                          if (.hooks[$ev] | type) == "array" then .hooks[$ev] else [] end
+                        )
+                        | if any(.hooks[$ev][]; tostring | contains("rex-osc7501-hook")) then
+                            .
+                          else
+                            .hooks[$ev] += [{
+                              hooks: [{
+                                type: "command",
+                                command: ($hook + " --claude " + $ev),
+                                timeout: 5
+                              }]
+                            }]
+                          end
+                      )
+                  '
+                )"
+
+                if [ -e "$settings_file" ]; then
+                  cur_norm="$(jq -S -c . "$settings_file" 2>/dev/null || true)"
+                  new_norm="$(printf '%s\n' "$updated" | jq -S -c .)"
+                  if [ "$cur_norm" = "$new_norm" ]; then
+                    exit 0
+                  fi
+                fi
+
+                tmp="$(mktemp "$settings_dir/.settings.json.XXXXXX")"
+                trap 'rm -f "$tmp"' EXIT
+                chmod 0600 "$tmp"
+                printf '%s\n' "$updated" > "$tmp"
+                mv -f "$tmp" "$settings_file"
+                trap - EXIT
+              '';
+            };
           in
           {
             imports = [ (import ./underclass.nix { settings = cfg; }) ];
@@ -87,6 +165,10 @@ in
             # r[impl onix.llm_agents.bun_compiler]
             environment.systemPackages =
               map (name: agentPkgs'.${name}) cfg.packages
+              ++ lib.optionals isPrimaryInstance [
+                rexOsc7501Hook
+                claudeRexOsc7501Setup
+              ]
               ++ lib.optional (builtins.elem "antigravity-cli" cfg.packages) (
                 pkgs.writeShellScriptBin "agy-second" ''
                   # Second Antigravity CLI profile: its own config directory and
@@ -114,6 +196,18 @@ in
               })
               (lib.mkIf hasOmp {
                 ${cfg.ompResearchUser}.home.file.".omp/agent/extensions/rex-osc7501".source = rexOsc7501Extension;
+              })
+              (lib.mkIf isPrimaryInstance {
+                ${cfg.ompResearchUser} =
+                  { lib, ... }:
+                  {
+                    home = {
+                      file.".local/bin/rex-osc7501-hook".source = lib.getExe rexOsc7501Hook;
+                      activation.claudeRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+                        run ${lib.getExe claudeRexOsc7501Setup} || true
+                      '';
+                    };
+                  };
               })
             ];
           };

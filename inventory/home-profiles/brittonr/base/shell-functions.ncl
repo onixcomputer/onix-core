@@ -425,7 +425,8 @@ let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").
 
           set -g _rex_osc7501_active 1
           set -g _rex_osc7501_title "$clean"
-          printf '\e]9;4;3\a\e]7501;state=working;title=%s\a' "$clean" > /dev/tty 2>/dev/null
+          set -l title_b64 (printf '%s' "$clean" | base64 | string join '')
+          printf '\e]9;4;3\a\e]7501;state=working:app=fish:title=%s\a' "$title_b64" > /dev/tty 2>/dev/null
         end
 
         function _rex_osc7501_postexec --on-event fish_postexec
@@ -450,14 +451,17 @@ let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").
 
           if test "$dur" -ge 5000; or begin; test "$last_status" -ne 0; and test "$dur" -ge 2000; end
             set -l secs (math -s0 "round($dur / 1000)")
+            set -l title_b64 (printf '%s' "$title" | base64 | string join '')
             if test "$last_status" -eq 0
-              printf '\e]7501;state=done;title=%s;msg=%ss\a' "$title" "$secs" > /dev/tty 2>/dev/null
+              set -l msg_b64 (printf '%ss' "$secs" | base64 | string join '')
+              printf '\e]7501;state=done:app=fish:title=%s:msg=%s\a' "$title_b64" "$msg_b64" > /dev/tty 2>/dev/null
             else
-              printf '\e]7501;state=error;title=%s;msg=exit %s (%ss)\a' "$title" "$last_status" "$secs" > /dev/tty 2>/dev/null
+              set -l msg_b64 (printf 'exit %s (%ss)' "$last_status" "$secs" | base64 | string join '')
+              printf '\e]7501;state=error:app=fish:title=%s:msg=%s\a' "$title_b64" "$msg_b64" > /dev/tty 2>/dev/null
             end
           else
             # Canonical Rex idle state clears the active working indicator.
-            printf '\e]7501;state=idle\a' > /dev/tty 2>/dev/null
+            printf '\e]7501;state=idle:app=fish\a' > /dev/tty 2>/dev/null
           end
         end
       "%,

@@ -113,6 +113,7 @@
 
   # Users and groups for GPU access and monitoring
   users = {
+    groups.node-exporter = { };
     groups.prometheus-amd-gpu = { };
     users.prometheus-amd-gpu = {
       isSystemUser = true;
@@ -126,59 +127,77 @@
     };
   };
 
-  # Systemd service + timer for GPU monitoring metrics.
-  # Runs as a oneshot on a 5s timer instead of a long-lived loop —
-  # gives systemd control over lifecycle, restarts, and resource accounting.
-  systemd.services.amd-gpu-exporter = {
-    description = "AMD GPU Metrics Exporter for Prometheus";
-    after = [
-      "network-online.target"
-      "systemd-tmpfiles-setup.service"
-    ];
-    wants = [ "network-online.target" ];
-
-    serviceConfig = {
-      Type = "oneshot";
-      User = "prometheus-amd-gpu";
-      Group = "prometheus-amd-gpu";
-
-      # Security settings
-      NoNewPrivileges = true;
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      PrivateTmp = true;
-      ReadWritePaths = [ "/var/lib/prometheus-node-exporter-text-files" ];
-
-      # GPU access permissions
-      SupplementaryGroups = [
-        "render"
-        "video"
-        "node-exporter"
+  systemd = {
+    # Allow prometheus-amd-gpu (in group node-exporter) to write atomically into
+    # /var/lib/prometheus-node-exporter-text-files.  When niks3-queue-metrics is
+    # enabled, modules/niks3 already emits a `d ... 0755 root root` rule, so emit
+    # a `z` mode/owner rule to avoid a duplicate `d` path conflict while still
+    # ensuring 0775 root:node-exporter permissions regardless of rule order.
+    tmpfiles.rules =
+      let
+        hasNiks3TextfileRule =
+          (config.systemd.services ? niks3-queue-metrics)
+          && (config.services.prometheus.exporters.node.enable or false);
+        ruleType = if hasNiks3TextfileRule then "z" else "d";
+      in
+      [
+        "${ruleType} /var/lib/prometheus-node-exporter-text-files 0775 root node-exporter -"
       ];
 
-      ExecStart =
-        let
-          script = pkgs.writeShellApplication {
-            name = "amd-gpu-exporter";
-            runtimeInputs = [
-              pkgs.rocmPackages.rocm-smi
-              pkgs.jq
-              pkgs.coreutils
-            ];
-            text = builtins.readFile ./amd-gpu-exporter.sh;
-          };
-        in
-        lib.getExe script;
-    };
-  };
+    # Systemd service + timer for GPU monitoring metrics.
+    # Runs as a oneshot on a 5s timer instead of a long-lived loop —
+    # gives systemd control over lifecycle, restarts, and resource accounting.
+    services.amd-gpu-exporter = {
+      description = "AMD GPU Metrics Exporter for Prometheus";
+      after = [
+        "network-online.target"
+        "systemd-tmpfiles-setup.service"
+      ];
+      wants = [ "network-online.target" ];
 
-  systemd.timers.amd-gpu-exporter = {
-    description = "Collect AMD GPU metrics every 5 seconds";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "5s";
-      OnUnitActiveSec = "5s";
-      AccuracySec = "1s";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "prometheus-amd-gpu";
+        Group = "prometheus-amd-gpu";
+
+        # Security settings
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        ReadWritePaths = [ "/var/lib/prometheus-node-exporter-text-files" ];
+
+        # GPU access permissions
+        SupplementaryGroups = [
+          "render"
+          "video"
+          "node-exporter"
+        ];
+
+        ExecStart =
+          let
+            script = pkgs.writeShellApplication {
+              name = "amd-gpu-exporter";
+              runtimeInputs = [
+                pkgs.rocmPackages.rocm-smi
+                pkgs.jq
+                pkgs.coreutils
+              ];
+              text = builtins.readFile ./amd-gpu-exporter.sh;
+            };
+          in
+          lib.getExe script;
+      };
+    };
+
+    timers.amd-gpu-exporter = {
+      description = "Collect AMD GPU metrics every 5 seconds";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "5s";
+        OnUnitActiveSec = "5s";
+        AccuracySec = "1s";
+      };
     };
   };
 }

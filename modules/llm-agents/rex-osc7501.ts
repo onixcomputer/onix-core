@@ -53,17 +53,17 @@ function emitOsc7501(
   state: Osc7501State,
   opts?: { kind?: Osc7501Kind; title?: string; msg?: string },
 ): void {
-  const parts = [`state=${state}`];
+  const parts = [`state=${state}`, "app=omp"];
   if (opts?.kind) parts.push(`kind=${opts.kind}`);
   if (opts?.title) {
     const title = sanitizeField(opts.title, MAX_TITLE_LEN);
-    if (title) parts.push(`title=${title}`);
+    if (title) parts.push(`title=${Buffer.from(title, "utf8").toString("base64")}`);
   }
   if (opts?.msg) {
     const msg = sanitizeField(opts.msg, MAX_MSG_LEN);
-    if (msg) parts.push(`msg=${msg}`);
+    if (msg) parts.push(`msg=${Buffer.from(msg, "utf8").toString("base64")}`);
   }
-  writeTty(`\x1b]7501;${parts.join(";")}\x07`);
+  writeTty(`\x1b]7501;${parts.join(":")}\x07`);
 }
 
 function lastAssistantOutcome(

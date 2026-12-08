@@ -23,13 +23,14 @@ use crate::status::HostProbeResult;
 use crate::tunnels::{
     build_ssh_port_forward_args, lookup_ssh_endpoint_for_host, pick_free_local_port,
 };
-use crate::validate::sanitize_slug;
+use crate::validate::{sanitize_slug, validate_host_label};
 
 pub const DEFAULT_PORT_MESH_PORT: u16 = 18080;
 pub const PORT_MESH_ENV: &str = "REX_NIRI_PORT_MESH_PORT";
 pub const PORT_MESH_BASE_URL_ENV: &str = "REX_NIRI_PORT_MESH_BASE_URL";
 const MAX_HTTP_HEAD_BYTES: usize = 64 * 1024;
 const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+const UPSTREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(60);
 const IDLE_TUNNEL_TTL: Duration = Duration::from_secs(600);
 const REAP_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -132,6 +133,18 @@ pub fn format_mesh_url(host: &str, port: u16, mesh_port: u16) -> String {
     format!("http://{port}.{host_slug}.localhost:{mesh_port}")
 }
 
+/// Formats `/p/<host-slug>/<port>/` for tailnet / path-routed Port Mesh access.
+pub fn format_path_mesh_path(host: &str, port: u16) -> String {
+    let host_slug = sanitize_slug(host, "local");
+    format!("/p/{host_slug}/{port}/")
+}
+
+/// Formats `<base_url>/p/<host-slug>/<port>/` from a validated Port Mesh base URL.
+pub fn format_tailnet_mesh_url(base_url: &str, host: &str, port: u16) -> String {
+    let trimmed = base_url.trim_end_matches('/');
+    format!("{trimmed}{}", format_path_mesh_path(host, port))
+}
+
 /// Formats `http://<session-slug>.<host-slug>.localhost:<mesh_port>`.
 pub fn format_session_mesh_url(host: &str, session_label: &str, mesh_port: u16) -> String {
     let host_slug = sanitize_slug(host, "local");
@@ -155,6 +168,12 @@ pub enum MeshRoute {
     Dashboard,
     DashboardApi,
     Proxy(MeshTarget),
+    PathProxy {
+        target: MeshTarget,
+        prefix: String,
+        upstream_target: String,
+    },
+    Redirect(String),
     NotFound,
 }
 
@@ -235,7 +254,11 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
     let mut parts = req_line.split_whitespace();
     let method = parts.next().context("missing HTTP method")?.to_owned();
     let target = parts.next().context("missing HTTP target")?.to_owned();
-    let _version = parts.next().context("missing HTTP version")?;
+    let version = parts.next().context("missing HTTP version")?;
+    ensure!(
+        version.starts_with("HTTP/1.") && parts.next().is_none(),
+        "malformed HTTP request line"
+    );
 
     let mut host = None;
     for line in lines {
@@ -245,8 +268,8 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
         if let Some((name, val)) = line.split_once(':')
             && name.trim().eq_ignore_ascii_case("host")
         {
+            ensure!(host.is_none(), "duplicate Host header");
             host = Some(val.trim().to_owned());
-            break;
         }
     }
 
@@ -267,6 +290,110 @@ fn host_matches_slug(host: &HostProbeResult, slug: &str, local_hostname: &str) -
     false
 }
 
+fn host_matches_path_label(host: &HostProbeResult, label: &str, local_hostname: &str) -> bool {
+    if host.name.eq_ignore_ascii_case(label) {
+        return true;
+    }
+    if host.local && !local_hostname.is_empty() && local_hostname.eq_ignore_ascii_case(label) {
+        return true;
+    }
+    let lower = label.to_ascii_lowercase();
+    host_matches_slug(host, &lower, local_hostname)
+}
+
+fn find_host_port_target(host: &HostProbeResult, port_num: u16) -> Option<MeshTarget> {
+    for sess in &host.sessions {
+        if let Some(port_info) = sess.ports.iter().find(|p| p.port == port_num) {
+            return Some(MeshTarget {
+                host_name: host.name.clone(),
+                local: host.local,
+                port: port_info.port,
+                addr: port_info.addr.clone(),
+                session_label: sess.label.clone(),
+            });
+        }
+    }
+    None
+}
+
+fn is_allowed_proxy_method(method: &str) -> bool {
+    matches!(
+        method,
+        "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS"
+    )
+}
+
+fn resolve_path_proxy_route(
+    method: &str,
+    path_only: &str,
+    query_suffix: Option<&str>,
+    hosts: &[HostProbeResult],
+    local_hostname: &str,
+    mesh_port: Option<u16>,
+) -> MeshRoute {
+    if !is_allowed_proxy_method(method) {
+        return MeshRoute::NotFound;
+    }
+    let Some(after_p) = path_only.strip_prefix("/p/") else {
+        return MeshRoute::NotFound;
+    };
+    let Some((host_seg, after_host)) = after_p.split_once('/') else {
+        return MeshRoute::NotFound;
+    };
+    if validate_host_label(host_seg).is_err() {
+        return MeshRoute::NotFound;
+    }
+    let (port_str, has_slash, rest_after_slash) = match after_host.split_once('/') {
+        Some((p, rest)) => (p, true, rest),
+        None => (after_host, false, ""),
+    };
+    if port_str.is_empty()
+        || port_str.starts_with('0')
+        || !port_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return MeshRoute::NotFound;
+    }
+    let Ok(port_num) = port_str.parse::<u16>() else {
+        return MeshRoute::NotFound;
+    };
+    if port_num == 0 || port_num == DEFAULT_PORT_MESH_PORT {
+        return MeshRoute::NotFound;
+    }
+
+    let Some(host) = hosts
+        .iter()
+        .find(|h| h.reachable && host_matches_path_label(h, host_seg, local_hostname))
+    else {
+        return MeshRoute::NotFound;
+    };
+    if host.local && mesh_port.is_some_and(|mp| mp == port_num) {
+        return MeshRoute::NotFound;
+    }
+    let Some(target) = find_host_port_target(host, port_num) else {
+        return MeshRoute::NotFound;
+    };
+
+    let prefix = format!("/p/{host_seg}/{port_num}");
+    if !has_slash {
+        let location = match query_suffix {
+            Some(q) => format!("{prefix}/?{q}"),
+            None => format!("{prefix}/"),
+        };
+        return MeshRoute::Redirect(location);
+    }
+
+    let rest_path = format!("/{rest_after_slash}");
+    let upstream_target = match query_suffix {
+        Some(q) => format!("{rest_path}?{q}"),
+        None => rest_path,
+    };
+    MeshRoute::PathProxy {
+        target,
+        prefix,
+        upstream_target,
+    }
+}
+
 /// Resolves an incoming HTTP request strictly against live discovered ports in `hosts`.
 pub fn resolve_mesh_route(
     host_header: Option<&str>,
@@ -275,22 +402,43 @@ pub fn resolve_mesh_route(
     hosts: &[HostProbeResult],
     local_hostname: &str,
 ) -> MeshRoute {
+    resolve_mesh_route_with_mesh_port(host_header, method, target, hosts, local_hostname, None)
+}
+
+fn resolve_mesh_route_with_mesh_port(
+    host_header: Option<&str>,
+    method: &str,
+    target: &str,
+    hosts: &[HostProbeResult],
+    local_hostname: &str,
+    mesh_port: Option<u16>,
+) -> MeshRoute {
     let Some(host_no_port) = validate_mesh_host_header(host_header) else {
         return MeshRoute::NotFound;
     };
-    let path_only = target.split('?').next().unwrap_or(target);
+    let (path_only, query_suffix) = match target.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (target, None),
+    };
 
     if matches!(host_no_port.as_str(), "127.0.0.1" | "localhost" | "::1")
         || is_valid_ts_net_host(&host_no_port)
     {
         if matches!(method, "GET" | "HEAD") {
-            return match path_only {
-                "/" => MeshRoute::Dashboard,
-                "/api/ports" => MeshRoute::DashboardApi,
-                _ => MeshRoute::NotFound,
-            };
+            match path_only {
+                "/" => return MeshRoute::Dashboard,
+                "/api/ports" => return MeshRoute::DashboardApi,
+                _ => {}
+            }
         }
-        return MeshRoute::NotFound;
+        return resolve_path_proxy_route(
+            method,
+            path_only,
+            query_suffix,
+            hosts,
+            local_hostname,
+            mesh_port,
+        );
     }
 
     let Some(prefix) = host_no_port.strip_suffix(".localhost") else {
@@ -315,18 +463,7 @@ pub fn resolve_mesh_route(
         if port_num == 0 {
             return MeshRoute::NotFound;
         }
-        for sess in &host.sessions {
-            if let Some(port_info) = sess.ports.iter().find(|p| p.port == port_num) {
-                return MeshRoute::Proxy(MeshTarget {
-                    host_name: host.name.clone(),
-                    local: host.local,
-                    port: port_info.port,
-                    addr: port_info.addr.clone(),
-                    session_label: sess.label.clone(),
-                });
-            }
-        }
-        return MeshRoute::NotFound;
+        return find_host_port_target(host, port_num).map_or(MeshRoute::NotFound, MeshRoute::Proxy);
     }
 
     for sess in &host.sessions {
@@ -388,7 +525,9 @@ pub fn render_ports_json_with_base_url(
         }
         for sess in &host.sessions {
             for p in &sess.ports {
-                rows.push(json!({
+                let mesh_url = format_mesh_url(&host.name, p.port, mesh_port);
+                let path_url = format_path_mesh_path(&host.name, p.port);
+                let mut row = json!({
                     "host": host.name,
                     "local": host.local,
                     "session_id": sess.id,
@@ -396,9 +535,16 @@ pub fn render_ports_json_with_base_url(
                     "port": p.port,
                     "addr": p.addr,
                     "process": p.process,
-                    "mesh_url": format_mesh_url(&host.name, p.port, mesh_port),
+                    "mesh_url": mesh_url,
+                    "local_url": format!("{mesh_url}/"),
+                    "path_url": path_url,
                     "session_mesh_url": format_session_mesh_url(&host.name, &sess.label, mesh_port),
-                }));
+                });
+                if let Some(ts_base) = tailnet_url.as_deref() {
+                    row["tailnet_url"] =
+                        json!(format_tailnet_mesh_url(ts_base, &host.name, p.port));
+                }
+                rows.push(row);
             }
         }
     }
@@ -437,6 +583,23 @@ pub fn render_dashboard_html_with_base_url(
     local_hostname: &str,
     base_url: Option<&str>,
 ) -> String {
+    render_dashboard_html_for_request(hosts, mesh_port, local_hostname, base_url, None)
+}
+
+/// Builds dark-mode HTML dashboard for `GET /` adapting primary links to `request_host` (`*.ts.net`) or `base_url`.
+pub fn render_dashboard_html_for_request(
+    hosts: &[HostProbeResult],
+    mesh_port: u16,
+    local_hostname: &str,
+    base_url: Option<&str>,
+    request_host: Option<&str>,
+) -> String {
+    let parsed_base = parse_port_mesh_base_url(base_url);
+    let request_is_ts_net = request_host
+        .and_then(|h| validate_mesh_host_header(Some(h)))
+        .is_some_and(|h| is_valid_ts_net_host(&h));
+    let prefer_path_links = parsed_base.is_some() || request_is_ts_net;
+
     let mut rows_html = String::new();
     let mut count = 0usize;
 
@@ -448,6 +611,7 @@ pub fn render_dashboard_html_with_base_url(
             for p in &sess.ports {
                 count += 1;
                 let mesh_url = format_mesh_url(&host.name, p.port, mesh_port);
+                let path_url = format_path_mesh_path(&host.name, p.port);
                 let sess_url = format_session_mesh_url(&host.name, &sess.label, mesh_port);
                 let proc_display = if p.process.is_empty() {
                     "—".to_owned()
@@ -459,16 +623,39 @@ pub fn render_dashboard_html_with_base_url(
                 } else {
                     escape_html(&p.addr)
                 };
+                let mesh_escaped = escape_html(&mesh_url);
+                let path_escaped = escape_html(&path_url);
+                let sess_escaped = escape_html(&sess_url);
+                let (sess_href, primary_href, primary_label, secondary_href, secondary_label) =
+                    if prefer_path_links {
+                        (
+                            &path_escaped,
+                            &path_escaped,
+                            &path_escaped,
+                            &mesh_escaped,
+                            &mesh_escaped,
+                        )
+                    } else {
+                        (
+                            &sess_escaped,
+                            &mesh_escaped,
+                            &mesh_escaped,
+                            &path_escaped,
+                            &path_escaped,
+                        )
+                    };
                 rows_html.push_str(&format!(
-                    "<tr><td>{}</td><td><a href=\"{}\">{}</a></td><td>:{}</td><td>{}</td><td>{}</td><td><a href=\"{}\">{}</a></td></tr>\n",
+                    "<tr><td>{}</td><td><a href=\"{}\">{}</a></td><td>:{}</td><td>{}</td><td>{}</td><td><a class=\"primary\" href=\"{}\">{}</a><div class=\"sub\"><a href=\"{}\">{}</a></div></td></tr>\n",
                     escape_html(&host.name),
-                    escape_html(&sess_url),
+                    sess_href,
                     escape_html(&sess.label),
                     p.port,
                     proc_display,
                     addr_display,
-                    escape_html(&mesh_url),
-                    escape_html(&mesh_url),
+                    primary_href,
+                    primary_label,
+                    secondary_href,
+                    secondary_label,
                 ));
             }
         }
@@ -482,7 +669,7 @@ pub fn render_dashboard_html_with_base_url(
 
     let local_url = local_mesh_dashboard_url(mesh_port);
     let local_escaped = escape_html(&local_url);
-    let tailnet_segment = match parse_port_mesh_base_url(base_url) {
+    let tailnet_segment = match parsed_base {
         Some(ts_url) if ts_url != local_url => {
             let ts_escaped = escape_html(&ts_url);
             format!(" · Tailnet: <a href=\"{ts_escaped}\">{ts_escaped}</a>")
@@ -491,7 +678,7 @@ pub fn render_dashboard_html_with_base_url(
     };
 
     format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Rex Port Mesh ({})</title>\n<style>\n:root {{ color-scheme: dark; }}\nbody {{ margin: 0; padding: 2rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}\nh1 {{ font-size: 1.25rem; margin: 0 0 0.5rem; }}\np.meta {{ color: #8b949e; margin: 0 0 1.5rem; font-size: 0.875rem; }}\ntable {{ width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }}\nth, td {{ text-align: left; padding: 0.65rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; }}\nth {{ background: #1f242c; color: #8b949e; font-weight: 600; }}\na {{ color: #58a6ff; text-decoration: none; }}\na:hover {{ text-decoration: underline; }}\ntd.empty {{ color: #8b949e; text-align: center; padding: 1.5rem; }}\n</style>\n</head>\n<body>\n<h1>Rex Port Mesh</h1>\n<p class=\"meta\">Host: {} · {} live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a></p>\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Rex Port Mesh ({})</title>\n<style>\n:root {{ color-scheme: dark; }}\nbody {{ margin: 0; padding: 1.5rem; background: #0d1117; color: #e6edf3; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}\nh1 {{ font-size: 1.25rem; margin: 0 0 0.5rem; }}\np.meta {{ color: #8b949e; margin: 0 0 1.25rem; font-size: 0.875rem; word-break: break-word; }}\n.table-wrap {{ overflow-x: auto; }}\ntable {{ width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }}\nth, td {{ text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid #21262d; font-size: 0.875rem; vertical-align: top; }}\nth {{ background: #1f242c; color: #8b949e; font-weight: 600; }}\na {{ color: #58a6ff; text-decoration: none; }}\na:hover {{ text-decoration: underline; }}\na.primary {{ font-weight: 600; }}\ndiv.sub {{ margin-top: 0.2rem; font-size: 0.75rem; color: #8b949e; }}\ndiv.sub a {{ color: #8b949e; }}\ntd.empty {{ color: #8b949e; text-align: center; padding: 1.5rem; }}\n</style>\n</head>\n<body>\n<h1>Rex Port Mesh</h1>\n<p class=\"meta\">Host: {} · {} live port(s) · Local: <a href=\"{}\">{}</a>{} · <a href=\"/api/ports\">/api/ports</a></p>\n<div class=\"table-wrap\">\n<table>\n<thead><tr><th>Host</th><th>Session</th><th>Port</th><th>Process</th><th>Bind</th><th>Mesh URL</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>\n</div>\n</body>\n</html>\n",
         escape_html(local_hostname),
         escape_html(local_hostname),
         count,
@@ -661,8 +848,8 @@ async fn open_or_reuse_tunnel(
     Ok((local_port, guard))
 }
 
-async fn write_http_response(
-    stream: &mut TcpStream,
+async fn write_http_response<W: tokio::io::AsyncWrite + Unpin>(
+    stream: &mut W,
     status_line: &str,
     content_type: &str,
     body: &[u8],
@@ -675,6 +862,29 @@ async fn write_http_response(
     stream.write_all(header.as_bytes()).await?;
     if send_body && !body.is_empty() {
         stream.write_all(body).await?;
+    }
+    stream.flush().await?;
+    let _ = stream.shutdown().await;
+    Ok(())
+}
+
+async fn write_redirect_response(
+    stream: &mut TcpStream,
+    location: &str,
+    send_body: bool,
+) -> Result<()> {
+    ensure!(
+        !location.contains(['\r', '\n']),
+        "redirect location contains control characters"
+    );
+    let body = format!("Redirecting to {location}\n");
+    let header = format!(
+        "HTTP/1.1 307 Temporary Redirect\r\nLocation: {location}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).await?;
+    if send_body {
+        stream.write_all(body.as_bytes()).await?;
     }
     stream.flush().await?;
     let _ = stream.shutdown().await;
@@ -704,6 +914,261 @@ async fn connect_local_target(port: u16, addr: &str) -> Result<TcpStream> {
             Err(v4_err).with_context(|| format!("failed to connect to local port {port}"))
         }
     }
+}
+
+async fn connect_mesh_target(
+    target: &MeshTarget,
+    tunnel_pool: &Arc<Mutex<TunnelPool>>,
+) -> Result<(TcpStream, Option<ActiveTunnelGuard>)> {
+    if target.local {
+        let stream = connect_local_target(target.port, &target.addr).await?;
+        Ok((stream, None))
+    } else {
+        let (local_port, guard) =
+            open_or_reuse_tunnel(tunnel_pool, &target.host_name, target.port, &target.addr).await?;
+        let stream = TcpStream::connect(("127.0.0.1", local_port))
+            .await
+            .with_context(|| format!("failed to connect to tunnel port {local_port}"))?;
+        let _ = stream.set_nodelay(true);
+        Ok((stream, Some(guard)))
+    }
+}
+
+async fn touch_tunnel_last_used(tunnel_pool: &Arc<Mutex<TunnelPool>>, target: &MeshTarget) {
+    if !target.local {
+        let mut pool = tunnel_pool.lock().await;
+        if let Some(entry) = pool
+            .tunnels
+            .get_mut(&(target.host_name.clone(), target.port))
+        {
+            entry.last_used = Instant::now();
+        }
+    }
+}
+
+fn rewrite_path_proxy_request_head(
+    head_bytes: &[u8],
+    upstream_target: &str,
+    upstream_port: u16,
+) -> Result<(Vec<u8>, bool)> {
+    ensure!(
+        !upstream_target.contains(['\r', '\n']),
+        "upstream target contains control characters"
+    );
+    let text = std::str::from_utf8(head_bytes).context("HTTP request head is not valid UTF-8")?;
+    let mut lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l));
+    let req_line = lines.next().context("empty HTTP request")?;
+    let mut parts = req_line.split_whitespace();
+    let method = parts.next().context("missing HTTP method")?;
+    let _old_target = parts.next().context("missing HTTP target")?;
+    let version = parts.next().context("missing HTTP version")?;
+
+    let mut headers = Vec::new();
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        let (name, val) = line.split_once(':').context("malformed HTTP header line")?;
+        headers.push((name.trim(), val.trim()));
+    }
+
+    let is_upgrade = headers
+        .iter()
+        .any(|(name, val)| name.eq_ignore_ascii_case("upgrade") && !val.is_empty());
+
+    let mut out = String::with_capacity(head_bytes.len() + 64);
+    out.push_str(&format!("{method} {upstream_target} {version}\r\n"));
+    out.push_str(&format!("Host: 127.0.0.1:{upstream_port}\r\n"));
+
+    for (name, val) in headers {
+        if name.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        if !is_upgrade && name.eq_ignore_ascii_case("connection") {
+            continue;
+        }
+        out.push_str(&format!("{name}: {val}\r\n"));
+    }
+    if !is_upgrade {
+        out.push_str("Connection: close\r\n");
+    }
+    out.push_str("\r\n");
+    Ok((out.into_bytes(), is_upgrade))
+}
+
+fn rewrite_location_header(value: &str, prefix: &str) -> String {
+    if value.starts_with('/') && !value.starts_with("//") {
+        let already_prefixed = value == prefix
+            || value
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('?'));
+        if already_prefixed {
+            value.to_owned()
+        } else {
+            format!("{prefix}{value}")
+        }
+    } else {
+        value.to_owned()
+    }
+}
+
+fn rewrite_path_proxy_response_head(
+    head_bytes: &[u8],
+    prefix: &str,
+    is_upgrade_req: bool,
+) -> Result<(Vec<u8>, bool)> {
+    let text = std::str::from_utf8(head_bytes).context("upstream HTTP head is not valid UTF-8")?;
+    let mut lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l));
+    let status_line = lines.next().context("empty upstream HTTP response")?;
+    ensure!(
+        status_line.starts_with("HTTP/1."),
+        "upstream response is not HTTP/1.x"
+    );
+    let keep_upgrade = is_upgrade_req && status_line.split_whitespace().nth(1) == Some("101");
+
+    let mut out = String::with_capacity(head_bytes.len() + 64);
+    out.push_str(status_line);
+    out.push_str("\r\n");
+
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, val)) = line.split_once(':') {
+            let name_trimmed = name.trim();
+            let val_trimmed = val.trim();
+            if !keep_upgrade && name_trimmed.eq_ignore_ascii_case("connection") {
+                continue;
+            }
+            if name_trimmed.eq_ignore_ascii_case("location") {
+                let rewritten = rewrite_location_header(val_trimmed, prefix);
+                out.push_str(&format!("{name_trimmed}: {rewritten}\r\n"));
+                continue;
+            }
+        }
+        out.push_str(line);
+        out.push_str("\r\n");
+    }
+
+    if !keep_upgrade {
+        out.push_str("Connection: close\r\n");
+    }
+    out.push_str("\r\n");
+    Ok((out.into_bytes(), keep_upgrade))
+}
+
+async fn handle_path_proxy(
+    client: TcpStream,
+    upstream: TcpStream,
+    rewritten_req_head: Vec<u8>,
+    req_body_prefix: &[u8],
+    prefix: String,
+    is_upgrade_req: bool,
+    send_body: bool,
+) -> Result<()> {
+    let (mut client_rd, mut client_wr) = tokio::io::split(client);
+    let (mut upstream_rd, mut upstream_wr) = tokio::io::split(upstream);
+
+    let mut c2u = std::pin::pin!(async {
+        upstream_wr.write_all(&rewritten_req_head).await?;
+        if !req_body_prefix.is_empty() {
+            upstream_wr.write_all(req_body_prefix).await?;
+        }
+        upstream_wr.flush().await?;
+        let _ = tokio::io::copy(&mut client_rd, &mut upstream_wr).await;
+        let _ = upstream_wr.shutdown().await;
+        Ok::<(), anyhow::Error>(())
+    });
+
+    let mut u2c = std::pin::pin!(async {
+        let mut resp_buf = Vec::with_capacity(4096);
+        let mut tmp = [0u8; 4096];
+        let head_res = tokio::time::timeout(UPSTREAM_HEAD_TIMEOUT, async {
+            loop {
+                if let Some(end) = find_header_end(&resp_buf) {
+                    return Ok::<_, anyhow::Error>(end);
+                }
+                ensure!(
+                    resp_buf.len() < MAX_HTTP_HEAD_BYTES,
+                    "upstream HTTP response headers exceed 64 KiB"
+                );
+                let n = upstream_rd.read(&mut tmp).await?;
+                ensure!(n > 0, "upstream closed before completing HTTP response");
+                resp_buf.extend_from_slice(&tmp[..n]);
+            }
+        })
+        .await
+        .context("upstream HTTP response head read timed out")
+        .and_then(|inner| inner);
+
+        let resp_head_end = match head_res {
+            Ok(end) => end,
+            Err(err) => {
+                let msg = format!("502 Bad Gateway: {err:#}\n");
+                let _ = write_http_response(
+                    &mut client_wr,
+                    "502 Bad Gateway",
+                    "text/plain; charset=utf-8",
+                    msg.as_bytes(),
+                    send_body,
+                )
+                .await;
+                return Ok::<bool, anyhow::Error>(false);
+            }
+        };
+
+        let (rewritten_resp_head, keep_upgrade) = match rewrite_path_proxy_response_head(
+            &resp_buf[..resp_head_end],
+            &prefix,
+            is_upgrade_req,
+        ) {
+            Ok(res) => res,
+            Err(err) => {
+                let msg = format!("502 Bad Gateway: {err:#}\n");
+                let _ = write_http_response(
+                    &mut client_wr,
+                    "502 Bad Gateway",
+                    "text/plain; charset=utf-8",
+                    msg.as_bytes(),
+                    send_body,
+                )
+                .await;
+                return Ok(false);
+            }
+        };
+
+        client_wr.write_all(&rewritten_resp_head).await?;
+        if resp_buf.len() > resp_head_end {
+            client_wr.write_all(&resp_buf[resp_head_end..]).await?;
+        }
+        client_wr.flush().await?;
+        let _ = tokio::io::copy(&mut upstream_rd, &mut client_wr).await;
+        let _ = client_wr.shutdown().await;
+        Ok(keep_upgrade)
+    });
+
+    let mut c2u_done = false;
+    let mut keep_upgrade = false;
+    let u2c_done = tokio::select! {
+        res = &mut u2c => {
+            if let Ok(up) = res {
+                keep_upgrade = up;
+            }
+            true
+        }
+        res = &mut c2u, if !c2u_done => {
+            c2u_done = true;
+            let _ = res;
+            false
+        }
+    };
+    if !u2c_done {
+        let _ = (&mut u2c).await;
+    } else if keep_upgrade && !c2u_done {
+        let _ = (&mut c2u).await;
+    }
+
+    Ok(())
 }
 
 async fn handle_mesh_connection(
@@ -768,17 +1233,24 @@ async fn handle_mesh_connection(
         guard.values().cloned().collect()
     };
     let hostname = local_hostname();
-    let route = resolve_mesh_route(
+    let route = resolve_mesh_route_with_mesh_port(
         parsed.host.as_deref(),
         &parsed.method,
         &parsed.target,
         &hosts,
         &hostname,
+        Some(mesh_port),
     );
 
     match route {
         MeshRoute::Dashboard => {
-            let html = render_dashboard_html(&hosts, mesh_port, &hostname);
+            let html = render_dashboard_html_for_request(
+                &hosts,
+                mesh_port,
+                &hostname,
+                configured_port_mesh_base_url().as_deref(),
+                parsed.host.as_deref(),
+            );
             write_http_response(
                 &mut client,
                 "200 OK",
@@ -799,6 +1271,9 @@ async fn handle_mesh_connection(
             )
             .await?;
         }
+        MeshRoute::Redirect(location) => {
+            write_redirect_response(&mut client, &location, send_body).await?;
+        }
         MeshRoute::NotFound => {
             let msg = "404 Not Found — port or host is not active in Rex fleet\n";
             write_http_response(
@@ -811,9 +1286,9 @@ async fn handle_mesh_connection(
             .await?;
         }
         MeshRoute::Proxy(target) => {
-            let (mut upstream, _tunnel_guard) = if target.local {
-                match connect_local_target(target.port, &target.addr).await {
-                    Ok(s) => (s, None),
+            let (mut upstream, _tunnel_guard) =
+                match connect_mesh_target(&target, &tunnel_pool).await {
+                    Ok(pair) => pair,
                     Err(err) => {
                         let msg = format!("502 Bad Gateway: {err:#}\n");
                         let _ = write_http_response(
@@ -826,60 +1301,65 @@ async fn handle_mesh_connection(
                         .await;
                         return Ok(());
                     }
-                }
-            } else {
-                match open_or_reuse_tunnel(
-                    &tunnel_pool,
-                    &target.host_name,
-                    target.port,
-                    &target.addr,
-                )
-                .await
-                {
-                    Ok((local_port, guard)) => {
-                        match TcpStream::connect(("127.0.0.1", local_port)).await {
-                            Ok(s) => {
-                                let _ = s.set_nodelay(true);
-                                (s, Some(guard))
-                            }
-                            Err(err) => {
-                                let msg = format!("502 Bad Gateway: {err}\n");
-                                let _ = write_http_response(
-                                    &mut client,
-                                    "502 Bad Gateway",
-                                    "text/plain; charset=utf-8",
-                                    msg.as_bytes(),
-                                    send_body,
-                                )
-                                .await;
-                                return Ok(());
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        let msg = format!("502 Bad Gateway: {err:#}\n");
-                        let _ = write_http_response(
-                            &mut client,
-                            "502 Bad Gateway",
-                            "text/plain; charset=utf-8",
-                            msg.as_bytes(),
-                            send_body,
-                        )
-                        .await;
-                        return Ok(());
-                    }
-                }
-            };
+                };
 
             upstream.write_all(&buf).await?;
             upstream.flush().await?;
             let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
-            if !target.local {
-                let mut pool = tunnel_pool.lock().await;
-                if let Some(entry) = pool.tunnels.get_mut(&(target.host_name, target.port)) {
-                    entry.last_used = Instant::now();
+            touch_tunnel_last_used(&tunnel_pool, &target).await;
+        }
+        MeshRoute::PathProxy {
+            target,
+            prefix,
+            upstream_target,
+        } => {
+            let (rewritten_req_head, is_upgrade_req) = match rewrite_path_proxy_request_head(
+                &buf[..head_end],
+                &upstream_target,
+                target.port,
+            ) {
+                Ok(res) => res,
+                Err(err) => {
+                    let msg = format!("Bad Request: {err}\n");
+                    let _ = write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "text/plain; charset=utf-8",
+                        msg.as_bytes(),
+                        send_body,
+                    )
+                    .await;
+                    return Ok(());
                 }
-            }
+            };
+
+            let (upstream, _tunnel_guard) = match connect_mesh_target(&target, &tunnel_pool).await {
+                Ok(pair) => pair,
+                Err(err) => {
+                    let msg = format!("502 Bad Gateway: {err:#}\n");
+                    let _ = write_http_response(
+                        &mut client,
+                        "502 Bad Gateway",
+                        "text/plain; charset=utf-8",
+                        msg.as_bytes(),
+                        send_body,
+                    )
+                    .await;
+                    return Ok(());
+                }
+            };
+
+            handle_path_proxy(
+                client,
+                upstream,
+                rewritten_req_head,
+                &buf[head_end..],
+                prefix,
+                is_upgrade_req,
+                send_body,
+            )
+            .await?;
+            touch_tunnel_last_used(&tunnel_pool, &target).await;
         }
     }
 
@@ -1383,6 +1863,331 @@ mod tests {
         ts.read_to_string(&mut ts_resp).await.unwrap();
         assert!(ts_resp.starts_with("HTTP/1.1 200 OK"));
         assert!(ts_resp.contains(&format!("http://127.0.0.1:{port}")));
+
+        let _ = stop_tx.send(true);
+        srv.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn path_route_resolution_redirects_strips_prefix_and_blocks_ssrf() {
+        let hosts = sample_hosts();
+        let ts_host = Some("aspen3-1.bison-tailor.ts.net:7444");
+
+        // No trailing slash -> 307 redirect preserving query string
+        assert_eq!(
+            resolve_mesh_route(ts_host, "GET", "/p/local/3000", &hosts, "desktop"),
+            MeshRoute::Redirect("/p/local/3000/".to_owned())
+        );
+        assert_eq!(
+            resolve_mesh_route(ts_host, "GET", "/p/local/3000?x=1", &hosts, "desktop"),
+            MeshRoute::Redirect("/p/local/3000/?x=1".to_owned())
+        );
+
+        // Trailing slash + subpaths + query string + local_hostname alias + non-GET methods
+        assert_eq!(
+            resolve_mesh_route(
+                ts_host,
+                "GET",
+                "/p/desktop/3000/api/v1?x=1",
+                &hosts,
+                "desktop"
+            ),
+            MeshRoute::PathProxy {
+                target: MeshTarget {
+                    host_name: "local".to_owned(),
+                    local: true,
+                    port: 3000,
+                    addr: "127.0.0.1".to_owned(),
+                    session_label: "web-app".to_owned(),
+                },
+                prefix: "/p/desktop/3000".to_owned(),
+                upstream_target: "/api/v1?x=1".to_owned(),
+            }
+        );
+        for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] {
+            assert!(
+                matches!(
+                    resolve_mesh_route(ts_host, method, "/p/aspen1/8080/", &hosts, "desktop"),
+                    MeshRoute::PathProxy {
+                        ref prefix,
+                        ref upstream_target,
+                        ..
+                    } if prefix == "/p/aspen1/8080" && upstream_target == "/"
+                ),
+                "method {method} should resolve PathProxy"
+            );
+        }
+
+        // Security rejections: unlisted port, self-loop 18080, path traversal, bad host, CONNECT
+        for (host_hdr, method, target) in [
+            (ts_host, "GET", "/p/local/9999/"),
+            (ts_host, "GET", "/p/local/9999"),
+            (ts_host, "GET", "/p/local/18080/"),
+            (ts_host, "GET", "/p/local/0/"),
+            (ts_host, "GET", "/p/local/03000/"),
+            (ts_host, "GET", "/p/../etc/80/"),
+            (ts_host, "GET", "/p/%2e%2e/3000/"),
+            (ts_host, "CONNECT", "/p/local/3000/"),
+            (Some("evil.com"), "GET", "/p/local/3000/"),
+        ] {
+            assert_eq!(
+                resolve_mesh_route(host_hdr, method, target, &hosts, "desktop"),
+                MeshRoute::NotFound,
+                "expected NotFound for ({host_hdr:?}, {method}, {target})"
+            );
+        }
+    }
+
+    #[test]
+    fn dashboard_and_ports_json_emit_clickable_path_and_tailnet_urls() {
+        let hosts = sample_hosts();
+        let json_val = render_ports_json_with_base_url(
+            &hosts,
+            18080,
+            Some("https://aspen3-1.bison-tailor.ts.net:7444"),
+        );
+        let first_port = &json_val["ports"][0];
+        assert_eq!(first_port["path_url"], "/p/local/3000/");
+        assert_eq!(
+            first_port["local_url"],
+            "http://3000.local.localhost:18080/"
+        );
+        assert_eq!(
+            first_port["tailnet_url"],
+            "https://aspen3-1.bison-tailor.ts.net:7444/p/local/3000/"
+        );
+
+        let html_with_base = render_dashboard_html_with_base_url(
+            &hosts,
+            18080,
+            "aspen3",
+            Some("https://aspen3-1.bison-tailor.ts.net:7444"),
+        );
+        assert!(html_with_base.contains("href=\"/p/local/3000/\""));
+        assert!(html_with_base.contains("href=\"/p/aspen1/8080/\""));
+        assert!(html_with_base.contains("http://3000.local.localhost:18080"));
+
+        // Even without base_url env, a *.ts.net Host header links cards directly to /p/<host>/<port>/
+        let html_ts_req = render_dashboard_html_for_request(
+            &hosts,
+            18080,
+            "aspen3",
+            None,
+            Some("aspen3-1.bison-tailor.ts.net:7444"),
+        );
+        assert!(html_ts_req.contains("href=\"/p/local/3000/\""));
+        assert!(html_ts_req.contains("http://3000.local.localhost:18080"));
+    }
+
+    #[test]
+    fn rewrites_root_relative_location_headers_safely() {
+        assert_eq!(
+            rewrite_location_header("/login?next=/app", "/p/local/3000"),
+            "/p/local/3000/login?next=/app"
+        );
+        assert_eq!(
+            rewrite_location_header("/", "/p/local/3000"),
+            "/p/local/3000/"
+        );
+        assert_eq!(
+            rewrite_location_header("https://auth.example.com/cb", "/p/local/3000"),
+            "https://auth.example.com/cb"
+        );
+        assert_eq!(
+            rewrite_location_header("http://127.0.0.1:3000/cb", "/p/local/3000"),
+            "http://127.0.0.1:3000/cb"
+        );
+        assert_eq!(
+            rewrite_location_header("//evil.example/phish", "/p/local/3000"),
+            "//evil.example/phish"
+        );
+    }
+
+    #[tokio::test]
+    async fn path_routed_port_mesh_proxies_http_ws_redirects_and_blocks_ssrf() {
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_port = upstream.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = upstream.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let has_expected_host = req.lines().any(|l| {
+                        l.eq_ignore_ascii_case(&format!("host: 127.0.0.1:{upstream_port}"))
+                    });
+                    let resp = if req.to_ascii_lowercase().contains("upgrade: websocket") {
+                        format!(
+                            "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nX-Req: {first_line}\r\n\r\nws-ok:{has_expected_host}"
+                        )
+                    } else if first_line.starts_with("GET /redir ") {
+                        "HTTP/1.1 302 Found\r\nLocation: /login\r\nContent-Length: 0\r\n\r\n"
+                            .to_owned()
+                    } else if first_line.starts_with("GET /ext-redir ") {
+                        "HTTP/1.1 302 Found\r\nLocation: https://external.example/oauth\r\nContent-Length: 0\r\n\r\n"
+                            .to_owned()
+                    } else if first_line.starts_with("POST /echo ") {
+                        let body = req.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    } else {
+                        let body = format!("req={first_line}|host_ok={has_expected_host}");
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    };
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+
+        let mut map = BTreeMap::new();
+        map.insert(
+            "local".to_owned(),
+            HostProbeResult {
+                name: "local".to_owned(),
+                local: true,
+                reachable: true,
+                sessions: vec![SessionStatus {
+                    id: "session:1".to_owned(),
+                    label: "dev".to_owned(),
+                    status: "working".to_owned(),
+                    open_in_niri: false,
+                    niri_window_id: None,
+                    blocks: Vec::new(),
+                    attention_message: None,
+                    ports: vec![PortInfo {
+                        port: upstream_port,
+                        addr: "127.0.0.1".to_owned(),
+                        process: "vite".to_owned(),
+                        mesh_url: None,
+                    }],
+                }],
+                configured_remote_hosts: Vec::new(),
+            },
+        );
+        let cache = Arc::new(Mutex::new(map));
+        let mesh_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mesh_port = mesh_listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener(
+            mesh_listener,
+            Arc::clone(&cache),
+            stop_rx,
+        ));
+
+        let send_raw = |req: String| async move {
+            let mut s = TcpStream::connect(("127.0.0.1", mesh_port)).await.unwrap();
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).await.unwrap();
+            out
+        };
+
+        // 1. Missing trailing slash -> 307 Temporary Redirect
+        let r1 = send_raw(format!(
+            "GET /p/local/{upstream_port}?tab=logs HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+        ))
+        .await;
+        assert!(r1.starts_with("HTTP/1.1 307 Temporary Redirect"), "{r1}");
+        assert!(
+            r1.contains(&format!("Location: /p/local/{upstream_port}/?tab=logs\r\n")),
+            "{r1}"
+        );
+
+        // 2. Stripped path + preserved query + rewritten Host header
+        let r2 = send_raw(format!(
+            "GET /p/local/{upstream_port}/hello?k=v HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+        ))
+        .await;
+        assert!(r2.starts_with("HTTP/1.1 200 OK"), "{r2}");
+        assert!(
+            r2.contains("req=GET /hello?k=v HTTP/1.1|host_ok=true"),
+            "{r2}"
+        );
+
+        // 3. Root-relative Location header rewrite vs external Location untouched
+        let r3 = send_raw(format!(
+            "GET /p/local/{upstream_port}/redir HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+        ))
+        .await;
+        assert!(r3.starts_with("HTTP/1.1 302 Found"), "{r3}");
+        assert!(
+            r3.contains(&format!("Location: /p/local/{upstream_port}/login\r\n")),
+            "{r3}"
+        );
+
+        let r3_ext = send_raw(format!(
+            "GET /p/local/{upstream_port}/ext-redir HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+        ))
+        .await;
+        assert!(
+            r3_ext.contains("Location: https://external.example/oauth\r\n"),
+            "{r3_ext}"
+        );
+
+        // 4. POST method with body
+        let r4 = send_raw(format!(
+            "POST /p/local/{upstream_port}/echo HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\nContent-Length: 10\r\n\r\npayload=42"
+        ))
+        .await;
+        assert!(r4.starts_with("HTTP/1.1 200 OK"), "{r4}");
+        assert!(r4.ends_with("payload=42"), "{r4}");
+
+        // 5. WebSocket upgrade over /p/<host>/<port>/ws
+        let r5 = send_raw(format!(
+            "GET /p/local/{upstream_port}/ws HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        ))
+        .await;
+        assert!(r5.starts_with("HTTP/1.1 101 Switching Protocols"), "{r5}");
+        assert!(r5.contains("X-Req: GET /ws HTTP/1.1"), "{r5}");
+        assert!(r5.contains("ws-ok:true"), "{r5}");
+
+        // 6. SSRF & path traversal rejections -> 404 Not Found
+        let unlisted_port = upstream_port.saturating_add(1);
+        let r6a = send_raw(format!(
+            "GET /p/local/{unlisted_port}/ HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+        ))
+        .await;
+        assert!(r6a.starts_with("HTTP/1.1 404 Not Found"), "{r6a}");
+
+        let r6b = send_raw(
+            "GET /p/../etc/80/ HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+                .to_owned(),
+        )
+        .await;
+        assert!(r6b.starts_with("HTTP/1.1 404 Not Found"), "{r6b}");
+
+        // 7. DNS-rebinding rejection on /p/... -> 403 Forbidden
+        let r7 = send_raw(format!(
+            "GET /p/local/{upstream_port}/hello HTTP/1.1\r\nHost: evil.com\r\n\r\n"
+        ))
+        .await;
+        assert!(r7.starts_with("HTTP/1.1 403 Forbidden"), "{r7}");
+
+        // 8. Dashboard HTML on *.ts.net renders clickable /p/<host>/<port>/ links
+        let r8 = send_raw(
+            "GET / HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n".to_owned(),
+        )
+        .await;
+        assert!(r8.starts_with("HTTP/1.1 200 OK"), "{r8}");
+        assert!(
+            r8.contains(&format!("href=\"/p/local/{upstream_port}/\"")),
+            "{r8}"
+        );
+        assert!(
+            r8.contains(&format!(
+                "http://{upstream_port}.local.localhost:{mesh_port}"
+            )),
+            "{r8}"
+        );
 
         let _ = stop_tx.send(true);
         srv.await.unwrap().unwrap();

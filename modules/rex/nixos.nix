@@ -188,7 +188,10 @@ in
       user.services = {
         rex = {
           description = "Rex personal terminal server";
-          path = [ "/run/current-system/sw" ];
+          path = [
+            "/etc/profiles/per-user/brittonr"
+            "/run/current-system/sw"
+          ];
           wantedBy = [ "default.target" ];
           unitConfig.ConditionUser = "brittonr";
           environment = {
@@ -199,7 +202,7 @@ in
           };
           serviceConfig = {
             Type = "notify";
-            ExecStart = "${lib.getExe rex} server run${lib.optionalString tailscaleEnabled " --extra-listen tailnet-serve://%t/rex/tailnet.sock"}";
+            ExecStart = "${lib.getExe rex} server run --config ${./init.lua}${lib.optionalString tailscaleEnabled " --extra-listen tailnet-serve://%t/rex/tailnet.sock"}";
             Restart = "on-failure";
             RestartSec = "5s";
             KillMode = "mixed";

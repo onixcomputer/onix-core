@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Universal Rex OSC 7501 + OSC 9;4 status hook for Claude Code, Codex, Hermes,
+# and shell scripts. No-ops silently when not inside a Rex session or without
+# a writable controlling TTY.
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'EOF'
+Usage:
+  rex-osc7501-hook <working|blocked|done|error|idle> [title] [msg] [kind]
+  rex-osc7501-hook --claude <PreToolUse|PostToolUse|PermissionRequest|Notification|Stop|SubagentStop|UserPromptSubmit>
+EOF
+}
+
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+esac
+
+if [ -z "${REX_SESSION:-}${REX_BLOCK:-}" ]; then
+  exit 0
+fi
+
+if [ ! -w /dev/tty ] || ! { : >/dev/tty; } 2>/dev/null; then
+  exit 0
+fi
+
+sanitize_field() {
+  local raw="$1"
+  local max_len="$2"
+  printf '%s' "$raw" \
+    | LC_ALL=C tr -s '\000-\037\177;' '[ *]' \
+    | LC_ALL=C sed -E 's/\xc2[\x80-\x9f]/ /g; s/[[:space:]]+/ /g; s/^ //; s/ $//' \
+    | LC_ALL=C.UTF-8 cut -c1-"$max_len"
+}
+
+sanitize_app() {
+  printf '%s' "$1" | LC_ALL=C tr -cd 'A-Za-z0-9_.,+/=-' | LC_ALL=C cut -c1-32
+}
+
+b64_encode() {
+  printf '%s' "$1" | base64 | tr -d '\r\n'
+}
+
+emit_status() {
+  local state="$1"
+  local title="${2:-}"
+  local msg="${3:-}"
+  local kind="${4:-}"
+  local app="${5:-}"
+  local osc94="0"
+
+  case "$state" in
+    working) osc94="3" ;;
+    blocked) osc94="4" ;;
+    error) osc94="2" ;;
+    done | idle) osc94="0" ;;
+    *)
+      usage
+      exit 1
+      ;;
+  esac
+
+  local pairs="state=${state}"
+  if [ "$state" = "blocked" ]; then
+    case "$kind" in
+      permission | question | auth) ;;
+      *) kind="question" ;;
+    esac
+    pairs="${pairs}:kind=${kind}"
+  fi
+
+  if [ -n "$app" ]; then
+    app="$(sanitize_app "$app")"
+    if [ -n "$app" ]; then
+      pairs="${pairs}:app=${app}"
+    fi
+  fi
+
+  if [ -n "$title" ]; then
+    title="$(sanitize_field "$title" 48)"
+    if [ -n "$title" ]; then
+      pairs="${pairs}:title=$(b64_encode "$title")"
+    fi
+  fi
+
+  if [ -n "$msg" ]; then
+    msg="$(sanitize_field "$msg" 96)"
+    if [ -n "$msg" ]; then
+      pairs="${pairs}:msg=$(b64_encode "$msg")"
+    fi
+  fi
+
+  { printf '\033]9;4;%s\007\033]7501;%s\007' "$osc94" "$pairs" >/dev/tty; } 2>/dev/null || true
+}
+
+payload=""
+
+jq_str() {
+  local expr="$1"
+  if [ -z "$payload" ] || ! command -v jq >/dev/null 2>&1; then
+    return 0
+  fi
+  printf '%s' "$payload" | jq -r "(${expr}) | if type == \"string\" then . else \"\" end" 2>/dev/null || true
+}
+
+if [ "${1:-}" = "--claude" ]; then
+  event="${2:-}"
+  if [ ! -t 0 ]; then
+    payload="$(cat 2>/dev/null || true)"
+  fi
+
+  case "$event" in
+    UserPromptSubmit)
+      prompt="$(jq_str '.prompt // ""')"
+      emit_status "working" "${prompt:-claude}" "" "" "claude"
+      ;;
+    PreToolUse)
+      tool="$(jq_str '.tool_name // ""')"
+      if [ "$tool" = "AskUserQuestion" ]; then
+        emit_status "blocked" "claude" "waiting for answer" "question" "claude"
+      else
+        detail="$(jq_str '.tool_input.description // .tool_input.command // .tool_input.file_path // .tool_input.pattern // ""')"
+        if [ -n "$tool" ] && [ -n "$detail" ]; then
+          msg="${tool}: ${detail}"
+        else
+          msg="${tool:-tool}"
+        fi
+        emit_status "working" "claude" "$msg" "" "claude"
+      fi
+      ;;
+    PostToolUse)
+      tool="$(jq_str '.tool_name // ""')"
+      msg=""
+      if [ -n "$tool" ]; then
+        msg="after ${tool}"
+      fi
+      emit_status "working" "claude" "$msg" "" "claude"
+      ;;
+    PermissionRequest)
+      tool="$(jq_str '.tool_name // ""')"
+      detail="$(jq_str '.message // .tool_input.command // .tool_input.file_path // ""')"
+      if [ -n "$tool" ] && [ -n "$detail" ]; then
+        msg="${tool}: ${detail}"
+      elif [ -n "$tool" ]; then
+        msg="$tool"
+      else
+        msg="${detail:-permission required}"
+      fi
+      emit_status "blocked" "claude" "$msg" "permission" "claude"
+      ;;
+    Notification)
+      ntype="$(jq_str '.notification_type // ""')"
+      ntitle="$(jq_str '.title // ""')"
+      nmsg="$(jq_str '.message // ""')"
+      title="${ntitle:-claude}"
+      case "$ntype" in
+        permission_prompt)
+          emit_status "blocked" "$title" "${nmsg:-permission required}" "permission" "claude"
+          ;;
+        elicitation_dialog | question)
+          emit_status "blocked" "$title" "${nmsg:-waiting for answer}" "question" "claude"
+          ;;
+        idle_prompt)
+          emit_status "idle" "$title" "$nmsg" "" "claude"
+          ;;
+        auth_success)
+          emit_status "working" "$title" "$nmsg" "" "claude"
+          ;;
+        *)
+          emit_status "blocked" "$title" "${nmsg:-notification}" "question" "claude"
+          ;;
+      esac
+      ;;
+    Stop)
+      err_msg="$(jq_str '.error // ""')"
+      if [ -n "$err_msg" ]; then
+        emit_status "error" "claude" "$err_msg" "" "claude"
+      else
+        emit_status "done" "claude" "" "" "claude"
+      fi
+      ;;
+    SubagentStop)
+      emit_status "working" "claude" "subagent done" "" "claude"
+      ;;
+    *)
+      exit 0
+      ;;
+  esac
+  exit 0
+fi
+
+if [ $# -lt 1 ]; then
+  usage
+  exit 1
+fi
+
+emit_status "$1" "${2:-}" "${3:-}" "${4:-}" "${REX_OSC7501_APP:-}"

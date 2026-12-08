@@ -37,7 +37,7 @@ Introduce the **Liquid Compute Fabric** across `pkgs/rex-niri/`, `inventory/home
   - `pkgs/rex-niri/` (`Cargo.toml`, `default.nix`, `src/{wm,port_mesh,snapshot,desk,placement,daemon,endpoint,niri,pids,status,tunnels,validate,wire}.rs`, `src/bin/{rex_niri,rex_attach}.rs`, `tests/live_smoke.rs`)
   - `inventory/home-profiles/brittonr/noctalia/` (`rex-niri.nix`, `niri.nix`, `lib/niri-keybinds.ncl`, `noctalia-sections/extras.nix`, `plugins/rex-fleet/widget.luau`)
   - `machines/britton-air/` (`hud-macos.nix`, `hud/onix-jump-macos.sh`, `omniwm-keybinds.ncl`, `keymap-macos.nix`)
-  - This change package (`.cairn/changes/liquid-compute-fabric/`)
+  - This change package (`.cairn/archive/2026-12-07-liquid-compute-fabric/`)
 - **Security Posture**: Enforces strict loopback binding and `fleet_cache`-allowlisted `Host:` routing on Port Mesh (no open SSRF), strips `env` maps from OSC 7577 snapshots and default pours, enforces case-insensitive raw + post-sanitization executable extension blocking on `file://` downloads, and trust-gates remote `client.url.open` and `client.niri.focus` (with `--existing-only` existence validation).
 - **Operational Risks**: On-demand Port Mesh SSH tunnels depend on tailnet/SSH reachability (`BatchMode=yes`); remote pours and resurrections create new Rex sessions on target hosts rather than migrating kernel PTY file descriptors live; `britton-air` evaluation on Linux requires cross-system Nix package compatibility (`lib.platforms.unix`).
 
