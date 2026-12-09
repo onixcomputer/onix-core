@@ -792,6 +792,24 @@ let
     && lib.hasInfix "StorageCoordinationProbeFailed" storageMonitoringRules
     && lib.hasInfix "StorageCoordinationProbeSlow" storageMonitoringRules
     && lib.hasInfix "BuildStorageLowCapacity" storageMonitoringRules;
+
+  rexSwitchSafeMachines = [
+    "aspen1"
+    "aspen3"
+    "britton-desktop"
+  ];
+  rexSwitchSafetyViolations = builtins.filter (
+    machine:
+    let
+      machineConfig = self.nixosConfigurations.${machine}.config;
+      rexService = machineConfig.systemd.user.services.rex or { };
+      rexUnitText = machineConfig.systemd.user.units."rex.service".text or "";
+    in
+    (rexService.restartIfChanged or true) != false
+    || (rexService.stopIfChanged or true) != false
+    || !(lib.hasInfix "X-RestartIfChanged=false" rexUnitText)
+    || !(lib.hasInfix "X-StopIfChanged=false" rexUnitText)
+  ) rexSwitchSafeMachines;
 in
 {
   checks = {
@@ -1336,6 +1354,15 @@ in
       ''}
       ${lib.optionalString (!niks3MetadataBackupValid) ''
         echo "niks3 metadata backup authority drifted"
+        exit 1
+      ''}
+      touch $out
+    '';
+
+    rex-service-switch-safety = pkgs.runCommand "rex-service-switch-safety" { } ''
+      ${lib.optionalString (rexSwitchSafetyViolations != [ ]) ''
+        echo "rex.service must disable restartIfChanged/stopIfChanged so switch-to-configuration never kills live Rex or deploy sessions:"
+        printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" rexSwitchSafetyViolations)}
         exit 1
       ''}
       touch $out

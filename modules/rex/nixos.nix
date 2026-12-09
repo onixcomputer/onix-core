@@ -193,6 +193,11 @@ in
             "/run/current-system/sw"
           ];
           wantedBy = [ "default.target" ];
+          # Rex hosts live terminal, agent, and deploy sessions; never stop or
+          # restart it during switch-to-configuration or an in-flight deploy
+          # running inside Rex will kill itself mid-switch before the start phase.
+          restartIfChanged = false;
+          stopIfChanged = false;
           unitConfig.ConditionUser = "brittonr";
           environment = {
             # Keep SSH to machines without xterm-rex working without changing ssh_config.
