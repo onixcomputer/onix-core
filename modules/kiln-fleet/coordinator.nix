@@ -654,6 +654,8 @@ in
     ];
     environment = {
       KILN_FLEET_PRESSURE_HELPER = "${pressureProbeWrapper}";
+      MALLOC_ARENA_MAX = "2";
+      MALLOC_MMAP_THRESHOLD_ = "131072";
       SLURM_CONF = "${config.services.slurm.etcSlurm}/slurm.conf";
     };
     serviceConfig = {
