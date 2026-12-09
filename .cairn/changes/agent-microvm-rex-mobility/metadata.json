@@ -1,0 +1,5 @@
+{
+  "depends_on": [
+    "rex-agent-continuity-and-rio-ux"
+  ]
+}
