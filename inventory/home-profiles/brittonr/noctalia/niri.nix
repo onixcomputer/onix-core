@@ -38,21 +38,15 @@ let
 
   niriPackage = inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri;
 
-  # Deterministic OP-XY Canario Spaces per-host accent palette (shared with
-  # plugins/rex-fleet and Pixel rex-android) so every Rex window visually
-  # signals which host you're typing on across phone and desktop.
-  rexSpacePalette = {
-    "britton-desktop" = "#FF4500"; # TE Vermilion Orange
-    "aspen3" = "#7890A8"; # OP-1 Muted Steel Blue
-    "aspen1" = "#2EBD6E"; # Muted Hardware Mint
-    "aspen2" = "#E5A93C"; # OP-1 Warm Ochre
-    "britton-air" = "#A8A8A4"; # Anodized Warm Silver
-    "instantfill-vm" = "#8E8E93"; # Matte Neutral Slate
-    "instantfill" = "#8E8E93"; # Matte Neutral Slate
-    "cproof-brittonr" = "#8E8E93"; # Matte Neutral Slate
+  # Deterministic Canario Spaces per-host accent palette derived from the
+  # canonical Onix design tokens (shared with plugins/rex-fleet and Pixel
+  # rex-android) so there is zero hardcoded duplication.
+  activeTokens = config.onix.designTokens.active;
+  rexSpacePalette = activeTokens.hostSpaces // {
+    "instantfill" = activeTokens.hostSpaces."instantfill-vm";
   };
 
-  localRexHex = rexSpacePalette.${hostName} or "#8E8E93";
+  localRexHex = rexSpacePalette.${hostName} or activeTokens.hostSpaces."instantfill-vm";
 
   rexHostColors = [
     {
@@ -127,7 +121,7 @@ let
 
   rexPreviewRule = renderRexRule {
     prefix = "preview";
-    hex = "#7890A8";
+    hex = activeTokens.accent.secondary;
   };
 
   # Animated mathematical wallpaper (spirographs, attractors, 3D surfaces)
@@ -428,6 +422,12 @@ let
     // the one above — later values win — so only colours are
     // overridden while gaps/widths/presets are preserved.
     include "./noctalia.kdl"
+
+    // ── Onix unified design-token live theme override ────────────
+    // Written atomically by `onix-theme apply` (pack palette, density
+    // gaps, and per-host Rex Space border colors). Optional so Niri
+    // remains valid even before the first activation or theme switch.
+    include optional=true "./onix-theme.kdl"
   '';
 
   # Store the config as a derivation for the activation script to copy
@@ -469,12 +469,14 @@ let
     }
   '';
 
-  # Validate the config at build time (without the include, since
-  # noctalia.kdl doesn't exist in the store).
+  # Validate the config at build time alongside the compiled default pack's
+  # niri-theme.kdl and a stub noctalia.kdl.
+  defaultNiriThemeKdl = "${config.onix.designTokens.bundles.${config.onix.designTokens.defaultPack}}/niri-theme.kdl";
   niriConfigValidated = pkgs.runCommand "niri-config-validate" { } ''
     dir=$(mktemp -d)
     cp ${niriConfigFile} "$dir/config.kdl"
     touch "$dir/noctalia.kdl"
+    cp ${defaultNiriThemeKdl} "$dir/onix-theme.kdl"
     ${lib.getExe niriPackage} validate -c "$dir/config.kdl"
     touch $out
   '';
@@ -558,8 +560,8 @@ in
       # ── Make Noctalia's config writable ────────────────────────────────
       # The Noctalia HM module writes config.toml as a nix-store symlink.
       # Noctalia mutates this file at runtime, so convert it to a writable
-      # file after linkGeneration. Remove the retired managed custom palettes;
-      # built-in Kanagawa now owns the default palette.
+      # file after linkGeneration. Remove the retired legacy custom palettes
+      # while preserving the compiled Onix design-token palettes.
       makeNoctaliaConfigMutable = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
         noctalia_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/noctalia"
         target="$noctalia_dir/config.toml"

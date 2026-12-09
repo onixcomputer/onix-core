@@ -28,13 +28,13 @@ let
 in
 {
   theme = {
-    # Noctalia is the runtime palette authority. Its built-in Kanagawa
-    # palette feeds every enabled template, while the colors_changed hook
-    # reloads applications after Noctalia writes their generated files.
-    # Set `mode` to "auto" to enable time-of-day scheduling instead.
+    # Noctalia consumes the compiled Onix design-token custom palettes installed
+    # under ~/.config/noctalia/palettes/<pack>.json (default: op-xy with pure
+    # OLED black surfaces). `onix-theme` switches pack + mode live.
     mode = "dark";
-    source = "builtin";
-    builtin = "Kanagawa";
+    source = "custom";
+    custom_palette = "op-xy";
+    pure_black_dark = true;
     templates = {
       enable_builtin_templates = true;
       builtin_ids = [

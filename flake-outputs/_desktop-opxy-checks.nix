@@ -14,6 +14,22 @@ let
     "aspen3"
   ];
 
+  expectedThemePacks = [
+    "op-xy"
+    "op-1-field"
+    "braun-tp1"
+    "e-ink-focus"
+    "kanagawa"
+    "tokyo-night"
+  ];
+
+  expectedRioShaderFiles = [
+    "rio/shaders/subtle-grain.slangp"
+    "rio/shaders/subtle-grain.slang"
+    "rio/shaders/crt-lottes.slangp"
+    "rio/shaders/crt-lottes.slang"
+  ];
+
   coreOpxyHostHexes = [
     "#FF4500" # britton-desktop (TE Vermilion Orange)
     "#7890A8" # aspen3 (OP-1 Muted Steel Blue)
@@ -77,6 +93,23 @@ let
       terminalWindowRule = builtins.filter (
         rule: (rule.workspace or "") == "1" && (rule.appId or "") == terminalApp.appId
       ) windowRuleAssignments;
+
+      onixThemePkg = lib.findFirst (
+        p: (p.pname or (p.name or "")) == "onix-theme"
+      ) null (hm.home.packages or [ ]);
+      hasAllThemeBundles = lib.all (
+        pack:
+        (hm.xdg.dataFile ? "onix-themes/${pack}")
+        && (hm.xdg.dataFile ? "wallpapers/onix-${pack}.png")
+        && (hm.xdg.configFile ? "noctalia/palettes/${pack}.json")
+        && (hm.xdg.configFile ? "rio/themes/${pack}.toml")
+      ) expectedThemePacks;
+      hasThemeCatalog = hm.xdg.dataFile ? "onix-themes/catalog.json";
+      hasAllRioShaders = lib.all (
+        shaderRel: hm.xdg.configFile ? "${shaderRel}"
+      ) expectedRioShaderFiles;
+      defaultNiriThemeKdl = "${hm.onix.designTokens.bundles.${hm.onix.designTokens.defaultPack}}/niri-theme.kdl";
+      niriPkg = self.inputs.niri.packages.${system}.niri;
 
       assertions = [
         {
@@ -165,6 +198,18 @@ let
           name = "${hostName}: widget.media.max_length <= 180 and widget.active_window.max_length <= 64";
           condition = mediaMaxLength <= 180 && activeWindowMaxLength <= 64;
         }
+        {
+          name = "${hostName}: onix-theme package is installed in home.packages";
+          condition = onixThemePkg != null;
+        }
+        {
+          name = "${hostName}: all 6 Onix design-token bundles, palettes, Rio themes, and wallpapers are wired";
+          condition = hasAllThemeBundles && hasThemeCatalog;
+        }
+        {
+          name = "${hostName}: Rio WebGPU .slangp/.slang shader presets are installed";
+          condition = hasAllRioShaders;
+        }
       ];
     in
     {
@@ -176,6 +221,9 @@ let
         rioConfigFile
         brittonrPluginDir
         braunWallpaperSource
+        onixThemePkg
+        defaultNiriThemeKdl
+        niriPkg
         ;
     };
 
@@ -339,6 +387,36 @@ in
 
             # 4. Braun grille 4K PNG builds and has exact 3840x2160 PNG IHDR
             verify_png_3840x2160 "${host.hostName}" ${lib.escapeShellArg host.braunWallpaperSource}
+
+            # 5. Rendered Niri config includes onix-theme.kdl, exposes theme binds, and passes `niri validate`
+            grep -Fq 'include optional=true "./onix-theme.kdl"' "$niri_config" || {
+              echo "${host.hostName}: niri-config.kdl missing optional onix-theme.kdl include" >&2
+              exit 1
+            }
+            grep -Fq 'Mod+Shift+T { spawn "onix-theme" "pick"; }' "$niri_config" || {
+              echo "${host.hostName}: niri-config.kdl missing Mod+Shift+T onix-theme pick bind" >&2
+              exit 1
+            }
+            grep -Fq 'Mod+Alt+T { spawn "onix-theme" "toggle-mode"; }' "$niri_config" || {
+              echo "${host.hostName}: niri-config.kdl missing Mod+Alt+T onix-theme toggle-mode bind" >&2
+              exit 1
+            }
+            niri_val_dir="$(mktemp -d)"
+            cp "$niri_config" "$niri_val_dir/config.kdl"
+            touch "$niri_val_dir/noctalia.kdl"
+            cp ${lib.escapeShellArg host.defaultNiriThemeKdl} "$niri_val_dir/onix-theme.kdl"
+            ${lib.getExe host.niriPkg} validate -c "$niri_val_dir/config.kdl"
+            rm -rf "$niri_val_dir"
+
+            # 6. onix-theme CLI builds cleanly (including shellcheck) and responds to list/status
+            test -x ${lib.escapeShellArg "${host.onixThemePkg}/bin/onix-theme"}
+            sandbox_dir="$(mktemp -d)"
+            HOME="$sandbox_dir/home" \
+              XDG_CONFIG_HOME="$sandbox_dir/config" \
+              XDG_DATA_HOME="$sandbox_dir/data" \
+              XDG_STATE_HOME="$sandbox_dir/state" \
+              ${lib.escapeShellArg "${host.onixThemePkg}/bin/onix-theme"} list >/dev/null
+            rm -rf "$sandbox_dir"
           '') hostChecks}
 
           echo "Desktop OP-XY checks passed for: ${lib.concatStringsSep ", " targetHosts}" > "$out"

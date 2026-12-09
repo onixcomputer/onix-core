@@ -81,7 +81,8 @@ local defaultPortMeshUrl = "http://127.0.0.1:18080/"
 local tailnetPortMeshUrl = "https://aspen3-1.bison-tailor.ts.net:7444/"
 local desktopPourTarget = "britton-desktop"
 
--- Deterministic OP-XY Canario Spaces per-host accent palette (matches niri.nix & Pixel rex-android).
+-- Deterministic OP-XY Canario Spaces per-host accent fallback palette (matches niri.nix & Pixel rex-android).
+-- Overlaid dynamically at runtime from ~/.config/onix-theme/current/tokens.json when present.
 local hostAccentPalette: { [string]: string } = {
   ["britton-desktop"] = "#FF4500", -- TE Vermilion Orange
   ["aspen3"] = "#7890A8", -- OP-1 Muted Steel Blue
@@ -93,6 +94,9 @@ local hostAccentPalette: { [string]: string } = {
   ["cproof-brittonr"] = "#8E8E93", -- Matte Neutral Slate
 }
 local defaultHostAccent = "#8E8E93"
+local themeOverlayTtlMs = 5000
+local dynamicHostAccents: { [string]: string } = {}
+local lastThemeOverlayLoadMs = 0
 
 type PreviewEntry = {
   text: string,
@@ -173,6 +177,57 @@ local function pollSeconds(): number
   return 10
 end
 
+local function resolveThemeTokensPath(): string?
+  local xdgConfig = noctalia.getenv("XDG_CONFIG_HOME")
+  if type(xdgConfig) == "string" and xdgConfig ~= "" then
+    return `{xdgConfig}/onix-theme/current/tokens.json`
+  end
+  local home = noctalia.getenv("HOME")
+  if type(home) == "string" and home ~= "" then
+    return `{home}/.config/onix-theme/current/tokens.json`
+  end
+  return nil
+end
+
+local function isHexColor(value: string?): boolean
+  if type(value) ~= "string" then
+    return false
+  end
+  return string.match(value, "^#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$") ~= nil
+end
+
+local function reloadHostAccentOverlay(force: boolean?)
+  local now = noctalia.nowMs()
+  if not force and lastThemeOverlayLoadMs > 0 and (now - lastThemeOverlayLoadMs) < themeOverlayTtlMs then
+    return
+  end
+  lastThemeOverlayLoadMs = now
+
+  local path = resolveThemeTokensPath()
+  if path == nil or not noctalia.fileExists(path) then
+    return
+  end
+  local raw = noctalia.readFile(path)
+  if type(raw) ~= "string" or raw == "" then
+    return
+  end
+  local decoded, _ = noctalia.json.decode(raw)
+  if type(decoded) ~= "table" or type(decoded.hostSpaces) ~= "table" then
+    return
+  end
+
+  local nextAccents: { [string]: string } = {}
+  for hostKey, colorVal in decoded.hostSpaces do
+    if type(hostKey) == "string" and type(colorVal) == "string" and isHexColor(colorVal) then
+      nextAccents[hostKey] = colorVal
+    end
+  end
+  if nextAccents["instantfill"] == nil and nextAccents["instantfill-vm"] ~= nil then
+    nextAccents["instantfill"] = nextAccents["instantfill-vm"]
+  end
+  dynamicHostAccents = nextAccents
+end
+
 local function resolveHostSpaceName(hostName: string, isLocal: boolean?): string
   if (isLocal == true or hostName == "local") and localHostname ~= "" then
     return localHostname
@@ -181,8 +236,9 @@ local function resolveHostSpaceName(hostName: string, isLocal: boolean?): string
 end
 
 local function hostAccentColor(hostName: string, isLocal: boolean?): string
+  reloadHostAccentOverlay(false)
   local canonical = resolveHostSpaceName(hostName, isLocal)
-  return hostAccentPalette[canonical] or defaultHostAccent
+  return dynamicHostAccents[canonical] or hostAccentPalette[canonical] or defaultHostAccent
 end
 
 local function hostSpaceBadge(hostName: string, isLocal: boolean?): string
@@ -1179,7 +1235,9 @@ render = function()
 end
 
 local function refresh()
+  reloadHostAccentOverlay(true)
   if running then
+    render()
     return
   end
   local command = rexNiriCommand()

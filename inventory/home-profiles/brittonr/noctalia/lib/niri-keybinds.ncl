@@ -280,6 +280,8 @@ in
     { key = "%{mod}+N", spawn = msg_with_arg "panel-toggle" "control-center" },
     { key = "%{mod}+G", spawn = msg_with_arg "panel-toggle" "session" },
     { key = "%{mod}+%{wm.themeToggle}", spawn = msg "theme-mode-toggle" },
+    { key = "%{mod}+Shift+T", spawn = ["onix-theme", "pick"], comment = "Interactive Onix theme pack picker" },
+    { key = "%{mod}+Alt+T", spawn = ["onix-theme", "toggle-mode"], comment = "Toggle paired dark/light Onix theme pack" },
     { key = "%{mod}+Comma", spawn = msg "notification-clear-active" },
     { key = "%{mod}+Shift+Comma", spawn = msg "notification-clear-history" },
     { key = "%{mod}+Shift+Escape", spawn = msg_with_arg "session" "lock", comment = "Lock screen" },

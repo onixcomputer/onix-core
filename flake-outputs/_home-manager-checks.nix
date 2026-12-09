@@ -979,16 +979,19 @@ let
       condition = neovimConfig.withPython3 == false;
     }
     {
-      name = "positive: Noctalia selects built-in Kanagawa as the dark default";
+      name = "positive: Noctalia selects custom op-xy with pure_black_dark as the dark default";
       condition =
         let
           noctaliaSettings = desktopHome.programs.noctalia.settings or { };
           theme = noctaliaSettings.theme or { };
         in
-        theme.source == "builtin" && theme.builtin == "Kanagawa" && theme.mode == "dark";
+        theme.source == "custom"
+        && theme.custom_palette == "op-xy"
+        && theme.mode == "dark"
+        && (theme.pure_black_dark or false) == true;
     }
     {
-      name = "negative: Noctalia excludes legacy and custom palette selection";
+      name = "negative: Noctalia excludes legacy colorSchemes and retired Adwaita custom palette";
       condition =
         let
           noctalia = desktopHome.programs.noctalia;
@@ -996,7 +999,7 @@ let
           theme = noctaliaSettings.theme or { };
           customPalettes = noctalia.customPalettes or { };
         in
-        !(noctaliaSettings ? colorSchemes) && !(theme ? custom_palette) && !(customPalettes ? Adwaita);
+        !(noctaliaSettings ? colorSchemes) && !(theme ? builtin) && !(customPalettes ? Adwaita);
     }
     {
       name = "positive: Noctalia enables the built-in helix, kitty, and wezterm templates";

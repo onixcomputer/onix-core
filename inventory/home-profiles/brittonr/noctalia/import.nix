@@ -36,5 +36,6 @@
     ./sticky-windows.nix
     ./kitty.nix
     ./rio.nix
+    ./onix-theme.nix
   ];
 }

@@ -161,6 +161,152 @@ let
       exec ${lib.getExe pkgs.rio} "''${rio_args[@]}" -e rex-attach "''${attach_args[@]}"
     '';
   };
+  # Compiled Onix design-token themes for Rio (~/.config/rio/themes/<pack>.toml).
+  dt = config.onix.designTokens;
+  rioThemeFiles = lib.listToAttrs (
+    map (
+      pack:
+      lib.nameValuePair "rio/themes/${pack}.toml" {
+        source = "${dt.bundles.${pack}}/rio-theme.toml";
+      }
+    ) dt.packNames
+  );
+
+  # RetroArch .slangp / .slang GPU shader presets for Rio WebGPU backend.
+  subtleGrainSlangp = ''
+    shaders = "1"
+    shader0 = "subtle-grain.slang"
+    filter_linear0 = "false"
+    wrap_mode0 = "clamp_to_border"
+    scale_type0 = "viewport"
+  '';
+
+  subtleGrainSlang = ''
+    #version 450
+
+    layout(push_constant) uniform Push
+    {
+        vec4 SourceSize;
+        vec4 OriginalSize;
+        vec4 OutputSize;
+        uint FrameCount;
+    } params;
+
+    layout(std140, set = 0, binding = 0) uniform UBO
+    {
+        mat4 MVP;
+    } global;
+
+    #pragma stage vertex
+    layout(location = 0) in vec4 Position;
+    layout(location = 1) in vec2 TexCoord;
+    layout(location = 0) out vec2 vTexCoord;
+
+    void main()
+    {
+        gl_Position = global.MVP * Position;
+        vTexCoord = TexCoord;
+    }
+
+    #pragma stage fragment
+    layout(location = 0) in vec2 vTexCoord;
+    layout(location = 0) out vec4 FragColor;
+    layout(set = 0, binding = 2) uniform sampler2D Source;
+
+    float hash12(vec2 p)
+    {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+    }
+
+    void main()
+    {
+        vec4 color = texture(Source, vTexCoord);
+        float luma = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+        // Preserve pure OLED #000000 black while applying ultra-subtle analog grain to lit pixels.
+        float mask = smoothstep(0.005, 0.08, luma);
+        vec2 px = floor(vTexCoord * params.OutputSize.xy);
+        float n = (hash12(px) - 0.5) * 0.022;
+        vec2 centered = vTexCoord - 0.5;
+        float vignette = 1.0 - dot(centered, centered) * 0.08;
+        vec3 outRgb = clamp(color.rgb * vignette + vec3(n * mask), 0.0, 1.0);
+        FragColor = vec4(outRgb, color.a);
+    }
+  '';
+
+  crtLottesSlangp = ''
+    shaders = "1"
+    shader0 = "crt-lottes.slang"
+    filter_linear0 = "true"
+    wrap_mode0 = "clamp_to_border"
+    scale_type0 = "viewport"
+  '';
+
+  crtLottesSlang = ''
+    #version 450
+
+    layout(push_constant) uniform Push
+    {
+        vec4 SourceSize;
+        vec4 OriginalSize;
+        vec4 OutputSize;
+        uint FrameCount;
+    } params;
+
+    layout(std140, set = 0, binding = 0) uniform UBO
+    {
+        mat4 MVP;
+    } global;
+
+    #pragma stage vertex
+    layout(location = 0) in vec4 Position;
+    layout(location = 1) in vec2 TexCoord;
+    layout(location = 0) out vec2 vTexCoord;
+
+    void main()
+    {
+        gl_Position = global.MVP * Position;
+        vTexCoord = TexCoord;
+    }
+
+    #pragma stage fragment
+    layout(location = 0) in vec2 vTexCoord;
+    layout(location = 0) out vec4 FragColor;
+    layout(set = 0, binding = 2) uniform sampler2D Source;
+
+    void main()
+    {
+        vec4 base = texture(Source, vTexCoord);
+        // Subtle horizontal phosphor glow
+        vec2 dx = vec2(params.SourceSize.z, 0.0);
+        vec3 glow = 0.25 * texture(Source, vTexCoord - dx).rgb
+                  + 0.50 * base.rgb
+                  + 0.25 * texture(Source, vTexCoord + dx).rgb;
+        vec3 color = mix(base.rgb, glow, 0.16);
+
+        // Gentle Lottes-style scanlines (readable at 12pt monospace)
+        float scanPhase = sin(vTexCoord.y * params.OutputSize.y * 3.14159265);
+        float scan = mix(0.91, 1.03, scanPhase * scanPhase);
+
+        // Subtle aperture-grille triad modulation
+        float triad = mod(floor(vTexCoord.x * params.OutputSize.x), 3.0);
+        vec3 mask = vec3(0.97);
+        if (triad < 0.5) {
+            mask.r = 1.03;
+        } else if (triad < 1.5) {
+            mask.g = 1.03;
+        } else {
+            mask.b = 1.03;
+        }
+
+        // Preserve pure OLED black background
+        float luma = dot(base.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float active = smoothstep(0.004, 0.06, luma);
+        vec3 crt = color * scan * mask;
+        FragColor = vec4(clamp(mix(base.rgb, crt, active), 0.0, 1.0), base.a);
+    }
+  '';
 in
 {
   programs.rio = {
@@ -173,9 +319,30 @@ in
     rexRio
   ];
 
-  # Declarative Rio configuration (Plain mode + GPU renderer + Noctalia theme
-  # + fleet-aware hints + OSC 133 prompt navigation).
-  xdg.configFile."rio/config.toml".text = ''
+  # Convert ~/.config/rio/config.toml from a nix-store symlink into a writable
+  # file after linkGeneration so `onix-theme` can hot-reload colors, density,
+  # and WebGPU shader presets live without rebuilding.
+  home.activation.makeRioConfigMutable = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    rio_cfg="''${XDG_CONFIG_HOME:-$HOME/.config}/rio/config.toml"
+    if [ -L "$rio_cfg" ]; then
+      content="$(cat "$rio_cfg")"
+      rm "$rio_cfg"
+      printf '%s\n' "$content" > "$rio_cfg"
+      chmod 644 "$rio_cfg"
+    fi
+  '';
+
+  # Declarative Rio configuration (Plain mode + GPU renderer + OP-XY default
+  # palette + compiled theme packs + WebGPU shader presets + OSC 133 nav).
+  xdg.configFile = rioThemeFiles // {
+    "rio/shaders/subtle-grain.slangp".text = subtleGrainSlangp;
+    "rio/shaders/subtle-grain.slang".text = subtleGrainSlang;
+    "rio/shaders/crt-lottes.slangp".text = crtLottesSlangp;
+    "rio/shaders/crt-lottes.slang".text = crtLottesSlang;
+
+    "rio/config.toml" = {
+      force = true;
+      text = ''
     confirm-before-quit = false
     copy-on-select = false
     hide-mouse-cursor-when-typing = true
@@ -353,4 +520,6 @@ in
       { key = "x", with = "${rioMods}", action = "ScrollToNextPrompt" },
     ]
   '';
+    };
+  };
 }

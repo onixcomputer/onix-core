@@ -34,6 +34,7 @@ state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 state_dir="$state_home/onix-flow"
 state_file="$state_dir/state.json"
 dnd_prior_file="$state_dir/dnd-prior"
+theme_prior_file="$state_dir/theme-prior.json"
 brief_file="$state_dir/last-brief.md"
 llm_url="${ONIX_FLOW_LLM_URL-http://127.0.0.1:8080/v1/chat/completions}"
 llm_model="${ONIX_FLOW_LLM_MODEL:-qwen3.8-27b}"
@@ -131,6 +132,44 @@ restore_dnd() {
   return 1
 }
 
+# Save current theme pack/density and switch to distraction-free e-ink zen mode.
+enter_flow_theme() {
+  command -v onix-theme >/dev/null 2>&1 || return 0
+  if [ ! -f "$theme_prior_file" ]; then
+    local status_json prior_json temp
+    status_json="$(onix-theme status --json 2>/dev/null || true)"
+    if [ -n "$status_json" ] &&
+      prior_json="$(jq -c '{pack: (.pack // ""), mode: (.mode // ""), density: (.density // ""), shader: (.shader // "")}' <<<"$status_json" 2>/dev/null)"; then
+      mkdir -p "$state_dir"
+      temp="$(umask 077 && mktemp "$state_dir/.theme-prior.XXXXXX")"
+      printf '%s\n' "$prior_json" >"$temp"
+      mv -f "$temp" "$theme_prior_file"
+    fi
+  fi
+  onix-theme apply --pack e-ink-focus --density zen --source flow >/dev/null 2>&1 || true
+}
+
+# Restore the pre-flow theme pack/density saved when the shield went up.
+restore_flow_theme() {
+  [ -f "$theme_prior_file" ] || return 0
+  if command -v onix-theme >/dev/null 2>&1; then
+    local pack mode density shader
+    pack="$(jq -r '.pack // empty' "$theme_prior_file" 2>/dev/null || true)"
+    mode="$(jq -r '.mode // empty' "$theme_prior_file" 2>/dev/null || true)"
+    density="$(jq -r '.density // empty' "$theme_prior_file" 2>/dev/null || true)"
+    shader="$(jq -r '.shader // empty' "$theme_prior_file" 2>/dev/null || true)"
+    local apply_args=()
+    [ -z "$pack" ] || apply_args+=(--pack "$pack")
+    [ -z "$mode" ] || apply_args+=(--mode "$mode")
+    [ -z "$density" ] || apply_args+=(--density "$density")
+    [ -z "$shader" ] || apply_args+=(--shader "$shader")
+    if [ "${#apply_args[@]}" -gt 0 ]; then
+      onix-theme apply "${apply_args[@]}" --source flow >/dev/null 2>&1 || true
+    fi
+  fi
+  rm -f "$theme_prior_file"
+}
+
 stop_timer() {
   command -v systemctl >/dev/null || return 0
   systemctl --user stop "$expire_unit.timer" "$expire_unit.service" >/dev/null 2>&1 || true
@@ -159,6 +198,7 @@ reconcile_state() {
     write_state "$(jq -c --arg ended "$expired_at" '.schema_version = 1 | .active = false | .until = $ended' <<<"$state")"
     stop_timer
     restore_dnd || true
+    restore_flow_theme || true
     refresh_cockpit
     return 0
   fi
@@ -416,6 +456,10 @@ cmd_on() {
     return 1
   fi
 
+  if [ "$was_active" != true ]; then
+    enter_flow_theme
+  fi
+
   refresh_cockpit
   if [ -n "$minutes" ]; then
     echo "flow shield on since $since until $(jq -r . <<<"$until")"
@@ -464,6 +508,7 @@ cmd_off() {
   [ "$expired" = true ] || stop_timer
 
   restore_dnd || true
+  restore_flow_theme || true
   refresh_cockpit
 
   local cards minutes brief source=local
