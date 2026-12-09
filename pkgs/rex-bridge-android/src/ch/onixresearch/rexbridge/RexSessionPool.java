@@ -10,8 +10,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -28,12 +34,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class RexSessionPool {
     private static final String TAG = "RexSessionPool";
     private static final long IDLE_EVICT_MS = 15L * 60L * 1000L;
+    private static final long OBSERVE_IDLE_CLOSE_MS = 10L * 1000L;
     private static final long RECENT_ACTIVE_MS = 10L * 60L * 1000L;
     private static final long FALLBACK_POLL_MS = 1200L;
     private static final long NETWORK_DEBOUNCE_MS = 650L;
     private static final long BASE_BACKOFF_MS = 1500L;
     private static final long MAX_BACKOFF_MS = 30000L;
     private static final int MAX_AUTO_RECONNECT_ATTEMPTS = 6;
+
+    private static final String VT_CACHE_DIR = "vt-cache";
+    private static final int VT_CACHE_MAX_BYTES = 64 * 1024;
+    private static final int VT_CACHE_MAX_FILES = 16;
+    private static final long VT_CACHE_THROTTLE_MS = 20_000L;
+    private static final Object VT_CACHE_IO_LOCK = new Object();
 
     private static final int DEFAULT_COLS = 60;
     private static final int DEFAULT_ROWS = 32;
@@ -59,6 +72,8 @@ public final class RexSessionPool {
                 if (s != null && !s.isDestroyed() && !s.liveDirect && !s.connecting) {
                     if (s.hasAttachedUi() || s.wasRecentlyActive(RECENT_ACTIVE_MS)) {
                         s.triggerNetworkReconnect();
+                    } else if (s.hasPreviewListeners()) {
+                        s.triggerPreviewReconnect();
                     }
                 }
             }
@@ -206,6 +221,8 @@ public final class RexSessionPool {
         private final Object connectionLock = new Object();
         private final AtomicBoolean destroyed = new AtomicBoolean(false);
         private final AtomicBoolean frameNotifyPending = new AtomicBoolean(false);
+        private final AtomicBoolean diskHydrateStarted = new AtomicBoolean(false);
+        private final AtomicBoolean vtCacheWriteInFlight = new AtomicBoolean(false);
 
         private long nativeHandle = 0L;
         private volatile SessionUiListener uiListener;
@@ -213,6 +230,7 @@ public final class RexSessionPool {
         private volatile RexSocketClient rexClient;
         private volatile boolean hasRenderedOutput = false;
         private volatile long lastPreviewPeekMs = 0L;
+        private volatile long lastVtCacheWriteMs = 0L;
 
         private volatile int lastCols = DEFAULT_COLS;
         private volatile int lastRows = DEFAULT_ROWS;
@@ -269,12 +287,33 @@ public final class RexSessionPool {
             }
         };
 
+        private final Runnable observeIdleCloseTask = new Runnable() {
+            @Override
+            public void run() {
+                if (destroyed.get() || uiListener != null || !previewListeners.isEmpty()) return;
+                RexSocketClient toClose = null;
+                synchronized (connectionLock) {
+                    if (rexClient != null && rexClient.isObserveOnly()) {
+                        toClose = rexClient;
+                        rexClient = null;
+                        liveDirect = false;
+                        connecting = false;
+                    }
+                }
+                if (toClose != null) {
+                    Log.d(TAG, "Closing idle observe-only socket after 10s: " + key);
+                    persistVtCacheAsync(true);
+                    toClose.close();
+                }
+            }
+        };
+
         private final Runnable reconnectTask = new Runnable() {
             @Override
             public void run() {
                 if (destroyed.get() || liveDirect || connecting) return;
-                if (!hasAttachedUi() && !wasRecentlyActive(RECENT_ACTIVE_MS)) return;
-                startConnect();
+                if (!hasAttachedUi() && !hasPreviewListeners() && !wasRecentlyActive(RECENT_ACTIVE_MS)) return;
+                startConnect(!hasAttachedUi());
             }
         };
 
@@ -312,7 +351,7 @@ public final class RexSessionPool {
             this.status = safeOr(status, "idle");
             this.pwd = "";
             this.activeBaseUrl = safeOr(activeBaseUrl, BridgePrefs.getPrimaryUrl(pool.appCtx));
-            this.lastActiveMs = System.currentTimeMillis();
+            this.lastActiveMs = 0L;
         }
 
         void updateMetadata(
@@ -347,12 +386,24 @@ public final class RexSessionPool {
             return uiListener != null;
         }
 
+        boolean hasPreviewListeners() {
+            return !previewListeners.isEmpty();
+        }
+
         boolean wasRecentlyActive(long windowMs) {
-            return (System.currentTimeMillis() - lastActiveMs) <= windowMs;
+            long activeAt = lastActiveMs;
+            return activeAt > 0L && (System.currentTimeMillis() - activeAt) <= windowMs;
+        }
+
+        public long getLastRttMs() {
+            RexSocketClient c = rexClient;
+            return c != null ? c.getLastRttMs() : 0L;
         }
 
         public long getNativeHandle() {
             if (destroyed.get() || !GhosttyNative.isAvailable()) return 0L;
+            long h;
+            boolean shouldHydrate = false;
             synchronized (nativeLock) {
                 if (destroyed.get()) return 0L;
                 if (nativeHandle == 0L) {
@@ -361,14 +412,22 @@ public final class RexSessionPool {
                     if (nativeHandle != 0L && (lastCols != DEFAULT_COLS || lastRows != DEFAULT_ROWS)) {
                         GhosttyNative.nativeResize(nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
                     }
+                    if (nativeHandle != 0L && !hasRenderedOutput && !liveDirect) {
+                        shouldHydrate = true;
+                    }
                 }
-                return nativeHandle;
+                h = nativeHandle;
             }
+            if (shouldHydrate) {
+                hydrateFromDiskCacheAsync();
+            }
+            return h;
         }
 
         public void attachUi(SessionUiListener listener, int cols, int rows, int cellW, int cellH) {
             if (destroyed.get()) return;
             pool.mainHandler.removeCallbacks(idleEvictTask);
+            pool.mainHandler.removeCallbacks(observeIdleCloseTask);
             uiListener = listener;
             lastActiveMs = System.currentTimeMillis();
             lastDetachedMs = 0L;
@@ -392,8 +451,10 @@ public final class RexSessionPool {
 
             RexSocketClient current = rexClient;
             if (liveDirect && current != null) {
-                // Already warm & live -> 0ms instant resume without reconnecting
-                if (validGeom) {
+                // Already warm & live -> 0ms instant resume (seamlessly upgrading observe-only in place)
+                if (current.isObserveOnly()) {
+                    upgradeObserveClientAsync(current, lastCols, lastRows, lastCellW, lastCellH);
+                } else if (validGeom) {
                     current.sendResize(lastCols, lastRows, lastCellW, lastCellH);
                 }
                 notifyStateChanged();
@@ -404,7 +465,7 @@ public final class RexSessionPool {
             if (!connecting) {
                 reconnectAttempt = 0;
                 pool.mainHandler.removeCallbacks(reconnectTask);
-                startConnect();
+                startConnect(false);
             } else {
                 notifyStateChanged();
                 notifyFrameAvailable();
@@ -416,6 +477,8 @@ public final class RexSessionPool {
             uiListener = null;
             lastDetachedMs = System.currentTimeMillis();
 
+            persistVtCacheAsync(true);
+
             // Stop HTTP fallback polling while off-screen; live WS + Ghostty buffer remain warm
             if (fallbackPeek) {
                 fallbackPeek = false;
@@ -425,17 +488,23 @@ public final class RexSessionPool {
             if (!destroyed.get() && previewListeners.isEmpty()) {
                 pool.mainHandler.removeCallbacks(idleEvictTask);
                 pool.mainHandler.postDelayed(idleEvictTask, IDLE_EVICT_MS);
+                RexSocketClient current = rexClient;
+                if (current != null && current.isObserveOnly()) {
+                    pool.mainHandler.removeCallbacks(observeIdleCloseTask);
+                    pool.mainHandler.postDelayed(observeIdleCloseTask, OBSERVE_IDLE_CLOSE_MS);
+                }
             }
         }
 
         /**
-         * Passively observes this pooled session for Home-screen live mini-terminal cards.
-         * Never calls startConnect(), never sends session.own_block, never sends resize,
-         * and never displaces an active interactive SessionWindowActivity uiListener.
+         * Passively streams live frames for Home-screen mini-terminal cards using an observe-only
+         * WebSocket connection (never calls session.own_block, never calls sendResize, never
+         * resizes desktop PTYs, and never displaces an active interactive SessionWindowActivity).
          */
         public void attachPreview(SessionUiListener listener) {
             if (destroyed.get() || listener == null) return;
             pool.mainHandler.removeCallbacks(idleEvictTask);
+            pool.mainHandler.removeCallbacks(observeIdleCloseTask);
             previewListeners.add(listener);
             getNativeHandle();
             if (liveDirect) {
@@ -446,10 +515,8 @@ public final class RexSessionPool {
             if (hasRenderedOutput) {
                 notifyFrameAvailable();
             }
-            long now = System.currentTimeMillis();
-            if (now - lastPreviewPeekMs >= 4000L) {
-                lastPreviewPeekMs = now;
-                fetchPreviewPeekOnce();
+            if (!connecting) {
+                startConnect(true);
             }
         }
 
@@ -463,7 +530,50 @@ public final class RexSessionPool {
                 }
                 pool.mainHandler.removeCallbacks(idleEvictTask);
                 pool.mainHandler.postDelayed(idleEvictTask, IDLE_EVICT_MS);
+                RexSocketClient current = rexClient;
+                if (current != null && current.isObserveOnly()) {
+                    pool.mainHandler.removeCallbacks(observeIdleCloseTask);
+                    pool.mainHandler.postDelayed(observeIdleCloseTask, OBSERVE_IDLE_CLOSE_MS);
+                }
             }
+        }
+
+        private void upgradeObserveClientAsync(
+                final RexSocketClient target,
+                final int cols,
+                final int rows,
+                final int cellW,
+                final int cellH) {
+            if (target == null || destroyed.get()) return;
+            FleetClient.runAsync(new Runnable() {
+                @Override
+                public void run() {
+                    if (destroyed.get() || rexClient != target) return;
+                    boolean ok = target.upgradeToInteractive(cols, rows, cellW, cellH);
+                    if (ok && !destroyed.get() && rexClient == target && !target.isObserveOnly()) {
+                        // Re-send latest volatile geometry in case layout/onSizeChanged updated
+                        // lastCols/lastRows while session.own_block was in flight.
+                        int curCols = lastCols;
+                        int curRows = lastRows;
+                        int curCellW = lastCellW;
+                        int curCellH = lastCellH;
+                        if (curCols >= 20 && curRows >= 6
+                                && (curCols != cols || curRows != rows
+                                        || curCellW != cellW || curCellH != cellH)) {
+                            target.sendResize(curCols, curRows, curCellW, curCellH);
+                        }
+                    } else if (!ok && !destroyed.get() && rexClient == target && hasAttachedUi()) {
+                        pool.mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!destroyed.get() && rexClient == target && hasAttachedUi()) {
+                                    forceReconnect();
+                                }
+                            }
+                        });
+                    }
+                }
+            });
         }
 
         private void fetchPreviewPeekOnce() {
@@ -505,6 +615,7 @@ public final class RexSessionPool {
             lastActiveMs = System.currentTimeMillis();
             pool.mainHandler.removeCallbacks(reconnectTask);
             pool.mainHandler.removeCallbacks(fallbackPollTask);
+            pool.mainHandler.removeCallbacks(observeIdleCloseTask);
             reconnectAttempt = 0;
             synchronized (connectionLock) {
                 RexSocketClient old = rexClient;
@@ -516,7 +627,7 @@ public final class RexSessionPool {
                     old.close();
                 }
             }
-            startConnect();
+            startConnect(false);
         }
 
         public void sendInput(final String utf8) {
@@ -572,7 +683,7 @@ public final class RexSessionPool {
             }
 
             RexSocketClient c = rexClient;
-            if (liveDirect && c != null) {
+            if (liveDirect && c != null && !c.isObserveOnly()) {
                 c.sendResize(lastCols, lastRows, lastCellW, lastCellH);
             }
         }
@@ -582,6 +693,7 @@ public final class RexSessionPool {
             uiListener = null;
             previewListeners.clear();
             pool.mainHandler.removeCallbacks(idleEvictTask);
+            pool.mainHandler.removeCallbacks(observeIdleCloseTask);
             pool.mainHandler.removeCallbacks(reconnectTask);
             pool.mainHandler.removeCallbacks(fallbackPollTask);
             pool.mainHandler.removeCallbacks(frameNotifyTask);
@@ -603,7 +715,7 @@ public final class RexSessionPool {
                 long h = nativeHandle;
                 nativeHandle = 0L;
                 if (h != 0L) {
-                    GhosttyNative.nativeDestroy(h);
+                    GhosttyNative.nativeRelease(h);
                 }
             }
 
@@ -614,10 +726,16 @@ public final class RexSessionPool {
             if (destroyed.get() || liveDirect || connecting) return;
             reconnectAttempt = 0;
             pool.mainHandler.removeCallbacks(reconnectTask);
-            startConnect();
+            startConnect(!hasAttachedUi());
         }
 
-        private void startConnect() {
+        void triggerPreviewReconnect() {
+            if (destroyed.get() || liveDirect || connecting || uiListener != null || previewListeners.isEmpty()) return;
+            pool.mainHandler.removeCallbacks(observeIdleCloseTask);
+            startConnect(true);
+        }
+
+        private void startConnect(final boolean observeOnly) {
             if (destroyed.get() || sessionId.isEmpty()) return;
             if (getNativeHandle() == 0L) {
                 notifyStateChanged();
@@ -644,6 +762,15 @@ public final class RexSessionPool {
                             lastFallbackText = "";
                             pool.mainHandler.removeCallbacks(fallbackPollTask);
                             pool.mainHandler.removeCallbacks(reconnectTask);
+                            if (holder[0].isObserveOnly()) {
+                                if (hasAttachedUi()) {
+                                    upgradeObserveClientAsync(
+                                            holder[0], lastCols, lastRows, lastCellW, lastCellH);
+                                } else if (previewListeners.isEmpty()) {
+                                    pool.mainHandler.removeCallbacks(observeIdleCloseTask);
+                                    pool.mainHandler.postDelayed(observeIdleCloseTask, OBSERVE_IDLE_CLOSE_MS);
+                                }
+                            }
                             notifyStateChanged();
                         }
 
@@ -652,18 +779,22 @@ public final class RexSessionPool {
                             if (destroyed.get() || rexClient != holder[0]) return;
                             if (snapshotBytes == null || len <= 0) return;
                             boolean ok = false;
+                            boolean interactive = !holder[0].isObserveOnly() || hasAttachedUi();
                             synchronized (nativeLock) {
                                 if (!destroyed.get() && nativeHandle != 0L) {
                                     ok = GhosttyNative.nativeRestoreSnapshot(nativeHandle, snapshotBytes, len);
                                     if (ok) {
-                                        GhosttyNative.nativeResize(
-                                                nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
+                                        if (interactive) {
+                                            GhosttyNative.nativeResize(
+                                                    nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
+                                        }
                                         hasRenderedOutput = true;
                                     }
                                 }
                             }
                             if (ok) {
                                 notifyFrameAvailable();
+                                persistVtCacheAsync(false);
                             } else {
                                 // Rex 1.0.1 GHOSTSNP schema differs from libghostty-vt; seamlessly fetch
                                 // full TrueColor VT restore via com.superlogical.terminal.format (same as rex-attach).
@@ -677,16 +808,20 @@ public final class RexSessionPool {
                                             return;
                                         }
                                         byte[] vtBytes = vt.getBytes(StandardCharsets.UTF_8);
+                                        boolean activeInteractive = !activeClient.isObserveOnly() || hasAttachedUi();
                                         synchronized (nativeLock) {
                                             if (!destroyed.get() && nativeHandle != 0L) {
                                                 GhosttyNative.nativeReset(nativeHandle);
-                                                GhosttyNative.nativeResize(
-                                                        nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
+                                                if (activeInteractive) {
+                                                    GhosttyNative.nativeResize(
+                                                            nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
+                                                }
                                                 GhosttyNative.nativeWriteVt(nativeHandle, vtBytes, 0, vtBytes.length);
                                                 hasRenderedOutput = true;
                                             }
                                         }
                                         notifyFrameAvailable();
+                                        persistVtCacheAsync(false);
                                     }
                                 });
                             }
@@ -703,6 +838,7 @@ public final class RexSessionPool {
                                 }
                             }
                             notifyFrameAvailable();
+                            persistVtCacheAsync(false);
                         }
 
                         @Override
@@ -717,8 +853,16 @@ public final class RexSessionPool {
                             notifyStateChanged();
                             if (hasAttachedUi()) {
                                 startFallbackPeek();
+                                scheduleBackoffReconnect();
+                            } else if (!previewListeners.isEmpty()) {
+                                long now = System.currentTimeMillis();
+                                if (!hasRenderedOutput || (now - lastPreviewPeekMs) >= 4000L) {
+                                    lastPreviewPeekMs = now;
+                                    fetchPreviewPeekOnce();
+                                }
+                            } else if (wasRecentlyActive(RECENT_ACTIVE_MS)) {
+                                scheduleBackoffReconnect();
                             }
-                            scheduleBackoffReconnect();
                         }
 
                         @Override
@@ -783,7 +927,150 @@ public final class RexSessionPool {
             }
 
             notifyStateChanged();
-            client.connectAsync(lastCols, lastRows, lastCellW, lastCellH);
+            client.connectAsync(lastCols, lastRows, lastCellW, lastCellH, observeOnly);
+        }
+
+        private File getVtCacheFile() {
+            File dir = new File(pool.appCtx.getFilesDir(), VT_CACHE_DIR);
+            String safeName = key.replaceAll("[^A-Za-z0-9._-]", "_") + ".vt";
+            return new File(dir, safeName);
+        }
+
+        private void hydrateFromDiskCacheAsync() {
+            if (destroyed.get() || liveDirect || hasRenderedOutput) return;
+            if (!diskHydrateStarted.compareAndSet(false, true)) return;
+            FleetClient.runAsync(new Runnable() {
+                @Override
+                public void run() {
+                    if (destroyed.get() || liveDirect || hasRenderedOutput) return;
+                    try {
+                        File cacheFile = getVtCacheFile();
+                        byte[] data = null;
+                        synchronized (VT_CACHE_IO_LOCK) {
+                            if (!cacheFile.isFile()) return;
+                            long fileLen = cacheFile.length();
+                            if (fileLen <= 0L || fileLen > VT_CACHE_MAX_BYTES) return;
+                            ByteArrayOutputStream baos = new ByteArrayOutputStream((int) fileLen);
+                            byte[] buf = new byte[4096];
+                            try (FileInputStream fis = new FileInputStream(cacheFile)) {
+                                int n;
+                                while ((n = fis.read(buf)) != -1) {
+                                    if (baos.size() + n > VT_CACHE_MAX_BYTES) {
+                                        return;
+                                    }
+                                    baos.write(buf, 0, n);
+                                }
+                            }
+                            data = baos.toByteArray();
+                        }
+                        if (data == null || data.length == 0) return;
+                        boolean hydrated = false;
+                        synchronized (nativeLock) {
+                            if (!destroyed.get() && !liveDirect && !hasRenderedOutput && nativeHandle != 0L) {
+                                GhosttyNative.nativeWriteVt(nativeHandle, data, 0, data.length);
+                                hasRenderedOutput = true;
+                                hydrated = true;
+                            }
+                        }
+                        if (hydrated) {
+                            notifyFrameAvailable();
+                        }
+                    } catch (Throwable t) {
+                        Log.d(TAG, "VT disk cache hydrate skipped (" + key + "): " + t.getMessage());
+                    }
+                }
+            });
+        }
+
+        private void persistVtCacheAsync(boolean force) {
+            if (destroyed.get() || !hasRenderedOutput) return;
+            long now = System.currentTimeMillis();
+            if (!force && (now - lastVtCacheWriteMs) < VT_CACHE_THROTTLE_MS) return;
+            if (!vtCacheWriteInFlight.compareAndSet(false, true)) return;
+            lastVtCacheWriteMs = now;
+
+            FleetClient.runAsync(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        byte[] vtBytes = null;
+                        synchronized (nativeLock) {
+                            if (!destroyed.get() && nativeHandle != 0L) {
+                                vtBytes = GhosttyNative.nativeFormatViewportVt(nativeHandle);
+                            }
+                        }
+                        if (vtBytes == null || vtBytes.length == 0) return;
+
+                        int offset = 0;
+                        int writeLen = vtBytes.length;
+                        if (writeLen > VT_CACHE_MAX_BYTES) {
+                            int minStart = vtBytes.length - VT_CACHE_MAX_BYTES;
+                            int nl = -1;
+                            for (int i = minStart; i < vtBytes.length; i++) {
+                                if (vtBytes[i] == '\n') {
+                                    nl = i + 1;
+                                    break;
+                                }
+                            }
+                            if (nl < 0 || nl >= vtBytes.length) return;
+                            offset = nl;
+                            writeLen = vtBytes.length - nl;
+                            if (writeLen <= 0 || writeLen > VT_CACHE_MAX_BYTES) return;
+                        }
+
+                        synchronized (VT_CACHE_IO_LOCK) {
+                            File dir = new File(pool.appCtx.getFilesDir(), VT_CACHE_DIR);
+                            if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory()) return;
+                            File target = getVtCacheFile();
+                            File tmp = new File(dir, target.getName() + ".tmp");
+                            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                                fos.write(vtBytes, offset, writeLen);
+                                fos.flush();
+                            }
+                            if (!tmp.renameTo(target)) {
+                                if (target.exists()) {
+                                    //noinspection ResultOfMethodCallIgnored
+                                    target.delete();
+                                }
+                                if (!tmp.renameTo(target)) {
+                                    //noinspection ResultOfMethodCallIgnored
+                                    tmp.delete();
+                                    return;
+                                }
+                            }
+                            pruneVtCacheDir(dir);
+                        }
+                    } catch (Throwable t) {
+                        Log.d(TAG, "VT disk cache write skipped (" + key + "): " + t.getMessage());
+                    } finally {
+                        vtCacheWriteInFlight.set(false);
+                    }
+                }
+            });
+        }
+
+        private static void pruneVtCacheDir(File dir) {
+            File[] files = dir.listFiles();
+            if (files == null || files.length <= VT_CACHE_MAX_FILES) return;
+            List<File> vtFiles = new ArrayList<>(files.length);
+            for (File f : files) {
+                if (f != null && f.isFile() && f.getName().endsWith(".vt")) {
+                    vtFiles.add(f);
+                }
+            }
+            if (vtFiles.size() <= VT_CACHE_MAX_FILES) return;
+            File[] sorted = vtFiles.toArray(new File[0]);
+            Arrays.sort(sorted, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(a.lastModified(), b.lastModified());
+                }
+            });
+            int toDelete = sorted.length - VT_CACHE_MAX_FILES;
+            for (int i = 0; i < toDelete; i++) {
+                //noinspection ResultOfMethodCallIgnored
+                sorted[i].delete();
+            }
         }
 
         private void scheduleBackoffReconnect() {

@@ -1,6 +1,7 @@
 package ch.onixresearch.rexbridge;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -26,9 +27,27 @@ public final class SessionIconFactory {
     private static final int ICON_SIZE = 192;
     private static final float SQUIRCLE_INSET = 14f;
     private static final float SQUIRCLE_EXPONENT = LiquidGlass.DEFAULT_SQUIRCLE_EXPONENT;
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<>(96);
+    private static final int CACHE_MAX_KB = 4 * 1024;
+    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(CACHE_MAX_KB) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            if (value == null) return 1;
+            return Math.max(1, value.getAllocationByteCount() / 1024);
+        }
+    };
 
     private SessionIconFactory() {}
+
+    public static void clearCache() {
+        CACHE.evictAll();
+    }
+
+    private static int getNightModeFlags(Context ctx) {
+        if (ctx == null || ctx.getResources() == null || ctx.getResources().getConfiguration() == null) {
+            return 0;
+        }
+        return ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+    }
 
     public static Bitmap createIcon(Context ctx, String cleanTitle, String hostSlug, String status) {
         return createIcon(ctx, cleanTitle, hostSlug, status, false);
@@ -55,12 +74,17 @@ public final class SessionIconFactory {
         int m3Error = ctx != null ? ctx.getColor(R.color.m3_error) : 0xFFFFB4AB;
         int m3ErrorCont = ctx != null ? ctx.getColor(R.color.m3_error_container) : 0xFF5C1A1B;
 
-        String key = "lgv3|" + normTitle + "|" + normHost + "|" + normStatus
+        int nightMode = getNightModeFlags(ctx);
+        String key = "lgv4|" + nightMode + "|" + normTitle + "|" + normHost + "|" + normStatus
                 + "|" + (warmLive ? "1" : "0")
                 + "|" + Integer.toHexString(m3Primary)
                 + "|" + Integer.toHexString(m3PrimaryCont)
+                + "|" + Integer.toHexString(m3OnPrimaryCont)
                 + "|" + Integer.toHexString(m3SecondaryCont)
-                + "|" + Integer.toHexString(m3SurfaceHighest);
+                + "|" + Integer.toHexString(m3SurfaceHighest)
+                + "|" + Integer.toHexString(m3SurfaceLowest)
+                + "|" + Integer.toHexString(m3Tertiary)
+                + "|" + Integer.toHexString(m3Error);
 
         Bitmap cached = CACHE.get(key);
         if (cached != null && !cached.isRecycled()) {
@@ -270,6 +294,37 @@ public final class SessionIconFactory {
         int m3Primary = ctx != null ? ctx.getColor(R.color.m3_primary) : 0xFFA8C7FA;
         int m3PrimaryCont = ctx != null ? ctx.getColor(R.color.m3_primary_container) : 0xFF1B3A6B;
         int m3SurfaceHighest = ctx != null ? ctx.getColor(R.color.m3_surface_container_highest) : 0xFF2B3344;
+        int nightMode = getNightModeFlags(ctx);
+
+        // Collect up to 4 valid preview bitmaps up front so we can build a deterministic cache key
+        List<Bitmap> valid = new ArrayList<>(4);
+        if (previews != null) {
+            for (Bitmap preview : previews) {
+                if (preview != null && !preview.isRecycled()) {
+                    valid.add(preview);
+                    if (valid.size() == 4) break;
+                }
+            }
+        }
+
+        StringBuilder keyBuilder = new StringBuilder(96);
+        keyBuilder.append("fldv1|").append(nightMode)
+                .append('|').append(Integer.toHexString(m3Primary))
+                .append('|').append(Integer.toHexString(m3PrimaryCont))
+                .append('|').append(Integer.toHexString(m3SurfaceHighest))
+                .append('|').append(valid.size());
+        for (int i = 0; i < valid.size(); i++) {
+            Bitmap b = valid.get(i);
+            keyBuilder.append('|')
+                    .append(System.identityHashCode(b))
+                    .append(':')
+                    .append(b.getGenerationId());
+        }
+        String folderKey = keyBuilder.toString();
+        Bitmap cached = CACHE.get(folderKey);
+        if (cached != null && !cached.isRecycled()) {
+            return cached;
+        }
 
         int size = ICON_SIZE;
         float cx = size * 0.5f;
@@ -315,17 +370,6 @@ public final class SessionIconFactory {
                 Shader.TileMode.CLAMP));
         c.drawRect(left, top, right, bottom, sheenPaint);
         c.restore();
-
-        // Collect up to 4 valid preview bitmaps
-        List<Bitmap> valid = new ArrayList<>(4);
-        if (previews != null) {
-            for (Bitmap preview : previews) {
-                if (preview != null && !preview.isRecycled()) {
-                    valid.add(preview);
-                    if (valid.size() == 4) break;
-                }
-            }
-        }
 
         // Crisp 2x2 mini-preview grid inside the folder
         float gridOrigin = 31f;
@@ -374,6 +418,7 @@ public final class SessionIconFactory {
                 Shader.TileMode.CLAMP));
         c.drawPath(rimPath, rimPaint);
 
+        CACHE.put(folderKey, bmp);
         return bmp;
     }
 

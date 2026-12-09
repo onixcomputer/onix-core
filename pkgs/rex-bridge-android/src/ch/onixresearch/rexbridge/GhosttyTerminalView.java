@@ -1,6 +1,8 @@
 package ch.onixresearch.rexbridge;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -10,9 +12,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.util.AttributeSet;
+import android.util.LruCache;
+import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -22,7 +27,15 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -30,15 +43,22 @@ import java.util.regex.Pattern;
  * Hardware-accelerated Android View backed directly by native libghostty-vt (JNI).
  *
  * Supports:
- * - Bundled CaskaydiaMono Nerd Font (Regular/Bold/Italic/BoldItalic) with monospace fallback
+ * - Bundled CaskaydiaCove Nerd Font (Regular/Bold/Italic/BoldItalic, programming ligatures) with monospace fallback
+ * - Zero-copy direct ByteBuffer rendering with dirty-skip fast path for 120Hz frames
+ * - Atomic refcounted GhosttyNative handle lifecycle for crash-proof pooled session switching
+ * - 120Hz spring-interpolated elastic trail cursor with m3_primary tint
+ * - Exact mouse encoding (SGR 1006 / SGR-Pixels 1016 / URxvt 1015 / UTF-8 1005 / X10 9 / Normal 1000) + button-drag (1002/1003)
+ * - DECCKM-aware alt-screen scrolling, arrow keys, and virtual trackpad delta bridge
+ * - Inline Kitty Graphics Protocol rendering (RGBA / RGB / PNG via LruCache)
+ * - Mosh-style predictive local echo for high-RTT links
+ * - Semantic Smart-Chip viewport context extraction & prompt block jumping
  * - Full 24-bit TrueColor, 256-color palette, bold/italic/underline (single/curly/double)/strikethrough/faint/inverse
  * - Full multi-codepoint UTF-8 grapheme cluster rendering (ZWJ emojis, combining marks, Nerd Font icons)
  * - Procedural pixel-aligned Box-Drawing (U+2500..U+257F) & Block-Elements (U+2580..U+259F) rasterizer
- * - External pooled GhosttyNative handle attach/detach for 0ms instant session switching
  * - Sticky Ctrl/Alt/Shift modifiers + Kitty CSI-u Shift+Enter
  * - Native GHOSTSNP binary snapshot restore + live VT byte streaming
  * - Translucent right-edge scrollbar thumb when scrolled into scrollback
- * - Long-press word/line selection (with drag-extend) + tap-on-URL detection
+ * - Long-press word/line selection (with drag-extend teardrop handles & loupe) + tap-on-URL detection
  * - Pinch-to-zoom font sizing with automatic live grid reflow & resize callback
  */
 public final class GhosttyTerminalView extends View {
@@ -50,8 +70,33 @@ public final class GhosttyTerminalView extends View {
         default void onModifierConsumed() {}
     }
 
+    public static final class ViewportContext {
+        public final List<String> urls;
+        public final List<Integer> localhostPorts;
+        public final String lastErrorLine;
+        public final boolean hasDiff;
+        public final boolean hasApprovalPrompt;
+
+        public ViewportContext(
+                List<String> urls,
+                List<Integer> localhostPorts,
+                String lastErrorLine,
+                boolean hasDiff,
+                boolean hasApprovalPrompt) {
+            this.urls = urls;
+            this.localhostPorts = localhostPorts;
+            this.lastErrorLine = lastErrorLine;
+            this.hasDiff = hasDiff;
+            this.hasApprovalPrompt = hasApprovalPrompt;
+        }
+    }
+
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(https?://[^\\s<>()\\[\\]\"']+|localhost:[0-9]+[^\\s<>()\\[\\]\"']*)");
+    private static final Pattern HOST_PORT_PATTERN = Pattern.compile(
+            "(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1?\\]):([0-9]{2,5})");
+    private static final Pattern BARE_PORT_PATTERN = Pattern.compile(
+            "(?:^|[\\s/(\\[])(:([3-9][0-9]{3}))(?:\\b|[^0-9])");
 
     /* Arm weight encoding: 0=none, 1=light, 2=heavy, 3=double.
      * Packed: left | (right << 2) | (up << 4) | (down << 6). */
@@ -203,6 +248,10 @@ public final class GhosttyTerminalView extends View {
     private final Paint boxCurvePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cursorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint cursorTrailPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint predictiveTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint predictiveUnderlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint kittyBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint decoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint underlineStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint selectionPaint = new Paint();
@@ -223,22 +272,44 @@ public final class GhosttyTerminalView extends View {
     private final Path loupeClipPath = new Path();
     private final RectF scratchRect = new RectF();
     private final RectF loupeRect = new RectF();
+    private final RectF kittyDstRect = new RectF();
 
     private Typeface tfRegular = Typeface.MONOSPACE;
     private Typeface tfBold = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
     private Typeface tfItalic = Typeface.create(Typeface.MONOSPACE, Typeface.ITALIC);
     private Typeface tfBoldItalic = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC);
 
-    private final int[] renderHeader = new int[10];
-    private int[] renderCells = new int[80 * 40 * 4];
+    private static final int INITIAL_DIRECT_MAX_CELLS = 80 * 48;
+    private static final int MAX_KITTY_PLACEMENTS = 32;
+    private static final int MAX_KITTY_IMAGE_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_PREDICTIVE_CHARS = 64;
+    private static final long PREDICTIVE_TIMEOUT_MS = 650L;
+
+    private final int[] renderMeta = new int[15];
+    private ByteBuffer directCellsByteBuf;
+    private IntBuffer directCells;
+    private int directMaxCells = 0;
+    private int lastRenderedFrameGen = 0;
+    private boolean forceNextFullRender = true;
     private byte[] graphemeUtf8 = new byte[16384];
     private int[] graphemeMeta = new int[2048];
     private final int[] scrollbarInfo = new int[3];
+    private final int[] kittyPlacements = new int[MAX_KITTY_PLACEMENTS * 6];
+    private final int[] kittyImgDims = new int[4];
+    private byte[] kittyImgScratch = null;
+    private final LruCache<Integer, Bitmap> kittyBitmapCache = new LruCache<Integer, Bitmap>(MAX_KITTY_IMAGE_BYTES) {
+        @Override
+        protected int sizeOf(Integer key, Bitmap value) {
+            return value != null ? Math.max(1, value.getAllocationByteCount()) : 1;
+        }
+    };
+    private final SparseIntArray kittyImageGenerations = new SparseIntArray();
     private final char[] glyphBuf = new char[2];
     private char[] rowRunBuf = new char[256];
 
     private long nativeHandle = 0;
     private boolean ownsHandle = false;
+    private boolean handleRetained = false;
     private boolean previewMode = false;
     private Listener listener;
 
@@ -251,11 +322,42 @@ public final class GhosttyTerminalView extends View {
     private int gridRows = 28;
     private int lastRenderedCols = 0;
     private int lastRenderedRows = 0;
+    private int lastCursorCol = 0;
+    private int lastCursorRow = 0;
     private int defaultFgRgb = 0xE6EDF3;
     private int defaultBgRgb = 0x000000;
 
     private float scrollAccumPx = 0f;
     private boolean cursorBlinkOn = true;
+
+    /* 120Hz Elastic Trail Cursor spring state */
+    private float cursorVisualX = 0f;
+    private float cursorVisualY = 0f;
+    private float cursorVelX = 0f;
+    private float cursorVelY = 0f;
+    private long lastCursorAnimNs = 0L;
+    private boolean cursorTrailInitialized = false;
+
+    /* Mouse button-drag (1002/1003) tracking */
+    private boolean mouseDragActive = false;
+    private int mouseDragPointerId = MotionEvent.INVALID_POINTER_ID;
+    private float mouseDownX = 0f;
+    private float mouseDownY = 0f;
+    private int mouseDragLastCol = -1;
+    private int mouseDragLastRow = -1;
+
+    /* Virtual trackpad mouse position */
+    private int trackpadMouseCol = -1;
+    private int trackpadMouseRow = -1;
+
+    /* Mosh-style predictive local echo */
+    private final StringBuilder predictiveEchoBuf = new StringBuilder(32);
+    private final Runnable predictiveClearTask = new Runnable() {
+        @Override
+        public void run() {
+            clearPredictiveEcho();
+        }
+    };
 
     private boolean pendingCtrl = false;
     private boolean pendingAlt = false;
@@ -369,6 +471,12 @@ public final class GhosttyTerminalView extends View {
         underlineStrokePaint.setStrokeJoin(Paint.Join.ROUND);
 
         cursorPaint.setStyle(Paint.Style.FILL);
+        cursorTrailPaint.setStyle(Paint.Style.FILL);
+        cursorTrailPaint.setColor((primaryAccentColor & 0x00FFFFFF) | 0x44000000);
+        predictiveTextPaint.setTypeface(tfRegular);
+        predictiveTextPaint.setSubpixelText(true);
+        predictiveUnderlinePaint.setStyle(Paint.Style.FILL);
+        predictiveUnderlinePaint.setColor((primaryAccentColor & 0x00FFFFFF) | 0xA6000000);
         selectionPaint.setStyle(Paint.Style.FILL);
         selectionPaint.setColor(selectionHighlightColor);
         scrollbarPaint.setStyle(Paint.Style.FILL);
@@ -396,11 +504,14 @@ public final class GhosttyTerminalView extends View {
         loupeTextPaint.setTypeface(tfRegular);
         loupeTextPaint.setSubpixelText(true);
 
+        ensureDirectCellsCapacity(INITIAL_DIRECT_MAX_CELLS);
         recomputeMetrics();
 
         if (GhosttyNative.isAvailable()) {
             nativeHandle = GhosttyNative.nativeCreate(gridCols, gridRows, defaultFgRgb, defaultBgRgb);
             ownsHandle = (nativeHandle != 0);
+            handleRetained = (nativeHandle != 0);
+            forceNextFullRender = true;
         }
 
         scaleDetector = new ScaleGestureDetector(ctx, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -414,6 +525,8 @@ public final class GhosttyTerminalView extends View {
                     normalFontSizeSp = next;
                     recomputeMetrics();
                     recomputeGrid(getWidth(), getHeight(), true);
+                    forceNextFullRender = true;
+                    cursorTrailInitialized = false;
                     invalidate();
                 }
                 return true;
@@ -448,12 +561,17 @@ public final class GhosttyTerminalView extends View {
 
             @Override
             public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (previewMode || hasSelection) return false;
-                if (isMouseTrackingActive() && listener != null) {
-                    int x = xToCol(e.getX()) + 1;
-                    int y = yToRow(e.getY()) + 1;
+                if (previewMode || hasSelection || mouseDragActive) return false;
+                int mode = getMouseMode();
+                if (isMouseModeActive(mode) && listener != null) {
                     Haptics.tick(getContext());
-                    listener.onTerminalInput("\u001b[<0;" + x + ";" + y + "M\u001b[<0;" + x + ";" + y + "m");
+                    String downSeq = encodeMouseEvent(mode, 0, e.getX(), e.getY(), false);
+                    String upSeq = encodeMouseEvent(mode, 0, e.getX(), e.getY(), true);
+                    if (downSeq != null && upSeq != null) {
+                        listener.onTerminalInput(downSeq + upSeq);
+                    } else if (downSeq != null) {
+                        listener.onTerminalInput(downSeq);
+                    }
                     return true;
                 }
                 return false;
@@ -476,7 +594,7 @@ public final class GhosttyTerminalView extends View {
 
             @Override
             public void onLongPress(MotionEvent e) {
-                if (previewMode) return;
+                if (previewMode || mouseDragActive) return;
                 if (nativeHandle == 0 || lastRenderedCols <= 0 || lastRenderedRows <= 0) return;
                 int col = xToCol(e.getX());
                 int row = yToRow(e.getY());
@@ -495,7 +613,7 @@ public final class GhosttyTerminalView extends View {
             @Override
             public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
                 if (previewMode) return false;
-                if (activeDragHandle != DRAG_NONE) return true;
+                if (activeDragHandle != DRAG_NONE || mouseDragActive) return true;
                 if (nativeHandle == 0 || cellHeight <= 0f) return false;
                 if (hasSelection) {
                     clearSelection();
@@ -505,12 +623,13 @@ public final class GhosttyTerminalView extends View {
                 int rowsDelta = (int) (scrollAccumPx / cellHeight);
                 if (rowsDelta != 0) {
                     scrollAccumPx -= rowsDelta * cellHeight;
-                    if (isMouseTrackingActive()) {
+                    int mode = getMouseMode();
+                    if (isMouseModeActive(mode)) {
                         int button = rowsDelta < 0 ? 64 : 65;
                         int steps = Math.min(6, Math.abs(rowsDelta));
                         float tx = (e2 != null) ? e2.getX() : (getWidth() * 0.5f);
                         float ty = (e2 != null) ? e2.getY() : (getHeight() * 0.5f);
-                        sendSgrMouseWheel(button, tx, ty, steps);
+                        sendMouseWheel(mode, button, tx, ty, steps);
                     } else if (listener != null && GhosttyNative.nativeIsAlternateScreen(nativeHandle)) {
                         sendAltScreenScroll(rowsDelta < 0, Math.min(5, Math.abs(rowsDelta)));
                     } else {
@@ -524,18 +643,19 @@ public final class GhosttyTerminalView extends View {
             @Override
             public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
                 if (previewMode) return false;
-                if (activeDragHandle != DRAG_NONE) return true;
+                if (activeDragHandle != DRAG_NONE || mouseDragActive) return true;
                 if (nativeHandle == 0 || cellHeight <= 0f) return false;
                 if (Math.abs(velocityY) > 600f) {
                     int lines = (int) (-velocityY / (cellHeight * 9f));
                     lines = Math.max(-24, Math.min(24, lines));
                     if (lines != 0) {
-                        if (isMouseTrackingActive()) {
+                        int mode = getMouseMode();
+                        if (isMouseModeActive(mode)) {
                             int button = lines < 0 ? 64 : 65;
                             int steps = Math.min(8, Math.abs(lines));
                             float tx = (e2 != null) ? e2.getX() : (getWidth() * 0.5f);
                             float ty = (e2 != null) ? e2.getY() : (getHeight() * 0.5f);
-                            sendSgrMouseWheel(button, tx, ty, steps);
+                            sendMouseWheel(mode, button, tx, ty, steps);
                         } else if (listener != null && GhosttyNative.nativeIsAlternateScreen(nativeHandle)) {
                             sendAltScreenScroll(lines < 0, Math.min(6, Math.abs(lines)));
                         } else {
@@ -550,9 +670,21 @@ public final class GhosttyTerminalView extends View {
         });
     }
 
+    private void ensureDirectCellsCapacity(int neededCells) {
+        if (directCells != null && directMaxCells >= neededCells) return;
+        int cap = Math.max(INITIAL_DIRECT_MAX_CELLS, neededCells + 512);
+        directCellsByteBuf = ByteBuffer.allocateDirect(cap * 16).order(ByteOrder.nativeOrder());
+        directCells = directCellsByteBuf.asIntBuffer();
+        directMaxCells = cap;
+        forceNextFullRender = true;
+    }
+
     private void sendAltScreenScroll(boolean scrollUp, int steps) {
         if (listener == null || steps <= 0) return;
-        String seq = scrollUp ? "\u001b[A" : "\u001b[B";
+        boolean appCursor = (nativeHandle != 0) && GhosttyNative.nativeIsAppCursorMode(nativeHandle);
+        String seq = appCursor
+                ? (scrollUp ? "\u001bOA" : "\u001bOB")
+                : (scrollUp ? "\u001b[A" : "\u001b[B");
         if (steps == 1) {
             listener.onTerminalInput(seq);
             return;
@@ -564,8 +696,58 @@ public final class GhosttyTerminalView extends View {
         listener.onTerminalInput(sb.toString());
     }
 
-    private boolean isMouseTrackingActive() {
+    private int getMouseMode() {
+        if (previewMode || nativeHandle == 0) return 0;
+        return GhosttyNative.nativeGetMouseMode(nativeHandle);
+    }
+
+    private boolean isMouseModeActive(int mouseMode) {
+        int trackMask = GhosttyNative.MOUSE_TRACK_X10
+                | GhosttyNative.MOUSE_TRACK_NORMAL
+                | GhosttyNative.MOUSE_TRACK_BUTTON
+                | GhosttyNative.MOUSE_TRACK_ANY;
+        if ((mouseMode & trackMask) != 0) return true;
         return !previewMode && nativeHandle != 0 && GhosttyNative.nativeIsMouseTracking(nativeHandle);
+    }
+
+    private boolean isMouseTrackingActive() {
+        return isMouseModeActive(getMouseMode());
+    }
+
+    private String encodeMouseEvent(int mouseMode, int button, float xPx, float yPx, boolean release) {
+        int nonX10Track = GhosttyNative.MOUSE_TRACK_NORMAL
+                | GhosttyNative.MOUSE_TRACK_BUTTON
+                | GhosttyNative.MOUSE_TRACK_ANY;
+        // X10 mode 9 is press-only (no release reports)
+        if (release && (mouseMode & nonX10Track) == 0 && (mouseMode & GhosttyNative.MOUSE_TRACK_X10) != 0) {
+            return null;
+        }
+        int col1 = xToCol(xPx) + 1;
+        int row1 = yToRow(yPx) + 1;
+
+        if ((mouseMode & GhosttyNative.MOUSE_FMT_SGR_PIXELS) != 0) {
+            int px1 = Math.max(1, Math.round(xPx - getPaddingLeft()) + 1);
+            int py1 = Math.max(1, Math.round(yPx - getPaddingTop()) + 1);
+            return "\u001b[<" + button + ";" + px1 + ";" + py1 + (release ? "m" : "M");
+        }
+        if ((mouseMode & GhosttyNative.MOUSE_FMT_SGR) != 0) {
+            return "\u001b[<" + button + ";" + col1 + ";" + row1 + (release ? "m" : "M");
+        }
+        if ((mouseMode & GhosttyNative.MOUSE_FMT_URXVT) != 0) {
+            int cb = (release ? 3 : button) + 32;
+            return "\u001b[" + cb + ";" + col1 + ";" + row1 + "M";
+        }
+        if ((mouseMode & GhosttyNative.MOUSE_FMT_UTF8) != 0) {
+            int cb = (release ? 3 : button) + 32;
+            int cx = Math.min(2015, Math.max(1, col1)) + 32;
+            int cy = Math.min(2015, Math.max(1, row1)) + 32;
+            return "\u001b[M" + (char) cb + (char) cx + (char) cy;
+        }
+        // Legacy X10 / Normal encoding: ESC [ M Cb Cx Cy (7-bit safe coord clamp for UTF-8 PTY stream)
+        int cb = Math.min(95, (release ? 3 : button)) + 32;
+        int cx = Math.min(95, Math.max(1, col1)) + 32;
+        int cy = Math.min(95, Math.max(1, row1)) + 32;
+        return "\u001b[M" + (char) cb + (char) cx + (char) cy;
     }
 
     private void showSoftKeyboard() {
@@ -576,11 +758,10 @@ public final class GhosttyTerminalView extends View {
         }
     }
 
-    private void sendSgrMouseWheel(int button, float xPx, float yPx, int count) {
+    private void sendMouseWheel(int mouseMode, int button, float xPx, float yPx, int count) {
         if (listener == null || count <= 0) return;
-        int x = xToCol(xPx) + 1;
-        int y = yToRow(yPx) + 1;
-        String seq = "\u001b[<" + button + ";" + x + ";" + y + "M";
+        String seq = encodeMouseEvent(mouseMode, button, xPx, yPx, false);
+        if (seq == null) return;
         if (count == 1) {
             listener.onTerminalInput(seq);
             return;
@@ -590,6 +771,390 @@ public final class GhosttyTerminalView extends View {
             sb.append(seq);
         }
         listener.onTerminalInput(sb.toString());
+    }
+
+    /**
+     * Bridges deltas from a virtual haptic trackpad into DECCKM-aware arrow keys or mouse motion.
+     */
+    public void sendTrackpadDelta(int dxCols, int dyRows, boolean mouseMode) {
+        if (previewMode || listener == null || (dxCols == 0 && dyRows == 0)) return;
+        int cols = Math.max(1, lastRenderedCols > 0 ? lastRenderedCols : gridCols);
+        int rows = Math.max(1, lastRenderedRows > 0 ? lastRenderedRows : gridRows);
+
+        if (mouseMode) {
+            int mode = getMouseMode();
+            if (isMouseModeActive(mode)) {
+                if (trackpadMouseCol < 0 || trackpadMouseRow < 0) {
+                    trackpadMouseCol = Math.max(0, Math.min(cols - 1, lastCursorCol));
+                    trackpadMouseRow = Math.max(0, Math.min(rows - 1, lastCursorRow));
+                }
+                trackpadMouseCol = Math.max(0, Math.min(cols - 1, trackpadMouseCol + dxCols));
+                trackpadMouseRow = Math.max(0, Math.min(rows - 1, trackpadMouseRow + dyRows));
+                float px = getPaddingLeft() + (trackpadMouseCol + 0.5f) * cellWidth;
+                float py = getPaddingTop() + (trackpadMouseRow + 0.5f) * cellHeight;
+                if ((mode & GhosttyNative.MOUSE_TRACK_ANY) != 0) {
+                    String seq = encodeMouseEvent(mode, 35, px, py, false);
+                    if (seq != null) listener.onTerminalInput(seq);
+                    return;
+                } else if ((mode & GhosttyNative.MOUSE_TRACK_BUTTON) != 0) {
+                    String seq = encodeMouseEvent(mode, 32, px, py, false);
+                    if (seq != null) listener.onTerminalInput(seq);
+                    return;
+                } else if (dyRows != 0) {
+                    sendMouseWheel(mode, dyRows < 0 ? 64 : 65, px, py, Math.min(6, Math.abs(dyRows)));
+                    if (dxCols == 0) return;
+                }
+            }
+        }
+
+        boolean appCursor = (nativeHandle != 0) && GhosttyNative.nativeIsAppCursorMode(nativeHandle);
+        String prefix = appCursor ? "\u001bO" : "\u001b[";
+        int rx = Math.min(20, Math.abs(dxCols));
+        int ry = Math.min(20, Math.abs(dyRows));
+        StringBuilder sb = new StringBuilder((rx + ry) * 3);
+        if (dxCols > 0) {
+            for (int i = 0; i < rx; i++) sb.append(prefix).append('C');
+        } else if (dxCols < 0) {
+            for (int i = 0; i < rx; i++) sb.append(prefix).append('D');
+        }
+        if (dyRows < 0) {
+            for (int i = 0; i < ry; i++) sb.append(prefix).append('A');
+        } else if (dyRows > 0) {
+            for (int i = 0; i < ry; i++) sb.append(prefix).append('B');
+        }
+        if (sb.length() > 0) {
+            listener.onTerminalInput(sb.toString());
+        }
+    }
+
+    /**
+     * Mosh-style predictive local echo for high-RTT connections (>80ms).
+     */
+    public void recordPredictiveInput(String text, long rttMs) {
+        if (previewMode || nativeHandle == 0 || text == null || text.isEmpty() || rttMs <= 80L) {
+            return;
+        }
+        if (isMouseTrackingActive() || GhosttyNative.nativeIsAlternateScreen(nativeHandle)) {
+            clearPredictiveEcho();
+            return;
+        }
+        if ("\u007f".equals(text) || "\b".equals(text)) {
+            if (predictiveEchoBuf.length() > 0) {
+                predictiveEchoBuf.deleteCharAt(predictiveEchoBuf.length() - 1);
+                mainHandler.removeCallbacks(predictiveClearTask);
+                if (predictiveEchoBuf.length() > 0) {
+                    mainHandler.postDelayed(predictiveClearTask, PREDICTIVE_TIMEOUT_MS);
+                }
+                postInvalidateOnAnimation();
+            }
+            return;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch < 0x20 || ch > 0x7E) {
+                clearPredictiveEcho();
+                return;
+            }
+        }
+        int room = MAX_PREDICTIVE_CHARS - predictiveEchoBuf.length();
+        if (room > 0) {
+            if (text.length() <= room) {
+                predictiveEchoBuf.append(text);
+            } else {
+                predictiveEchoBuf.append(text, 0, room);
+            }
+        }
+        mainHandler.removeCallbacks(predictiveClearTask);
+        mainHandler.postDelayed(predictiveClearTask, PREDICTIVE_TIMEOUT_MS);
+        postInvalidateOnAnimation();
+    }
+
+    public void clearPredictiveEcho() {
+        mainHandler.removeCallbacks(predictiveClearTask);
+        if (predictiveEchoBuf.length() > 0) {
+            predictiveEchoBuf.setLength(0);
+            postInvalidateOnAnimation();
+        }
+    }
+
+    /**
+     * Scans the current rendered IntBuffer to extract actionable semantic context for Smart Chips.
+     */
+    public ViewportContext extractViewportContext() {
+        if (directCells == null || lastRenderedCols <= 0 || lastRenderedRows <= 0) {
+            return new ViewportContext(
+                    Collections.<String>emptyList(),
+                    Collections.<Integer>emptyList(),
+                    null, false, false);
+        }
+        int cols = lastRenderedCols;
+        int rows = lastRenderedRows;
+        int cap = directCells.capacity();
+        if (cols * rows * 4 > cap) {
+            return new ViewportContext(
+                    Collections.<String>emptyList(),
+                    Collections.<Integer>emptyList(),
+                    null, false, false);
+        }
+
+        LinkedHashSet<String> urlSet = new LinkedHashSet<String>();
+        LinkedHashSet<Integer> portSet = new LinkedHashSet<Integer>();
+        String lastErr = null;
+        boolean hasDiff = false;
+        boolean hasApproval = false;
+        StringBuilder rowSb = new StringBuilder(cols + 16);
+
+        int approvalStartRow = Math.max(0, rows - 12);
+
+        for (int r = 0; r < rows; r++) {
+            rowSb.setLength(0);
+            int rowOff = r * cols;
+            for (int c = 0; c < cols; c++) {
+                int base = (rowOff + c) * 4;
+                int cp = directCells.get(base);
+                int flags = directCells.get(base + 3);
+                if ((flags & (GhosttyNative.STYLE_SPACER_TAIL | GhosttyNative.STYLE_SPACER_HEAD)) != 0) {
+                    continue;
+                }
+                if (cp < 0) {
+                    int gIdx = (-cp) - 1;
+                    int metaBase = gIdx * 2;
+                    if (metaBase + 1 < graphemeMeta.length) {
+                        int gOff = graphemeMeta[metaBase];
+                        int gLen = graphemeMeta[metaBase + 1];
+                        if (gOff >= 0 && gLen > 0 && gOff + gLen <= graphemeUtf8.length) {
+                            rowSb.append(new String(graphemeUtf8, gOff, gLen, StandardCharsets.UTF_8));
+                            continue;
+                        }
+                    }
+                    rowSb.append(' ');
+                } else if (cp >= 32) {
+                    rowSb.appendCodePoint(cp);
+                } else {
+                    rowSb.append(' ');
+                }
+            }
+
+            String trimmed = rowSb.toString().trim();
+            if (trimmed.isEmpty()) continue;
+
+            if (urlSet.size() < 6) {
+                Matcher um = URL_PATTERN.matcher(trimmed);
+                while (um.find() && urlSet.size() < 6) {
+                    String u = stripTrailingUrlPunct(um.group(1));
+                    if (u != null && !u.isEmpty()) {
+                        if (u.startsWith("localhost:")) u = "http://" + u;
+                        urlSet.add(u);
+                    }
+                }
+            }
+
+            if (portSet.size() < 6) {
+                Matcher hm = HOST_PORT_PATTERN.matcher(trimmed);
+                while (hm.find() && portSet.size() < 6) {
+                    addValidPort(portSet, hm.group(1), 1, 65535);
+                }
+                Matcher bm = BARE_PORT_PATTERN.matcher(trimmed);
+                while (bm.find() && portSet.size() < 6) {
+                    addValidPort(portSet, bm.group(2), 3000, 9999);
+                }
+            }
+
+            if (!hasDiff && (trimmed.startsWith("diff --git")
+                    || trimmed.startsWith("@@ ")
+                    || trimmed.startsWith("+++ b/")
+                    || trimmed.startsWith("--- a/"))) {
+                hasDiff = true;
+            }
+
+            if (isErrorLine(trimmed)) {
+                lastErr = trimmed.length() > 180 ? trimmed.substring(0, 180) : trimmed;
+            }
+
+            if (!hasApproval && r >= approvalStartRow && isApprovalPromptLine(trimmed)) {
+                hasApproval = true;
+            }
+        }
+
+        return new ViewportContext(
+                new ArrayList<String>(urlSet),
+                new ArrayList<Integer>(portSet),
+                lastErr,
+                hasDiff,
+                hasApproval);
+    }
+
+    private static String stripTrailingUrlPunct(String url) {
+        if (url == null) return null;
+        while (url.length() > 1) {
+            char last = url.charAt(url.length() - 1);
+            if (last == '.' || last == ',' || last == ';' || last == '!' || last == '?'
+                    || last == ')' || last == ']' || last == ':') {
+                url = url.substring(0, url.length() - 1);
+            } else {
+                break;
+            }
+        }
+        return url;
+    }
+
+    private static void addValidPort(LinkedHashSet<Integer> out, String digits, int minPort, int maxPort) {
+        if (digits == null) return;
+        try {
+            int p = Integer.parseInt(digits);
+            if (p >= minPort && p <= maxPort) {
+                out.add(p);
+            }
+        } catch (NumberFormatException ignored) {
+        }
+    }
+
+    private static boolean isErrorLine(String line) {
+        if (line.contains("error:") || line.contains("ERROR:")
+                || line.contains("panic:") || line.contains("panicked at")
+                || line.contains("Exception") || line.contains("Traceback")
+                || line.contains("fatal:") || line.contains("FATAL:")) {
+            return true;
+        }
+        return line.contains("FAIL") && (line.startsWith("FAIL")
+                || line.contains(" FAIL") || line.contains("FAILED"));
+    }
+
+    private static boolean isApprovalPromptLine(String line) {
+        if (line.contains("(y/n)") || line.contains("(Y/n)") || line.contains("(y/N)")
+                || line.contains("[y/n]") || line.contains("[Y/n]") || line.contains("[y/N]")
+                || line.contains("[yes/no]")) {
+            return true;
+        }
+        String lower = line.toLowerCase(Locale.US);
+        return lower.contains("allow") || lower.contains("approve")
+                || lower.contains("do you want to") || lower.contains("proceed?")
+                || lower.contains("continue?");
+    }
+
+    private static boolean isPromptRowText(String rawLine) {
+        if (rawLine == null) return false;
+        String s = rawLine.trim();
+        if (s.isEmpty()) return false;
+        if (s.startsWith("\u276f") || s.startsWith("\u279c")
+                || s.startsWith("\u23fa") || s.startsWith("\u25cf")
+                || s.startsWith("$ ")) {
+            return true;
+        }
+        int limit = Math.min(s.length(), 48);
+        for (int i = 0; i < limit; i++) {
+            char ch = s.charAt(i);
+            if (ch == '\u276f' || ch == '\u279c') return true;
+        }
+        return false;
+    }
+
+    /**
+     * Scrolls to the previous (up=true) or next (up=false) prompt-like row in scrollback/viewport.
+     */
+    public boolean jumpPromptBlock(boolean up) {
+        if (previewMode || nativeHandle == 0) return false;
+        if (GhosttyNative.nativeIsAlternateScreen(nativeHandle)) return false;
+        if (!GhosttyNative.nativeGetScrollbar(nativeHandle, scrollbarInfo)) return false;
+
+        int total = scrollbarInfo[0];
+        int origOffset = scrollbarInfo[1];
+        int vpLen = scrollbarInfo[2];
+        int cols = Math.max(2, lastRenderedCols > 0 ? lastRenderedCols : gridCols);
+        int rows = Math.max(2, lastRenderedRows > 0 ? lastRenderedRows : (vpLen > 0 ? vpLen : gridRows));
+        int maxOffset = Math.max(0, total - vpLen);
+        if (total <= vpLen) return false;
+
+        int pageStep = Math.max(4, rows - 2);
+        int maxScan = 320;
+
+        if (up) {
+            if (origOffset <= 0) return false;
+            int curOffset = origOffset;
+            int scanned = 0;
+            while (curOffset > 0 && scanned < maxScan) {
+                int step = Math.min(pageStep, curOffset);
+                GhosttyNative.nativeScrollViewport(nativeHandle, -step);
+                curOffset -= step;
+                scanned += step;
+
+                String vpText = GhosttyNative.nativeGetViewportText(nativeHandle, 0, 0, cols - 1, rows - 1);
+                String[] lines = vpText.split("\n", -1);
+                // Search bottom-to-top within the newly revealed rows so we land on the nearest prior prompt.
+                int searchBottom = Math.min(lines.length - 1, Math.min(rows - 1, step));
+                for (int r = searchBottom; r >= 0; r--) {
+                    if (isPromptRowText(lines[r])) {
+                        int alignDelta = r - 1;
+                        if (alignDelta > 0) {
+                            GhosttyNative.nativeScrollViewport(nativeHandle, alignDelta);
+                        } else if (alignDelta < 0 && curOffset > 0) {
+                            GhosttyNative.nativeScrollViewport(nativeHandle, -1);
+                        }
+                        Haptics.tick(getContext());
+                        forceNextFullRender = true;
+                        postInvalidateOnAnimation();
+                        return true;
+                    }
+                }
+            }
+            // No prompt found in scan range: restore original offset cleanly.
+            int restoreDelta = origOffset - curOffset;
+            if (restoreDelta != 0) {
+                GhosttyNative.nativeScrollViewport(nativeHandle, restoreDelta);
+            }
+            return false;
+        } else {
+            int maxDown = maxOffset - origOffset;
+            if (maxDown <= 0) return false;
+
+            // First check visible rows below row 1 in the current viewport.
+            String curVp = GhosttyNative.nativeGetViewportText(nativeHandle, 0, 0, cols - 1, rows - 1);
+            String[] curLines = curVp.split("\n", -1);
+            for (int r = 2; r < curLines.length && r < rows; r++) {
+                if (isPromptRowText(curLines[r])) {
+                    int delta = Math.min(maxDown, r - 1);
+                    if (delta > 0) {
+                        GhosttyNative.nativeScrollViewport(nativeHandle, delta);
+                        Haptics.tick(getContext());
+                        forceNextFullRender = true;
+                        postInvalidateOnAnimation();
+                        return true;
+                    }
+                }
+            }
+
+            int curOffset = origOffset;
+            int scanned = 0;
+            while (curOffset < maxOffset && scanned < maxScan) {
+                int step = Math.min(pageStep, maxOffset - curOffset);
+                GhosttyNative.nativeScrollViewport(nativeHandle, step);
+                curOffset += step;
+                scanned += step;
+
+                String vpText = GhosttyNative.nativeGetViewportText(nativeHandle, 0, 0, cols - 1, rows - 1);
+                String[] lines = vpText.split("\n", -1);
+                int searchTop = Math.max(0, rows - step - 1);
+                for (int r = searchTop; r < lines.length && r < rows; r++) {
+                    if (isPromptRowText(lines[r])) {
+                        int alignDelta = Math.min(maxOffset - curOffset, Math.max(0, r - 1));
+                        if (alignDelta > 0) {
+                            GhosttyNative.nativeScrollViewport(nativeHandle, alignDelta);
+                        }
+                        Haptics.tick(getContext());
+                        forceNextFullRender = true;
+                        postInvalidateOnAnimation();
+                        return true;
+                    }
+                }
+            }
+
+            // Reached active bottom — land cleanly at bottom.
+            GhosttyNative.nativeScrollToBottom(nativeHandle);
+            Haptics.tick(getContext());
+            forceNextFullRender = true;
+            postInvalidateOnAnimation();
+            return true;
+        }
     }
 
     public void setListener(Listener listener) {
@@ -604,22 +1169,27 @@ public final class GhosttyTerminalView extends View {
         if (this.previewMode == previewMode) return;
         this.previewMode = previewMode;
         if (previewMode) {
-            if (ownsHandle && nativeHandle != 0) {
-                GhosttyNative.nativeDestroy(nativeHandle);
+            if (ownsHandle && handleRetained && nativeHandle != 0) {
+                long h = nativeHandle;
                 nativeHandle = 0;
                 ownsHandle = false;
+                handleRetained = false;
+                GhosttyNative.nativeRelease(h);
             }
             fontSizeSp = 7.5f;
             setFocusable(false);
             setFocusableInTouchMode(false);
             mainHandler.removeCallbacks(cursorBlinkTask);
             cursorBlinkOn = false;
+            cursorTrailInitialized = false;
             clearSelection();
+            clearPredictiveEcho();
         } else {
             fontSizeSp = normalFontSizeSp;
             setFocusable(true);
             setFocusableInTouchMode(true);
             cursorBlinkOn = true;
+            cursorTrailInitialized = false;
             if (isAttachedToWindow()) {
                 mainHandler.removeCallbacks(cursorBlinkTask);
                 mainHandler.postDelayed(cursorBlinkTask, 650L);
@@ -629,6 +1199,7 @@ public final class GhosttyTerminalView extends View {
         if (!previewMode && getWidth() > 0 && getHeight() > 0) {
             recomputeGrid(getWidth(), getHeight(), true);
         }
+        forceNextFullRender = true;
         postInvalidateOnAnimation();
     }
 
@@ -638,15 +1209,45 @@ public final class GhosttyTerminalView extends View {
 
     /**
      * Attaches an externally owned (pooled) GhosttyNative handle for 0ms instant switching.
-     * Destroys any previously self-owned handle to prevent leaks.
+     * Retains the new handle atomically and releases any previously held handle cleanly.
      */
     public void attachNativeHandle(long handle) {
-        if (ownsHandle && nativeHandle != 0 && nativeHandle != handle) {
-            GhosttyNative.nativeDestroy(nativeHandle);
+        if (handle != 0 && handle == nativeHandle && handleRetained) {
+            forceNextFullRender = true;
+            if (!previewMode) {
+                GhosttyNative.nativeResize(nativeHandle, gridCols, gridRows, getCellWidthPx(), getCellHeightPx());
+            }
+            postInvalidateOnAnimation();
+            return;
         }
-        nativeHandle = handle;
-        ownsHandle = false;
+
+        if (handleRetained && nativeHandle != 0) {
+            long prev = nativeHandle;
+            nativeHandle = 0;
+            ownsHandle = false;
+            handleRetained = false;
+            GhosttyNative.nativeRelease(prev);
+        } else {
+            nativeHandle = 0;
+            ownsHandle = false;
+            handleRetained = false;
+        }
+
+        if (handle != 0 && GhosttyNative.nativeRetain(handle)) {
+            nativeHandle = handle;
+            ownsHandle = false;
+            handleRetained = true;
+        }
+
         clearSelection();
+        clearPredictiveEcho();
+        kittyBitmapCache.evictAll();
+        kittyImageGenerations.clear();
+        cursorTrailInitialized = false;
+        trackpadMouseCol = -1;
+        trackpadMouseRow = -1;
+        lastRenderedFrameGen = 0;
+        forceNextFullRender = true;
         if (nativeHandle != 0 && !previewMode) {
             GhosttyNative.nativeResize(nativeHandle, gridCols, gridRows, getCellWidthPx(), getCellHeightPx());
         }
@@ -654,27 +1255,48 @@ public final class GhosttyTerminalView extends View {
     }
 
     /**
-     * Detaches the currently attached native handle without destroying it if externally owned.
+     * Detaches the currently attached external native handle, decrementing its refcount safely.
      */
     public void detachNativeHandle() {
         clearSelection();
-        if (!ownsHandle) {
+        clearPredictiveEcho();
+        cancelMouseDragIfActive();
+        if (!ownsHandle && nativeHandle != 0) {
+            long h = nativeHandle;
+            boolean wasRetained = handleRetained;
             nativeHandle = 0;
+            handleRetained = false;
+            lastRenderedFrameGen = 0;
+            forceNextFullRender = true;
+            cursorTrailInitialized = false;
+            if (wasRetained) {
+                GhosttyNative.nativeRelease(h);
+            }
             postInvalidateOnAnimation();
         }
     }
 
     /**
-     * Releases any native handle (destroying it if self-owned) and stops cursor timers.
+     * Releases any retained native handle and stops cursor/predictive timers.
      */
     public void release() {
         clearSelection();
+        clearPredictiveEcho();
+        cancelMouseDragIfActive();
         mainHandler.removeCallbacks(cursorBlinkTask);
-        if (ownsHandle && nativeHandle != 0) {
-            GhosttyNative.nativeDestroy(nativeHandle);
-        }
+        mainHandler.removeCallbacks(predictiveClearTask);
+        long h = nativeHandle;
+        boolean wasRetained = handleRetained;
         nativeHandle = 0;
         ownsHandle = false;
+        handleRetained = false;
+        forceNextFullRender = true;
+        cursorTrailInitialized = false;
+        kittyBitmapCache.evictAll();
+        kittyImageGenerations.clear();
+        if (h != 0 && wasRetained) {
+            GhosttyNative.nativeRelease(h);
+        }
     }
 
     public long getNativeHandle() {
@@ -682,6 +1304,10 @@ public final class GhosttyTerminalView extends View {
     }
 
     public void requestRedraw() {
+        if (predictiveEchoBuf.length() > 0) {
+            mainHandler.removeCallbacks(predictiveClearTask);
+            predictiveEchoBuf.setLength(0);
+        }
         postInvalidateOnAnimation();
     }
 
@@ -722,6 +1348,10 @@ public final class GhosttyTerminalView extends View {
 
     public void writeVtBytes(byte[] bytes, int offset, int len) {
         if (nativeHandle == 0 || bytes == null || len <= 0) return;
+        if (predictiveEchoBuf.length() > 0) {
+            mainHandler.removeCallbacks(predictiveClearTask);
+            predictiveEchoBuf.setLength(0);
+        }
         GhosttyNative.nativeWriteVt(nativeHandle, bytes, offset, len);
         postInvalidateOnAnimation();
     }
@@ -739,6 +1369,7 @@ public final class GhosttyTerminalView extends View {
             if (!previewMode) {
                 GhosttyNative.nativeResize(nativeHandle, gridCols, gridRows, getCellWidthPx(), getCellHeightPx());
             }
+            forceNextFullRender = true;
             postInvalidateOnAnimation();
         }
         return ok;
@@ -747,7 +1378,11 @@ public final class GhosttyTerminalView extends View {
     public void resetTerminal() {
         if (nativeHandle == 0) return;
         clearSelection();
+        clearPredictiveEcho();
+        kittyBitmapCache.evictAll();
+        kittyImageGenerations.clear();
         GhosttyNative.nativeReset(nativeHandle);
+        forceNextFullRender = true;
         postInvalidateOnAnimation();
     }
 
@@ -758,14 +1393,7 @@ public final class GhosttyTerminalView extends View {
     }
 
     public void destroyNative() {
-        mainHandler.removeCallbacks(cursorBlinkTask);
-        long h = nativeHandle;
-        boolean owned = ownsHandle;
-        nativeHandle = 0;
-        ownsHandle = false;
-        if (h != 0 && owned) {
-            GhosttyNative.nativeDestroy(h);
-        }
+        release();
     }
 
     @Override
@@ -781,10 +1409,15 @@ public final class GhosttyTerminalView extends View {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mainHandler.removeCallbacks(cursorBlinkTask);
-        if (previewMode && ownsHandle && nativeHandle != 0) {
-            GhosttyNative.nativeDestroy(nativeHandle);
+        mainHandler.removeCallbacks(predictiveClearTask);
+        cancelMouseDragIfActive();
+        if (handleRetained && nativeHandle != 0) {
+            long h = nativeHandle;
             nativeHandle = 0;
             ownsHandle = false;
+            handleRetained = false;
+            forceNextFullRender = true;
+            GhosttyNative.nativeRelease(h);
         }
     }
 
@@ -854,6 +1487,50 @@ public final class GhosttyTerminalView extends View {
         return dx * dx + dy * dy;
     }
 
+    private void cancelMouseDragIfActive() {
+        if (mouseDragActive) {
+            int mode = getMouseMode();
+            if (listener != null && isMouseModeActive(mode)) {
+                float px = getPaddingLeft() + (Math.max(0, mouseDragLastCol) + 0.5f) * cellWidth;
+                float py = getPaddingTop() + (Math.max(0, mouseDragLastRow) + 0.5f) * cellHeight;
+                String rel = encodeMouseEvent(mode, 0, px, py, true);
+                if (rel != null) {
+                    listener.onTerminalInput(rel);
+                }
+            }
+            mouseDragActive = false;
+            mouseDragPointerId = MotionEvent.INVALID_POINTER_ID;
+            mouseDragLastCol = -1;
+            mouseDragLastRow = -1;
+        }
+    }
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent event) {
+        if (previewMode || event == null) {
+            return super.onGenericMotionEvent(event);
+        }
+        if ((event.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0
+                && event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
+            float vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (vScroll != 0f && nativeHandle != 0) {
+                int steps = Math.max(1, Math.min(6, Math.round(Math.abs(vScroll) * 3f)));
+                boolean scrollUp = vScroll > 0f;
+                int mode = getMouseMode();
+                if (isMouseModeActive(mode)) {
+                    sendMouseWheel(mode, scrollUp ? 64 : 65, event.getX(), event.getY(), steps);
+                } else if (listener != null && GhosttyNative.nativeIsAlternateScreen(nativeHandle)) {
+                    sendAltScreenScroll(scrollUp, steps);
+                } else {
+                    GhosttyNative.nativeScrollViewport(nativeHandle, scrollUp ? -steps : steps);
+                    postInvalidateOnAnimation();
+                }
+                return true;
+            }
+        }
+        return super.onGenericMotionEvent(event);
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (previewMode) {
@@ -866,6 +1543,12 @@ public final class GhosttyTerminalView extends View {
 
         if (action == MotionEvent.ACTION_DOWN) {
             scrollAccumPx = 0f;
+            mouseDragActive = false;
+            mouseDragPointerId = event.getPointerId(0);
+            mouseDownX = ex;
+            mouseDownY = ey;
+            mouseDragLastCol = xToCol(ex);
+            mouseDragLastRow = yToRow(ey);
             if (hasSelection) {
                 float hitR = dp(32f);
                 float hitRSq = hitR * hitR;
@@ -889,6 +1572,9 @@ public final class GhosttyTerminalView extends View {
                     return true;
                 }
             }
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // Multi-touch (e.g. pinch-to-zoom) cancels any single-finger mouse drag cleanly.
+            cancelMouseDragIfActive();
         }
 
         if (activeDragHandle != DRAG_NONE) {
@@ -936,7 +1622,44 @@ public final class GhosttyTerminalView extends View {
         }
 
         boolean handled = scaleDetector.onTouchEvent(event);
-        if (!scaleDetector.isInProgress()) {
+
+        // Keep plain 1-finger swipes dedicated to wheel scroll (64/65) in tmux/nvim mouse modes;
+        // only forward button-drag events if an explicit drag session was already armed.
+        if (mouseDragActive && !scaleDetector.isInProgress() && !hasSelection
+                && activeDragHandle == DRAG_NONE && listener != null) {
+            int mode = getMouseMode();
+            int pIdx = (mouseDragPointerId != MotionEvent.INVALID_POINTER_ID)
+                    ? event.findPointerIndex(mouseDragPointerId) : 0;
+            if (pIdx >= 0) {
+                float px = event.getX(pIdx);
+                float py = event.getY(pIdx);
+                if (action == MotionEvent.ACTION_MOVE) {
+                    int curCol = xToCol(px);
+                    int curRow = yToRow(py);
+                    if (curCol != mouseDragLastCol || curRow != mouseDragLastRow) {
+                        mouseDragLastCol = curCol;
+                        mouseDragLastRow = curRow;
+                        String dragSeq = encodeMouseEvent(mode, 32, px, py, false);
+                        if (dragSeq != null) {
+                            listener.onTerminalInput(dragSeq);
+                        }
+                    }
+                    return true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    String relSeq = encodeMouseEvent(mode, 0, px, py, true);
+                    if (relSeq != null) {
+                        listener.onTerminalInput(relSeq);
+                    }
+                    mouseDragActive = false;
+                    mouseDragPointerId = MotionEvent.INVALID_POINTER_ID;
+                    return true;
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                cancelMouseDragIfActive();
+            }
+        }
+
+        if (!scaleDetector.isInProgress() && !mouseDragActive) {
             handled = gestureDetector.onTouchEvent(event) || handled;
         }
         return handled || super.onTouchEvent(event);
@@ -955,10 +1678,12 @@ public final class GhosttyTerminalView extends View {
     }
 
     private boolean isCellWordChar(int row, int col) {
-        if (row < 0 || row >= lastRenderedRows || col < 0 || col >= lastRenderedCols) return false;
+        if (directCells == null || row < 0 || row >= lastRenderedRows || col < 0 || col >= lastRenderedCols) {
+            return false;
+        }
         int idx = (row * lastRenderedCols + col) * 4;
-        if (idx + 3 >= renderCells.length) return false;
-        int cp = renderCells[idx];
+        if (idx + 3 >= directCells.capacity()) return false;
+        int cp = directCells.get(idx);
         if (cp < 0) return true; // multi-codepoint grapheme
         if (cp <= 32) return false;
         return !Character.isWhitespace(cp);
@@ -1013,16 +1738,16 @@ public final class GhosttyTerminalView extends View {
     }
 
     private String detectUrlAt(float x, float y) {
-        if (lastRenderedCols <= 0 || lastRenderedRows <= 0) return null;
+        if (directCells == null || lastRenderedCols <= 0 || lastRenderedRows <= 0) return null;
         int col = xToCol(x);
         int row = yToRow(y);
         int rowOff = row * lastRenderedCols;
-        if ((rowOff + lastRenderedCols) * 4 > renderCells.length) return null;
+        if ((rowOff + lastRenderedCols) * 4 > directCells.capacity()) return null;
 
         // Build a column-indexed char row so Matcher start/end correspond directly to columns.
         char[] rowChars = new char[lastRenderedCols];
         for (int c = 0; c < lastRenderedCols; c++) {
-            int cp = renderCells[(rowOff + c) * 4];
+            int cp = directCells.get((rowOff + c) * 4);
             if (cp > 32 && cp <= 0xFFFF) {
                 rowChars[c] = (char) cp;
             } else {
@@ -1033,16 +1758,8 @@ public final class GhosttyTerminalView extends View {
         Matcher m = URL_PATTERN.matcher(line);
         while (m.find()) {
             if (col >= m.start() && col < m.end()) {
-                String url = m.group(1);
+                String url = stripTrailingUrlPunct(m.group(1));
                 if (url == null) continue;
-                while (url.length() > 1) {
-                    char last = url.charAt(url.length() - 1);
-                    if (last == '.' || last == ',' || last == ';' || last == '!' || last == '?') {
-                        url = url.substring(0, url.length() - 1);
-                    } else {
-                        break;
-                    }
-                }
                 if (url.startsWith("localhost:")) {
                     return "http://" + url;
                 }
@@ -1181,10 +1898,13 @@ public final class GhosttyTerminalView extends View {
         return super.onKeyDown(keyCode, event);
     }
 
-    private static String csiArrowOrNav(char finalChar, boolean shift, boolean alt, boolean ctrl) {
+    private String csiArrowOrNav(char finalChar, boolean shift, boolean alt, boolean ctrl, boolean allowAppCursor) {
         int mod = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
         if (mod > 1) {
             return "\u001b[1;" + mod + finalChar;
+        }
+        if (allowAppCursor && nativeHandle != 0 && GhosttyNative.nativeIsAppCursorMode(nativeHandle)) {
+            return "\u001bO" + finalChar;
         }
         return "\u001b[" + finalChar;
     }
@@ -1223,22 +1943,22 @@ public final class GhosttyTerminalView extends View {
                 mapped = "\u001b";
                 break;
             case KeyEvent.KEYCODE_DPAD_UP:
-                mapped = csiArrowOrNav('A', shift, alt, ctrl);
+                mapped = csiArrowOrNav('A', shift, alt, ctrl, true);
                 break;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                mapped = csiArrowOrNav('B', shift, alt, ctrl);
+                mapped = csiArrowOrNav('B', shift, alt, ctrl, true);
                 break;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                mapped = csiArrowOrNav('C', shift, alt, ctrl);
+                mapped = csiArrowOrNav('C', shift, alt, ctrl, true);
                 break;
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                mapped = csiArrowOrNav('D', shift, alt, ctrl);
+                mapped = csiArrowOrNav('D', shift, alt, ctrl, true);
                 break;
             case KeyEvent.KEYCODE_MOVE_HOME:
-                mapped = csiArrowOrNav('H', shift, alt, ctrl);
+                mapped = csiArrowOrNav('H', shift, alt, ctrl, false);
                 break;
             case KeyEvent.KEYCODE_MOVE_END:
-                mapped = csiArrowOrNav('F', shift, alt, ctrl);
+                mapped = csiArrowOrNav('F', shift, alt, ctrl, false);
                 break;
             default: {
                 int uni = event.getUnicodeChar();
@@ -1277,6 +1997,121 @@ public final class GhosttyTerminalView extends View {
         return false;
     }
 
+    private Bitmap getOrDecodeKittyBitmap(int imageId) {
+        int bytesRead = GhosttyNative.nativeCopyKittyImageRgba(nativeHandle, imageId, kittyImgDims, null);
+        // Probe dims/generation first only if cached; if not cached or generation changed, copy full bytes.
+        int w = kittyImgDims[0];
+        int h = kittyImgDims[1];
+        int fmt = kittyImgDims[2];
+        int gen = kittyImgDims[3];
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+            return null;
+        }
+        Bitmap cached = kittyBitmapCache.get(imageId);
+        int cachedGen = kittyImageGenerations.get(imageId, -1);
+        if (cached != null && !cached.isRecycled() && (gen == 0 || cachedGen == gen)) {
+            return cached;
+        }
+
+        long reqLong;
+        if (fmt == 1) {
+            reqLong = (long) w * (long) h * 3L;
+        } else if (fmt == 2) {
+            reqLong = Math.min((long) MAX_KITTY_IMAGE_BYTES, Math.max(256L * 1024L, (long) w * (long) h * 4L));
+        } else {
+            reqLong = (long) w * (long) h * 4L;
+        }
+        if (reqLong <= 0L || reqLong > MAX_KITTY_IMAGE_BYTES || ((long) w * (long) h * 4L) > (MAX_KITTY_IMAGE_BYTES / 2L)) {
+            return null;
+        }
+        int req = (int) reqLong;
+        if (kittyImgScratch == null || kittyImgScratch.length < req) {
+            kittyImgScratch = new byte[req];
+        }
+        bytesRead = GhosttyNative.nativeCopyKittyImageRgba(nativeHandle, imageId, kittyImgDims, kittyImgScratch);
+        if (bytesRead <= 0) {
+            return null;
+        }
+
+        w = kittyImgDims[0];
+        h = kittyImgDims[1];
+        fmt = kittyImgDims[2];
+        gen = kittyImgDims[3];
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || ((long) w * (long) h * 4L) > (MAX_KITTY_IMAGE_BYTES / 2L)) {
+            return null;
+        }
+
+        Bitmap bmp = null;
+        try {
+            if (fmt == 2) {
+                bmp = BitmapFactory.decodeByteArray(kittyImgScratch, 0, bytesRead);
+            } else if (fmt == 0 && bytesRead >= w * h * 4) {
+                // Convert straight (non-premultiplied) RGBA to packed ARGB int[] so
+                // Bitmap.createBitmap premultiplies alpha properly for Canvas drawing.
+                int pxCount = w * h;
+                int[] pixels = new int[pxCount];
+                int s = 0;
+                for (int i = 0; i < pxCount; i++) {
+                    int r = kittyImgScratch[s++] & 0xFF;
+                    int g = kittyImgScratch[s++] & 0xFF;
+                    int b = kittyImgScratch[s++] & 0xFF;
+                    int a = kittyImgScratch[s++] & 0xFF;
+                    pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+                bmp = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888);
+            } else if (fmt == 1 && bytesRead >= w * h * 3) {
+                int pxCount = w * h;
+                int[] pixels = new int[pxCount];
+                int s = 0;
+                for (int i = 0; i < pxCount; i++) {
+                    int r = kittyImgScratch[s++] & 0xFF;
+                    int g = kittyImgScratch[s++] & 0xFF;
+                    int b = kittyImgScratch[s++] & 0xFF;
+                    pixels[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                }
+                bmp = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888);
+            }
+        } catch (Throwable ignored) {
+            bmp = null;
+        }
+        if (bmp != null) {
+            kittyBitmapCache.put(imageId, bmp);
+            kittyImageGenerations.put(imageId, gen);
+        }
+        return bmp;
+    }
+
+    private void drawKittyPlacementsLayer(
+            Canvas canvas, int kittyCount, boolean aboveText,
+            float padL, float padT, float cw, float ch, float previewOffsetY) {
+        if (kittyCount <= 0) return;
+        float viewH = getHeight();
+        for (int i = 0; i < kittyCount; i++) {
+            int base = i * 6;
+            int zIndex = kittyPlacements[base + 5];
+            if (aboveText ? (zIndex < 0) : (zIndex >= 0)) {
+                continue;
+            }
+            int imageId = kittyPlacements[base + 0];
+            int col = kittyPlacements[base + 1];
+            int row = kittyPlacements[base + 2];
+            int cellCols = Math.max(1, kittyPlacements[base + 3]);
+            int cellRows = Math.max(1, kittyPlacements[base + 4]);
+
+            float left = padL + col * cw;
+            float top = padT + row * ch - previewOffsetY;
+            float right = left + cellCols * cw;
+            float bottom = top + cellRows * ch;
+            if (bottom < 0f || top > viewH) continue;
+
+            Bitmap bmp = getOrDecodeKittyBitmap(imageId);
+            if (bmp != null && !bmp.isRecycled()) {
+                kittyDstRect.set(left, top, right, bottom);
+                canvas.drawBitmap(bmp, null, kittyDstRect, kittyBitmapPaint);
+            }
+        }
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         if (nativeHandle == 0) {
@@ -1284,31 +2119,51 @@ public final class GhosttyTerminalView extends View {
             return;
         }
 
-        int count = GhosttyNative.nativeRenderFrameEx(
-                nativeHandle, renderHeader, renderCells, graphemeUtf8, graphemeMeta);
-        if (count < 0) {
-            int needed = (-count) * 4;
-            if (needed > renderCells.length) {
-                renderCells = new int[needed + 512];
+        ensureDirectCellsCapacity(Math.max(1, gridCols * gridRows));
+        int count = GhosttyNative.nativeRenderDirect(
+                nativeHandle, directCellsByteBuf, directMaxCells,
+                renderMeta, graphemeUtf8, graphemeMeta, lastRenderedFrameGen, forceNextFullRender);
+        if (count == -2) {
+            int neededCells = Math.max(1, renderMeta[0] * renderMeta[1]);
+            ensureDirectCellsCapacity(neededCells);
+            count = GhosttyNative.nativeRenderDirect(
+                    nativeHandle, directCellsByteBuf, directMaxCells,
+                    renderMeta, graphemeUtf8, graphemeMeta, 0, true);
+        } else if (count == -1) {
+            if (lastRenderedCols <= 0 || lastRenderedRows <= 0
+                    || renderMeta[0] != lastRenderedCols || renderMeta[1] != lastRenderedRows) {
+                count = GhosttyNative.nativeRenderDirect(
+                        nativeHandle, directCellsByteBuf, directMaxCells,
+                        renderMeta, graphemeUtf8, graphemeMeta, 0, true);
             }
-            count = GhosttyNative.nativeRenderFrameEx(
-                    nativeHandle, renderHeader, renderCells, graphemeUtf8, graphemeMeta);
         }
 
-        int cols = renderHeader[0];
-        int rows = renderHeader[1];
-        int defBg = renderHeader[3];
-        int curX = renderHeader[4];
-        int curY = renderHeader[5];
-        boolean curVis = renderHeader[6] != 0;
-        int curStyle = renderHeader[7];
-        int curColor = renderHeader[8];
+        if (count > 0) {
+            forceNextFullRender = false;
+            if (renderMeta[14] != 0) {
+                lastRenderedFrameGen = renderMeta[14];
+            }
+        }
+
+        int cols = renderMeta[0];
+        int rows = renderMeta[1];
+        int defFg = renderMeta[2];
+        int defBg = renderMeta[3];
+        int curX = renderMeta[4];
+        int curY = renderMeta[5];
+        boolean curVis = renderMeta[6] != 0;
+        int curStyle = renderMeta[7];
+        int curColor = renderMeta[8];
 
         lastRenderedCols = cols;
         lastRenderedRows = rows;
+        lastCursorCol = curX;
+        lastCursorRow = curY;
 
         canvas.drawColor(defBg);
-        if (cols <= 0 || rows <= 0 || count <= 0) return;
+        if (cols <= 0 || rows <= 0 || count == 0 || directCells == null || cols * rows * 4 > directCells.capacity()) {
+            return;
+        }
 
         if (rowRunBuf.length < cols) {
             rowRunBuf = new char[cols + 32];
@@ -1329,7 +2184,7 @@ public final class GhosttyTerminalView extends View {
                 int rOff = r * cols;
                 boolean nonEmpty = false;
                 for (int c = 0; c < cols; c++) {
-                    int cp = renderCells[(rOff + c) * 4];
+                    int cp = directCells.get((rOff + c) * 4);
                     if (cp != 0 && cp != ' ') {
                         nonEmpty = true;
                         break;
@@ -1344,6 +2199,11 @@ public final class GhosttyTerminalView extends View {
             if (contentBottom > usableH) {
                 previewOffsetY = contentBottom - usableH;
             }
+        }
+
+        int kittyCount = GhosttyNative.nativeGetKittyPlacements(nativeHandle, kittyPlacements, MAX_KITTY_PLACEMENTS);
+        if (kittyCount > 0) {
+            drawKittyPlacementsLayer(canvas, kittyCount, false, padL, padT, cw, ch, previewOffsetY);
         }
 
         int selMinR = -1, selMaxR = -1, selMinC = 0, selMaxC = 0;
@@ -1371,9 +2231,9 @@ public final class GhosttyTerminalView extends View {
             // Pass 1: Coalesced background runs for blazing speed
             int c = 0;
             while (c < cols) {
-                int bg = renderCells[(rowOff + c) * 4 + 2];
+                int bg = directCells.get((rowOff + c) * 4 + 2);
                 int runEnd = c + 1;
-                while (runEnd < cols && renderCells[(rowOff + runEnd) * 4 + 2] == bg) {
+                while (runEnd < cols && directCells.get((rowOff + runEnd) * 4 + 2) == bg) {
                     runEnd++;
                 }
                 if (bg != defBg) {
@@ -1400,7 +2260,7 @@ public final class GhosttyTerminalView extends View {
                 }
             }
 
-            // Pass 2: Span-batched ASCII runs (5-10x fewer Skia calls with exact cellWidth advance),
+            // Pass 2: Span-batched ASCII runs (5-10x fewer Skia calls with CaskaydiaCove ligatures & exact advance),
             // and exact per-cell placement for Unicode/fallback/Nerd Font glyphs, multi-codepoint
             // graphemes, wide chars & procedural box/block art so fallback fonts never drift off-grid.
             int runLen = 0;
@@ -1410,8 +2270,8 @@ public final class GhosttyTerminalView extends View {
 
             for (c = 0; c < cols; c++) {
                 int base = (rowOff + c) * 4;
-                int cp = renderCells[base];
-                int flags = renderCells[base + 3];
+                int cp = directCells.get(base);
+                int flags = directCells.get(base + 3);
                 if ((flags & (GhosttyNative.STYLE_SPACER_TAIL
                         | GhosttyNative.STYLE_SPACER_HEAD
                         | GhosttyNative.STYLE_INVISIBLE)) != 0) {
@@ -1424,7 +2284,7 @@ public final class GhosttyTerminalView extends View {
                     continue;
                 }
 
-                int fg = renderCells[base + 1];
+                int fg = directCells.get(base + 1);
                 if ((flags & GhosttyNative.STYLE_FAINT) != 0) {
                     fg = (fg & 0x00FFFFFF) | 0x99000000;
                 }
@@ -1432,7 +2292,7 @@ public final class GhosttyTerminalView extends View {
                 float x = padL + c * cw;
                 float spanW = (flags & GhosttyNative.STYLE_WIDE) != 0 ? (cw * 2f) : cw;
 
-                // Only batch printable ASCII (0x21..0x7E) guaranteed monospace in CaskaydiaMono & Droid Sans Mono;
+                // Batch printable ASCII (0x21..0x7E) so CaskaydiaCove shapes programming ligatures smoothly;
                 // non-ASCII symbols (Claude/Codex status icons, braille, arrows, Nerd Font, CJK) draw per-cell.
                 boolean batchable = (cp > 32 && cp <= 0x7E)
                         && (flags & GhosttyNative.STYLE_WIDE) == 0;
@@ -1505,52 +2365,148 @@ public final class GhosttyTerminalView extends View {
             }
         }
 
+        if (kittyCount > 0) {
+            drawKittyPlacementsLayer(canvas, kittyCount, true, padL, padT, cw, ch, previewOffsetY);
+        }
+
         if (previewMode) {
             return;
         }
 
-        // Pass 3: Live Ghostty cursor
-        if (curVis && cursorBlinkOn && curX >= 0 && curX < cols && curY >= 0 && curY < rows) {
-            float cx = padL + curX * cw;
-            float cy = padT + curY * ch;
-            cursorPaint.setColor((curColor & 0x00FFFFFF) | 0xCC000000);
-            if (curStyle == 0) { // Bar
-                cursorPaint.setStyle(Paint.Style.FILL);
-                canvas.drawRect(cx, cy + 2f, cx + Math.max(3f, cw * 0.16f), cy + ch - 2f, cursorPaint);
-            } else if (curStyle == 2) { // Underline
-                cursorPaint.setStyle(Paint.Style.FILL);
-                canvas.drawRect(cx, cy + ch - 4f, cx + cw, cy + ch, cursorPaint);
-            } else if (curStyle == 3) { // Hollow block
-                cursorPaint.setStyle(Paint.Style.STROKE);
-                cursorPaint.setStrokeWidth(2.5f);
-                canvas.drawRect(cx + 1f, cy + 1f, cx + cw - 1f, cy + ch - 1f, cursorPaint);
-            } else { // Block
-                cursorPaint.setStyle(Paint.Style.FILL);
-                canvas.drawRect(cx, cy, cx + cw, cy + ch, cursorPaint);
+        // Pass 2.5: Mosh-style predictive local echo (speculative chars at 65% alpha + subtle underline)
+        int predictiveShown = 0;
+        if (predictiveEchoBuf.length() > 0 && curVis && curX >= 0 && curX < cols && curY >= 0 && curY < rows) {
+            int availCols = Math.max(0, cols - curX);
+            predictiveShown = Math.min(predictiveEchoBuf.length(), availCols);
+            if (predictiveShown > 0) {
+                float pTop = padT + curY * ch;
+                float pBot = pTop + ch;
+                float pBaseY = pTop + baselineOffset;
+                float pStartX = padL + curX * cw;
+                predictiveTextPaint.setTextSize(textPaint.getTextSize());
+                predictiveTextPaint.setColor((defFg & 0x00FFFFFF) | 0xA6000000);
+                canvas.drawText(predictiveEchoBuf, 0, predictiveShown, pStartX, pBaseY, predictiveTextPaint);
+                float uH = Math.max(1.5f, dp(1.2f));
+                canvas.drawRect(pStartX, pBot - uH - 0.5f, pStartX + predictiveShown * cw, pBot - 0.5f,
+                        predictiveUnderlinePaint);
+            }
+        }
+
+        // Pass 3: 120Hz Elastic Trail Cursor (spring-interpolated with velocity-scaled m3_primary trail)
+        if (curVis && curX >= 0 && curX < cols && curY >= 0 && curY < rows) {
+            int effectiveCurX = Math.min(cols - 1, curX + predictiveShown);
+            float targetX = padL + effectiveCurX * cw;
+            float targetY = padT + curY * ch;
+            long nowNs = System.nanoTime();
+            if (!cursorTrailInitialized) {
+                cursorVisualX = targetX;
+                cursorVisualY = targetY;
+                cursorVelX = 0f;
+                cursorVelY = 0f;
+                lastCursorAnimNs = nowNs;
+                cursorTrailInitialized = true;
+            } else {
+                float dt = (nowNs - lastCursorAnimNs) * 1e-9f;
+                lastCursorAnimNs = nowNs;
+                if (dt > 0.1f) dt = 0.016f;
+                if (dt > 0.0005f) {
+                    // Closed-form critically damped spring (omega = 36 rad/s):
+                    // unconditionally stable at 30/60/90/120Hz and frame stalls, zero blow-up.
+                    float omega = 36f;
+                    float exp = (float) Math.exp(-omega * dt);
+                    float offX = cursorVisualX - targetX;
+                    float offY = cursorVisualY - targetY;
+                    float tmpX = cursorVelX + omega * offX;
+                    float tmpY = cursorVelY + omega * offY;
+                    cursorVisualX = targetX + (offX + tmpX * dt) * exp;
+                    cursorVisualY = targetY + (offY + tmpY * dt) * exp;
+                    cursorVelX = (cursorVelX - omega * tmpX * dt) * exp;
+                    cursorVelY = (cursorVelY - omega * tmpY * dt) * exp;
+                }
+            }
+
+            float dx = targetX - cursorVisualX;
+            float dy = targetY - cursorVisualY;
+            float distSq = dx * dx + dy * dy;
+            float speedSq = cursorVelX * cursorVelX + cursorVelY * cursorVelY;
+            boolean animating = (distSq > 0.25f || speedSq > 25f);
+            if (!animating) {
+                cursorVisualX = targetX;
+                cursorVisualY = targetY;
+                cursorVelX = 0f;
+                cursorVelY = 0f;
+            }
+
+            if (cursorBlinkOn || animating) {
+                float cx = cursorVisualX;
+                float cy = cursorVisualY;
+                float speed = (float) Math.sqrt(speedSq);
+
+                // Subtle velocity-scaled elastic trail stretch in m3_primary tint
+                if (animating && distSq > 1.0f) {
+                    float velNorm = Math.min(1f, speed / Math.max(1f, cw * 24f));
+                    int trailAlpha = Math.round((0.14f + 0.28f * velNorm) * 255f);
+                    cursorTrailPaint.setColor((primaryAccentColor & 0x00FFFFFF) | (trailAlpha << 24));
+                    float trailW = (curStyle == 0) ? Math.max(3f, cw * 0.18f) : cw;
+                    float tLeft = Math.min(cx, targetX);
+                    float tRight = Math.max(cx + trailW, targetX + trailW);
+                    float tTop = Math.min(cy, targetY) + (curStyle == 2 ? ch - 4f : 2f);
+                    float tBot = Math.max(cy, targetY) + (curStyle == 2 ? ch : ch - 2f);
+                    float rad = Math.min(dp(3f), (tBot - tTop) * 0.5f);
+                    scratchRect.set(tLeft, tTop, tRight, tBot);
+                    canvas.drawRoundRect(scratchRect, rad, rad, cursorTrailPaint);
+                }
+
+                float stretchX = animating ? Math.min(cw * 0.45f, Math.abs(cursorVelX) * 0.008f) : 0f;
+                cursorPaint.setColor((curColor & 0x00FFFFFF) | 0xCC000000);
+                if (curStyle == 0) { // Bar
+                    cursorPaint.setStyle(Paint.Style.FILL);
+                    float barW = Math.max(3f, cw * 0.16f) + stretchX * 0.5f;
+                    canvas.drawRect(cx, cy + 2f, cx + barW, cy + ch - 2f, cursorPaint);
+                } else if (curStyle == 2) { // Underline
+                    cursorPaint.setStyle(Paint.Style.FILL);
+                    canvas.drawRect(cx, cy + ch - 4f, cx + cw + stretchX * 0.35f, cy + ch, cursorPaint);
+                } else if (curStyle == 3) { // Hollow block
+                    cursorPaint.setStyle(Paint.Style.STROKE);
+                    cursorPaint.setStrokeWidth(2.5f);
+                    canvas.drawRect(cx + 1f, cy + 1f, cx + cw - 1f, cy + ch - 1f, cursorPaint);
+                } else { // Block
+                    cursorPaint.setStyle(Paint.Style.FILL);
+                    canvas.drawRect(cx, cy, cx + cw + stretchX * 0.35f, cy + ch, cursorPaint);
+                }
+            }
+
+            if (animating) {
+                postInvalidateOnAnimation();
             }
         }
 
         // Pass 4: Translucent scrollbar thumb on right edge when scrolled up into scrollback
-        if (GhosttyNative.nativeGetScrollbar(nativeHandle, scrollbarInfo)) {
-            int total = scrollbarInfo[0];
-            int offset = scrollbarInfo[1];
-            int len = scrollbarInfo[2];
-            if (total > len && len > 0 && (offset + len) < total) {
-                float trackH = Math.max(1f, rows * ch);
-                float minThumbH = dp(28f);
-                float thumbH = Math.max(minThumbH, trackH * ((float) len / (float) total));
-                if (thumbH > trackH) thumbH = trackH;
-                float denom = (float) Math.max(1, total - len);
-                float frac = Math.max(0f, Math.min(1f, (float) offset / denom));
-                float thumbTop = padT + frac * (trackH - thumbH);
-                float thumbW = dp(4f);
-                float marginR = dp(3f);
-                float thumbRight = getWidth() - marginR;
-                float thumbLeft = thumbRight - thumbW;
-                float radius = thumbW * 0.5f;
-                scratchRect.set(thumbLeft, thumbTop, thumbRight, thumbTop + thumbH);
-                canvas.drawRoundRect(scratchRect, radius, radius, scrollbarPaint);
-            }
+        boolean hasSb = (renderMeta[13] != 0);
+        int sbTotal = hasSb ? renderMeta[10] : 0;
+        int sbOffset = hasSb ? renderMeta[11] : 0;
+        int sbLen = hasSb ? renderMeta[12] : 0;
+        if (!hasSb && GhosttyNative.nativeGetScrollbar(nativeHandle, scrollbarInfo)) {
+            hasSb = true;
+            sbTotal = scrollbarInfo[0];
+            sbOffset = scrollbarInfo[1];
+            sbLen = scrollbarInfo[2];
+        }
+        if (hasSb && sbTotal > sbLen && sbLen > 0 && (sbOffset + sbLen) < sbTotal) {
+            float trackH = Math.max(1f, rows * ch);
+            float minThumbH = dp(28f);
+            float thumbH = Math.max(minThumbH, trackH * ((float) sbLen / (float) sbTotal));
+            if (thumbH > trackH) thumbH = trackH;
+            float denom = (float) Math.max(1, sbTotal - sbLen);
+            float frac = Math.max(0f, Math.min(1f, (float) sbOffset / denom));
+            float thumbTop = padT + frac * (trackH - thumbH);
+            float thumbW = dp(4f);
+            float marginR = dp(3f);
+            float thumbRight = getWidth() - marginR;
+            float thumbLeft = thumbRight - thumbW;
+            float radius = thumbW * 0.5f;
+            scratchRect.set(thumbLeft, thumbTop, thumbRight, thumbTop + thumbH);
+            canvas.drawRoundRect(scratchRect, radius, radius, scrollbarPaint);
         }
 
         // Pass 5: Apple/Material You teardrop selection handles + floating magnifying glass loupe
@@ -1712,11 +2668,12 @@ public final class GhosttyTerminalView extends View {
         }
 
         int loupeLastStyle = -1;
+        int cellCap = (directCells != null) ? directCells.capacity() : 0;
         for (int c = cStart; c <= cEnd; c++) {
             int base = (rowOff + c) * 4;
-            if (base + 3 >= renderCells.length) break;
-            int cp = renderCells[base];
-            int flags = renderCells[base + 3];
+            if (base + 3 >= cellCap) break;
+            int cp = directCells.get(base);
+            int flags = directCells.get(base + 3);
             if ((flags & (GhosttyNative.STYLE_SPACER_TAIL
                     | GhosttyNative.STYLE_SPACER_HEAD
                     | GhosttyNative.STYLE_INVISIBLE)) != 0) {
@@ -1724,7 +2681,7 @@ public final class GhosttyTerminalView extends View {
             }
             if (cp == 0 || cp == ' ') continue;
 
-            int fg = renderCells[base + 1];
+            int fg = directCells.get(base + 1);
             if ((flags & GhosttyNative.STYLE_FAINT) != 0) {
                 fg = (fg & 0x00FFFFFF) | 0x99000000;
             }

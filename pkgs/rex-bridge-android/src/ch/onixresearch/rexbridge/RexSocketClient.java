@@ -19,6 +19,10 @@ import java.security.SecureRandom;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,6 +51,17 @@ public final class RexSocketClient {
             'G', 'H', 'O', 'S', 'T', 'S', 'N', 'P', 0x01, 0x00
     };
     private static final int TLV_TAG_FINISH = 6;
+    private static final long PING_INTERVAL_MS = 15_000L;
+
+    private static final ScheduledExecutorService PING_SCHEDULER =
+            Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "RexWsPing");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
 
     public interface Callback {
         void onConnected(String blockId);
@@ -62,11 +77,18 @@ public final class RexSocketClient {
     private volatile String blockId;
     private final Callback callback;
 
+    private final Object upgradeLock = new Object();
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicBoolean disconnectNotified = new AtomicBoolean(false);
     private final AtomicInteger nextReqId = new AtomicInteger(0);
     private final ConcurrentHashMap<String, PendingCall> pending = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> programStatuses = new ConcurrentHashMap<>();
+
+    private volatile boolean observeOnly = false;
+    private volatile boolean connected = false;
+    private volatile long lastRttMs = 0L;
+    private volatile long lastPingSentNs = 0L;
+    private volatile ScheduledFuture<?> pingFuture;
 
     private volatile long dataNonce = 0L;
     private volatile SimpleWebSocket controlWs;
@@ -126,12 +148,26 @@ public final class RexSocketClient {
         }
     }
 
+    public boolean isObserveOnly() {
+        return observeOnly;
+    }
+
+    public long getLastRttMs() {
+        return lastRttMs;
+    }
+
     public void connectAsync(final int initCols, final int initRows, final int cellW, final int cellH) {
+        connectAsync(initCols, initRows, cellW, cellH, false);
+    }
+
+    public void connectAsync(final int initCols, final int initRows, final int cellW, final int cellH,
+                             final boolean observeOnly) {
+        this.observeOnly = observeOnly;
         FleetClient.runAsync(new Runnable() {
             @Override
             public void run() {
                 try {
-                    connectBlocking(initCols, initRows, cellW, cellH);
+                    connectBlocking(initCols, initRows, cellW, cellH, observeOnly);
                 } catch (Exception e) {
                     Log.w(TAG, "Direct Rex WS connect failed (" + fqdn + "): " + e.getMessage());
                     if (!closed.get()) {
@@ -143,7 +179,53 @@ public final class RexSocketClient {
         });
     }
 
-    private void connectBlocking(int initCols, int initRows, int cellW, int cellH) throws Exception {
+    public boolean upgradeToInteractive(int cols, int rows, int cellW, int cellH) {
+        synchronized (upgradeLock) {
+            if (closed.get() || !connected || controlWs == null || blockId == null || blockId.isEmpty()) {
+                return false;
+            }
+            if (!observeOnly) {
+                if (cols >= 20 && rows >= 6) {
+                    sendResize(cols, rows, cellW, cellH);
+                }
+                return true;
+            }
+            if (!sendOwnBlockTake()) {
+                return false;
+            }
+            observeOnly = false;
+            if (cols >= 20 && rows >= 6) {
+                sendResize(cols, rows, cellW, cellH);
+            }
+            return true;
+        }
+    }
+
+    private boolean sendOwnBlockTake() {
+        String curBlock = blockId;
+        if (closed.get() || controlWs == null || curBlock == null || curBlock.isEmpty()) {
+            return false;
+        }
+        try {
+            JSONObject ownPayload = new JSONObject();
+            ownPayload.put("session_id", sessionId);
+            JSONArray bids = new JSONArray();
+            bids.put(curBlock);
+            ownPayload.put("block_ids", bids);
+            ownPayload.put("mode", "take");
+            callControl("session.own_block", ownPayload, 3000);
+            return true;
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage().toLowerCase(Locale.US) : "";
+            Log.d(TAG, "session.own_block ignored: " + e.getMessage());
+            if (closed.get() || controlWs == null || msg.contains("timeout") || msg.contains("closed")) {
+                return false;
+            }
+            return true;
+        }
+    }
+
+    private void connectBlocking(int initCols, int initRows, int cellW, int cellH, boolean observe) throws Exception {
         if (closed.get()) return;
 
         SimpleWebSocket cws = SimpleWebSocket.connect(fqdn, REX_PORT, "/api/control", "rex.control.v1", 5000);
@@ -201,16 +283,10 @@ public final class RexSocketClient {
             throw new IOException("session has no terminal block");
         }
 
-        // 4. session.own_block (take ownership so mobile resize applies immediately)
-        try {
-            JSONObject ownPayload = new JSONObject();
-            ownPayload.put("session_id", sessionId);
-            JSONArray bids = new JSONArray();
-            bids.put(blockId);
-            ownPayload.put("block_ids", bids);
-            ownPayload.put("mode", "take");
-            callControl("session.own_block", ownPayload, 3000);
-        } catch (Exception ignored) {}
+        // 4. session.own_block (take ownership so mobile resize applies immediately; skipped in observe-only mode)
+        if (!observe) {
+            sendOwnBlockTake();
+        }
 
         // 5. data.connect -> ticket
         JSONObject dcPayload = new JSONObject();
@@ -258,6 +334,8 @@ public final class RexSocketClient {
             return;
         }
 
+        connected = true;
+        startPingTask();
         callback.onConnected(blockId);
 
         // Start live data reader thread (GHOSTSNP snapshot + live VT bytes + rex1 APC metadata)
@@ -271,9 +349,62 @@ public final class RexSocketClient {
         dataReader = dr;
         dr.start();
 
-        // Send initial terminal resize so desktop PTY matches mobile geometry
-        if (initCols >= 20 && initRows >= 6) {
+        // Send initial terminal resize so desktop PTY matches mobile geometry (skipped in observe-only mode)
+        if (!observe && !observeOnly && initCols >= 20 && initRows >= 6) {
             sendResize(initCols, initRows, cellW, cellH);
+        }
+    }
+
+    private void startPingTask() {
+        stopPingTask();
+        if (closed.get()) return;
+        pingFuture = PING_SCHEDULER.scheduleWithFixedDelay(new Runnable() {
+            @Override
+            public void run() {
+                SimpleWebSocket ws = controlWs;
+                if (closed.get() || ws == null) {
+                    stopPingTask();
+                    return;
+                }
+                try {
+                    long nowNs = System.nanoTime();
+                    lastPingSentNs = nowNs;
+                    byte[] payload = new byte[8];
+                    for (int i = 0; i < 8; i++) {
+                        payload[i] = (byte) ((nowNs >>> ((7 - i) * 8)) & 0xFF);
+                    }
+                    ws.sendPing(payload);
+                } catch (Exception e) {
+                    Log.d(TAG, "Control ping failed: " + e.getMessage());
+                }
+            }
+        }, PING_INTERVAL_MS, PING_INTERVAL_MS, TimeUnit.MILLISECONDS);
+    }
+
+    private void stopPingTask() {
+        ScheduledFuture<?> f = pingFuture;
+        pingFuture = null;
+        if (f != null) {
+            f.cancel(false);
+        }
+    }
+
+    private void handlePong(byte[] data) {
+        if (data == null || data.length != 8) return;
+        long sentNs = 0L;
+        for (int i = 0; i < 8; i++) {
+            sentNs = (sentNs << 8) | (data[i] & 0xFFL);
+        }
+        if (sentNs != 0L && sentNs == lastPingSentNs) {
+            recordRttNs(System.nanoTime() - sentNs);
+        }
+    }
+
+    private void recordRttNs(long elapsedNs) {
+        if (elapsedNs < 0L) return;
+        long ms = elapsedNs / 1_000_000L;
+        if (ms < 60_000L) {
+            lastRttMs = ms;
         }
     }
 
@@ -285,6 +416,10 @@ public final class RexSocketClient {
                 if (f == null || f.opcode == 8) break;
                 if (f.opcode == 9) {
                     ws.sendPong(f.data);
+                    continue;
+                }
+                if (f.opcode == 10) {
+                    handlePong(f.data);
                     continue;
                 }
                 if (f.opcode != 1) continue;
@@ -310,6 +445,8 @@ public final class RexSocketClient {
         } catch (Exception e) {
             Log.d(TAG, "Control loop ended: " + e.getMessage());
         } finally {
+            connected = false;
+            stopPingTask();
             for (PendingCall pc : pending.values()) {
                 pc.error = "closed";
                 pc.latch.countDown();
@@ -720,12 +857,14 @@ public final class RexSocketClient {
         req.put("id", id);
         req.put("method", method);
         req.put("payload", payload);
+        long startNs = System.nanoTime();
         ws.sendText(req.toString());
 
         if (!pc.latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
             pending.remove(id);
             throw new IOException("timeout waiting for " + method);
         }
+        recordRttNs(System.nanoTime() - startNs);
         if (pc.error != null) {
             throw new IOException(method + ": " + pc.error);
         }
@@ -822,7 +961,7 @@ public final class RexSocketClient {
 
     public void sendResize(final int cols, final int rows, final int cellW, final int cellH) {
         final String curBlock = blockId;
-        if (closed.get() || controlWs == null || curBlock == null || curBlock.isEmpty()) return;
+        if (observeOnly || closed.get() || controlWs == null || curBlock == null || curBlock.isEmpty()) return;
         FleetClient.runAsync(new Runnable() {
             @Override
             public void run() {
@@ -848,6 +987,8 @@ public final class RexSocketClient {
 
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
+        connected = false;
+        stopPingTask();
         SimpleWebSocket dws = dataWs;
         SimpleWebSocket cws = controlWs;
         if (dws != null) dws.closeQuietly();
@@ -1092,6 +1233,10 @@ public final class RexSocketClient {
 
         void sendBinary(byte[] data) throws IOException {
             sendFrame(2, data);
+        }
+
+        void sendPing(byte[] data) throws IOException {
+            sendFrame(9, data != null ? data : new byte[0]);
         }
 
         void sendPong(byte[] data) throws IOException {

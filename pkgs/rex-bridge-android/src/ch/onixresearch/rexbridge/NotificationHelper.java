@@ -7,6 +7,9 @@ import android.app.PendingIntent;
 import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
+
+import java.lang.reflect.Method;
 
 public final class NotificationHelper {
     public static final String CHANNEL_MONITOR = "rex_monitor";
@@ -26,6 +29,7 @@ public final class NotificationHelper {
                 CHANNEL_MONITOR, "Rex Fleet Monitor", NotificationManager.IMPORTANCE_LOW);
         monitor.setDescription("Persistent background connection to Rex Port Mesh");
         monitor.setShowBadge(false);
+        monitor.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(monitor);
 
         NotificationChannel attn = new NotificationChannel(
@@ -57,11 +61,184 @@ public final class NotificationHelper {
                 .setSmallIcon(R.drawable.ic_rex_tile)
                 .setContentTitle("Rex Bridge")
                 .setContentText(subtitle != null ? subtitle : "Monitoring fleet")
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(pi)
                 .addAction(new Notification.Action.Builder(null, "🎤 Voice", voicePi).build())
                 .build();
+    }
+
+    /**
+     * Builds an Android 16 (API 36) lockscreen & status-bar Live Update notification
+     * reflecting real-time fleet progress and surfacing 1-tap Approve / Deny actions
+     * directly on the lockscreen whenever any Rex session is blocked.
+     */
+    public static Notification buildLiveUpdateNotification(Context ctx, FleetModels.FleetSnapshot snap) {
+        ensureChannels(ctx);
+
+        Intent voiceIntent = new Intent(ctx, AssistActivity.class);
+        voiceIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent voicePi = PendingIntent.getActivity(
+                ctx, 2, voiceIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        int total = 0;
+        int working = 0;
+        int blocked = 0;
+        int done = 0;
+        FleetModels.SessionInfo topBlocked = null;
+
+        if (snap != null && snap.sessions != null) {
+            total = snap.sessions.size();
+            for (FleetModels.SessionInfo s : snap.sessions) {
+                if (s == null) continue;
+                if (s.needsAttention()) {
+                    blocked++;
+                    if (topBlocked == null) {
+                        topBlocked = s;
+                    }
+                } else if ("working".equalsIgnoreCase(s.status)) {
+                    working++;
+                } else if ("done".equalsIgnoreCase(s.status)) {
+                    done++;
+                }
+            }
+        }
+
+        String chipText;
+        if (blocked > 0) {
+            chipText = "⚠ " + blocked + " blocked";
+        } else if (working > 0) {
+            chipText = working + "/" + total + " live";
+        } else if (done > 0) {
+            chipText = done + "/" + total + " done";
+        } else if (total > 0) {
+            chipText = total + " live";
+        } else {
+            chipText = "Rex";
+        }
+
+        Notification.Builder builder = new Notification.Builder(ctx, CHANNEL_MONITOR)
+                .setSmallIcon(R.drawable.ic_rex_tile)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+                .setProgress(total, done, working > 0 && done == 0);
+
+        Bundle extras = new Bundle();
+        extras.putBoolean("android.requestPromotedOngoing", true);
+        builder.addExtras(extras);
+        applyShortCriticalText(builder, chipText);
+
+        if (topBlocked != null) {
+            int sessionNotifId = sessionNotificationId(topBlocked.uniqueKey());
+
+            Intent openIntent = new Intent(ctx, OpenPaneActivity.class);
+            openIntent.putExtra(OpenPaneActivity.EXTRA_HOST, topBlocked.host);
+            openIntent.putExtra(OpenPaneActivity.EXTRA_HOST_ID, topBlocked.hostId);
+            openIntent.putExtra(OpenPaneActivity.EXTRA_SESSION_ID, topBlocked.id);
+            openIntent.putExtra(OpenPaneActivity.EXTRA_BLOCK_ID, topBlocked.blockId);
+            openIntent.putExtra(OpenPaneActivity.EXTRA_TITLE, topBlocked.cleanTitle());
+            openIntent.putExtra(OpenPaneActivity.EXTRA_STATUS, topBlocked.status);
+            openIntent.putExtra(OpenPaneActivity.EXTRA_NOTIF_ID, sessionNotifId);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent contentPi = PendingIntent.getActivity(
+                    ctx, 10, openIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+            Intent approveIntent = new Intent(ctx, ActionReceiver.class);
+            approveIntent.setAction(ActionReceiver.ACTION_APPROVE);
+            approveIntent.setData(android.net.Uri.parse("rex://live-approve/"
+                    + android.net.Uri.encode(topBlocked.host) + "/" + android.net.Uri.encode(topBlocked.id)));
+            approveIntent.putExtra(ActionReceiver.EXTRA_HOST, topBlocked.host);
+            approveIntent.putExtra(ActionReceiver.EXTRA_SESSION_ID, topBlocked.id);
+            approveIntent.putExtra(ActionReceiver.EXTRA_NOTIF_ID, sessionNotifId);
+            PendingIntent approvePi = PendingIntent.getBroadcast(
+                    ctx, 101, approveIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+            Intent denyIntent = new Intent(ctx, ActionReceiver.class);
+            denyIntent.setAction(ActionReceiver.ACTION_DENY);
+            denyIntent.setData(android.net.Uri.parse("rex://live-deny/"
+                    + android.net.Uri.encode(topBlocked.host) + "/" + android.net.Uri.encode(topBlocked.id)));
+            denyIntent.putExtra(ActionReceiver.EXTRA_HOST, topBlocked.host);
+            denyIntent.putExtra(ActionReceiver.EXTRA_SESSION_ID, topBlocked.id);
+            denyIntent.putExtra(ActionReceiver.EXTRA_NOTIF_ID, sessionNotifId);
+            PendingIntent denyPi = PendingIntent.getBroadcast(
+                    ctx, 102, denyIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+            String slug = topBlocked.hostSlug(snap.activeBaseUrl);
+            String title = FleetModels.statusGlyph(topBlocked.status) + " " + topBlocked.cleanTitle()
+                    + " · " + slug + (blocked > 1 ? " (+" + (blocked - 1) + ")" : "");
+            String prompt = (topBlocked.attentionMessage != null && !topBlocked.attentionMessage.isEmpty())
+                    ? topBlocked.attentionMessage
+                    : ("Needs approval · " + working + " working · " + total + " sessions");
+
+            builder.setContentTitle(title)
+                    .setContentText(prompt)
+                    .setContentIntent(contentPi)
+                    .addAction(new Notification.Action.Builder(null, "✓ Approve", approvePi).build())
+                    .addAction(new Notification.Action.Builder(null, "✕ Deny", denyPi).build())
+                    .addAction(new Notification.Action.Builder(null, "🎤 Voice", voicePi).build());
+        } else {
+            Intent mainIntent = new Intent(ctx, MainActivity.class);
+            mainIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent contentPi = PendingIntent.getActivity(
+                    ctx, 1, mainIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+            String title = total > 0 ? ("Rex Fleet · " + total + " sessions") : "Rex Bridge";
+            StringBuilder summary = new StringBuilder();
+            if (snap == null) {
+                summary.append("Monitoring fleet");
+            } else {
+                if (working > 0) {
+                    summary.append(working).append(" working");
+                }
+                if (done > 0) {
+                    if (summary.length() > 0) summary.append(" · ");
+                    summary.append(done).append(" done");
+                }
+                int idle = Math.max(0, total - working - done - blocked);
+                if (idle > 0) {
+                    if (summary.length() > 0) summary.append(" · ");
+                    summary.append(idle).append(" idle");
+                }
+                int kilnOpen = snap.kilnDecisions != null ? snap.kilnDecisions.size() : 0;
+                if (kilnOpen > 0) {
+                    if (summary.length() > 0) summary.append(" · ");
+                    summary.append(kilnOpen).append(" kiln");
+                }
+                if (summary.length() == 0) {
+                    summary.append("All hosts quiet");
+                }
+                String dots = snap.formatHostDots();
+                if (dots != null && !dots.isEmpty()) {
+                    summary.append("  ").append(dots);
+                }
+            }
+
+            builder.setContentTitle(title)
+                    .setContentText(summary.toString())
+                    .setContentIntent(contentPi)
+                    .addAction(new Notification.Action.Builder(null, "🎤 Voice", voicePi).build());
+        }
+
+        return builder.build();
+    }
+
+    private static void applyShortCriticalText(Notification.Builder builder, String chipText) {
+        if (builder == null || chipText == null || chipText.isEmpty()) return;
+        try {
+            Method m = Notification.Builder.class.getMethod("setShortCriticalText", String.class);
+            m.invoke(builder, chipText);
+            return;
+        } catch (NoSuchMethodException ignored) {
+        } catch (Throwable ignored) {
+            return;
+        }
+        try {
+            Method m = Notification.Builder.class.getMethod("setShortCriticalText", CharSequence.class);
+            m.invoke(builder, chipText);
+        } catch (Throwable ignored) {}
     }
 
     public static int sessionNotificationId(String uniqueKey) {
@@ -124,7 +301,7 @@ public final class NotificationHelper {
         String title = FleetModels.statusGlyph(session.status) + " " + session.displayTitle() + " (" + session.host + ")";
         String body = (session.attentionMessage != null && !session.attentionMessage.isEmpty())
                 ? session.attentionMessage
-                : ("Session is " + session.status + " — tap to open in Chompy");
+                : ("Session is " + session.status + " — tap to open in Rex Bridge");
 
         Notification notif = new Notification.Builder(ctx, CHANNEL_ATTENTION)
                 .setSmallIcon(R.drawable.ic_rex_tile)

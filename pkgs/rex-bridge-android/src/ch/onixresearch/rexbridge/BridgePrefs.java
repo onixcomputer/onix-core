@@ -17,12 +17,16 @@ import java.util.Set;
 public final class BridgePrefs {
     public static final String DEFAULT_PRIMARY_URL = "https://britton-desktop.bison-tailor.ts.net:7444";
     public static final String DEFAULT_FALLBACK_URL = "https://aspen3-1.bison-tailor.ts.net:7444";
+    public static final String DEFAULT_SPEACHES_URL = "http://aspen3-1.bison-tailor.ts.net:13305";
     public static final int MAX_EXPANDED_SESSIONS = 2;
 
     private static final String PREFS_NAME = "rex_bridge_prefs";
     private static final String KEY_PRIMARY_URL = "primary_url";
     private static final String KEY_FALLBACK_URL = "fallback_url";
     private static final String KEY_ACTIVE_URL = "active_url";
+    private static final String KEY_SPEACHES_URL = "speaches_url";
+    private static final String KEY_SPEACHES_ENABLED = "speaches_enabled";
+    private static final String KEY_SPLIT_SECONDARY_SESSION_KEY = "split_secondary_session_key";
     private static final String KEY_MONITOR_ENABLED = "monitor_enabled";
     private static final String KEY_LAST_STATUS_JSON = "last_status_json";
     private static final String KEY_LAST_UPDATED_MS = "last_updated_ms";
@@ -87,6 +91,62 @@ public final class BridgePrefs {
 
     public static void setMonitorEnabled(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_MONITOR_ENABLED, enabled).apply();
+    }
+
+    // -------------------------------------------------------------------------
+    // Tailnet Speaches / Whisper Voice Transcription & Split-Pane Persistence
+    // -------------------------------------------------------------------------
+
+    private static String normalizeSpeachesUrl(String raw, String fallback) {
+        if (raw == null) return fallback;
+        String s = raw.trim();
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        if (!s.startsWith("http://") && !s.startsWith("https://")) {
+            return fallback;
+        }
+        return s;
+    }
+
+    public static String getSpeachesUrl(Context ctx) {
+        if (ctx == null) return DEFAULT_SPEACHES_URL;
+        return normalizeSpeachesUrl(
+                prefs(ctx).getString(KEY_SPEACHES_URL, DEFAULT_SPEACHES_URL),
+                DEFAULT_SPEACHES_URL);
+    }
+
+    public static void setSpeachesUrl(Context ctx, String url) {
+        if (ctx == null) return;
+        String normalized = normalizeSpeachesUrl(url, DEFAULT_SPEACHES_URL);
+        prefs(ctx).edit().putString(KEY_SPEACHES_URL, normalized).apply();
+    }
+
+    public static boolean isSpeachesEnabled(Context ctx) {
+        if (ctx == null) return true;
+        return prefs(ctx).getBoolean(KEY_SPEACHES_ENABLED, true);
+    }
+
+    public static void setSpeachesEnabled(Context ctx, boolean enabled) {
+        if (ctx == null) return;
+        prefs(ctx).edit().putBoolean(KEY_SPEACHES_ENABLED, enabled).apply();
+    }
+
+    public static String getSplitSecondarySessionKey(Context ctx) {
+        if (ctx == null) return null;
+        String key = prefs(ctx).getString(KEY_SPLIT_SECONDARY_SESSION_KEY, null);
+        if (key == null) return null;
+        String trimmed = key.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    public static void setSplitSecondarySessionKey(Context ctx, String key) {
+        if (ctx == null) return;
+        if (key == null || key.trim().isEmpty()) {
+            prefs(ctx).edit().remove(KEY_SPLIT_SECONDARY_SESSION_KEY).apply();
+        } else {
+            prefs(ctx).edit().putString(KEY_SPLIT_SECONDARY_SESSION_KEY, key.trim()).apply();
+        }
     }
 
     public static void saveLastStatusJson(Context ctx, String json) {

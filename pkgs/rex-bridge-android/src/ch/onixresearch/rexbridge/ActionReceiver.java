@@ -1,5 +1,6 @@
 package ch.onixresearch.rexbridge;
 
+import android.app.NotificationManager;
 import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
@@ -10,6 +11,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class ActionReceiver extends BroadcastReceiver {
     public static final String ACTION_APPROVE = "ch.onixresearch.rexbridge.ACTION_APPROVE";
@@ -61,8 +65,13 @@ public final class ActionReceiver extends BroadcastReceiver {
             String host = intent.getStringExtra(EXTRA_HOST);
             String sess = intent.getStringExtra(EXTRA_SESSION_ID);
             FleetModels.ActionResult res = FleetClient.sendApprove(ctx, host, sess);
-            if (res.ok && notifId > 0) NotificationHelper.cancel(ctx, notifId);
-            toast(ctx, res.ok ? "Approved (y)" : ("Approve failed: " + res.message));
+            if (res.ok) {
+                cancelSessionNotification(ctx, notifId, host, sess);
+                toast(ctx, "Approved (y)");
+                refreshLiveUpdateAfterAction(ctx, host, sess);
+            } else {
+                toast(ctx, "Approve failed: " + res.message);
+            }
             return;
         }
 
@@ -70,8 +79,13 @@ public final class ActionReceiver extends BroadcastReceiver {
             String host = intent.getStringExtra(EXTRA_HOST);
             String sess = intent.getStringExtra(EXTRA_SESSION_ID);
             FleetModels.ActionResult res = FleetClient.sendDeny(ctx, host, sess);
-            if (res.ok && notifId > 0) NotificationHelper.cancel(ctx, notifId);
-            toast(ctx, res.ok ? "Denied (n)" : ("Deny failed: " + res.message));
+            if (res.ok) {
+                cancelSessionNotification(ctx, notifId, host, sess);
+                toast(ctx, "Denied (n)");
+                refreshLiveUpdateAfterAction(ctx, host, sess);
+            } else {
+                toast(ctx, "Deny failed: " + res.message);
+            }
             return;
         }
 
@@ -150,6 +164,62 @@ public final class ActionReceiver extends BroadcastReceiver {
             FleetTileService.requestRefresh(ctx);
             toast(ctx, snap != null ? "Rex fleet refreshed" : "Rex fleet offline");
         }
+    }
+
+    private static void cancelSessionNotification(Context ctx, int notifId, String host, String sess) {
+        if (notifId > 0 && notifId != NotificationHelper.NOTIF_ID_SERVICE) {
+            NotificationHelper.cancel(ctx, notifId);
+        } else if (host != null && sess != null) {
+            NotificationHelper.cancel(ctx, NotificationHelper.sessionNotificationId(host + "/" + sess));
+        }
+    }
+
+    private static void refreshLiveUpdateAfterAction(Context ctx, String host, String sessionId) {
+        FleetModels.FleetSnapshot snap = FleetClient.fetchStatus(ctx);
+        if (snap == null) {
+            snap = FleetClient.getCachedSnapshot(ctx);
+        }
+        if (snap != null) {
+            snap = clearActedBlockedSession(snap, host, sessionId);
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            if (nm != null && (FleetMonitorService.isRunning() || BridgePrefs.isMonitorEnabled(ctx))) {
+                try {
+                    nm.notify(NotificationHelper.NOTIF_ID_SERVICE,
+                            NotificationHelper.buildLiveUpdateNotification(ctx, snap));
+                } catch (SecurityException ignored) {}
+            }
+            FleetWidgetProvider.updateAllWidgets(ctx, snap);
+            FleetTileService.requestRefresh(ctx);
+        }
+        Intent broadcast = new Intent(FleetMonitorService.ACTION_BROADCAST_UPDATE);
+        broadcast.setPackage(ctx.getPackageName());
+        ctx.sendBroadcast(broadcast);
+    }
+
+    private static FleetModels.FleetSnapshot clearActedBlockedSession(
+            FleetModels.FleetSnapshot snap, String host, String sessionId) {
+        if (snap == null || snap.sessions == null || host == null || sessionId == null) {
+            return snap;
+        }
+        boolean modified = false;
+        List<FleetModels.SessionInfo> updated = new ArrayList<>(snap.sessions.size());
+        for (FleetModels.SessionInfo s : snap.sessions) {
+            if (s != null && s.needsAttention()
+                    && host.equals(s.host) && sessionId.equals(s.id)) {
+                updated.add(new FleetModels.SessionInfo(
+                        s.host, s.hostId, s.id, s.blockId,
+                        s.label, "working", "", s.local, s.openInNiri));
+                modified = true;
+            } else {
+                updated.add(s);
+            }
+        }
+        if (!modified) return snap;
+        int nextAttn = Math.max(0, snap.attentionCount - 1);
+        return new FleetModels.FleetSnapshot(
+                snap.activeBaseUrl, snap.tailnetUrl, nextAttn,
+                snap.hosts, updated, snap.ports,
+                snap.kilnReachable, snap.kilnDecisions, snap.kilnClaimsCount, snap.rawJson);
     }
 
     private static void toast(final Context ctx, final String msg) {

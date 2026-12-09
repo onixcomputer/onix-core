@@ -125,12 +125,7 @@ public final class FleetMonitorService extends Service {
     private void handleSnapshot(FleetModels.FleetSnapshot snap) {
         if (snap == null) return;
 
-        int blocked = snap.blockedCount();
-        int active = snap.activeCount();
-        int kilnOpen = snap.kilnDecisions.size();
-        String summary = blocked + " blocked · " + active + " active"
-                + (kilnOpen > 0 ? " · " + kilnOpen + " kiln" : "");
-        updateOngoing(summary);
+        updateOngoingLive(snap);
 
         Set<String> seenSessions = new HashSet<>();
         for (FleetModels.SessionInfo s : snap.sessions) {
@@ -188,6 +183,16 @@ public final class FleetMonitorService extends Service {
         Intent broadcast = new Intent(ACTION_BROADCAST_UPDATE);
         broadcast.setPackage(getPackageName());
         sendBroadcast(broadcast);
+    }
+
+    private void updateOngoingLive(FleetModels.FleetSnapshot snap) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) {
+            try {
+                nm.notify(NotificationHelper.NOTIF_ID_SERVICE,
+                        NotificationHelper.buildLiveUpdateNotification(this, snap));
+            } catch (SecurityException ignored) {}
+        }
     }
 
     private void updateOngoing(String subtitle) {

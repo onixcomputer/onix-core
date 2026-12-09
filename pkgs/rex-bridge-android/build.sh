@@ -79,16 +79,16 @@ if [[ -z "${NERD_FONT_DIR:-}" ]]; then
   NERD_FONT_PKG="$(nix build --option builders '' --impure --no-link --print-out-paths --expr '
     let fl = builtins.getFlake "'"$SCRIPT_DIR/../.."'";
         pkgs = import fl.inputs.nixpkgs { system = "x86_64-linux"; };
-    in pkgs.nerd-fonts.caskaydia-mono
+    in pkgs.nerd-fonts.caskaydia-cove
   ')"
-  NERD_FONT_DIR="$NERD_FONT_PKG/share/fonts/truetype/NerdFonts/CaskaydiaMono"
+  NERD_FONT_DIR="$NERD_FONT_PKG/share/fonts/truetype/NerdFonts/CaskaydiaCove"
 fi
 
 declare -A FONT_MAP=(
-  ["CaskaydiaMonoNerdFontMono-Regular.ttf"]="nerd-regular.ttf"
-  ["CaskaydiaMonoNerdFontMono-Bold.ttf"]="nerd-bold.ttf"
-  ["CaskaydiaMonoNerdFontMono-Italic.ttf"]="nerd-italic.ttf"
-  ["CaskaydiaMonoNerdFontMono-BoldItalic.ttf"]="nerd-bolditalic.ttf"
+  ["CaskaydiaCoveNerdFontMono-Regular.ttf"]="nerd-regular.ttf"
+  ["CaskaydiaCoveNerdFontMono-Bold.ttf"]="nerd-bold.ttf"
+  ["CaskaydiaCoveNerdFontMono-Italic.ttf"]="nerd-italic.ttf"
+  ["CaskaydiaCoveNerdFontMono-BoldItalic.ttf"]="nerd-bolditalic.ttf"
 )
 for src_ttf in "${!FONT_MAP[@]}"; do
   if [[ ! -f "$NERD_FONT_DIR/$src_ttf" ]]; then

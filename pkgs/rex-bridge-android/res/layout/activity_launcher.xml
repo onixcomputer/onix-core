@@ -237,6 +237,71 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Frosted Top Drag-and-Drop Action Pill Bar (Visible ONLY while dragging a Home item) -->
+    <LinearLayout
+        android:id="@+id/launcher_drag_drop_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/bg_m3_floating_pill"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:elevation="14dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/launcher_drop_expand"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_filter"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="◰ Live Card"
+            android:textColor="@color/m3_primary"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/launcher_drop_remove"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_ghost"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="✕ Unpin / Dissolve"
+            android:textColor="@color/m3_error"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Floating Drag Ghost (Tracks finger at 120Hz with 1.14x spring lift) -->
+    <FrameLayout
+        android:id="@+id/launcher_drag_ghost"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:clickable="false"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:elevation="18dp"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <!-- Page 1: Clean Material 3 Fleet / Kiln / Port Mesh Space (Swipe Left from Home) -->
     <LinearLayout
         android:id="@+id/launcher_fleet_page"

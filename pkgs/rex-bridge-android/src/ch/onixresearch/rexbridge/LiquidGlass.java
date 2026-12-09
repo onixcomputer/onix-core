@@ -11,12 +11,16 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RenderEffect;
+import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+
+import java.util.WeakHashMap;
 
 /**
  * Apple Liquid Glass + Material You optical helpers:
@@ -26,6 +30,63 @@ import android.view.WindowManager;
 public final class LiquidGlass {
     public static final float DEFAULT_SQUIRCLE_EXPONENT = 4.6f;
     private static final int SQUIRCLE_SEGMENTS = 128;
+
+    private static final String REFRACTIVE_GLASS_AGSL =
+            "uniform shader content;\n"
+            + "uniform float2 size;\n"
+            + "uniform float radius;\n"
+            + "uniform float intensity;\n"
+            + "\n"
+            + "float roundedBoxSDF(float2 p, float2 b, float r) {\n"
+            + "    float2 q = abs(p) - b + float2(r);\n"
+            + "    return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;\n"
+            + "}\n"
+            + "\n"
+            + "half4 main(float2 fragCoord) {\n"
+            + "    float2 safeSize = max(size, float2(2.0));\n"
+            + "    float2 halfSize = safeSize * 0.5;\n"
+            + "    float r = clamp(radius, 0.0, min(halfSize.x, halfSize.y));\n"
+            + "    float2 p = fragCoord - halfSize;\n"
+            + "    float d = roundedBoxSDF(p, halfSize, r);\n"
+            + "    half4 base = content.eval(fragCoord);\n"
+            + "    if (d > 1.0 || base.a <= 0.001) {\n"
+            + "        return base;\n"
+            + "    }\n"
+            + "    float minDim = min(safeSize.x, safeSize.y);\n"
+            + "    float rimWidth = clamp(minDim * 0.10, 3.0, 14.0);\n"
+            + "    float distFromEdge = max(-d, 0.0);\n"
+            + "    float edgeFactor = 1.0 - smoothstep(0.0, rimWidth, distFromEdge);\n"
+            + "    float2 q = abs(p) - halfSize + float2(r);\n"
+            + "    float2 gradSign = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);\n"
+            + "    float2 grad = (q.x > 0.0 && q.y > 0.0)\n"
+            + "        ? normalize(max(q, float2(0.0001))) * gradSign\n"
+            + "        : (q.x > q.y ? float2(gradSign.x, 0.0) : float2(0.0, gradSign.y));\n"
+            + "    float k = clamp(intensity, 0.0, 1.0);\n"
+            + "    half3 rgb = base.rgb;\n"
+            + "    if (edgeFactor > 0.001) {\n"
+            + "        float lensCurve = edgeFactor * edgeFactor * k;\n"
+            + "        float refractPx = lensCurve * min(rimWidth * 0.28, 3.2);\n"
+            + "        float chromaPx = lensCurve * 0.85;\n"
+            + "        float2 uvBase = clamp(fragCoord - grad * refractPx, float2(0.5), safeSize - float2(0.5));\n"
+            + "        float2 uvR = clamp(uvBase - grad * chromaPx, float2(0.5), safeSize - float2(0.5));\n"
+            + "        float2 uvB = clamp(uvBase + grad * chromaPx, float2(0.5), safeSize - float2(0.5));\n"
+            + "        half4 cG = content.eval(uvBase);\n"
+            + "        half4 cR = content.eval(uvR);\n"
+            + "        half4 cB = content.eval(uvB);\n"
+            + "        half3 refractedRgb = half3(cR.r, cG.g, cB.b);\n"
+            + "        rgb = mix(base.rgb, refractedRgb, half(edgeFactor * 0.85));\n"
+            + "    }\n"
+            + "    float topLight = clamp(dot(grad, normalize(float2(-0.22, -0.975))) * 0.5 + 0.5, 0.0, 1.0);\n"
+            + "    float topBand = 1.0 - smoothstep(0.0, safeSize.y * 0.42, fragCoord.y);\n"
+            + "    float fresnelRim = pow(edgeFactor, 2.2) * (0.35 + 0.65 * topLight);\n"
+            + "    float hairline = (1.0 - smoothstep(0.0, 1.6, distFromEdge)) * (0.45 + 0.55 * topLight);\n"
+            + "    half spec = half((fresnelRim * 0.16 + hairline * 0.22 + topBand * 0.045) * k * float(base.a));\n"
+            + "    rgb = clamp(rgb + half3(spec), half3(0.0), half3(base.a));\n"
+            + "    return half4(rgb, base.a);\n"
+            + "}\n";
+
+    private static final WeakHashMap<View, RefractiveGlassController> REFRACTIVE_CONTROLLERS =
+            new WeakHashMap<>();
 
     private LiquidGlass() {}
 
@@ -118,6 +179,129 @@ public final class LiquidGlass {
                         RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP));
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Applies an Android 13+ (API 33+) AGSL RuntimeShader refractive Liquid Glass bezel effect
+     * (curved Fresnel rim refraction, micro chromatic dispersion along the outer ~10% bezel, and
+     * top-lit glass specular highlight) while leaving interior text and icons 100% razor-sharp.
+     * Clears the effect cleanly when intensity <= 0, and silently falls back on older APIs or
+     * unsupported GPUs.
+     */
+    public static void applyRefractiveGlassEffect(View v, float cornerDp, float intensity) {
+        if (v == null) return;
+        try {
+            if (!Float.isFinite(intensity) || intensity <= 0f) {
+                RefractiveGlassController existing;
+                synchronized (REFRACTIVE_CONTROLLERS) {
+                    existing = REFRACTIVE_CONTROLLERS.remove(v);
+                }
+                if (existing != null) {
+                    v.removeOnLayoutChangeListener(existing);
+                }
+                v.setRenderEffect(null);
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                return;
+            }
+
+            float density = v.getResources() != null
+                    ? v.getResources().getDisplayMetrics().density
+                    : 2.75f;
+            float cornerPx = Math.max(0f, Float.isFinite(cornerDp) ? cornerDp : 0f) * density;
+            float clampedIntensity = Math.max(0f, Math.min(1f, intensity));
+
+            RefractiveGlassController controller;
+            boolean addedListener = false;
+            synchronized (REFRACTIVE_CONTROLLERS) {
+                controller = REFRACTIVE_CONTROLLERS.get(v);
+                if (controller == null) {
+                    controller = new RefractiveGlassController(cornerPx, clampedIntensity);
+                    REFRACTIVE_CONTROLLERS.put(v, controller);
+                    addedListener = true;
+                } else {
+                    controller.updateParams(cornerPx, clampedIntensity);
+                }
+            }
+
+            if (addedListener) {
+                v.addOnLayoutChangeListener(controller);
+            }
+            controller.applyIfSized(v);
+        } catch (Throwable ignored) {
+            try {
+                v.setRenderEffect(null);
+            } catch (Throwable ignored2) {
+            }
+        }
+    }
+
+    private static final class RefractiveGlassController implements View.OnLayoutChangeListener {
+        private final RuntimeShader shader;
+        private float cornerPx;
+        private float intensity;
+        private int lastWidth = -1;
+        private int lastHeight = -1;
+        private float lastRadius = -1f;
+        private float lastIntensity = -1f;
+
+        RefractiveGlassController(float cornerPx, float intensity) {
+            this.shader = new RuntimeShader(REFRACTIVE_GLASS_AGSL);
+            this.cornerPx = cornerPx;
+            this.intensity = intensity;
+        }
+
+        void updateParams(float cornerPx, float intensity) {
+            this.cornerPx = cornerPx;
+            this.intensity = intensity;
+        }
+
+        void applyIfSized(View v) {
+            int w = v.getWidth();
+            int h = v.getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float effectiveRadius = Math.min(cornerPx, Math.min(w, h) * 0.5f);
+            if (w == lastWidth
+                    && h == lastHeight
+                    && Math.abs(effectiveRadius - lastRadius) < 0.05f
+                    && Math.abs(intensity - lastIntensity) < 0.001f) {
+                return;
+            }
+
+            lastWidth = w;
+            lastHeight = h;
+            lastRadius = effectiveRadius;
+            lastIntensity = intensity;
+
+            try {
+                shader.setFloatUniform("size", (float) w, (float) h);
+                shader.setFloatUniform("radius", effectiveRadius);
+                shader.setFloatUniform("intensity", intensity);
+                v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"));
+            } catch (Throwable ignored) {
+                try {
+                    v.setRenderEffect(null);
+                } catch (Throwable ignored2) {
+                }
+            }
+        }
+
+        @Override
+        public void onLayoutChange(
+                View v,
+                int left,
+                int top,
+                int right,
+                int bottom,
+                int oldLeft,
+                int oldTop,
+                int oldRight,
+                int oldBottom) {
+            applyIfSized(v);
         }
     }
 
