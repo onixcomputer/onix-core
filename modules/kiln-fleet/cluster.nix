@@ -134,6 +134,8 @@ let
       "127.0.0.1:${toString node.apiPort}"
       "${node.tailnetAddress}:${toString node.apiPort}"
     ];
+    iroh_listen = true;
+    iroh_secret_key_path = "${stateDir}/iroh-secret.key";
     inherit (fleet) peers;
     operators = [ fleet.coordinator ];
     authority_operator = fleet.user;
@@ -382,6 +384,10 @@ in
         pkgs.coreutils
         pkgs.iproute2
       ];
+      environment = {
+        MALLOC_ARENA_MAX = "2";
+        MALLOC_MMAP_THRESHOLD_ = "131072";
+      };
       serviceConfig = {
         Type = "simple";
         User = fleet.serviceUser;

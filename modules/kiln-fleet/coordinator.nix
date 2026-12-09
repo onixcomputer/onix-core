@@ -873,12 +873,11 @@ in
           ${pkgs.coreutils}/bin/sleep 1
         done
 
-        head_rev="$(${lib.getExe pkgs.git} -c safe.directory="$repo" -C "$repo" rev-parse --verify HEAD 2>/dev/null || true)"
         origin_rev="$(${lib.getExe pkgs.git} -c safe.directory="$repo" -C "$repo" rev-parse --verify refs/remotes/origin/main 2>/dev/null || true)"
-        target_rev="$head_rev"
-        if [ -n "$head_rev" ] && [ -n "$origin_rev" ] && [ "$head_rev" != "$origin_rev" ] \
-          && ${lib.getExe pkgs.git} -c safe.directory="$repo" -C "$repo" merge-base --is-ancestor "$head_rev" "$origin_rev" 2>/dev/null; then
-          target_rev="$origin_rev"
+        head_rev="$(${lib.getExe pkgs.git} -c safe.directory="$repo" -C "$repo" rev-parse --verify HEAD 2>/dev/null || true)"
+        target_rev="$origin_rev"
+        if [ -z "$target_rev" ]; then
+          target_rev="$head_rev"
         fi
         if [ -z "$target_rev" ]; then
           raw_rev="$(/run/current-system/sw/bin/nixos-version --json 2>/dev/null | ${pkgs.jq}/bin/jq -r '.configurationRevision // empty' || true)"

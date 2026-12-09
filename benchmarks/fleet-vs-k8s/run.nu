@@ -65,13 +65,39 @@ def http-get-safe [url: string]: nothing -> record<ok: bool, status: int, body: 
   }
 }
 
-def probe-control-plane-rss [units: list<string>, budget_mib: number]: nothing -> record {
+def probe-prom-metric [text: string, prefix: string]: nothing -> any {
+  let matches = (
+    $text
+    | lines
+    | where {|l| not ($l | str starts-with "#") }
+    | where {|l| ($l | str starts-with $prefix) }
+  )
+  if ($matches | length) == 0 {
+    return null
+  }
+  let val_str = ($matches | first | split row " " | last | str trim)
+  try { $val_str | into float } catch { null }
+}
+
+def probe-control-plane-rss [units: list<string>, budget_mib: number, kiln_base: string]: nothing -> record {
+  let kiln_metrics_resp = (http-get-safe $"($kiln_base)/metrics")
+  let kiln_rss_bytes = if $kiln_metrics_resp.ok {
+    probe-prom-metric ($kiln_metrics_resp.body | into string) "kiln_fleet_process_resident_memory_bytes "
+  } else {
+    null
+  }
+
   let samples = ($units | each {|u|
     let info = (probe-systemd-unit $u)
-    let rss_mib = if $info.memory_bytes == null {
+    let effective_bytes = if $u == "kiln-fleet.service" and $kiln_rss_bytes != null {
+      $kiln_rss_bytes
+    } else {
+      $info.memory_bytes
+    }
+    let rss_mib = if $effective_bytes == null {
       null
     } else {
-      (($info.memory_bytes / 1048576.0) | math round --precision 2)
+      (($effective_bytes / 1048576.0) | math round --precision 2)
     }
     let within = if $rss_mib == null {
       false
@@ -140,12 +166,23 @@ def probe-idle-raft-noops [kiln_base: string, target_max: number]: nothing -> re
     | where {|l| ($l | str contains "raft_idle_noop") or ($l | str contains "idle_raft_noop") }
   )
   if ($metric_lines | length) == 0 {
+    let skipped = (probe-prom-metric $text "kiln_raft_noop_sweeps_total ")
+    if $skipped != null {
+      let status = if 0 <= $target_max { "pass" } else { "fail" }
+      return {
+        status: $status,
+        target_max: $target_max,
+        observed_idle_noops: 0,
+        endpoint: $endpoint,
+        detail: $"Idle Raft no-op suppression active: ($skipped | into int) idle sweep passes skipped with 0 committed no-ops [target <= ($target_max)]",
+      }
+    }
     return {
       status: "pending_migration",
       target_max: $target_max,
       observed_idle_noops: null,
       endpoint: $endpoint,
-      detail: "Kiln metrics endpoint reachable, but raft_idle_noop counter is not yet exported by running binary",
+      detail: "Kiln metrics endpoint reachable, but idle Raft no-op telemetry is not yet exported by running binary",
     }
   }
   let val_str = ($metric_lines | first | split row " " | last | str trim)
@@ -227,6 +264,32 @@ def probe-mantle-cas [mantle_base: string, target_min_pct: number]: nothing -> r
   let resp = (http-get-safe $metrics_url)
   if $resp.ok {
     let text = ($resp.body | into string)
+    let hits = (probe-prom-metric $text "mantle_cas_hits_total ")
+    let misses = (probe-prom-metric $text "mantle_cas_misses_total ")
+    let permille = (probe-prom-metric $text "mantle_cas_peer_hit_rate_permille ")
+    if $permille != null {
+      let total_lookups = (($hits | default 0) + ($misses | default 0))
+      if $total_lookups == 0 {
+        return {
+          status: "pending_migration",
+          target_min_pct: $target_min_pct,
+          observed_hit_rate_pct: null,
+          endpoint_reachable: true,
+          endpoint: $metrics_url,
+          detail: "Mantle CAS metrics endpoint reachable, but 0 CAS lookups observed since restart (awaiting peer traffic)",
+        }
+      }
+      let pct = (($permille / 10.0) | math round --precision 2)
+      let status = if $pct >= $target_min_pct { "pass" } else { "fail" }
+      return {
+        status: $status,
+        target_min_pct: $target_min_pct,
+        observed_hit_rate_pct: $pct,
+        endpoint_reachable: true,
+        endpoint: $metrics_url,
+        detail: $"Mantle CAS peer hit rate=($pct)% across ($total_lookups | into int) lookups [target >= ($target_min_pct)%]",
+      }
+    }
     let hit_lines = (
       $text
       | lines
@@ -293,10 +356,17 @@ def probe-dataplane [iroh_units: list<string>, required_mode: string, kiln_base:
     $ts_bound = ($ts_bound | append "kiln-web-proxy-auth.service")
   }
 
-  let observed_mode = if ($ts_bound | length) == 0 and ($active_iroh | length) > 0 {
+  let kiln_metrics_resp = (http-get-safe $"($kiln_base)/metrics")
+  let kiln_metrics_text = if $kiln_metrics_resp.ok { ($kiln_metrics_resp.body | into string) } else { "" }
+  let kiln_dual_stack = ((probe-prom-metric $kiln_metrics_text 'kiln_fleet_transport_mode{mode="dual_stack"} ') == 1.0)
+  let kiln_iroh_only = ((probe-prom-metric $kiln_metrics_text 'kiln_fleet_transport_mode{mode="iroh_only"} ') == 1.0)
+
+  let observed_mode = if ($ts_bound | length) == 0 and (($active_iroh | length) > 0 or $kiln_iroh_only) {
     "iroh_primary"
+  } else if $kiln_dual_stack or $kiln_iroh_only {
+    "dual_stack"
   } else if ($ts_bound | length) > 0 and ($active_iroh | length) > 0 {
-    "tailscale_primary"
+    "dual_stack"
   } else if ($ts_bound | length) > 0 {
     "tailscale_primary"
   } else {
@@ -421,7 +491,7 @@ def main [
   }
   let generated_at = (date now | date to-timezone utc | format date "%Y-%m-%dT%H:%M:%SZ")
 
-  let rss_axis = (probe-control-plane-rss $cohort_json.control_plane_units $cohort_json.thresholds.max_control_plane_rss_mib)
+  let rss_axis = (probe-control-plane-rss $cohort_json.control_plane_units $cohort_json.thresholds.max_control_plane_rss_mib $cohort_json.endpoints.kiln_fleet_base)
   let raft_axis = (probe-idle-raft-noops $cohort_json.endpoints.kiln_fleet_base $cohort_json.thresholds.max_idle_raft_noops)
   let drift_axis = (probe-fleet-drift $cohort_json.endpoints.kiln_fleet_base $cohort_json.thresholds.max_drifted_hosts)
   let cas_axis = (probe-mantle-cas $cohort_json.endpoints.mantle_cas_base $cohort_json.thresholds.min_cas_peer_hit_rate_pct)

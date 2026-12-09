@@ -1,0 +1,63 @@
+{
+  "schema": "chaoscontrol.onixos-fleet-cohort-report.v1",
+  "timestamp_utc": "2026-12-09T18:25:01Z",
+  "status": "passed",
+  "profile_id": "aspen-fleet-3node-v1",
+  "profile_path": "contracts/onixos-fleet-cohort/fixtures/valid/aspen-fleet-3node.ncl",
+  "profile_blake3": "blake3:07c1b9782f9b89190340a433877cb163c3d88175e0921e8e08d6408efa183a4d",
+  "cohort_nodes": [
+    {
+      "vm_id": 0,
+      "name": "node-a",
+      "ipv4": "10.0.0.1"
+    },
+    {
+      "vm_id": 1,
+      "name": "node-b",
+      "ipv4": "10.0.0.2"
+    },
+    {
+      "vm_id": 2,
+      "name": "node-c",
+      "ipv4": "10.0.0.3"
+    }
+  ],
+  "mandatory_assertions": [
+    "kiln-raft-fencing",
+    "aspen-molten-raft-consensus-snapshot",
+    "grub-trial-rollback",
+    "zero-downtime-drain",
+    "mantle-cas-blake3-corruption-rejection",
+    "iroh-only-liveness"
+  ],
+  "artifacts": {
+    "explorer": {
+      "found": true,
+      "path": "/nix/store/zc339nsb18z81wrrcwb24lk5cvfcd2k1-chaoscontrol-0.1.0/bin/chaoscontrol-explore"
+    },
+    "kernel": {
+      "found": true,
+      "path": "/nix/store/5aya7zvynanjw5mh3xvz40sga3zfsmn8-chaoscontrol-vmlinux/vmlinux"
+    },
+    "initrd": {
+      "found": true,
+      "path": "/nix/store/7dv27dqw36bvn9mjqb735v8ym9rs6ljz-chaoscontrol-initrd-onixos-fleet-cohort"
+    },
+    "disk_image": {
+      "found": true,
+      "path": "/nix/store/l7bif6rkj69cb4al5nyw24217wc3a114-onixos-fleet-cohort-disk-image"
+    },
+    "kvm_available": true,
+    "missing": []
+  },
+  "build_command": "nix build .#chaoscontrol-vmm .#net-vmlinux .#initrd-molten-cohort-node .#molten-cohort-disk-image",
+  "explore_command": "/nix/store/zc339nsb18z81wrrcwb24lk5cvfcd2k1-chaoscontrol-0.1.0/bin/chaoscontrol-explore run --kernel /nix/store/5aya7zvynanjw5mh3xvz40sga3zfsmn8-chaoscontrol-vmlinux/vmlinux --initrd /nix/store/7dv27dqw36bvn9mjqb735v8ym9rs6ljz-chaoscontrol-initrd-onixos-fleet-cohort --disk-image /nix/store/l7bif6rkj69cb4al5nyw24217wc3a114-onixos-fleet-cohort-disk-image --vms 3 --vcpus 1 --memory-mb 512 --seed 42 --rounds 8 --branches 4 --ticks 2000 --quantum 100 --bootstrap-budget 10000 --mode fault-schedule --output .chaoscontrol-cohort-run/explore-output --scenario network-ring",
+  "explore_exit_code": 0,
+  "failure_trace_path": null,
+  "non_claims": [
+    "This profile declares pre-run cohort intent and does not prove that kernel, initrd, or disk artifact builds exist or succeeded.",
+    "Passing Nickel contract checks grants no release authority and does not prove guest correctness or deterministic replay.",
+    "Virtualized Iroh relay simulation and GRUB trial-boot hooks are subject to documented ChaosControl VMM upstream gaps until implemented."
+  ],
+  "report_blake3": "blake3:0989397e7688505f1cb76e2875a94590a6c188c2ef12df04c90c290158895547"
+}
