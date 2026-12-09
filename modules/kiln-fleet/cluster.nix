@@ -9,11 +9,12 @@
 #      before cutover without opening firewall ports or restarting services.
 #   2. Setting `onix.kilnFleet.cluster.enable = true` across all 3 hosts (after
 #      generating the shared key and bumping `inputs.kiln-fleet` to include
-#      durable Raft state + snapshot catch-up) switches all 3 voters to the
-#      exact same Nix-pinned `inputs.kiln-fleet.packages.<sys>.kiln-fleet`
-#      binary in `--unified --cluster-*` mode, opens TCP 9420 (and standby API
-#      ports: 8096 on aspen1 to avoid music-assistant:8095, 8095 on aspen3)
-#      strictly on `tailscale0`, and brings up the standby Raft voters.
+#      durable Redb Raft storage + snapshot catch-up) switches all 3 voters to
+#      the exact same Nix-pinned `inputs.kiln-fleet.packages.<sys>.kiln-fleet`
+#      binary in `--unified --cluster-*` mode, opens TCP and Iroh QUIC UDP 9420
+#      (and standby API ports: 8096 on aspen1 to avoid music-assistant:8095,
+#      8095 on aspen3) strictly on `tailscale0`, and brings up the standby Raft
+#      voters.
 {
   config,
   inputs,
@@ -205,7 +206,7 @@ in
     stateDir = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = "${stateDir}/raft-state";
-      description = "Durable Raft hard-state, log, and snapshot directory.";
+      description = "Durable Redb Raft hard-state, log, and snapshot storage directory.";
     };
 
     passStateDir = lib.mkOption {
@@ -253,9 +254,9 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        When `enable = true`, open the Raft peer TCP port (9420) — and standby
-        HTTP API port on non-coordinator voters — strictly on `tailscale0`,
-        never on LAN or public interfaces.
+        When `enable = true`, open the Raft peer TCP and Iroh QUIC UDP port
+        (9420) — and standby HTTP API port on non-coordinator voters — strictly
+        on `tailscale0`, never on LAN or public interfaces.
       '';
     };
   };
@@ -347,11 +348,15 @@ in
       '';
     };
 
-    # Expose Raft peer RPC (9420) — and standby API port on non-coordinator
-    # voters — strictly on tailscale0 and only when Raft cluster mode is enabled.
+    # Expose Raft peer RPC (TCP + Iroh QUIC UDP 9420; Redb Raft storage) — and
+    # standby API port on non-coordinator voters — strictly on tailscale0 and
+    # only when Raft cluster mode is enabled.
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf (
       cfg.enable && cfg.openFirewall
     ) ([ node.raftPort ] ++ lib.optional (!isCoordinator) node.apiPort);
+    networking.firewall.interfaces.tailscale0.allowedUDPPorts = lib.mkIf (
+      cfg.enable && cfg.openFirewall
+    ) [ node.raftPort ];
 
     # Standby Raft voter service on aspen1 and aspen3 (britton-desktop owns its
     # full coordinator service in modules/kiln-fleet/coordinator.nix, which also
