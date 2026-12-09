@@ -885,24 +885,40 @@ in
           exit 0
         fi
 
-        drift_json="$(${pkgs.curl}/bin/curl -fsS --max-time 5 "$api/v1/machines/drift")"
         for host in ${lib.concatMapStringsSep " " lib.escapeShellArg fleet.agentHosts}; do
           target_ref="git+file://$repo#$host"
-          cur_rev="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_rev // empty' <<<"$drift_json")"
-          cur_ref="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_flake_ref // empty' <<<"$drift_json")"
-          cur_gen="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.spec_generation // 0' <<<"$drift_json")"
-          if [ "$cur_rev" = "$target_rev" ] && [ "$cur_ref" = "$target_ref" ]; then
-            continue
+          synced=0
+          for _attempt in $(${pkgs.coreutils}/bin/seq 1 8); do
+            drift_json="$(${pkgs.curl}/bin/curl -fsS --max-time 5 "$api/v1/machines/drift" 2>/dev/null || true)"
+            if [ -z "$drift_json" ]; then
+              ${pkgs.coreutils}/bin/sleep 2
+              continue
+            fi
+            cur_rev="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_rev // empty' <<<"$drift_json")"
+            cur_ref="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_flake_ref // empty' <<<"$drift_json")"
+            cur_gen="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.spec_generation // 0' <<<"$drift_json")"
+            if [ "$cur_rev" = "$target_rev" ] && [ "$cur_ref" = "$target_ref" ]; then
+              synced=1
+              break
+            fi
+            payload="$(${pkgs.jq}/bin/jq -n \
+              --arg rev "$target_rev" \
+              --arg ref "$target_ref" \
+              --argjson gen "$cur_gen" \
+              '{ target_rev: $rev, target_flake_ref: $ref, expected_generation: $gen }')"
+            if ${pkgs.curl}/bin/curl -fsS --max-time 5 \
+              -X POST "$api/v1/machines/$host/spec" \
+              -H "content-type: application/json" \
+              --data-binary "$payload" >/dev/null 2>&1; then
+              synced=1
+              break
+            fi
+            ${pkgs.coreutils}/bin/sleep 2
+          done
+          if [ "$synced" -ne 1 ]; then
+            echo "kiln-fleet-spec-sync: failed to sync $host after 8 attempts" >&2
+            exit 1
           fi
-          payload="$(${pkgs.jq}/bin/jq -n \
-            --arg rev "$target_rev" \
-            --arg ref "$target_ref" \
-            --argjson gen "$cur_gen" \
-            '{ target_rev: $rev, target_flake_ref: $ref, expected_generation: $gen }')"
-          ${pkgs.curl}/bin/curl -fsS --max-time 5 \
-            -X POST "$api/v1/machines/$host/spec" \
-            -H "content-type: application/json" \
-            --data-binary "$payload" >/dev/null
         done
       '';
     };
