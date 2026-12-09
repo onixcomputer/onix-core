@@ -51,6 +51,8 @@ public final class GhosttyNative {
             long handle, int[] outHeader, int[] outCells,
             byte[] outGraphemes, int[] outGraphemeMeta);
     public static native boolean nativeGetScrollbar(long handle, int[] outThree);
+    public static native boolean nativeIsMouseTracking(long handle);
+    public static native boolean nativeIsAlternateScreen(long handle);
     public static native String nativeGetViewportText(
             long handle, int startCol, int startRow, int endCol, int endRow);
 }

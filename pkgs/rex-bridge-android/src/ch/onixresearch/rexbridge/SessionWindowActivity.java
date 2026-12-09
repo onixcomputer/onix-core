@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.ActivityOptions;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -13,6 +14,7 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -20,9 +22,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
+import android.provider.OpenableColumns;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -46,6 +46,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -54,11 +58,12 @@ import java.util.Locale;
  * Standalone native Android app window for an individual Rex session, powered by native
  * libghostty-vt (ARM64 SIMD JNI) and process-wide persistent {@link RexSessionPool}.
  *
- * Each session opens as its own canonical document task in Android Recents (no duplicates),
- * switches in 0ms without reconnecting, supports Pixel 9 Pro Fold unfolded session rail +
- * native split-screen, sticky Material 3 modifier keys + cursor trackpad, inline voice-to-PTY
- * dictation, selection copy & tap-to-open URL, slide-over Port Mesh preview drawer, and
- * cross-session floating attention pills.
+ * Features a floating frosted-glass Dynamic Island capsule with inline spring-animated
+ * cross-session approval expansion, hero clip-reveal launching, inline morphing 18-bar
+ * live voice waveform dictation, direct screenshot/image upload to the agent, sticky
+ * Material 3 modifier keys + cursor trackpad, selection copy with handle clearing,
+ * tap-to-open URLs, unfolded Pixel 9 Pro Fold session rail + native split-screen, and
+ * slide-over Port Mesh preview drawer.
  */
 public final class SessionWindowActivity extends Activity {
     public static final String EXTRA_HOST = "host";
@@ -73,36 +78,47 @@ public final class SessionWindowActivity extends Activity {
 
     private static final int UNFOLDED_DP_THRESHOLD = 580;
     private static final int REQ_RECORD_AUDIO = 301;
+    private static final int REQ_PICK_IMAGE = 302;
+    private static final int MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    // Views
+    // Views — Dynamic Island Capsule
     private LinearLayout rootLayout;
+    private LinearLayout islandCapsule;
+    private LinearLayout islandExpandRow;
     private View statusDot;
     private TextView titleView;
     private TextView subtitleView;
     private TextView toastView;
+    private ImageButton backBtn;
     private ImageButton portsBtn;
-    private ImageButton voiceBtn;
+    private ImageButton approveBtn;
+    private ImageButton beamBtn;
+    private ImageButton moreBtn;
+    private View attentionDot;
+    private TextView attentionText;
+    private TextView attentionApproveBtn;
+    private TextView attentionJumpBtn;
+
+    // Terminal & Accessory Views
     private GhosttyTerminalView ghosttyView;
+    private LinearLayout keybarRow;
     private LinearLayout keybar;
+    private ImageButton voiceBtn;
+    private LinearLayout voiceBar;
+    private VoiceWaveformView voiceWaveform;
+    private TextView voiceText;
+    private TextView voiceStopBtn;
 
     // Fold rail
     private ScrollView foldRailScroll;
     private View foldRailDivider;
     private LinearLayout foldRail;
 
-    // Floating overlay pills
-    private LinearLayout attentionPill;
-    private View attentionDot;
-    private TextView attentionText;
-    private TextView attentionApproveBtn;
-    private TextView attentionJumpBtn;
+    // Floating Selection Copy Pill
     private LinearLayout copyPill;
     private TextView copyPillText;
-    private LinearLayout voicePill;
-    private View voiceDot;
-    private TextView voiceText;
 
     // Slide-over Port Mesh preview drawer
     private View portDrawerDivider;
@@ -137,6 +153,8 @@ public final class SessionWindowActivity extends Activity {
     private String lastTaskDescKey = "";
     private String selectedTerminalText = "";
     private FleetModels.SessionInfo currentAttentionOther;
+    private String lastExpandedAttentionKey = "";
+    private boolean islandExpanded = false;
     private boolean receiverRegistered = false;
 
     // Inline speech-to-PTY dictation
@@ -148,6 +166,23 @@ public final class SessionWindowActivity extends Activity {
         FleetClient.disownAllAsync(ctx);
         Intent intent = buildLaunchIntent(ctx, session, activeBaseUrl,
                 Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(intent);
+    }
+
+    public static void launchFromView(Context ctx, FleetModels.SessionInfo session,
+                                      String activeBaseUrl, View anchorView) {
+        if (session == null) return;
+        FleetClient.disownAllAsync(ctx);
+        Intent intent = buildLaunchIntent(ctx, session, activeBaseUrl,
+                Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (anchorView != null && anchorView.getWidth() > 0 && anchorView.getHeight() > 0) {
+            try {
+                Bundle opts = ActivityOptions.makeClipRevealAnimation(
+                        anchorView, 0, 0, anchorView.getWidth(), anchorView.getHeight()).toBundle();
+                ctx.startActivity(intent, opts);
+                return;
+            } catch (Exception ignored) {}
+        }
         ctx.startActivity(intent);
     }
 
@@ -242,6 +277,7 @@ public final class SessionWindowActivity extends Activity {
         setContentView(R.layout.activity_session_window);
 
         bindViews();
+        styleDynamicIsland(false);
         applyEdgeToEdgeInsets();
         buildKeybar();
         wireControls();
@@ -255,6 +291,7 @@ public final class SessionWindowActivity extends Activity {
         detachPoolSession();
         setIntent(intent);
         hideCopyPill();
+        lastExpandedAttentionKey = "";
         loadFromIntent(intent);
         attachPoolSession();
         refreshFleetOverlays();
@@ -282,6 +319,9 @@ public final class SessionWindowActivity extends Activity {
         mainHandler.removeCallbacksAndMessages(null);
         unregisterFleetReceiver();
         stopInlineVoice(false);
+        if (voiceWaveform != null) {
+            voiceWaveform.setActive(false);
+        }
         if (speechRecognizer != null) {
             try {
                 speechRecognizer.destroy();
@@ -311,44 +351,75 @@ public final class SessionWindowActivity extends Activity {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startInlineVoice();
             } else {
+                Haptics.error(this);
                 showBanner("Microphone permission denied", true);
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_IMAGE && resultCode == RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            if (uri != null) {
+                uploadImageUriToSession(uri);
             }
         }
     }
 
     private void bindViews() {
         rootLayout = findViewById(R.id.session_root);
+        islandCapsule = findViewById(R.id.session_island_capsule);
+        islandExpandRow = findViewById(R.id.session_island_expand_row);
         statusDot = findViewById(R.id.session_status_dot);
         titleView = findViewById(R.id.session_title);
         subtitleView = findViewById(R.id.session_subtitle);
         toastView = findViewById(R.id.session_toast);
+
+        backBtn = findViewById(R.id.session_btn_back);
         portsBtn = findViewById(R.id.session_btn_ports);
-        voiceBtn = findViewById(R.id.session_btn_voice);
-        ghosttyView = findViewById(R.id.session_ghostty_view);
-        keybar = findViewById(R.id.session_keybar);
+        approveBtn = findViewById(R.id.session_btn_approve);
+        beamBtn = findViewById(R.id.session_btn_beam);
+        moreBtn = findViewById(R.id.session_btn_more);
 
-        foldRailScroll = findViewById(R.id.session_fold_rail_scroll);
-        foldRailDivider = findViewById(R.id.session_fold_rail_divider);
-        foldRail = findViewById(R.id.session_fold_rail);
-
-        attentionPill = findViewById(R.id.session_attention_pill);
         attentionDot = findViewById(R.id.session_attention_dot);
         attentionText = findViewById(R.id.session_attention_text);
         attentionApproveBtn = findViewById(R.id.session_attention_approve);
         attentionJumpBtn = findViewById(R.id.session_attention_jump);
 
+        ghosttyView = findViewById(R.id.session_ghostty_view);
+        keybarRow = findViewById(R.id.session_keybar_row);
+        keybar = findViewById(R.id.session_keybar);
+        voiceBtn = findViewById(R.id.session_btn_voice);
+        voiceBar = findViewById(R.id.session_voice_bar);
+        voiceWaveform = findViewById(R.id.session_voice_waveform);
+        voiceText = findViewById(R.id.session_voice_text);
+        voiceStopBtn = findViewById(R.id.session_voice_stop);
+
+        foldRailScroll = findViewById(R.id.session_fold_rail_scroll);
+        foldRailDivider = findViewById(R.id.session_fold_rail_divider);
+        foldRail = findViewById(R.id.session_fold_rail);
+
         copyPill = findViewById(R.id.session_copy_pill);
         copyPillText = findViewById(R.id.session_copy_text);
-
-        voicePill = findViewById(R.id.session_voice_pill);
-        voiceDot = findViewById(R.id.session_voice_dot);
-        voiceText = findViewById(R.id.session_voice_text);
 
         portDrawerDivider = findViewById(R.id.session_port_drawer_divider);
         portDrawer = findViewById(R.id.session_port_drawer);
         portTitleView = findViewById(R.id.session_port_title);
         portPillsRow = findViewById(R.id.session_port_pills);
         portWebView = findViewById(R.id.session_port_webview);
+    }
+
+    private void styleDynamicIsland(boolean expanded) {
+        if (islandCapsule == null) return;
+        int base = getColor(R.color.m3_surface_container_high);
+        int fill = (base & 0x00FFFFFF) | 0xE6000000;
+        islandCapsule.setBackground(LiquidGlass.createGlassDrawable(this, fill, 26f, true));
+        if (islandExpandRow != null) {
+            int alertFill = (base & 0x00FFFFFF) | 0xF0000000;
+            islandExpandRow.setBackground(LiquidGlass.createGlassDrawable(this, alertFill, 20f, true));
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -403,7 +474,7 @@ public final class SessionWindowActivity extends Activity {
         activeBaseUrl = safeStr(intent.getStringExtra(EXTRA_BASE_URL), BridgePrefs.getPrimaryUrl(this));
 
         titleView.setText(title);
-        subtitleView.setText(resolvedHost + " · libghostty");
+        subtitleView.setText(resolvedHost + " · connecting…");
         applyStatusDot(status, false);
         applyTaskDescription(false);
     }
@@ -461,13 +532,13 @@ public final class SessionWindowActivity extends Activity {
         String pwd = s.pwd != null ? s.pwd.trim() : "";
         String modeLabel;
         if (s.liveDirect) {
-            modeLabel = "live libghostty";
+            modeLabel = "live";
         } else if (s.connecting) {
             modeLabel = "connecting…";
         } else if (s.fallbackPeek) {
             modeLabel = "mesh peek";
         } else {
-            modeLabel = "libghostty";
+            modeLabel = "ready";
         }
 
         if (!pwd.isEmpty()) {
@@ -576,10 +647,11 @@ public final class SessionWindowActivity extends Activity {
         lp.setMarginEnd(dp(6));
         chip.setLayoutParams(lp);
 
+        SpringAnimator.attachPressSpring(chip, 0.93f);
         chip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.tick(SessionWindowActivity.this);
                 if (modIndex == 0) ctrlLatched = !ctrlLatched;
                 else if (modIndex == 1) altLatched = !altLatched;
                 else shiftLatched = !shiftLatched;
@@ -646,6 +718,7 @@ public final class SessionWindowActivity extends Activity {
                         }
                         pad.setBackgroundResource(R.drawable.bg_m3_chip_active);
                         pad.setTextColor(getColor(R.color.m3_on_primary_container));
+                        SpringAnimator.animateScale(pad, 0.94f, 480f, 0.78f);
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         float dx = event.getRawX() - anchorX;
@@ -655,7 +728,7 @@ public final class SessionWindowActivity extends Activity {
                             boolean right = dx > 0;
                             anchorX += right ? stepPx : -stepPx;
                             dx = event.getRawX() - anchorX;
-                            vibrateTick();
+                            Haptics.tick(SessionWindowActivity.this);
                             ghosttyView.scrollToBottom();
                             sendToSession(applyModifiersToArrow(right ? 'C' : 'D'));
                         }
@@ -664,7 +737,7 @@ public final class SessionWindowActivity extends Activity {
                             boolean down = dy > 0;
                             anchorY += down ? stepPx : -stepPx;
                             dy = event.getRawY() - anchorY;
-                            vibrateTick();
+                            Haptics.tick(SessionWindowActivity.this);
                             ghosttyView.scrollToBottom();
                             sendToSession(applyModifiersToArrow(down ? 'B' : 'A'));
                         }
@@ -673,8 +746,9 @@ public final class SessionWindowActivity extends Activity {
                     case MotionEvent.ACTION_CANCEL:
                         pad.setBackgroundResource(R.drawable.bg_key_cap);
                         pad.setTextColor(getColor(R.color.m3_primary));
+                        SpringAnimator.animateScale(pad, 1.0f, 420f, 0.70f);
                         if (!moved && event.getActionMasked() == MotionEvent.ACTION_UP) {
-                            vibrateTick();
+                            Haptics.click(SessionWindowActivity.this);
                             ghosttyView.scrollToBottom();
                         }
                         if (v.getParent() != null) {
@@ -715,10 +789,15 @@ public final class SessionWindowActivity extends Activity {
         lp.setMarginEnd(dp(5));
         btn.setLayoutParams(lp);
 
+        SpringAnimator.attachPressSpring(btn, 0.92f);
         btn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                if ("y\r".equals(seq)) {
+                    Haptics.approve(SessionWindowActivity.this);
+                } else {
+                    Haptics.tick(SessionWindowActivity.this);
+                }
                 if ("KBD".equals(seq)) {
                     ghosttyView.requestFocus();
                     InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -800,9 +879,27 @@ public final class SessionWindowActivity extends Activity {
             }
         });
 
-        findViewById(R.id.session_btn_back).setOnClickListener(new View.OnClickListener() {
+        // Attach Apple-grade press springs to all Dynamic Island controls & pills
+        SpringAnimator.attachPressSpring(backBtn, 0.90f);
+        SpringAnimator.attachPressSpring(portsBtn, 0.90f);
+        SpringAnimator.attachPressSpring(approveBtn, 0.90f);
+        SpringAnimator.attachPressSpring(beamBtn, 0.90f);
+        SpringAnimator.attachPressSpring(moreBtn, 0.90f);
+        SpringAnimator.attachPressSpring(attentionApproveBtn, 0.93f);
+        SpringAnimator.attachPressSpring(attentionJumpBtn, 0.93f);
+        SpringAnimator.attachPressSpring(copyPill, 0.94f);
+        SpringAnimator.attachPressSpring(voiceBtn, 0.90f);
+        SpringAnimator.attachPressSpring(voiceStopBtn, 0.93f);
+
+        View portCloseBtn = findViewById(R.id.session_port_btn_close);
+        View portExternalBtn = findViewById(R.id.session_port_btn_external);
+        SpringAnimator.attachPressSpring(portCloseBtn, 0.90f);
+        SpringAnimator.attachPressSpring(portExternalBtn, 0.90f);
+
+        backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(SessionWindowActivity.this);
                 Intent home = new Intent(Intent.ACTION_MAIN);
                 home.addCategory(Intent.CATEGORY_HOME);
                 home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -813,7 +910,7 @@ public final class SessionWindowActivity extends Activity {
         portsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 if (portDrawer.getVisibility() == View.VISIBLE) {
                     closePortDrawer();
                 } else {
@@ -822,19 +919,19 @@ public final class SessionWindowActivity extends Activity {
             }
         });
 
-        findViewById(R.id.session_btn_approve).setOnClickListener(new View.OnClickListener() {
+        approveBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.approve(SessionWindowActivity.this);
                 showBanner("Approved ✓", false);
                 sendToSession("y\r");
             }
         });
 
-        findViewById(R.id.session_btn_beam).setOnClickListener(new View.OnClickListener() {
+        beamBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.beam(SessionWindowActivity.this);
                 showBanner("Beamed " + title + " → desktop", false);
                 FleetClient.runAsync(new Runnable() {
                     @Override
@@ -845,6 +942,7 @@ public final class SessionWindowActivity extends Activity {
                             mainHandler.post(new Runnable() {
                                 @Override
                                 public void run() {
+                                    Haptics.error(SessionWindowActivity.this);
                                     showBanner("Beam failed: " + res.message, true);
                                 }
                             });
@@ -854,10 +952,10 @@ public final class SessionWindowActivity extends Activity {
             }
         });
 
-        findViewById(R.id.session_btn_more).setOnClickListener(new View.OnClickListener() {
+        moreBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 showMoreMenu();
             }
         });
@@ -865,7 +963,7 @@ public final class SessionWindowActivity extends Activity {
         voiceBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 if (voiceListening) {
                     stopInlineVoice(true);
                 } else {
@@ -877,17 +975,25 @@ public final class SessionWindowActivity extends Activity {
         voiceBtn.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 stopInlineVoice(false);
                 startActivity(new Intent(SessionWindowActivity.this, AssistActivity.class));
                 return true;
             }
         });
 
+        voiceStopBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(SessionWindowActivity.this);
+                stopInlineVoice(true);
+            }
+        });
+
         copyPill.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 String txt = selectedTerminalText;
                 if (txt != null && !txt.isEmpty()) {
                     ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -895,6 +1001,9 @@ public final class SessionWindowActivity extends Activity {
                         cm.setPrimaryClip(ClipData.newPlainText("rex-terminal", txt));
                     }
                     showBanner("Copied " + txt.length() + " chars", false);
+                }
+                if (ghosttyView != null) {
+                    ghosttyView.clearSelection();
                 }
                 hideCopyPill();
             }
@@ -905,8 +1014,8 @@ public final class SessionWindowActivity extends Activity {
             public void onClick(View v) {
                 final FleetModels.SessionInfo other = currentAttentionOther;
                 if (other == null) return;
-                vibrateTick();
-                attentionPill.setVisibility(View.GONE);
+                Haptics.approve(SessionWindowActivity.this);
+                collapseDynamicIsland();
                 showBanner("Approved " + other.cleanTitle() + " ✓", false);
                 FleetClient.runAsync(new Runnable() {
                     @Override
@@ -917,6 +1026,7 @@ public final class SessionWindowActivity extends Activity {
                             mainHandler.post(new Runnable() {
                                 @Override
                                 public void run() {
+                                    Haptics.error(SessionWindowActivity.this);
                                     showBanner("Approve failed: " + res.message, true);
                                 }
                             });
@@ -931,25 +1041,26 @@ public final class SessionWindowActivity extends Activity {
             public void onClick(View v) {
                 FleetModels.SessionInfo other = currentAttentionOther;
                 if (other == null) return;
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(SessionWindowActivity.this);
                 String baseUrl = snap != null ? snap.activeBaseUrl : activeBaseUrl;
-                SessionWindowActivity.launch(SessionWindowActivity.this, other, baseUrl);
+                SessionWindowActivity.launchFromView(
+                        SessionWindowActivity.this, other, baseUrl, islandCapsule);
             }
         });
 
-        findViewById(R.id.session_port_btn_close).setOnClickListener(new View.OnClickListener() {
+        portCloseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 closePortDrawer();
             }
         });
 
-        findViewById(R.id.session_port_btn_external).setOnClickListener(new View.OnClickListener() {
+        portExternalBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 if (!activePreviewUrl.isEmpty()) {
                     ChompyLauncher.openUrlInBrowser(SessionWindowActivity.this, activePreviewUrl);
                 }
@@ -958,7 +1069,7 @@ public final class SessionWindowActivity extends Activity {
     }
 
     // -------------------------------------------------------------------------
-    // Inline Direct Voice-to-Terminal Dictation
+    // Inline Morphing Voice Waveform Dictation -> Direct PTY Injection
     // -------------------------------------------------------------------------
 
     private void startInlineVoice() {
@@ -985,7 +1096,11 @@ public final class SessionWindowActivity extends Activity {
                     public void onBeginningOfSpeech() {}
 
                     @Override
-                    public void onRmsChanged(float rmsdB) {}
+                    public void onRmsChanged(float rmsdB) {
+                        if (voiceWaveform != null && voiceListening) {
+                            voiceWaveform.setAmplitude(rmsdB);
+                        }
+                    }
 
                     @Override
                     public void onBufferReceived(byte[] buffer) {}
@@ -1006,6 +1121,7 @@ public final class SessionWindowActivity extends Activity {
                                 || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                             startActivity(new Intent(SessionWindowActivity.this, AssistActivity.class));
                         } else {
+                            Haptics.error(SessionWindowActivity.this);
                             showBanner("Dictation error (" + error + ")", true);
                         }
                     }
@@ -1021,6 +1137,7 @@ public final class SessionWindowActivity extends Activity {
                                 String cleaned = text.trim();
                                 ghosttyView.scrollToBottom();
                                 sendToSession(cleaned);
+                                Haptics.approve(SessionWindowActivity.this);
                                 String preview = cleaned.length() > 36
                                         ? (cleaned.substring(0, 36) + "…") : cleaned;
                                 showBanner("Dictated → PTY: " + preview, false);
@@ -1035,7 +1152,11 @@ public final class SessionWindowActivity extends Activity {
                         if (partial != null && !partial.isEmpty()) {
                             String txt = partial.get(0);
                             if (txt != null && !txt.trim().isEmpty()) {
-                                voiceText.setText(txt.trim());
+                                String clean = txt.trim();
+                                if (clean.length() > 34) {
+                                    clean = "…" + clean.substring(clean.length() - 33);
+                                }
+                                voiceText.setText(clean);
                             }
                         }
                     }
@@ -1060,8 +1181,11 @@ public final class SessionWindowActivity extends Activity {
     }
 
     private void stopInlineVoice(boolean stopRecognizer) {
+        boolean wasActive = voiceListening || (voiceBar != null && voiceBar.getVisibility() == View.VISIBLE);
         voiceListening = false;
-        setVoiceVisualsActive(false);
+        if (wasActive) {
+            setVoiceVisualsActive(false);
+        }
         if (speechRecognizer != null) {
             try {
                 if (stopRecognizer) {
@@ -1074,22 +1198,171 @@ public final class SessionWindowActivity extends Activity {
     }
 
     private void setVoiceVisualsActive(boolean active) {
+        if (voiceBar == null || keybarRow == null) return;
         if (active) {
-            voiceBtn.setImageTintList(ColorStateList.valueOf(getColor(R.color.status_error)));
-            AlphaAnimation pulse = new AlphaAnimation(1.0f, 0.45f);
-            pulse.setDuration(650L);
-            pulse.setRepeatMode(Animation.REVERSE);
-            pulse.setRepeatCount(Animation.INFINITE);
-            voiceBtn.startAnimation(pulse);
-            voiceDot.startAnimation(pulse);
             voiceText.setText("Listening…");
-            voicePill.setVisibility(View.VISIBLE);
+            int base = getColor(R.color.m3_surface_container_highest);
+            int fill = (base & 0x00FFFFFF) | 0xEB000000;
+            voiceBar.setBackground(LiquidGlass.createGlassDrawable(this, fill, 22f, true));
+            keybarRow.setVisibility(View.GONE);
+            voiceBar.setVisibility(View.VISIBLE);
+            voiceBar.setTranslationY(dp(12));
+            voiceBar.setAlpha(0f);
+            voiceBar.animate().alpha(1f).setDuration(160L).start();
+            SpringAnimator.animateTranslationY(voiceBar, 0f, 0f, 400f, 0.74f, null);
+            if (voiceWaveform != null) {
+                voiceWaveform.setActive(true);
+            }
         } else {
-            voiceBtn.clearAnimation();
-            voiceDot.clearAnimation();
-            voiceBtn.setImageTintList(ColorStateList.valueOf(getColor(R.color.m3_on_primary_container)));
-            voicePill.setVisibility(View.GONE);
+            if (voiceWaveform != null) {
+                voiceWaveform.setActive(false);
+            }
+            voiceBar.setVisibility(View.GONE);
+            keybarRow.setVisibility(View.VISIBLE);
+            keybarRow.setTranslationY(dp(8));
+            keybarRow.setAlpha(0f);
+            keybarRow.animate().alpha(1f).setDuration(150L).start();
+            SpringAnimator.animateTranslationY(keybarRow, 0f, 0f, 420f, 0.78f, null);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Attach Screenshot / Image Straight Into Agent
+    // -------------------------------------------------------------------------
+
+    private void launchImagePicker() {
+        try {
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("image/*");
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(Intent.createChooser(pick, "Attach image to " + title), REQ_PICK_IMAGE);
+        } catch (Exception e) {
+            Haptics.error(this);
+            showBanner("Unable to open image picker", true);
+        }
+    }
+
+    private void uploadImageUriToSession(final Uri uri) {
+        showBanner("Uploading image…", false);
+        FleetClient.runAsync(new Runnable() {
+            @Override
+            public void run() {
+                final String filename = resolveDisplayName(uri);
+                final byte[] bytes;
+                try {
+                    bytes = readUriBytesBounded(uri, MAX_UPLOAD_BYTES);
+                } catch (IllegalArgumentException tooBig) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Haptics.error(SessionWindowActivity.this);
+                            showBanner("Image exceeds 8 MB limit", true);
+                        }
+                    });
+                    return;
+                } catch (Exception e) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Haptics.error(SessionWindowActivity.this);
+                            showBanner("Could not read image", true);
+                        }
+                    });
+                    return;
+                }
+
+                if (bytes == null || bytes.length == 0) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Haptics.error(SessionWindowActivity.this);
+                            showBanner("Selected image was empty", true);
+                        }
+                    });
+                    return;
+                }
+
+                final FleetModels.ActionResult res = FleetClient.uploadFile(
+                        SessionWindowActivity.this, host, sessionId, filename, bytes);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (res.ok) {
+                            Haptics.approve(SessionWindowActivity.this);
+                            String remotePath = extractRemotePath(res.json);
+                            boolean alreadyInjected = res.json != null && res.json.optBoolean("injected", false);
+                            if (!remotePath.isEmpty() && !alreadyInjected) {
+                                ghosttyView.scrollToBottom();
+                                sendToSession(remotePath + " ");
+                                showBanner("Attached → " + remotePath, false);
+                            } else if (!remotePath.isEmpty()) {
+                                showBanner("Attached " + filename + " → " + remotePath, false);
+                            } else {
+                                showBanner("Uploaded " + filename + " ✓", false);
+                            }
+                        } else {
+                            Haptics.error(SessionWindowActivity.this);
+                            showBanner("Upload failed: " + res.message, true);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private String resolveDisplayName(Uri uri) {
+        String name = null;
+        try (Cursor c = getContentResolver().query(
+                uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    name = c.getString(idx);
+                }
+            }
+        } catch (Exception ignored) {}
+        if (name != null && !name.trim().isEmpty()) {
+            return name.trim();
+        }
+        String mime = null;
+        try {
+            mime = getContentResolver().getType(uri);
+        } catch (Exception ignored) {}
+        if (mime != null) {
+            if (mime.contains("jpeg") || mime.contains("jpg")) return "screenshot.jpg";
+            if (mime.contains("webp")) return "screenshot.webp";
+            if (mime.contains("gif")) return "screenshot.gif";
+        }
+        return "screenshot.png";
+    }
+
+    private byte[] readUriBytesBounded(Uri uri, int maxBytes) throws Exception {
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int total = 0;
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) {
+                    throw new IllegalArgumentException("exceeds limit");
+                }
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        }
+    }
+
+    private static String extractRemotePath(JSONObject json) {
+        if (json == null) return "";
+        String[] keys = new String[] { "path", "remote_path", "file_path", "file" };
+        for (String k : keys) {
+            String v = json.optString(k, "").trim();
+            if (!v.isEmpty()) return v;
+        }
+        return "";
     }
 
     // -------------------------------------------------------------------------
@@ -1099,7 +1372,12 @@ public final class SessionWindowActivity extends Activity {
     private void showCopyPill(String text) {
         selectedTerminalText = text;
         copyPillText.setText("Copy (" + text.length() + ")");
-        copyPill.setVisibility(View.VISIBLE);
+        if (copyPill.getVisibility() != View.VISIBLE) {
+            copyPill.setVisibility(View.VISIBLE);
+            copyPill.setScaleX(0.88f);
+            copyPill.setScaleY(0.88f);
+            SpringAnimator.animateScale(copyPill, 1.0f, 420f, 0.72f);
+        }
         mainHandler.removeCallbacks(hideCopyPillRunnable);
         mainHandler.postDelayed(hideCopyPillRunnable, 8000L);
     }
@@ -1122,7 +1400,7 @@ public final class SessionWindowActivity extends Activity {
                 url = mapped;
             }
         }
-        vibrateTick();
+        Haptics.tick(this);
         if (isUnfolded() && (url.startsWith("https://") || url.startsWith("http://"))) {
             openPortDrawer(url, url);
         } else {
@@ -1163,7 +1441,7 @@ public final class SessionWindowActivity extends Activity {
     }
 
     // -------------------------------------------------------------------------
-    // Fold Unfolded Session Rail, Cross-Session Attention Pill & Port Mesh Drawer
+    // Dynamic Island Expansion, Fold Session Rail & Port Mesh Drawer
     // -------------------------------------------------------------------------
 
     private void registerFleetReceiver() {
@@ -1187,14 +1465,14 @@ public final class SessionWindowActivity extends Activity {
 
     private void refreshFleetOverlays() {
         FleetModels.FleetSnapshot snap = FleetClient.getCachedSnapshot(this);
-        refreshAttentionPill(snap);
+        refreshDynamicIslandAttention(snap);
         refreshPortsState(snap);
         if (isUnfolded()) {
             refreshFoldRail(snap);
         }
     }
 
-    private void refreshAttentionPill(FleetModels.FleetSnapshot snap) {
+    private void refreshDynamicIslandAttention(FleetModels.FleetSnapshot snap) {
         currentAttentionOther = null;
         if (snap != null) {
             String selfKey = currentSessionKey();
@@ -1206,17 +1484,74 @@ public final class SessionWindowActivity extends Activity {
             }
         }
         if (currentAttentionOther == null) {
-            attentionPill.setVisibility(View.GONE);
-            attentionDot.clearAnimation();
+            if (islandExpanded) {
+                collapseDynamicIsland();
+            }
+            lastExpandedAttentionKey = "";
             return;
         }
+
         boolean isError = "error".equalsIgnoreCase(currentAttentionOther.status);
         attentionDot.setBackgroundTintList(ColorStateList.valueOf(
                 getColor(isError ? R.color.status_error : R.color.status_blocked)));
         attentionText.setText(currentAttentionOther.cleanTitle()
-                + (isError ? " error" : " needs approval"));
+                + (isError ? " · error" : " · needs approval"));
         attentionApproveBtn.setVisibility(isError ? View.GONE : View.VISIBLE);
-        attentionPill.setVisibility(View.VISIBLE);
+
+        String attentionKey = currentAttentionOther.uniqueKey() + "|" + currentAttentionOther.status;
+        if (!islandExpanded) {
+            expandDynamicIsland();
+            lastExpandedAttentionKey = attentionKey;
+        } else if (!attentionKey.equals(lastExpandedAttentionKey)) {
+            lastExpandedAttentionKey = attentionKey;
+            islandCapsule.setScaleX(0.98f);
+            islandCapsule.setScaleY(0.97f);
+            SpringAnimator.animateScale(islandCapsule, 1.0f, 380f, 0.72f);
+            Haptics.tick(this);
+        }
+    }
+
+    private void expandDynamicIsland() {
+        islandExpanded = true;
+        styleDynamicIsland(true);
+        SpringAnimator.cancel(islandExpandRow);
+        islandExpandRow.animate().cancel();
+        islandExpandRow.setVisibility(View.VISIBLE);
+        islandExpandRow.setTranslationY(-dp(12));
+        islandExpandRow.setAlpha(0f);
+        islandExpandRow.animate().alpha(1f).setDuration(180L).start();
+        SpringAnimator.animateTranslationY(islandExpandRow, 0f, 0f, 380f, 0.72f, null);
+
+        islandCapsule.setScaleX(0.97f);
+        islandCapsule.setScaleY(0.96f);
+        SpringAnimator.animateScale(islandCapsule, 1.0f, 360f, 0.70f);
+
+        attentionDot.clearAnimation();
+        AlphaAnimation pulse = new AlphaAnimation(1.0f, 0.35f);
+        pulse.setDuration(900L);
+        pulse.setRepeatMode(Animation.REVERSE);
+        pulse.setRepeatCount(Animation.INFINITE);
+        attentionDot.startAnimation(pulse);
+        Haptics.tick(this);
+    }
+
+    private void collapseDynamicIsland() {
+        islandExpanded = false;
+        attentionDot.clearAnimation();
+        SpringAnimator.cancel(islandExpandRow);
+        islandExpandRow.animate().cancel();
+        islandExpandRow.animate().alpha(0f).setDuration(130L).start();
+        SpringAnimator.animateTranslationY(islandExpandRow, -dp(12), 0f, 440f, 0.85f, new Runnable() {
+            @Override
+            public void run() {
+                if (!islandExpanded && islandExpandRow != null) {
+                    islandExpandRow.setVisibility(View.GONE);
+                    islandExpandRow.setTranslationY(0f);
+                    islandExpandRow.setAlpha(1f);
+                    styleDynamicIsland(false);
+                }
+            }
+        });
     }
 
     private void refreshFoldRail(FleetModels.FleetSnapshot snap) {
@@ -1229,7 +1564,7 @@ public final class SessionWindowActivity extends Activity {
 
         for (final FleetModels.SessionInfo s : snap.sessions) {
             final boolean isSelf = selfKey.equals(s.uniqueKey());
-            FrameLayout row = new FrameLayout(this);
+            final FrameLayout row = new FrameLayout(this);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
             rlp.bottomMargin = dp(4);
@@ -1256,17 +1591,19 @@ public final class SessionWindowActivity extends Activity {
             row.addView(iv);
 
             if (!isSelf) {
+                SpringAnimator.attachPressSpring(row, 0.92f);
                 row.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        vibrateTick();
-                        SessionWindowActivity.launch(SessionWindowActivity.this, s, baseUrl);
+                        Haptics.click(SessionWindowActivity.this);
+                        SessionWindowActivity.launchFromView(
+                                SessionWindowActivity.this, s, baseUrl, row);
                     }
                 });
                 row.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
-                        vibrateTick();
+                        Haptics.click(SessionWindowActivity.this);
                         SessionWindowActivity.launchSplitAdjacent(SessionWindowActivity.this, s, baseUrl);
                         return true;
                     }
@@ -1289,10 +1626,11 @@ public final class SessionWindowActivity extends Activity {
         plus.setImageResource(R.drawable.ic_plus);
         plus.setImageTintList(ColorStateList.valueOf(getColor(R.color.m3_on_surface_variant)));
         addWrap.addView(plus);
+        SpringAnimator.attachPressSpring(addWrap, 0.90f);
         addWrap.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(SessionWindowActivity.this);
                 showSpawnSheet();
             }
         });
@@ -1327,10 +1665,11 @@ public final class SessionWindowActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(6));
             pill.setLayoutParams(lp);
+            SpringAnimator.attachPressSpring(pill, 0.93f);
             pill.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    vibrateTick();
+                    Haptics.tick(SessionWindowActivity.this);
                     openPortDrawer(url, label);
                 }
             });
@@ -1394,6 +1733,17 @@ public final class SessionWindowActivity extends Activity {
 
     private void showMoreMenu() {
         List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                "Attach Screenshot / Image",
+                "Upload image & inject remote path into agent",
+                R.drawable.ic_plus,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        launchImagePicker();
+                    }
+                }));
         items.add(new M3BottomSheet.ActionItem(
                 "Reconnect live libghostty",
                 "Refresh direct wss:// terminal stream",
@@ -1569,6 +1919,11 @@ public final class SessionWindowActivity extends Activity {
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
+                                if (res.ok) {
+                                    Haptics.approve(SessionWindowActivity.this);
+                                } else {
+                                    Haptics.error(SessionWindowActivity.this);
+                                }
                                 showBanner(res.ok ? ("Spawned " + agent) : ("Spawn failed: " + res.message), !res.ok);
                             }
                         });
@@ -1597,6 +1952,7 @@ public final class SessionWindowActivity extends Activity {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null
                 || cm.getPrimaryClip().getItemCount() == 0) {
+            Haptics.error(this);
             showBanner("Pixel clipboard empty", true);
             return;
         }
@@ -1610,6 +1966,7 @@ public final class SessionWindowActivity extends Activity {
             } else {
                 sendToSession(text);
             }
+            Haptics.tick(this);
             showBanner("Pasted " + text.length() + " chars", false);
         }
     }
@@ -1627,11 +1984,13 @@ public final class SessionWindowActivity extends Activity {
                             if (!txt.isEmpty()) {
                                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                                 if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("rex-fleet", txt));
+                                Haptics.approve(SessionWindowActivity.this);
                                 showBanner("Pulled " + txt.length() + " chars", false);
                             } else {
                                 showBanner("Fleet clipboard empty", false);
                             }
                         } else {
+                            Haptics.error(SessionWindowActivity.this);
                             showBanner("Pull failed: " + res.message, true);
                         }
                     }
@@ -1649,6 +2008,7 @@ public final class SessionWindowActivity extends Activity {
             if (cs != null) txt = cs.toString();
         }
         if (txt.isEmpty()) {
+            Haptics.error(this);
             showBanner("Pixel clipboard empty", true);
             return;
         }
@@ -1660,6 +2020,11 @@ public final class SessionWindowActivity extends Activity {
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
+                        if (res.ok) {
+                            Haptics.approve(SessionWindowActivity.this);
+                        } else {
+                            Haptics.error(SessionWindowActivity.this);
+                        }
                         showBanner(res.ok ? ("Pushed " + payload.length() + " chars")
                                 : ("Push failed: " + res.message), !res.ok);
                     }
@@ -1670,24 +2035,18 @@ public final class SessionWindowActivity extends Activity {
 
     private void showBanner(String msg, boolean err) {
         toastView.setText(msg);
-        toastView.setBackgroundColor(getColor(err ? R.color.m3_error_container : R.color.m3_primary_container));
+        int bgColor = getColor(err ? R.color.m3_error_container : R.color.m3_primary_container);
+        toastView.setBackground(LiquidGlass.createGlassDrawable(
+                this, (bgColor & 0x00FFFFFF) | 0xEB000000, 18f, true));
         toastView.setTextColor(getColor(err ? R.color.m3_error : R.color.m3_on_primary_container));
-        toastView.setVisibility(View.VISIBLE);
+        if (toastView.getVisibility() != View.VISIBLE) {
+            toastView.setVisibility(View.VISIBLE);
+            toastView.setScaleX(0.92f);
+            toastView.setScaleY(0.92f);
+            SpringAnimator.animateScale(toastView, 1.0f, 420f, 0.72f);
+        }
         mainHandler.removeCallbacks(clearToastRunnable);
         mainHandler.postDelayed(clearToastRunnable, 2200L);
-    }
-
-    private void vibrateTick() {
-        try {
-            Vibrator v = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                if (vm != null) v = vm.getDefaultVibrator();
-            }
-            if (v != null && v.hasVibrator()) {
-                v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK));
-            }
-        } catch (Exception ignored) {}
     }
 
     private static String safeStr(String v, String fallback) {

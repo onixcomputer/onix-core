@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -208,7 +209,10 @@ public final class RexSessionPool {
 
         private long nativeHandle = 0L;
         private volatile SessionUiListener uiListener;
+        private final CopyOnWriteArraySet<SessionUiListener> previewListeners = new CopyOnWriteArraySet<>();
         private volatile RexSocketClient rexClient;
+        private volatile boolean hasRenderedOutput = false;
+        private volatile long lastPreviewPeekMs = 0L;
 
         private volatile int lastCols = DEFAULT_COLS;
         private volatile int lastRows = DEFAULT_ROWS;
@@ -224,9 +228,15 @@ public final class RexSessionPool {
             @Override
             public void run() {
                 frameNotifyPending.set(false);
+                if (destroyed.get()) return;
                 SessionUiListener l = uiListener;
-                if (l != null && !destroyed.get()) {
+                if (l != null) {
                     l.onFrameAvailable(PooledSession.this);
+                }
+                for (SessionUiListener p : previewListeners) {
+                    if (p != null && p != l) {
+                        p.onFrameAvailable(PooledSession.this);
+                    }
                 }
             }
         };
@@ -234,9 +244,15 @@ public final class RexSessionPool {
         private final Runnable stateNotifyTask = new Runnable() {
             @Override
             public void run() {
+                if (destroyed.get()) return;
                 SessionUiListener l = uiListener;
-                if (l != null && !destroyed.get()) {
+                if (l != null) {
                     l.onStateChanged(PooledSession.this);
+                }
+                for (SessionUiListener p : previewListeners) {
+                    if (p != null && p != l) {
+                        p.onStateChanged(PooledSession.this);
+                    }
                 }
             }
         };
@@ -244,7 +260,7 @@ public final class RexSessionPool {
         private final Runnable idleEvictTask = new Runnable() {
             @Override
             public void run() {
-                if (destroyed.get() || uiListener != null) return;
+                if (destroyed.get() || uiListener != null || !previewListeners.isEmpty()) return;
                 long detachedAt = lastDetachedMs;
                 if (detachedAt > 0L && (System.currentTimeMillis() - detachedAt) >= (IDLE_EVICT_MS - 1000L)) {
                     Log.d(TAG, "Evicting idle session after 15m: " + key);
@@ -406,10 +422,82 @@ public final class RexSessionPool {
                 pool.mainHandler.removeCallbacks(fallbackPollTask);
             }
 
-            if (!destroyed.get()) {
+            if (!destroyed.get() && previewListeners.isEmpty()) {
                 pool.mainHandler.removeCallbacks(idleEvictTask);
                 pool.mainHandler.postDelayed(idleEvictTask, IDLE_EVICT_MS);
             }
+        }
+
+        /**
+         * Passively observes this pooled session for Home-screen live mini-terminal cards.
+         * Never calls startConnect(), never sends session.own_block, never sends resize,
+         * and never displaces an active interactive SessionWindowActivity uiListener.
+         */
+        public void attachPreview(SessionUiListener listener) {
+            if (destroyed.get() || listener == null) return;
+            pool.mainHandler.removeCallbacks(idleEvictTask);
+            previewListeners.add(listener);
+            getNativeHandle();
+            if (liveDirect) {
+                notifyStateChanged();
+                notifyFrameAvailable();
+                return;
+            }
+            if (hasRenderedOutput) {
+                notifyFrameAvailable();
+            }
+            long now = System.currentTimeMillis();
+            if (now - lastPreviewPeekMs >= 4000L) {
+                lastPreviewPeekMs = now;
+                fetchPreviewPeekOnce();
+            }
+        }
+
+        public void detachPreview(SessionUiListener listener) {
+            if (listener != null) {
+                previewListeners.remove(listener);
+            }
+            if (!destroyed.get() && uiListener == null && previewListeners.isEmpty()) {
+                if (lastDetachedMs == 0L) {
+                    lastDetachedMs = System.currentTimeMillis();
+                }
+                pool.mainHandler.removeCallbacks(idleEvictTask);
+                pool.mainHandler.postDelayed(idleEvictTask, IDLE_EVICT_MS);
+            }
+        }
+
+        private void fetchPreviewPeekOnce() {
+            if (destroyed.get() || liveDirect || previewListeners.isEmpty()) return;
+            FleetClient.runAsync(new Runnable() {
+                @Override
+                public void run() {
+                    if (destroyed.get() || liveDirect || previewListeners.isEmpty()) return;
+                    final FleetModels.ActionResult res = FleetClient.fetchPeek(
+                            pool.appCtx, host, sessionId, 80);
+                    if (destroyed.get() || liveDirect || previewListeners.isEmpty()) return;
+                    if (res.ok && res.json != null) {
+                        String nextPwd = res.json.optString("pwd", "").trim();
+                        if (!nextPwd.isEmpty() && !nextPwd.equals(pwd)) {
+                            pwd = nextPwd;
+                            notifyStateChanged();
+                        }
+                        String content = FleetClient.extractPeekText(res.json);
+                        if (!content.equals(lastFallbackText) || !hasRenderedOutput) {
+                            lastFallbackText = content;
+                            String vt = content.replace("\n", "\r\n");
+                            byte[] bytes = vt.getBytes(StandardCharsets.UTF_8);
+                            synchronized (nativeLock) {
+                                if (!destroyed.get() && !liveDirect && nativeHandle != 0L) {
+                                    GhosttyNative.nativeReset(nativeHandle);
+                                    GhosttyNative.nativeWriteVt(nativeHandle, bytes, 0, bytes.length);
+                                    hasRenderedOutput = true;
+                                }
+                            }
+                            notifyFrameAvailable();
+                        }
+                    }
+                }
+            });
         }
 
         public void forceReconnect() {
@@ -492,6 +580,7 @@ public final class RexSessionPool {
         public void closeAndDestroy() {
             if (!destroyed.compareAndSet(false, true)) return;
             uiListener = null;
+            previewListeners.clear();
             pool.mainHandler.removeCallbacks(idleEvictTask);
             pool.mainHandler.removeCallbacks(reconnectTask);
             pool.mainHandler.removeCallbacks(fallbackPollTask);
@@ -569,6 +658,7 @@ public final class RexSessionPool {
                                     if (ok) {
                                         GhosttyNative.nativeResize(
                                                 nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
+                                        hasRenderedOutput = true;
                                     }
                                 }
                             }
@@ -593,6 +683,7 @@ public final class RexSessionPool {
                                                 GhosttyNative.nativeResize(
                                                         nativeHandle, lastCols, lastRows, lastCellW, lastCellH);
                                                 GhosttyNative.nativeWriteVt(nativeHandle, vtBytes, 0, vtBytes.length);
+                                                hasRenderedOutput = true;
                                             }
                                         }
                                         notifyFrameAvailable();
@@ -608,6 +699,7 @@ public final class RexSessionPool {
                             synchronized (nativeLock) {
                                 if (!destroyed.get() && nativeHandle != 0L) {
                                     GhosttyNative.nativeWriteVt(nativeHandle, vtBytes, offset, len);
+                                    hasRenderedOutput = true;
                                 }
                             }
                             notifyFrameAvailable();
@@ -738,6 +830,7 @@ public final class RexSessionPool {
                                 if (!destroyed.get() && nativeHandle != 0L) {
                                     GhosttyNative.nativeReset(nativeHandle);
                                     GhosttyNative.nativeWriteVt(nativeHandle, bytes, 0, bytes.length);
+                                    hasRenderedOutput = true;
                                 }
                             }
                             notifyFrameAvailable();
@@ -748,14 +841,14 @@ public final class RexSessionPool {
         }
 
         private void notifyFrameAvailable() {
-            if (destroyed.get() || uiListener == null) return;
+            if (destroyed.get() || (uiListener == null && previewListeners.isEmpty())) return;
             if (frameNotifyPending.compareAndSet(false, true)) {
                 pool.mainHandler.post(frameNotifyTask);
             }
         }
 
         private void notifyStateChanged() {
-            if (destroyed.get() || uiListener == null) return;
+            if (destroyed.get() || (uiListener == null && previewListeners.isEmpty())) return;
             pool.mainHandler.post(stateNotifyTask);
         }
 

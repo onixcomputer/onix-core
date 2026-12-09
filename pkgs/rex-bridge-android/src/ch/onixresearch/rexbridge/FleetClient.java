@@ -25,6 +25,7 @@ public final class FleetClient {
     private static final int CONNECT_TIMEOUT_MS = 3500;
     private static final int READ_TIMEOUT_MS = 6500;
     private static final int TRANSCRIBE_READ_TIMEOUT_MS = 25000;
+    private static final int UPLOAD_READ_TIMEOUT_MS = 30000;
     private static final int SSE_READ_TIMEOUT_MS = 45000;
     private static final int MAX_BODY_BYTES = 1024 * 1024;
 
@@ -436,6 +437,32 @@ public final class FleetClient {
             return postJson(ctx, "/api/clipboard", obj);
         } catch (Exception e) {
             return new FleetModels.ActionResult(false, 0, e.getMessage(), null);
+        }
+    }
+
+    public static FleetModels.ActionResult uploadFile(
+            Context ctx, String host, String sessionId, String filename, byte[] data) {
+        if (data == null || data.length == 0) {
+            return new FleetModels.ActionResult(false, 0, "Empty file", null);
+        }
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("host", host != null ? host : "local");
+            obj.put("session", sessionId != null ? sessionId : "");
+            obj.put("filename", (filename != null && !filename.trim().isEmpty())
+                    ? filename.trim() : "upload.png");
+            obj.put("data_base64", Base64.encodeToString(data, Base64.NO_WRAP));
+            byte[] jsonBytes = obj.toString().getBytes(StandardCharsets.UTF_8);
+            return requestWithFailover(
+                    ctx,
+                    "POST",
+                    "/api/action/upload",
+                    "application/json; charset=utf-8",
+                    jsonBytes,
+                    UPLOAD_READ_TIMEOUT_MS);
+        } catch (Exception e) {
+            return new FleetModels.ActionResult(false, 0,
+                    e.getMessage() != null ? e.getMessage() : "upload failed", null);
         }
     }
 }

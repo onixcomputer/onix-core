@@ -10,6 +10,8 @@
         android:id="@+id/launcher_home_canvas"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical">
 
         <!-- Material 3 At-a-Glance Header with Tonal Assist Chip -->
@@ -99,7 +101,21 @@
             android:textSize="12.5sp"
             android:visibility="gone" />
 
-        <!-- First-Class Spatial Rex Session + Pinned Favorite Apps Grid -->
+        <!-- Expandable Live 2x2 libghostty-vt Mini-Terminal Cards Strip (GONE when empty) -->
+        <LinearLayout
+            android:id="@+id/launcher_live_cards_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone" />
+
+        <!-- First-Class Spatial Rex Session + Frosted Folders + Pinned Favorite Apps Grid -->
         <GridView
             android:id="@+id/launcher_sessions_grid"
             android:layout_width="match_parent"

@@ -18,7 +18,6 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -31,10 +30,14 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Zero-dependency Material 3 Expressive Modal Bottom Sheet.
- * Replaces platform AlertDialog popups with edge-to-edge, Material You tinted bottom sheets.
+ * Zero-dependency Material 3 Expressive Modal Bottom Sheet with Liquid Glass
+ * window blur, 120Hz spring physics entry/press, and tactile haptics.
  */
 public final class M3BottomSheet {
+    private static final int SHEET_BLUR_RADIUS_PX = 56;
+    private static final float SHEET_ENTRY_STIFFNESS = 340f;
+    private static final float SHEET_ENTRY_DAMPING = 0.78f;
+
     private static final String[] SPAWN_HOSTS = new String[] {
             "britton-desktop", "aspen3", "aspen1", "britton-air", "instantfill-vm"
     };
@@ -153,6 +156,7 @@ public final class M3BottomSheet {
         final Runnable submitAction = new Runnable() {
             @Override
             public void run() {
+                Haptics.click(ctx);
                 String host = SPAWN_HOSTS[selectedHost[0]];
                 String agent = SPAWN_AGENTS[selectedAgent[0]];
                 CharSequence raw = cwdInput.getText();
@@ -188,6 +192,7 @@ public final class M3BottomSheet {
         spawnBtn.setBackground(createPrimaryPillDrawable(ctx));
         spawnBtn.setClickable(true);
         spawnBtn.setFocusable(true);
+        SpringAnimator.attachPressSpring(spawnBtn, 0.95f);
         spawnBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -224,11 +229,12 @@ public final class M3BottomSheet {
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.62f;
+            lp.dimAmount = 0.48f;
             lp.width = WindowManager.LayoutParams.MATCH_PARENT;
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
             lp.gravity = Gravity.BOTTOM;
             w.setAttributes(lp);
+            LiquidGlass.applyWindowBlur(w, SHEET_BLUR_RADIUS_PX);
             if (withImeInput) {
                 w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
                         | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
@@ -311,7 +317,7 @@ public final class M3BottomSheet {
         return sheet;
     }
 
-    private static View buildActionRow(Context ctx, final Dialog dialog, final ActionItem item) {
+    private static View buildActionRow(final Context ctx, final Dialog dialog, final ActionItem item) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -320,6 +326,7 @@ public final class M3BottomSheet {
         row.setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8));
         row.setClickable(true);
         row.setFocusable(true);
+        SpringAnimator.attachPressSpring(row, 0.96f);
 
         int resolvedTint = item.tintColorRes != 0
                 ? ctx.getColor(item.tintColorRes)
@@ -380,6 +387,7 @@ public final class M3BottomSheet {
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(ctx);
                 dialog.dismiss();
                 if (item.onClick != null) {
                     item.onClick.run();
@@ -436,10 +444,12 @@ public final class M3BottomSheet {
             chip.setClickable(true);
             chip.setFocusable(true);
             applyChipStyle(ctx, chip, i == selectedIndex[0]);
+            SpringAnimator.attachPressSpring(chip, 0.93f);
 
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    Haptics.click(ctx);
                     selectedIndex[0] = idx;
                     for (int j = 0; j < chips.length; j++) {
                         applyChipStyle(ctx, chips[j], j == idx);
@@ -495,18 +505,21 @@ public final class M3BottomSheet {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
             WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.62f;
+            lp.dimAmount = 0.48f;
             w.setAttributes(lp);
+            LiquidGlass.applyWindowBlur(w, SHEET_BLUR_RADIUS_PX);
         }
 
-        sheet.setTranslationY(dp(ctx, 120));
+        sheet.setTranslationY(dp(ctx, 180));
         dialog.show();
         sheet.requestApplyInsets();
-        sheet.animate()
-                .translationY(0f)
-                .setDuration(200L)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
+        SpringAnimator.animateTranslationY(
+                sheet,
+                0f,
+                -dp(ctx, 260),
+                SHEET_ENTRY_STIFFNESS,
+                SHEET_ENTRY_DAMPING,
+                null);
     }
 
     private static int dp(Context ctx, int value) {

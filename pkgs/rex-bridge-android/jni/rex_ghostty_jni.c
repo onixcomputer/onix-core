@@ -359,6 +359,44 @@ Java_ch_onixresearch_rexbridge_GhosttyNative_nativeGetScrollbar(
     return JNI_TRUE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_ch_onixresearch_rexbridge_GhosttyNative_nativeIsMouseTracking(
+        JNIEnv* env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    RexGhosttyCtx* ctx = (RexGhosttyCtx*)(uintptr_t)handle;
+    if (!ctx) return JNI_FALSE;
+
+    bool tracking = false;
+    pthread_mutex_lock(&ctx->lock);
+    if (ctx->terminal) {
+        if (ghostty_terminal_get(ctx->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking) != GHOSTTY_SUCCESS) {
+            tracking = false;
+        }
+    }
+    pthread_mutex_unlock(&ctx->lock);
+    return tracking ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_ch_onixresearch_rexbridge_GhosttyNative_nativeIsAlternateScreen(
+        JNIEnv* env, jclass clazz, jlong handle) {
+    (void)env;
+    (void)clazz;
+    RexGhosttyCtx* ctx = (RexGhosttyCtx*)(uintptr_t)handle;
+    if (!ctx) return JNI_FALSE;
+
+    GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    pthread_mutex_lock(&ctx->lock);
+    if (ctx->terminal) {
+        if (ghostty_terminal_get(ctx->terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen) != GHOSTTY_SUCCESS) {
+            screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+        }
+    }
+    pthread_mutex_unlock(&ctx->lock);
+    return (screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE) ? JNI_TRUE : JNI_FALSE;
+}
+
 /**
  * Shared implementation for nativeRenderFrame and nativeRenderFrameEx.
  *

@@ -2,6 +2,7 @@ package ch.onixresearch.rexbridge;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -9,33 +10,40 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.view.animation.AlphaAnimation;
 import android.view.animation.Animation;
-import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -50,9 +58,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -60,18 +71,32 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * IS a first-class Android app icon on your Home screen and opens as its own standalone
  * Android Recents window ({@link SessionWindowActivity}).
  *
- * - Page 0 (Serene Home): Pure At-a-Glance date + single live whisper line, spacious squircle
- *   grid of Rex sessions (with warm-live glow rings) + pinned favorite Android apps, subtle
- *   2-page dot indicator, and floating glass pill dock.
- * - Swipe LEFT -> Page 1 (Fleet Space): Clean Material 3 host health pills, Kiln decisions,
- *   and Live Port Mesh cards. Swipe RIGHT or Back glides back to serene Page 0.
- * - Swipe UP anywhere -> All Apps, universal search, pin-to-home, and Fleet tools.
- * - Swipe DOWN anywhere -> Instant Spotlight search with keyboard ready.
+ * - Page 0 (Serene Home): Material 3 At-a-Glance date + Apple Handoff Continuity Assist Chip,
+ *   optional expandable 2x2 live libghostty-vt mini-terminal cards, spacious Liquid Glass
+ *   superellipse grid of folders, Rex sessions (with warm-live glow rings), and pinned favorite
+ *   Android apps, subtle 2-page dot indicator, floating glass dock, and Pixel search pill.
+ * - 1:1 Finger-Tracked Interactive Gestures with 120Hz Spring Physics:
+ *   - Swipe LEFT -> Page 1 (Fleet Space: hosts, Kiln decisions, live Port Mesh).
+ *   - Swipe UP -> All Apps Drawer & Fleet tools.
+ *   - Swipe DOWN -> Instant Spotlight search with keyboard ready.
  * - API 34+ Predictive Back smoothly scales/translates the App Drawer or Fleet Space with finger progress.
  */
 public final class LauncherActivity extends Activity {
     private static final int UNFOLDED_DP_THRESHOLD = 580;
     private static final long DATE_TICK_MS = 30000L;
+
+    // 1:1 Interactive Gesture Modes
+    private static final int DRAG_NONE = 0;
+    private static final int DRAG_OPEN_FLEET = 1;
+    private static final int DRAG_CLOSE_FLEET = 2;
+    private static final int DRAG_OPEN_DRAWER = 3;
+    private static final int DRAG_CLOSE_DRAWER = 4;
+    private static final int DRAG_OPEN_SPOTLIGHT = 5;
+
+    private static final float SPRING_STIFFNESS = 340f;
+    private static final float SPRING_DAMPING = 0.84f;
+    private static final float SPRING_POP_STIFFNESS = 380f;
+    private static final float SPRING_POP_DAMPING = 0.74f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean sseRunning = new AtomicBoolean(false);
@@ -81,12 +106,15 @@ public final class LauncherActivity extends Activity {
     private FrameLayout rootLayout;
     private LinearLayout homeCanvas;
     private TextView dateView;
+    private LinearLayout whisperRow;
     private View liveDotView;
     private TextView whisperView;
     private LinearLayout kilnBanner;
     private TextView toastView;
+    private LinearLayout liveCardsRow;
     private GridView sessionsGrid;
     private LinearLayout dockLayout;
+    private LinearLayout pixelSearchPill;
 
     // Page 1: Fleet / Kiln / Port Mesh Space
     private LinearLayout fleetPage;
@@ -108,14 +136,37 @@ public final class LauncherActivity extends Activity {
 
     // State
     private FleetModels.FleetSnapshot currentSnapshot;
+    private FleetModels.SessionInfo handoffSession;
     private final List<FleetModels.SessionInfo> homeSessions = new ArrayList<>();
+    private final Map<String, FleetModels.SessionInfo> sessionsByKey = new LinkedHashMap<>();
     private final List<AppCatalog.AppEntry> pinnedHomeApps = new ArrayList<>();
+    private final Map<String, AppCatalog.AppEntry> appsByPackage = new HashMap<>();
+    private final Map<String, Bitmap> appBitmapCache = new HashMap<>();
+    private final List<HomeGridItem> homeItems = new ArrayList<>();
     private List<AppCatalog.AppEntry> allApps = new ArrayList<>();
+
+    private final List<LiveCardBinding> activeLiveCards = new ArrayList<>();
+    private String lastLiveCardKeys = "";
+
     private SessionGridAdapter sessionGridAdapter;
     private AppGridAdapter appGridAdapter;
     private boolean sseConnected = false;
     private boolean isUnfolded = false;
+    private boolean activityResumed = false;
     private String lastFingerprint = "";
+
+    // Open overlay dialogs tracked for clean lifecycle teardown
+    private Dialog activePopoverDialog;
+
+    // 1:1 Gesture Tracking State
+    private int touchSlop;
+    private int dragMode = DRAG_NONE;
+    private float dragDownX;
+    private float dragDownY;
+    private boolean dragDownInBottomBar;
+    private boolean dragDownInFleetHScroll;
+    private VelocityTracker velocityTracker;
+    private int transitionGen = 0;
 
     private final Runnable dateTicker = new Runnable() {
         @Override
@@ -138,10 +189,80 @@ public final class LauncherActivity extends Activity {
         }
     };
 
+    private static final class HomeGridItem {
+        static final int TYPE_FOLDER = 0;
+        static final int TYPE_SESSION = 1;
+        static final int TYPE_APP = 2;
+        static final int TYPE_NEW = 3;
+
+        final int type;
+        final String folderName;
+        final List<String> folderKeys;
+        final FleetModels.SessionInfo session;
+        final AppCatalog.AppEntry app;
+
+        private HomeGridItem(int type, String folderName, List<String> folderKeys,
+                             FleetModels.SessionInfo session, AppCatalog.AppEntry app) {
+            this.type = type;
+            this.folderName = folderName;
+            this.folderKeys = folderKeys;
+            this.session = session;
+            this.app = app;
+        }
+
+        static HomeGridItem folder(String name, List<String> keys) {
+            return new HomeGridItem(TYPE_FOLDER, name, keys, null, null);
+        }
+
+        static HomeGridItem session(FleetModels.SessionInfo s) {
+            return new HomeGridItem(TYPE_SESSION, null, null, s, null);
+        }
+
+        static HomeGridItem app(AppCatalog.AppEntry a) {
+            return new HomeGridItem(TYPE_APP, null, null, null, a);
+        }
+
+        static HomeGridItem newButton() {
+            return new HomeGridItem(TYPE_NEW, null, null, null, null);
+        }
+    }
+
+    private static final class LiveCardBinding {
+        final String sessionKey;
+        FleetModels.SessionInfo session;
+        final RexSessionPool.PooledSession pooledSession;
+        final RexSessionPool.SessionUiListener uiListener;
+        final GhosttyTerminalView terminalView;
+        final View statusDot;
+        final TextView titleView;
+        final View approveBtn;
+        boolean attached;
+
+        LiveCardBinding(String sessionKey,
+                        FleetModels.SessionInfo session,
+                        RexSessionPool.PooledSession pooledSession,
+                        RexSessionPool.SessionUiListener uiListener,
+                        GhosttyTerminalView terminalView,
+                        View statusDot,
+                        TextView titleView,
+                        View approveBtn) {
+            this.sessionKey = sessionKey;
+            this.session = session;
+            this.pooledSession = pooledSession;
+            this.uiListener = uiListener;
+            this.terminalView = terminalView;
+            this.statusDot = statusDot;
+            this.titleView = titleView;
+            this.approveBtn = approveBtn;
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_launcher);
+
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
 
         bindViews();
         applyEdgeToEdgeInsets();
@@ -162,6 +283,7 @@ public final class LauncherActivity extends Activity {
             currentSnapshot = cached;
             renderSnapshot(cached, true);
         } else {
+            rebuildHomeItems();
             updateWhisper(null);
             renderFleetPage(null);
         }
@@ -174,12 +296,14 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         updateDateHeader();
         mainHandler.removeCallbacks(dateTicker);
         mainHandler.postDelayed(dateTicker, DATE_TICK_MS);
         applyFoldColumns(getResources().getConfiguration());
-        // Immediately reflect any newly warm live sessions from RexSessionPool
-        sessionGridAdapter.notifyDataSetChanged();
+        // Immediately reflect any newly warm live sessions from RexSessionPool & re-attach preview cards
+        rebuildHomeItems();
+        renderLiveCards(true);
         startLiveSync();
         loadAppsAsync();
     }
@@ -187,13 +311,26 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        activityResumed = false;
         mainHandler.removeCallbacks(dateTicker);
         stopLiveSync();
+        detachAllLiveCards();
+        recycleVelocityTracker();
+    }
+
+    @Override
+    protected void onDestroy() {
+        activityResumed = false;
+        detachAllLiveCards();
+        dismissActivePopover();
+        recycleVelocityTracker();
+        super.onDestroy();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        dismissActivePopover();
         if (drawerOverlay.getVisibility() == View.VISIBLE) {
             closeDrawer();
         }
@@ -241,8 +378,13 @@ public final class LauncherActivity extends Activity {
                         trackingDrawer = drawerOverlay.getVisibility() == View.VISIBLE;
                         trackingFleet = !trackingDrawer && fleetPage.getVisibility() == View.VISIBLE;
                         if (trackingDrawer) {
+                            SpringAnimator.cancel(drawerOverlay);
+                            SpringAnimator.cancel(homeCanvas);
                             drawerOverlay.animate().cancel();
+                            homeCanvas.animate().cancel();
                         } else if (trackingFleet) {
+                            SpringAnimator.cancel(fleetPage);
+                            SpringAnimator.cancel(homeCanvas);
                             fleetPage.animate().cancel();
                             homeCanvas.animate().cancel();
                         }
@@ -278,29 +420,15 @@ public final class LauncherActivity extends Activity {
                     @Override
                     public void onBackCancelled() {
                         if (trackingDrawer && drawerOverlay.getVisibility() == View.VISIBLE) {
-                            drawerOverlay.animate()
-                                    .scaleX(1f)
-                                    .scaleY(1f)
-                                    .translationY(0f)
-                                    .alpha(1f)
-                                    .setDuration(140L)
-                                    .setInterpolator(new DecelerateInterpolator())
-                                    .start();
+                            SpringAnimator.animateScale(drawerOverlay, 1f, SPRING_STIFFNESS, SPRING_DAMPING);
+                            SpringAnimator.animateTranslationY(drawerOverlay, 0f, 0f, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                            drawerOverlay.animate().alpha(1f).setDuration(140L).start();
                         } else if (trackingFleet && fleetPage.getVisibility() == View.VISIBLE) {
-                            fleetPage.animate()
-                                    .scaleX(1f)
-                                    .scaleY(1f)
-                                    .translationX(0f)
-                                    .alpha(1f)
-                                    .setDuration(140L)
-                                    .setInterpolator(new DecelerateInterpolator())
-                                    .start();
-                            homeCanvas.animate()
-                                    .alpha(0.35f)
-                                    .translationX(-dp(48))
-                                    .setDuration(140L)
-                                    .setInterpolator(new DecelerateInterpolator())
-                                    .start();
+                            SpringAnimator.animateScale(fleetPage, 1f, SPRING_STIFFNESS, SPRING_DAMPING);
+                            SpringAnimator.animateTranslationX(fleetPage, 0f, 0f, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                            fleetPage.animate().alpha(1f).setDuration(140L).start();
+                            SpringAnimator.animateTranslationX(homeCanvas, -dp(48), 0f, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                            homeCanvas.animate().alpha(0.35f).setDuration(140L).start();
                         }
                         trackingDrawer = false;
                         trackingFleet = false;
@@ -309,6 +437,10 @@ public final class LauncherActivity extends Activity {
     }
 
     private void handleBackAction() {
+        if (activePopoverDialog != null && activePopoverDialog.isShowing()) {
+            dismissActivePopover();
+            return;
+        }
         if (drawerOverlay.getVisibility() == View.VISIBLE) {
             if (drawerSearch.getText().length() > 0) {
                 drawerSearch.setText("");
@@ -329,12 +461,15 @@ public final class LauncherActivity extends Activity {
         rootLayout = findViewById(R.id.launcher_root);
         homeCanvas = findViewById(R.id.launcher_home_canvas);
         dateView = findViewById(R.id.launcher_date);
+        whisperRow = findViewById(R.id.launcher_whisper_row);
         liveDotView = findViewById(R.id.launcher_live_dot);
         whisperView = findViewById(R.id.launcher_whisper);
         kilnBanner = findViewById(R.id.launcher_kiln_banner);
         toastView = findViewById(R.id.launcher_toast);
+        liveCardsRow = findViewById(R.id.launcher_live_cards_row);
         sessionsGrid = findViewById(R.id.launcher_sessions_grid);
         dockLayout = findViewById(R.id.launcher_dock);
+        pixelSearchPill = findViewById(R.id.launcher_pixel_search);
 
         fleetPage = findViewById(R.id.launcher_fleet_page);
         fleetPageSubtitle = findViewById(R.id.fleet_page_subtitle);
@@ -379,155 +514,111 @@ public final class LauncherActivity extends Activity {
 
     @SuppressLint("ClickableViewAccessibility")
     private void wireControls() {
-        // Tap At-a-Glance whisper to jump right into the top active/blocked session
-        findViewById(R.id.launcher_glance).setOnClickListener(new View.OnClickListener() {
+        // Apple Handoff Continuity Pill / At-a-Glance Assist Chip
+        SpringAnimator.attachPressSpring(whisperRow, 0.95f);
+        View.OnClickListener handoffClick = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (currentSnapshot != null && !currentSnapshot.sessions.isEmpty()) {
-                    FleetModels.SessionInfo top = currentSnapshot.topAttentionSession();
-                    if (top != null) {
-                        vibrateTick();
-                        SessionWindowActivity.launch(LauncherActivity.this, top, currentSnapshot.activeBaseUrl);
-                        return;
-                    }
+                Haptics.click(LauncherActivity.this);
+                FleetModels.SessionInfo target = handoffSession;
+                if (target == null && currentSnapshot != null && !currentSnapshot.sessions.isEmpty()) {
+                    target = currentSnapshot.topAttentionSession();
                 }
-                vibrateTick();
+                if (target != null && currentSnapshot != null) {
+                    SessionWindowActivity.launchFromView(
+                            LauncherActivity.this, target, currentSnapshot.activeBaseUrl, whisperRow);
+                    return;
+                }
                 fetchOnceAsync();
             }
-        });
+        };
+        whisperRow.setOnClickListener(handoffClick);
+        findViewById(R.id.launcher_glance).setOnClickListener(handoffClick);
 
-        findViewById(R.id.launcher_page_dots).setOnClickListener(new View.OnClickListener() {
+        View pageDots = findViewById(R.id.launcher_page_dots);
+        SpringAnimator.attachPressSpring(pageDots, 0.92f);
+        pageDots.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 openFleetPage();
             }
         });
 
-        findViewById(R.id.launcher_pixel_search).setOnClickListener(new View.OnClickListener() {
+        SpringAnimator.attachPressSpring(pixelSearchPill, 0.97f);
+        pixelSearchPill.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 openDrawer(true);
             }
         });
 
-        findViewById(R.id.launcher_pill_voice).setOnClickListener(new View.OnClickListener() {
+        View pillVoice = findViewById(R.id.launcher_pill_voice);
+        SpringAnimator.attachPressSpring(pillVoice, 0.90f);
+        pillVoice.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 startActivity(new Intent(LauncherActivity.this, AssistActivity.class));
             }
         });
 
-        findViewById(R.id.launcher_pill_fleet).setOnClickListener(new View.OnClickListener() {
+        View pillFleet = findViewById(R.id.launcher_pill_fleet);
+        SpringAnimator.attachPressSpring(pillFleet, 0.90f);
+        pillFleet.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 openFleetPage();
             }
         });
 
-        findViewById(R.id.fleet_btn_back).setOnClickListener(new View.OnClickListener() {
+        View fleetBack = findViewById(R.id.fleet_btn_back);
+        SpringAnimator.attachPressSpring(fleetBack, 0.90f);
+        fleetBack.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 closeFleetPage();
             }
         });
 
-        findViewById(R.id.fleet_btn_spawn).setOnClickListener(new View.OnClickListener() {
+        View fleetSpawn = findViewById(R.id.fleet_btn_spawn);
+        SpringAnimator.attachPressSpring(fleetSpawn, 0.90f);
+        fleetSpawn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 showSpawnSheet();
             }
         });
-
-        // Page 0 swipe gestures:
-        // Swipe UP -> All Apps Drawer; Swipe DOWN -> Spotlight Search; Swipe LEFT -> Page 1 Fleet Space!
-        View.OnTouchListener homeSwipeListener = new View.OnTouchListener() {
-            private float downY;
-            private float downX;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downY = event.getRawY();
-                        downX = event.getRawX();
-                        return false;
-                    case MotionEvent.ACTION_UP:
-                        float dy = event.getRawY() - downY;
-                        float dx = event.getRawX() - downX;
-                        if (dx < -dp(56) && Math.abs(dx) > Math.abs(dy) * 1.3f) {
-                            openFleetPage();
-                            return true;
-                        }
-                        if (Math.abs(dy) > dp(52) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
-                            if (dy < 0) {
-                                openDrawer(false);
-                                return true;
-                            } else if (v == dockLayout || !sessionsGrid.canScrollVertically(-1)) {
-                                openDrawer(true);
-                                return true;
-                            }
-                        }
-                        return false;
-                    default:
-                        return false;
-                }
-            }
-        };
-        homeCanvas.setOnTouchListener(homeSwipeListener);
-        dockLayout.setOnTouchListener(homeSwipeListener);
-        sessionsGrid.setOnTouchListener(homeSwipeListener);
-
-        // Page 1 swipe gesture: Swipe RIGHT glides back to serene Page 0!
-        View.OnTouchListener fleetSwipeListener = new View.OnTouchListener() {
-            private float downX;
-            private float downY;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downX = event.getRawX();
-                        downY = event.getRawY();
-                        return false;
-                    case MotionEvent.ACTION_UP:
-                        float dx = event.getRawX() - downX;
-                        float dy = event.getRawY() - downY;
-                        if (dx > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.3f) {
-                            closeFleetPage();
-                            return true;
-                        }
-                        return false;
-                    default:
-                        return false;
-                }
-            }
-        };
-        fleetPage.setOnTouchListener(fleetSwipeListener);
-        fleetPageScroll.setOnTouchListener(fleetSwipeListener);
 
         // Drawer controls
         findViewById(R.id.drawer_handle).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.tick(LauncherActivity.this);
                 closeDrawer();
             }
         });
 
-        findViewById(R.id.drawer_btn_close).setOnClickListener(new View.OnClickListener() {
+        View drawerClose = findViewById(R.id.drawer_btn_close);
+        SpringAnimator.attachPressSpring(drawerClose, 0.90f);
+        drawerClose.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 closeDrawer();
             }
         });
 
-        findViewById(R.id.drawer_btn_voice).setOnClickListener(new View.OnClickListener() {
+        View drawerVoice = findViewById(R.id.drawer_btn_voice);
+        SpringAnimator.attachPressSpring(drawerVoice, 0.90f);
+        drawerVoice.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 closeDrawer();
                 startActivity(new Intent(LauncherActivity.this, AssistActivity.class));
             }
@@ -536,6 +627,7 @@ public final class LauncherActivity extends Activity {
         drawerSearchClear.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.tick(LauncherActivity.this);
                 drawerSearch.setText("");
                 hideKeyboard(drawerSearch);
             }
@@ -581,11 +673,408 @@ public final class LauncherActivity extends Activity {
         buildFleetActions();
     }
 
+    // -------------------------------------------------------------------------
+    // 1:1 Finger-Tracked Interactive Drawer & Page Swipe + Spring Flick Physics
+    // -------------------------------------------------------------------------
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev == null || rootLayout == null) {
+            return super.dispatchTouchEvent(ev);
+        }
+
+        int action = ev.getActionMasked();
+        if (ev.getPointerCount() > 1 && dragMode == DRAG_NONE) {
+            return super.dispatchTouchEvent(ev);
+        }
+
+        float rawX = ev.getRawX();
+        float rawY = ev.getRawY();
+
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                dragMode = DRAG_NONE;
+                dragDownX = rawX;
+                dragDownY = rawY;
+                dragDownInBottomBar = isPointInsideView(dockLayout, rawX, rawY)
+                        || isPointInsideView(pixelSearchPill, rawX, rawY);
+                dragDownInFleetHScroll = fleetPage.getVisibility() == View.VISIBLE
+                        && (isPointInsideScrollableHView(fleetHostsRow, rawX, rawY)
+                        || isPointInsideScrollableHView(fleetActionsRow, rawX, rawY));
+                recycleVelocityTracker();
+                velocityTracker = VelocityTracker.obtain();
+                addRawVelocityPoint(ev);
+                return super.dispatchTouchEvent(ev);
+
+            case MotionEvent.ACTION_MOVE:
+                addRawVelocityPoint(ev);
+                float dx = rawX - dragDownX;
+                float dy = rawY - dragDownY;
+
+                if (dragMode == DRAG_NONE) {
+                    boolean drawerVisible = drawerOverlay.getVisibility() == View.VISIBLE;
+                    boolean fleetVisible = fleetPage.getVisibility() == View.VISIBLE;
+
+                    if (!drawerVisible && !fleetVisible) {
+                        // Page 0: Home Canvas
+                        if (dx < -touchSlop && Math.abs(dx) > Math.abs(dy) * 1.25f) {
+                            beginInteractiveDrag(DRAG_OPEN_FLEET, ev);
+                        } else if (dy < -touchSlop && Math.abs(dy) > Math.abs(dx) * 1.35f) {
+                            if (dragDownInBottomBar || !sessionsGrid.canScrollVertically(1)) {
+                                beginInteractiveDrag(DRAG_OPEN_DRAWER, ev);
+                            }
+                        } else if (dy > touchSlop && Math.abs(dy) > Math.abs(dx) * 1.35f) {
+                            if (!dragDownInBottomBar && !sessionsGrid.canScrollVertically(-1)) {
+                                beginInteractiveDrag(DRAG_OPEN_SPOTLIGHT, ev);
+                            }
+                        }
+                    } else if (fleetVisible && !drawerVisible) {
+                        // Page 1: Fleet Space -> Swipe RIGHT glides back to Home
+                        if (!dragDownInFleetHScroll && dx > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.25f) {
+                            beginInteractiveDrag(DRAG_CLOSE_FLEET, ev);
+                        }
+                    } else if (drawerVisible) {
+                        // App Drawer -> Swipe DOWN glides drawer closed when list is at top
+                        boolean activeAtTop = drawerSearchResultsScroll.getVisibility() == View.VISIBLE
+                                ? !drawerSearchResultsScroll.canScrollVertically(-1)
+                                : !drawerAppsGrid.canScrollVertically(-1);
+                        if (dy > touchSlop && Math.abs(dy) > Math.abs(dx) * 1.35f && activeAtTop) {
+                            beginInteractiveDrag(DRAG_CLOSE_DRAWER, ev);
+                        }
+                    }
+                }
+
+                if (dragMode != DRAG_NONE) {
+                    updateInteractiveDrag(dx, dy);
+                    return true;
+                }
+                return super.dispatchTouchEvent(ev);
+
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (dragMode != DRAG_NONE) {
+                    addRawVelocityPoint(ev);
+                    float vx = 0f;
+                    float vy = 0f;
+                    if (velocityTracker != null) {
+                        velocityTracker.computeCurrentVelocity(1000);
+                        vx = velocityTracker.getXVelocity();
+                        vy = velocityTracker.getYVelocity();
+                    }
+                    finishInteractiveDrag(rawX - dragDownX, rawY - dragDownY, vx, vy,
+                            action == MotionEvent.ACTION_CANCEL);
+                    dragMode = DRAG_NONE;
+                    recycleVelocityTracker();
+                    return true;
+                }
+                recycleVelocityTracker();
+                return super.dispatchTouchEvent(ev);
+
+            default:
+                return super.dispatchTouchEvent(ev);
+        }
+    }
+
+    private void addRawVelocityPoint(MotionEvent ev) {
+        if (velocityTracker == null) return;
+        MotionEvent copy = MotionEvent.obtain(ev);
+        copy.setLocation(ev.getRawX(), ev.getRawY());
+        velocityTracker.addMovement(copy);
+        copy.recycle();
+    }
+
+    private void recycleVelocityTracker() {
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
+    }
+
+    private boolean isPointInsideView(View v, float rawX, float rawY) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return false;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return rawX >= loc[0] && rawX <= loc[0] + v.getWidth()
+                && rawY >= loc[1] && rawY <= loc[1] + v.getHeight();
+    }
+
+    private boolean isPointInsideScrollableHView(View childInsideHScroll, float rawX, float rawY) {
+        if (childInsideHScroll == null) return false;
+        View parent = (childInsideHScroll.getParent() instanceof View)
+                ? (View) childInsideHScroll.getParent() : childInsideHScroll;
+        if (!isPointInsideView(parent, rawX, rawY)) return false;
+        return parent instanceof HorizontalScrollView && parent.canScrollHorizontally(-1);
+    }
+
+    private int screenWidthPx() {
+        int w = rootLayout.getWidth();
+        return w > 0 ? w : getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private int screenHeightPx() {
+        int h = rootLayout.getHeight();
+        return h > 0 ? h : getResources().getDisplayMetrics().heightPixels;
+    }
+
+    private void beginInteractiveDrag(int mode, MotionEvent currentEv) {
+        dragMode = mode;
+        transitionGen++;
+
+        // Cancel any pressed child view cleanly so icons spring back and never misfire clicks
+        MotionEvent cancel = MotionEvent.obtain(currentEv);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+
+        int w = screenWidthPx();
+        int h = screenHeightPx();
+
+        switch (mode) {
+            case DRAG_OPEN_FLEET:
+                renderFleetPage(currentSnapshot);
+                SpringAnimator.cancel(fleetPage);
+                SpringAnimator.cancel(homeCanvas);
+                fleetPage.animate().cancel();
+                homeCanvas.animate().cancel();
+                fleetPage.setScaleX(1f);
+                fleetPage.setScaleY(1f);
+                fleetPage.setAlpha(1f);
+                fleetPage.setTranslationX(w);
+                fleetPage.setVisibility(View.VISIBLE);
+                break;
+
+            case DRAG_CLOSE_FLEET:
+                SpringAnimator.cancel(fleetPage);
+                SpringAnimator.cancel(homeCanvas);
+                fleetPage.animate().cancel();
+                homeCanvas.animate().cancel();
+                break;
+
+            case DRAG_OPEN_DRAWER:
+                drawerSearch.setText("");
+                drawerSearchResultsScroll.setVisibility(View.GONE);
+                drawerAppsGrid.setVisibility(View.VISIBLE);
+                SpringAnimator.cancel(drawerOverlay);
+                SpringAnimator.cancel(homeCanvas);
+                drawerOverlay.animate().cancel();
+                homeCanvas.animate().cancel();
+                resetDrawerTransform();
+                drawerOverlay.setTranslationY(h);
+                drawerOverlay.setAlpha(0.25f);
+                drawerOverlay.setVisibility(View.VISIBLE);
+                break;
+
+            case DRAG_OPEN_SPOTLIGHT:
+                drawerSearch.setText("");
+                drawerSearchResultsScroll.setVisibility(View.GONE);
+                drawerAppsGrid.setVisibility(View.VISIBLE);
+                SpringAnimator.cancel(drawerOverlay);
+                SpringAnimator.cancel(homeCanvas);
+                drawerOverlay.animate().cancel();
+                homeCanvas.animate().cancel();
+                resetDrawerTransform();
+                drawerOverlay.setTranslationY(-dp(48));
+                drawerOverlay.setAlpha(0f);
+                drawerOverlay.setVisibility(View.VISIBLE);
+                break;
+
+            case DRAG_CLOSE_DRAWER:
+                hideKeyboard(drawerSearch);
+                SpringAnimator.cancel(drawerOverlay);
+                SpringAnimator.cancel(homeCanvas);
+                drawerOverlay.animate().cancel();
+                homeCanvas.animate().cancel();
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    private void updateInteractiveDrag(float dx, float dy) {
+        int w = screenWidthPx();
+        int h = screenHeightPx();
+
+        switch (dragMode) {
+            case DRAG_OPEN_FLEET: {
+                float tx = Math.max(0f, Math.min(w, w + dx));
+                float progress = 1f - (tx / Math.max(1f, w));
+                fleetPage.setTranslationX(tx);
+                homeCanvas.setTranslationX(-dp(48) * progress);
+                homeCanvas.setAlpha(1f - (0.65f * progress));
+                break;
+            }
+            case DRAG_CLOSE_FLEET: {
+                float tx = Math.max(0f, Math.min(w, dx));
+                float progress = tx / Math.max(1f, w);
+                fleetPage.setTranslationX(tx);
+                homeCanvas.setTranslationX(-dp(48) * (1f - progress));
+                homeCanvas.setAlpha(0.35f + (0.65f * progress));
+                break;
+            }
+            case DRAG_OPEN_DRAWER: {
+                float ty = Math.max(0f, Math.min(h, h + dy));
+                float progress = 1f - (ty / Math.max(1f, h));
+                drawerOverlay.setTranslationY(ty);
+                drawerOverlay.setAlpha(Math.min(1f, 0.25f + (0.85f * progress)));
+                float bgScale = 1f - (0.04f * progress);
+                homeCanvas.setScaleX(bgScale);
+                homeCanvas.setScaleY(bgScale);
+                break;
+            }
+            case DRAG_OPEN_SPOTLIGHT: {
+                float span = Math.max(dp(160), h * 0.30f);
+                float progress = Math.max(0f, Math.min(1f, dy / span));
+                drawerOverlay.setTranslationY(-dp(48) * (1f - progress));
+                drawerOverlay.setAlpha(progress);
+                break;
+            }
+            case DRAG_CLOSE_DRAWER: {
+                float ty = Math.max(0f, Math.min(h, dy));
+                float progress = ty / Math.max(1f, h);
+                drawerOverlay.setTranslationY(ty);
+                drawerOverlay.setAlpha(Math.max(0.20f, 1f - (0.65f * progress)));
+                float bgScale = 0.96f + (0.04f * progress);
+                homeCanvas.setScaleX(bgScale);
+                homeCanvas.setScaleY(bgScale);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    private void finishInteractiveDrag(float dx, float dy, float vx, float vy, boolean cancelled) {
+        int w = screenWidthPx();
+        int h = screenHeightPx();
+        final int gen = ++transitionGen;
+
+        switch (dragMode) {
+            case DRAG_OPEN_FLEET: {
+                float tx = fleetPage.getTranslationX();
+                boolean commit = !cancelled && (tx < w * 0.72f || vx < -dp(360));
+                if (commit) {
+                    Haptics.tick(this);
+                    SpringAnimator.animateTranslationX(fleetPage, 0f, vx, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                    SpringAnimator.animateTranslationX(homeCanvas, -dp(48), vx * 0.15f, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                    homeCanvas.animate().alpha(0.35f).setDuration(180L).start();
+                } else {
+                    SpringAnimator.animateTranslationX(fleetPage, w, vx, 360f, 0.88f, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen == transitionGen) {
+                                hideFleetPageReset();
+                            }
+                        }
+                    });
+                    SpringAnimator.animateTranslationX(homeCanvas, 0f, 0f, 360f, 0.88f, null);
+                    homeCanvas.animate().alpha(1f).setDuration(150L).start();
+                }
+                break;
+            }
+            case DRAG_CLOSE_FLEET: {
+                float tx = fleetPage.getTranslationX();
+                boolean commit = !cancelled && (tx > w * 0.24f || vx > dp(360));
+                if (commit) {
+                    Haptics.tick(this);
+                    SpringAnimator.animateTranslationX(fleetPage, w, vx, 360f, 0.88f, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen == transitionGen) {
+                                hideFleetPageReset();
+                            }
+                        }
+                    });
+                    SpringAnimator.animateTranslationX(homeCanvas, 0f, vx * 0.15f, 360f, 0.88f, null);
+                    homeCanvas.animate().alpha(1f).setDuration(160L).start();
+                } else {
+                    SpringAnimator.animateTranslationX(fleetPage, 0f, vx, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                    SpringAnimator.animateTranslationX(homeCanvas, -dp(48), 0f, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                    homeCanvas.animate().alpha(0.35f).setDuration(150L).start();
+                }
+                break;
+            }
+            case DRAG_OPEN_DRAWER: {
+                float ty = drawerOverlay.getTranslationY();
+                boolean commit = !cancelled && (ty < h * 0.76f || vy < -dp(400));
+                if (commit) {
+                    Haptics.tick(this);
+                    drawerOverlay.animate().alpha(1f).setDuration(120L).start();
+                    SpringAnimator.animateTranslationY(drawerOverlay, 0f, vy, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                    SpringAnimator.animateScale(homeCanvas, 0.96f, SPRING_STIFFNESS, 0.88f);
+                } else {
+                    drawerOverlay.animate().alpha(0f).setDuration(140L).start();
+                    SpringAnimator.animateTranslationY(drawerOverlay, h, vy, 360f, 0.88f, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen == transitionGen) {
+                                hideDrawerReset();
+                            }
+                        }
+                    });
+                    SpringAnimator.animateScale(homeCanvas, 1f, 360f, 0.88f);
+                }
+                break;
+            }
+            case DRAG_OPEN_SPOTLIGHT: {
+                boolean commit = !cancelled && (dy > dp(52) || vy > dp(360));
+                if (commit) {
+                    Haptics.tick(this);
+                    drawerOverlay.animate().alpha(1f).setDuration(140L).start();
+                    SpringAnimator.animateTranslationY(drawerOverlay, 0f, vy, SPRING_STIFFNESS, SPRING_DAMPING, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen == transitionGen) {
+                                focusSearchInput();
+                            }
+                        }
+                    });
+                } else {
+                    drawerOverlay.animate().alpha(0f).setDuration(120L).start();
+                    SpringAnimator.animateTranslationY(drawerOverlay, -dp(48), vy, 360f, 0.88f, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen == transitionGen) {
+                                hideDrawerReset();
+                            }
+                        }
+                    });
+                }
+                break;
+            }
+            case DRAG_CLOSE_DRAWER: {
+                float ty = drawerOverlay.getTranslationY();
+                boolean commit = !cancelled && (ty > h * 0.22f || vy > dp(400));
+                if (commit) {
+                    Haptics.tick(this);
+                    drawerOverlay.animate().alpha(0f).setDuration(150L).start();
+                    SpringAnimator.animateTranslationY(drawerOverlay, h, vy, 360f, 0.88f, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen == transitionGen) {
+                                hideDrawerReset();
+                            }
+                        }
+                    });
+                    SpringAnimator.animateScale(homeCanvas, 1f, 360f, 0.88f);
+                } else {
+                    drawerOverlay.animate().alpha(1f).setDuration(120L).start();
+                    SpringAnimator.animateTranslationY(drawerOverlay, 0f, vy, SPRING_STIFFNESS, SPRING_DAMPING, null);
+                    SpringAnimator.animateScale(homeCanvas, 0.96f, SPRING_STIFFNESS, 0.88f);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
     private void buildDrawerTools() {
         drawerToolsRow.removeAllViews();
         drawerToolsRow.addView(makeToolPill("+ New Session", R.color.accent_blue, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 closeDrawer();
                 showSpawnSheet();
             }
@@ -593,6 +1082,7 @@ public final class LauncherActivity extends Activity {
         drawerToolsRow.addView(makeToolPill("Fleet Space", R.color.m3_tertiary, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 closeDrawer();
                 openFleetPage();
             }
@@ -600,6 +1090,7 @@ public final class LauncherActivity extends Activity {
         drawerToolsRow.addView(makeToolPill("Clipboard", R.color.text_secondary, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 closeDrawer();
                 showClipboardMenu();
             }
@@ -607,6 +1098,7 @@ public final class LauncherActivity extends Activity {
         drawerToolsRow.addView(makeToolPill("Live Ports", R.color.status_ok, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 closeDrawer();
                 showPortsSheet();
             }
@@ -614,7 +1106,7 @@ public final class LauncherActivity extends Activity {
         drawerToolsRow.addView(makeToolPill("Disown Desk", R.color.text_secondary, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.beam(LauncherActivity.this);
                 FleetClient.disownAllAsync(LauncherActivity.this);
                 closeDrawer();
                 showToast("Disowned desktop tiles", false);
@@ -623,6 +1115,7 @@ public final class LauncherActivity extends Activity {
         drawerToolsRow.addView(makeToolPill("Settings", R.color.text_muted, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 closeDrawer();
                 startActivity(new Intent(LauncherActivity.this, MainActivity.class));
             }
@@ -634,21 +1127,21 @@ public final class LauncherActivity extends Activity {
         fleetActionsRow.addView(makeToolPill("+ New Session", R.color.accent_blue, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 showSpawnSheet();
             }
         }));
         fleetActionsRow.addView(makeToolPill("Clipboard", R.color.text_secondary, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 showClipboardMenu();
             }
         }));
         fleetActionsRow.addView(makeToolPill("Disown Desk", R.color.text_secondary, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.beam(LauncherActivity.this);
                 FleetClient.disownAllAsync(LauncherActivity.this);
                 showToast("Disowned desktop tiles", false);
             }
@@ -656,7 +1149,7 @@ public final class LauncherActivity extends Activity {
         fleetActionsRow.addView(makeToolPill("Refresh", R.color.status_ok, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 fetchOnceAsync();
                 showToast("Refreshing fleet…", false);
             }
@@ -664,7 +1157,7 @@ public final class LauncherActivity extends Activity {
         fleetActionsRow.addView(makeToolPill("Settings", R.color.text_muted, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTick();
+                Haptics.click(LauncherActivity.this);
                 startActivity(new Intent(LauncherActivity.this, MainActivity.class));
             }
         }));
@@ -682,6 +1175,7 @@ public final class LauncherActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMarginEnd(dp(8));
         tv.setLayoutParams(lp);
+        SpringAnimator.attachPressSpring(tv, 0.94f);
         tv.setOnClickListener(click);
         return tv;
     }
@@ -692,10 +1186,10 @@ public final class LauncherActivity extends Activity {
 
     private void openFleetPage() {
         if (fleetPage.getVisibility() == View.VISIBLE) return;
-        vibrateTick();
+        transitionGen++;
+        Haptics.tick(this);
         renderFleetPage(currentSnapshot);
-        int w = rootLayout.getWidth();
-        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
+        int w = screenWidthPx();
 
         fleetPage.animate().cancel();
         homeCanvas.animate().cancel();
@@ -705,50 +1199,38 @@ public final class LauncherActivity extends Activity {
         fleetPage.setTranslationX(w);
         fleetPage.setVisibility(View.VISIBLE);
 
-        fleetPage.animate()
-                .translationX(0f)
-                .setDuration(220L)
-                .setInterpolator(new DecelerateInterpolator(2.0f))
-                .start();
-        homeCanvas.animate()
-                .alpha(0.35f)
-                .translationX(-dp(48))
-                .setDuration(220L)
-                .setInterpolator(new DecelerateInterpolator(2.0f))
-                .start();
+        SpringAnimator.animateTranslationX(fleetPage, 0f, -dp(240), SPRING_STIFFNESS, SPRING_DAMPING, null);
+        SpringAnimator.animateTranslationX(homeCanvas, -dp(48), 0f, SPRING_STIFFNESS, SPRING_DAMPING, null);
+        homeCanvas.animate().alpha(0.35f).setDuration(200L).start();
     }
 
     private void closeFleetPage() {
         if (fleetPage.getVisibility() != View.VISIBLE) return;
-        int w = rootLayout.getWidth();
-        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
+        final int gen = ++transitionGen;
+        int w = screenWidthPx();
 
         fleetPage.animate().cancel();
         homeCanvas.animate().cancel();
-        homeCanvas.animate()
-                .alpha(1f)
-                .translationX(0f)
-                .setDuration(190L)
-                .setInterpolator(new DecelerateInterpolator(2.0f))
-                .start();
-        fleetPage.animate()
-                .translationX(w)
-                .alpha(0.4f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(190L)
-                .setInterpolator(new DecelerateInterpolator(2.0f))
-                .withEndAction(new Runnable() {
-                    @Override
-                    public void run() {
-                        fleetPage.setVisibility(View.GONE);
-                        fleetPage.setTranslationX(0f);
-                        fleetPage.setAlpha(1f);
-                        fleetPage.setScaleX(1f);
-                        fleetPage.setScaleY(1f);
-                    }
-                })
-                .start();
+        homeCanvas.animate().alpha(1f).setDuration(180L).start();
+        SpringAnimator.animateTranslationX(homeCanvas, 0f, 0f, 360f, 0.88f, null);
+        SpringAnimator.animateTranslationX(fleetPage, w, dp(220), 360f, 0.88f, new Runnable() {
+            @Override
+            public void run() {
+                if (gen == transitionGen) {
+                    hideFleetPageReset();
+                }
+            }
+        });
+    }
+
+    private void hideFleetPageReset() {
+        fleetPage.setVisibility(View.GONE);
+        fleetPage.setTranslationX(0f);
+        fleetPage.setAlpha(1f);
+        fleetPage.setScaleX(1f);
+        fleetPage.setScaleY(1f);
+        homeCanvas.setTranslationX(0f);
+        homeCanvas.setAlpha(1f);
     }
 
     private void openDrawer(final boolean focusSearch) {
@@ -756,26 +1238,26 @@ public final class LauncherActivity extends Activity {
             if (focusSearch) focusSearchInput();
             return;
         }
-        vibrateTick();
+        final int gen = ++transitionGen;
+        Haptics.tick(this);
         drawerSearch.setText("");
         drawerSearchResultsScroll.setVisibility(View.GONE);
         drawerAppsGrid.setVisibility(View.VISIBLE);
         resetDrawerTransform();
         drawerOverlay.setVisibility(View.VISIBLE);
         drawerOverlay.setAlpha(0f);
-        drawerOverlay.setTranslationY(dp(focusSearch ? -32 : 72));
-        drawerOverlay.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(200L)
-                .setInterpolator(new DecelerateInterpolator(2.0f))
-                .withEndAction(new Runnable() {
+        drawerOverlay.setTranslationY(focusSearch ? -dp(40) : dp(120));
+        drawerOverlay.animate().alpha(1f).setDuration(160L).start();
+        SpringAnimator.animateScale(homeCanvas, 0.96f, SPRING_STIFFNESS, 0.88f);
+        SpringAnimator.animateTranslationY(drawerOverlay, 0f, focusSearch ? dp(160) : -dp(260),
+                SPRING_STIFFNESS, SPRING_DAMPING, new Runnable() {
                     @Override
                     public void run() {
-                        if (focusSearch) focusSearchInput();
+                        if (gen == transitionGen && focusSearch) {
+                            focusSearchInput();
+                        }
                     }
-                })
-                .start();
+                });
     }
 
     private void focusSearchInput() {
@@ -788,22 +1270,25 @@ public final class LauncherActivity extends Activity {
 
     private void closeDrawer() {
         if (drawerOverlay.getVisibility() != View.VISIBLE) return;
+        final int gen = ++transitionGen;
         hideKeyboard(drawerSearch);
-        drawerOverlay.animate()
-                .alpha(0f)
-                .translationY(dp(56))
-                .scaleX(0.96f)
-                .scaleY(0.96f)
-                .setDuration(160L)
-                .setInterpolator(new DecelerateInterpolator())
-                .withEndAction(new Runnable() {
-                    @Override
-                    public void run() {
-                        drawerOverlay.setVisibility(View.GONE);
-                        resetDrawerTransform();
-                    }
-                })
-                .start();
+        drawerOverlay.animate().alpha(0f).setDuration(160L).start();
+        SpringAnimator.animateScale(homeCanvas, 1f, 360f, 0.88f);
+        SpringAnimator.animateTranslationY(drawerOverlay, dp(110), dp(200), 360f, 0.88f, new Runnable() {
+            @Override
+            public void run() {
+                if (gen == transitionGen) {
+                    hideDrawerReset();
+                }
+            }
+        });
+    }
+
+    private void hideDrawerReset() {
+        drawerOverlay.setVisibility(View.GONE);
+        resetDrawerTransform();
+        homeCanvas.setScaleX(1f);
+        homeCanvas.setScaleY(1f);
     }
 
     private void resetDrawerTransform() {
@@ -818,6 +1303,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void startPulseAnimation(View dot) {
+        if (dot == null) return;
         AlphaAnimation pulse = new AlphaAnimation(1.0f, 0.30f);
         pulse.setDuration(1500L);
         pulse.setRepeatMode(Animation.REVERSE);
@@ -895,47 +1381,103 @@ public final class LauncherActivity extends Activity {
         });
     }
 
+    // -------------------------------------------------------------------------
+    // Apple-Style Handoff Continuity Pill (At-a-Glance Assist Chip)
+    // -------------------------------------------------------------------------
+
+    private boolean isRemoteDesktopHost(FleetModels.SessionInfo s, String baseUrl) {
+        if (s == null) return false;
+        String slug = s.hostSlug(baseUrl);
+        if ("bd".equalsIgnoreCase(slug) || "air".equalsIgnoreCase(slug)) {
+            return true;
+        }
+        String resolved = s.resolvedHostName(baseUrl);
+        return "britton-desktop".equalsIgnoreCase(resolved)
+                || "britton-air".equalsIgnoreCase(resolved);
+    }
+
     private void updateWhisper(FleetModels.FleetSnapshot snap) {
         if (snap == null) {
+            handoffSession = null;
             liveDotView.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.status_idle)));
             whisperView.setText("Connecting to Tailscale fleet…");
             whisperView.setTextColor(getColor(R.color.text_muted));
             return;
         }
 
-        int blocked = snap.blockedCount();
+        // Prioritize Apple-style Handoff Continuity for active/blocked desktop sessions (bd / air)
+        FleetModels.SessionInfo desktopBlocked = null;
+        FleetModels.SessionInfo desktopWorking = null;
         FleetModels.SessionInfo firstWorking = null;
         int workingCount = 0;
+
         for (FleetModels.SessionInfo s : snap.sessions) {
+            boolean isDesktop = isRemoteDesktopHost(s, snap.activeBaseUrl);
+            if (s.needsAttention() && isDesktop && desktopBlocked == null) {
+                desktopBlocked = s;
+            }
             if ("working".equalsIgnoreCase(s.status)) {
                 if (firstWorking == null) firstWorking = s;
+                if (isDesktop && desktopWorking == null) desktopWorking = s;
                 workingCount++;
             }
         }
 
-        if (blocked > 0) {
-            FleetModels.SessionInfo top = snap.topBlockedOnly();
+        if (desktopBlocked != null) {
+            handoffSession = desktopBlocked;
+            String slug = desktopBlocked.hostSlug(snap.activeBaseUrl);
             liveDotView.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.status_blocked)));
             whisperView.setTextColor(getColor(R.color.status_blocked));
-            whisperView.setText(blocked == 1 && top != null
-                    ? (top.cleanTitle() + " needs approval")
-                    : (blocked + " sessions need approval"));
-        } else if (workingCount > 0 && firstWorking != null) {
+            whisperView.setText("Approve " + desktopBlocked.cleanTitle() + " · " + slug);
+            return;
+        }
+
+        int blocked = snap.blockedCount();
+        if (blocked > 0) {
+            FleetModels.SessionInfo top = snap.topBlockedOnly();
+            handoffSession = top;
+            liveDotView.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.status_blocked)));
+            whisperView.setTextColor(getColor(R.color.status_blocked));
+            if (top != null) {
+                String slug = top.hostSlug(snap.activeBaseUrl);
+                whisperView.setText(blocked == 1
+                        ? ("Approve " + top.cleanTitle() + " · " + slug)
+                        : (blocked + " need approval · " + top.cleanTitle()));
+            } else {
+                whisperView.setText(blocked + " sessions need approval");
+            }
+            return;
+        }
+
+        if (desktopWorking != null) {
+            handoffSession = desktopWorking;
+            String slug = desktopWorking.hostSlug(snap.activeBaseUrl);
+            liveDotView.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.m3_primary)));
+            whisperView.setTextColor(getColor(R.color.m3_on_secondary_container));
+            whisperView.setText("Continue " + desktopWorking.cleanTitle() + " · " + slug);
+            return;
+        }
+
+        if (workingCount > 0 && firstWorking != null) {
+            handoffSession = firstWorking;
+            String slug = firstWorking.hostSlug(snap.activeBaseUrl);
             liveDotView.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.accent_blue)));
             whisperView.setTextColor(getColor(R.color.text_secondary));
             whisperView.setText(workingCount == 1
-                    ? (firstWorking.cleanTitle() + " · working")
+                    ? ("Continue " + firstWorking.cleanTitle() + " · " + slug)
                     : (workingCount + " active · " + firstWorking.cleanTitle()));
-        } else {
-            int reachableHosts = 0;
-            for (FleetModels.HostInfo h : snap.hosts) {
-                if (h.reachable) reachableHosts++;
-            }
-            liveDotView.setBackgroundTintList(ColorStateList.valueOf(
-                    getColor(sseConnected ? R.color.status_ok : R.color.status_blocked)));
-            whisperView.setTextColor(getColor(R.color.text_muted));
-            whisperView.setText(reachableHosts + " hosts online · " + snap.sessions.size() + " sessions");
+            return;
         }
+
+        handoffSession = snap.topAttentionSession();
+        int reachableHosts = 0;
+        for (FleetModels.HostInfo h : snap.hosts) {
+            if (h.reachable) reachableHosts++;
+        }
+        liveDotView.setBackgroundTintList(ColorStateList.valueOf(
+                getColor(sseConnected ? R.color.status_ok : R.color.status_blocked)));
+        whisperView.setTextColor(getColor(R.color.text_muted));
+        whisperView.setText(reachableHosts + " hosts online · " + snap.sessions.size() + " sessions");
     }
 
     private String computeFingerprint(FleetModels.FleetSnapshot snap) {
@@ -978,11 +1520,980 @@ public final class LauncherActivity extends Activity {
         renderKilnBanner(snap);
 
         homeSessions.clear();
-        homeSessions.addAll(snap.sessions);
-        sessionGridAdapter.notifyDataSetChanged();
+        sessionsByKey.clear();
+        for (FleetModels.SessionInfo s : snap.sessions) {
+            homeSessions.add(s);
+            sessionsByKey.put(s.uniqueKey(), s);
+        }
 
+        rebuildHomeItems();
+        renderLiveCards(false);
         renderFleetPage(snap);
     }
+
+    // -------------------------------------------------------------------------
+    // Expandable Live 2x2 libghostty-vt Mini-Terminal Cards Right on Home
+    // -------------------------------------------------------------------------
+
+    private void renderLiveCards(boolean forceRebuild) {
+        Set<String> expandedKeys = BridgePrefs.getExpandedSessionKeys(this);
+        if (expandedKeys.isEmpty() || currentSnapshot == null || sessionsByKey.isEmpty()) {
+            detachAllLiveCards();
+            liveCardsRow.removeAllViews();
+            liveCardsRow.setVisibility(View.GONE);
+            lastLiveCardKeys = "";
+            return;
+        }
+
+        List<FleetModels.SessionInfo> matched = new ArrayList<>(BridgePrefs.MAX_EXPANDED_SESSIONS);
+        StringBuilder keySig = new StringBuilder();
+        for (String key : expandedKeys) {
+            FleetModels.SessionInfo s = sessionsByKey.get(key);
+            if (s != null) {
+                matched.add(s);
+                keySig.append(key).append('|');
+                if (matched.size() >= BridgePrefs.MAX_EXPANDED_SESSIONS) break;
+            }
+        }
+
+        if (matched.isEmpty()) {
+            detachAllLiveCards();
+            liveCardsRow.removeAllViews();
+            liveCardsRow.setVisibility(View.GONE);
+            lastLiveCardKeys = "";
+            return;
+        }
+
+        String sig = keySig.toString();
+        if (!forceRebuild && sig.equals(lastLiveCardKeys) && activeLiveCards.size() == matched.size()) {
+            // Smooth in-place metadata refresh with zero GhosttyTerminalView flicker
+            for (int i = 0; i < matched.size(); i++) {
+                FleetModels.SessionInfo s = matched.get(i);
+                LiveCardBinding b = activeLiveCards.get(i);
+                b.session = s;
+                b.titleView.setText(s.cleanTitle());
+                applyStatusDotStyle(b.statusDot, s.status);
+                b.approveBtn.setVisibility(s.needsAttention() ? View.VISIBLE : View.GONE);
+                if (activityResumed && !b.attached) {
+                    attachLiveCardBinding(b);
+                }
+            }
+            return;
+        }
+
+        detachAllLiveCards();
+        liveCardsRow.removeAllViews();
+        liveCardsRow.setVisibility(View.VISIBLE);
+        lastLiveCardKeys = sig;
+
+        final String baseUrl = currentSnapshot.activeBaseUrl != null ? currentSnapshot.activeBaseUrl : "";
+        for (int i = 0; i < matched.size(); i++) {
+            FleetModels.SessionInfo s = matched.get(i);
+            View card = buildLiveTerminalCard(s, baseUrl, i < matched.size() - 1);
+            liveCardsRow.addView(card);
+        }
+    }
+
+    private View buildLiveTerminalCard(final FleetModels.SessionInfo session,
+                                       final String baseUrl,
+                                       boolean hasRightSibling) {
+        final int cardRadiusPx = dp(24);
+        final LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, dp(168), 1.0f);
+        if (hasRightSibling) {
+            cardLp.setMarginEnd(dp(10));
+        }
+        card.setLayoutParams(cardLp);
+
+        int baseSurface = getColor(R.color.m3_surface_container_high);
+        int glassFill = (baseSurface & 0x00FFFFFF) | 0xD8000000;
+        card.setBackground(LiquidGlass.createGlassDrawable(this, glassFill, 24f, true));
+        card.setElevation(dp(6));
+        card.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), cardRadiusPx);
+            }
+        });
+        card.setClipToOutline(true);
+
+        // Sleek Card Header
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(12), dp(6), dp(8), dp(6));
+        header.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+        final View statusDot = new View(this);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
+        dotLp.setMarginEnd(dp(7));
+        statusDot.setLayoutParams(dotLp);
+        statusDot.setBackgroundResource(R.drawable.bg_dot_circle);
+        applyStatusDotStyle(statusDot, session.status);
+        header.addView(statusDot);
+
+        final TextView titleView = new TextView(this);
+        titleView.setText(session.cleanTitle());
+        titleView.setTextColor(getColor(R.color.m3_on_surface));
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleView.setMaxLines(1);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        header.addView(titleView);
+
+        TextView hostBadge = new TextView(this);
+        hostBadge.setText(session.hostSlug(baseUrl));
+        hostBadge.setTextColor(getColor(R.color.m3_on_surface_variant));
+        hostBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        hostBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        hostBadge.setBackgroundResource(R.drawable.bg_host_tag);
+        hostBadge.setPadding(dp(5), dp(1), dp(5), dp(1));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.setMarginStart(dp(4));
+        badgeLp.setMarginEnd(dp(4));
+        hostBadge.setLayoutParams(badgeLp);
+        header.addView(hostBadge);
+
+        // 1-tap Approve button (visible when session is blocked/error)
+        ImageButton approveBtn = new ImageButton(this);
+        LinearLayout.LayoutParams appLp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        appLp.setMarginEnd(dp(4));
+        approveBtn.setLayoutParams(appLp);
+        approveBtn.setBackgroundResource(R.drawable.bg_pill_approve);
+        approveBtn.setImageResource(R.drawable.ic_check);
+        approveBtn.setImageTintList(ColorStateList.valueOf(getColor(R.color.status_ok)));
+        approveBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        approveBtn.setPadding(dp(5), dp(5), dp(5), dp(5));
+        approveBtn.setContentDescription("Approve session");
+        approveBtn.setVisibility(session.needsAttention() ? View.VISIBLE : View.GONE);
+        SpringAnimator.attachPressSpring(approveBtn, 0.88f);
+        header.addView(approveBtn);
+
+        // Collapse (x) button
+        ImageButton closeBtn = new ImageButton(this);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        closeBtn.setLayoutParams(closeLp);
+        closeBtn.setBackgroundResource(R.drawable.bg_row_ripple);
+        closeBtn.setImageResource(R.drawable.ic_close);
+        closeBtn.setImageTintList(ColorStateList.valueOf(getColor(R.color.m3_on_surface_variant)));
+        closeBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        closeBtn.setPadding(dp(5), dp(5), dp(5), dp(5));
+        closeBtn.setContentDescription("Collapse to icon");
+        SpringAnimator.attachPressSpring(closeBtn, 0.88f);
+        header.addView(closeBtn);
+
+        card.addView(header);
+
+        // Subtle glass hairline
+        View divider = new View(this);
+        divider.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        divider.setBackgroundColor(0x22FFFFFF);
+        card.addView(divider);
+
+        // Real embedded libghostty-vt GhosttyTerminalView preview well
+        FrameLayout termWell = new FrameLayout(this);
+        LinearLayout.LayoutParams wellLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f);
+        termWell.setLayoutParams(wellLp);
+        termWell.setBackgroundColor(0xD804060A);
+        termWell.setPadding(dp(6), dp(4), dp(6), dp(6));
+
+        final GhosttyTerminalView termView = new GhosttyTerminalView(this);
+        termView.setPreviewMode(true);
+        termView.setClickable(false);
+        termView.setFocusable(false);
+        termView.setFocusableInTouchMode(false);
+        termWell.addView(termView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Transparent overlay ensures clicks & long-presses hit the card reliably
+        View tapCatcher = new View(this);
+        tapCatcher.setClickable(false);
+        tapCatcher.setFocusable(false);
+        termWell.addView(tapCatcher, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        card.addView(termWell);
+
+        final RexSessionPool.PooledSession pooled = RexSessionPool.getInstance(this).getOrCreate(
+                session.host,
+                session.hostId,
+                session.id,
+                session.blockId,
+                session.cleanTitle(),
+                session.hostSlug(baseUrl),
+                session.resolvedHostName(baseUrl),
+                session.status,
+                baseUrl
+        );
+
+        final RexSessionPool.SessionUiListener listener = new RexSessionPool.SessionUiListener() {
+            @Override
+            public void onStateChanged(RexSessionPool.PooledSession ps) {
+                if (ps != null && ps.status != null) {
+                    applyStatusDotStyle(statusDot, ps.status);
+                }
+                termView.requestRedraw();
+            }
+
+            @Override
+            public void onFrameAvailable(RexSessionPool.PooledSession ps) {
+                termView.requestRedraw();
+            }
+
+            @Override
+            public void onToast(String message, boolean error) {
+                // Silent in compact home preview cards
+            }
+        };
+
+        final LiveCardBinding binding = new LiveCardBinding(
+                session.uniqueKey(), session, pooled, listener, termView, statusDot, titleView, approveBtn);
+        activeLiveCards.add(binding);
+
+        if (activityResumed) {
+            attachLiveCardBinding(binding);
+        }
+
+        approveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                approveSession(binding.session);
+            }
+        });
+
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.tick(LauncherActivity.this);
+                BridgePrefs.removeExpandedSession(LauncherActivity.this, binding.sessionKey);
+                renderLiveCards(true);
+                showToast("Collapsed " + binding.session.cleanTitle(), false);
+            }
+        });
+
+        SpringAnimator.attachPressSpring(card, 0.96f);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
+                String activeUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : baseUrl;
+                SessionWindowActivity.launchFromView(LauncherActivity.this, binding.session, activeUrl, card);
+            }
+        });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                Haptics.tick(LauncherActivity.this);
+                showSessionShortcutMenu(binding.session, card);
+                return true;
+            }
+        });
+
+        return card;
+    }
+
+    private void attachLiveCardBinding(LiveCardBinding binding) {
+        if (binding == null || binding.attached) return;
+        long handle = binding.pooledSession.getNativeHandle();
+        if (handle != 0L) {
+            binding.terminalView.attachNativeHandle(handle);
+        }
+        // Passive read-only observer: never calls startConnect(), never sends own_block,
+        // never resizes the remote desktop PTY, and never displaces an open SessionWindowActivity.
+        binding.pooledSession.attachPreview(binding.uiListener);
+        binding.terminalView.requestRedraw();
+        binding.attached = true;
+    }
+
+    private void detachAllLiveCards() {
+        for (LiveCardBinding b : activeLiveCards) {
+            if (b == null) continue;
+            if (b.attached) {
+                b.pooledSession.detachPreview(b.uiListener);
+                b.attached = false;
+            }
+            b.terminalView.release();
+        }
+        activeLiveCards.clear();
+        lastLiveCardKeys = "";
+    }
+
+    private void applyStatusDotStyle(View dot, String status) {
+        if (dot == null) return;
+        int colorRes;
+        boolean shouldPulse = false;
+        if ("blocked".equalsIgnoreCase(status)) {
+            colorRes = R.color.status_blocked;
+            shouldPulse = true;
+        } else if ("error".equalsIgnoreCase(status)) {
+            colorRes = R.color.status_error;
+            shouldPulse = true;
+        } else if ("working".equalsIgnoreCase(status)) {
+            colorRes = R.color.accent_blue;
+            shouldPulse = true;
+        } else if ("done".equalsIgnoreCase(status)) {
+            colorRes = R.color.status_ok;
+        } else {
+            colorRes = R.color.status_idle;
+        }
+        dot.setBackgroundTintList(ColorStateList.valueOf(getColor(colorRes)));
+        if (shouldPulse) {
+            if (dot.getAnimation() == null) {
+                startPulseAnimation(dot);
+            }
+        } else {
+            dot.clearAnimation();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Home Grid Composition (Folders + Custom-Ordered Sessions + Pinned Apps)
+    // -------------------------------------------------------------------------
+
+    private void rebuildHomeItems() {
+        homeItems.clear();
+
+        Map<String, List<String>> folders = BridgePrefs.getFoldersMap(this);
+        Set<String> tuckedKeys = new HashSet<>();
+        for (Map.Entry<String, List<String>> entry : folders.entrySet()) {
+            List<String> keys = entry.getValue();
+            if (keys == null || keys.isEmpty()) continue;
+            homeItems.add(HomeGridItem.folder(entry.getKey(), keys));
+            tuckedKeys.addAll(keys);
+        }
+
+        // Order top-level Rex sessions according to BridgePrefs.getSessionOrder
+        List<String> savedOrder = BridgePrefs.getSessionOrder(this);
+        List<FleetModels.SessionInfo> orderedSessions = new ArrayList<>();
+        Set<String> addedSessionKeys = new HashSet<>();
+
+        for (String key : savedOrder) {
+            if (tuckedKeys.contains(key)) continue;
+            FleetModels.SessionInfo s = sessionsByKey.get(key);
+            if (s != null && addedSessionKeys.add(key)) {
+                orderedSessions.add(s);
+            }
+        }
+        for (FleetModels.SessionInfo s : homeSessions) {
+            String key = s.uniqueKey();
+            if (!tuckedKeys.contains(key) && addedSessionKeys.add(key)) {
+                orderedSessions.add(s);
+            }
+        }
+        for (FleetModels.SessionInfo s : orderedSessions) {
+            homeItems.add(HomeGridItem.session(s));
+        }
+
+        // Pinned favorite Android apps not tucked inside a folder
+        for (AppCatalog.AppEntry app : pinnedHomeApps) {
+            if (!tuckedKeys.contains(app.packageName)) {
+                homeItems.add(HomeGridItem.app(app));
+            }
+        }
+
+        // Final "+ New" action icon
+        homeItems.add(HomeGridItem.newButton());
+
+        if (sessionGridAdapter != null) {
+            sessionGridAdapter.notifyDataSetChanged();
+        }
+    }
+
+    private List<String> currentTopLevelSessionKeys() {
+        List<String> keys = new ArrayList<>();
+        for (HomeGridItem item : homeItems) {
+            if (item.type == HomeGridItem.TYPE_SESSION && item.session != null) {
+                keys.add(item.session.uniqueKey());
+            }
+        }
+        return keys;
+    }
+
+    private void moveSessionOrder(String sessionKey, int delta) {
+        List<String> keys = currentTopLevelSessionKeys();
+        int idx = keys.indexOf(sessionKey);
+        int target = idx + delta;
+        if (idx < 0 || target < 0 || target >= keys.size()) return;
+
+        String moved = keys.remove(idx);
+        keys.add(target, moved);
+        BridgePrefs.saveSessionOrder(this, keys);
+        Haptics.tick(this);
+        rebuildHomeItems();
+        showToast(delta < 0 ? "Moved earlier" : "Moved later", false);
+    }
+
+    private void movePinnedAppOrder(String packageName, int delta) {
+        List<String> pkgs = BridgePrefs.getPinnedHomePackages(this);
+        int idx = pkgs.indexOf(packageName);
+        int target = idx + delta;
+        if (idx < 0 || target < 0 || target >= pkgs.size()) return;
+
+        String moved = pkgs.remove(idx);
+        pkgs.add(target, moved);
+        BridgePrefs.savePinnedHomePackages(this, pkgs);
+        Haptics.tick(this);
+        rebuildPinnedHomeApps();
+        showToast(delta < 0 ? "Moved earlier" : "Moved later", false);
+    }
+
+    private List<Bitmap> buildFolderPreviewBitmaps(List<String> itemKeys) {
+        List<Bitmap> previews = new ArrayList<>(4);
+        if (itemKeys == null || itemKeys.isEmpty()) return previews;
+
+        String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
+        RexSessionPool pool = RexSessionPool.getInstance(this);
+
+        for (String key : itemKeys) {
+            if (previews.size() >= 4) break;
+            FleetModels.SessionInfo s = sessionsByKey.get(key);
+            if (s != null) {
+                boolean warmLive = pool.isWarmLive(s.uniqueKey());
+                Bitmap bmp = SessionIconFactory.createIcon(
+                        this, s.cleanTitle(), s.hostSlug(baseUrl), s.status, warmLive);
+                if (bmp != null) previews.add(bmp);
+                continue;
+            }
+            AppCatalog.AppEntry app = appsByPackage.get(key);
+            if (app != null && app.icon != null) {
+                Bitmap bmp = getAppPreviewBitmap(app);
+                if (bmp != null) previews.add(bmp);
+            }
+        }
+        return previews;
+    }
+
+    private Bitmap getAppPreviewBitmap(AppCatalog.AppEntry app) {
+        if (app == null || app.icon == null) return null;
+        Bitmap cached = appBitmapCache.get(app.packageName);
+        if (cached != null && !cached.isRecycled()) {
+            return cached;
+        }
+        int size = dp(48);
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        app.icon.setBounds(0, 0, size, size);
+        app.icon.draw(canvas);
+        appBitmapCache.put(app.packageName, bmp);
+        return bmp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Frosted Material You Folder Popover Dialog & Folder Creation
+    // -------------------------------------------------------------------------
+
+    private void dismissActivePopover() {
+        if (activePopoverDialog != null) {
+            try {
+                if (activePopoverDialog.isShowing()) {
+                    activePopoverDialog.dismiss();
+                }
+            } catch (Exception ignored) {}
+            activePopoverDialog = null;
+        }
+    }
+
+    private void showFolderDialog(final String folderName) {
+        dismissActivePopover();
+        final List<String> itemKeys = BridgePrefs.getFolderItems(this, folderName);
+        if (itemKeys.isEmpty()) {
+            rebuildHomeItems();
+            return;
+        }
+
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        activePopoverDialog = dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.dimAmount = 0.42f;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.CENTER;
+            win.setAttributes(lp);
+            LiquidGlass.applyWindowBlur(win, dp(36));
+        }
+
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        backdrop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.tick(LauncherActivity.this);
+                dialog.dismiss();
+            }
+        });
+
+        int cardW = Math.min(screenWidthPx() - dp(44), dp(360));
+        final LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(20));
+        int surface = getColor(R.color.m3_surface_container_high);
+        int glassFill = (surface & 0x00FFFFFF) | 0xDF000000;
+        card.setBackground(LiquidGlass.createGlassDrawable(this, glassFill, 28f, true));
+        card.setElevation(dp(12));
+        card.setClickable(true);
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        card.setLayoutParams(cardLp);
+
+        // Header row
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), 0, 0, dp(14));
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText(folderName);
+        titleTv.setTextColor(getColor(R.color.m3_on_surface));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleCol.addView(titleTv);
+
+        final TextView subtitleTv = new TextView(this);
+        subtitleTv.setText(itemKeys.size() + (itemKeys.size() == 1 ? " item" : " items") + " · long-press to remove");
+        subtitleTv.setTextColor(getColor(R.color.m3_on_surface_variant));
+        subtitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        subtitleTv.setPadding(0, dp(2), 0, 0);
+        titleCol.addView(subtitleTv);
+        header.addView(titleCol);
+
+        ImageButton closeBtn = new ImageButton(this);
+        closeBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+        closeBtn.setBackgroundResource(R.drawable.bg_icon_circle);
+        closeBtn.setImageResource(R.drawable.ic_close);
+        closeBtn.setImageTintList(ColorStateList.valueOf(getColor(R.color.m3_on_surface)));
+        closeBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        closeBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        closeBtn.setContentDescription("Close folder");
+        SpringAnimator.attachPressSpring(closeBtn, 0.90f);
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
+                dialog.dismiss();
+            }
+        });
+        header.addView(closeBtn);
+        card.addView(header);
+
+        // 3-column Frosted Icon Grid
+        final GridView grid = new GridView(this);
+        grid.setNumColumns(3);
+        grid.setHorizontalSpacing(dp(10));
+        grid.setVerticalSpacing(dp(16));
+        grid.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        grid.setVerticalScrollBarEnabled(false);
+        grid.setSelector(android.R.color.transparent);
+        grid.setClipToPadding(false);
+
+        final List<String> liveKeys = new ArrayList<>(itemKeys);
+        final BaseAdapter adapter = new BaseAdapter() {
+            @Override
+            public int getCount() {
+                return liveKeys.size();
+            }
+
+            @Override
+            public Object getItem(int position) {
+                return liveKeys.get(position);
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return position;
+            }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                final String key = liveKeys.get(position);
+                final LinearLayout cell = new LinearLayout(LauncherActivity.this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                cell.setBackgroundResource(R.drawable.bg_row_ripple);
+                cell.setPadding(dp(4), dp(6), dp(4), dp(6));
+
+                final FleetModels.SessionInfo s = sessionsByKey.get(key);
+                final AppCatalog.AppEntry app = appsByPackage.get(key);
+                final String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
+
+                if (s != null) {
+                    boolean warmLive = RexSessionPool.getInstance(LauncherActivity.this).isWarmLive(s.uniqueKey());
+                    ImageView iv = new ImageView(LauncherActivity.this);
+                    iv.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(58)));
+                    iv.setImageBitmap(SessionIconFactory.createIcon(
+                            LauncherActivity.this, s.cleanTitle(), s.hostSlug(baseUrl), s.status, warmLive));
+                    cell.addView(iv);
+                    cell.addView(makeFolderCellLabel(s.cleanTitle()));
+
+                    SpringAnimator.attachPressSpring(cell);
+                    cell.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            Haptics.click(LauncherActivity.this);
+                            dialog.dismiss();
+                            SessionWindowActivity.launchFromView(LauncherActivity.this, s, baseUrl, cell);
+                        }
+                    });
+                } else if (app != null) {
+                    ImageView iv = new ImageView(LauncherActivity.this);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(54), dp(54));
+                    ilp.topMargin = dp(2);
+                    ilp.bottomMargin = dp(2);
+                    iv.setLayoutParams(ilp);
+                    if (app.icon != null) iv.setImageDrawable(app.icon);
+                    cell.addView(iv);
+                    cell.addView(makeFolderCellLabel(app.label));
+
+                    SpringAnimator.attachPressSpring(cell);
+                    cell.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            dialog.dismiss();
+                            launchAndroidApp(app);
+                        }
+                    });
+                } else {
+                    // Offline/disconnected session placeholder still removable via long-press
+                    FrameLayout placeholder = new FrameLayout(LauncherActivity.this);
+                    placeholder.setLayoutParams(new LinearLayout.LayoutParams(dp(54), dp(54)));
+                    placeholder.setBackgroundResource(R.drawable.bg_icon_circle);
+                    ImageView iv = new ImageView(LauncherActivity.this);
+                    FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER);
+                    iv.setLayoutParams(ilp);
+                    iv.setImageResource(R.drawable.ic_terminal);
+                    iv.setImageTintList(ColorStateList.valueOf(getColor(R.color.text_muted)));
+                    placeholder.addView(iv);
+                    cell.addView(placeholder);
+                    String fallbackLabel = key.contains("/") ? key.substring(key.indexOf('/') + 1) : key;
+                    cell.addView(makeFolderCellLabel(fallbackLabel));
+                    SpringAnimator.attachPressSpring(cell);
+                    cell.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            Haptics.error(LauncherActivity.this);
+                            showToast("Session offline · long-press to remove", false);
+                        }
+                    });
+                }
+
+                cell.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override
+                    public boolean onLongClick(View v) {
+                        Haptics.tick(LauncherActivity.this);
+                        BridgePrefs.removeFromFolder(LauncherActivity.this, folderName, key);
+                        liveKeys.remove(key);
+                        rebuildHomeItems();
+                        showToast("Removed from " + folderName, false);
+                        if (liveKeys.isEmpty()) {
+                            dialog.dismiss();
+                        } else {
+                            subtitleTv.setText(liveKeys.size()
+                                    + (liveKeys.size() == 1 ? " item" : " items")
+                                    + " · long-press to remove");
+                            notifyDataSetChanged();
+                        }
+                        return true;
+                    }
+                });
+
+                return cell;
+            }
+        };
+        grid.setAdapter(adapter);
+        int rows = Math.min(3, Math.max(1, (liveKeys.size() + 2) / 3));
+        card.addView(grid, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(rows * 102)));
+
+        backdrop.addView(card);
+        dialog.setContentView(backdrop);
+        dialog.show();
+
+        // Crisp Apple Spring Popover Entrance
+        card.setScaleX(0.84f);
+        card.setScaleY(0.84f);
+        card.setAlpha(0f);
+        card.animate().alpha(1f).setDuration(150L).start();
+        SpringAnimator.animateScale(card, 1.0f, SPRING_POP_STIFFNESS, SPRING_POP_DAMPING);
+    }
+
+    private TextView makeFolderCellLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(getColor(R.color.m3_on_surface));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setGravity(Gravity.CENTER);
+        tv.setMaxLines(1);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setPadding(dp(2), dp(6), dp(2), 0);
+        return tv;
+    }
+
+    private void showFolderOptionsSheet(final String folderName) {
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                "Open Folder",
+                "View items inside " + folderName,
+                R.drawable.ic_apps,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showFolderDialog(folderName);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Rename Folder",
+                "Change folder label",
+                R.drawable.ic_tune,
+                R.color.m3_on_surface,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showFolderNameDialog("Rename Folder", folderName, new FolderNameCallback() {
+                            @Override
+                            public void onConfirm(String newName) {
+                                if (BridgePrefs.renameFolder(LauncherActivity.this, folderName, newName)) {
+                                    Haptics.tick(LauncherActivity.this);
+                                    rebuildHomeItems();
+                                    showToast("Renamed to " + newName, false);
+                                }
+                            }
+                        });
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Dissolve Folder",
+                "Return all items to your Home grid",
+                R.drawable.ic_close,
+                R.color.m3_error,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (BridgePrefs.dissolveFolder(LauncherActivity.this, folderName)) {
+                            Haptics.tick(LauncherActivity.this);
+                            rebuildHomeItems();
+                            showToast("Dissolved " + folderName, false);
+                        }
+                    }
+                }));
+
+        M3BottomSheet.showActions(this, folderName, "Frosted Folder", items);
+    }
+
+    private void showAddToFolderSheet(final String itemKey, final String itemLabel) {
+        List<String> existingFolders = BridgePrefs.getFolderNames(this);
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+
+        items.add(new M3BottomSheet.ActionItem(
+                "+ Create New Folder",
+                "Group " + itemLabel + " into a new frosted folder",
+                R.drawable.ic_plus,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showFolderNameDialog("New Folder", "", new FolderNameCallback() {
+                            @Override
+                            public void onConfirm(String name) {
+                                if (BridgePrefs.addToFolder(LauncherActivity.this, name, itemKey)) {
+                                    Haptics.approve(LauncherActivity.this);
+                                    rebuildHomeItems();
+                                    showToast("Added " + itemLabel + " → " + name, false);
+                                }
+                            }
+                        });
+                    }
+                }));
+
+        for (final String folderName : existingFolders) {
+            int count = BridgePrefs.getFolderItems(this, folderName).size();
+            items.add(new M3BottomSheet.ActionItem(
+                    folderName,
+                    count + (count == 1 ? " item" : " items"),
+                    R.drawable.ic_apps,
+                    R.color.m3_on_surface,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            if (BridgePrefs.addToFolder(LauncherActivity.this, folderName, itemKey)) {
+                                Haptics.tick(LauncherActivity.this);
+                                rebuildHomeItems();
+                                showToast("Added " + itemLabel + " → " + folderName, false);
+                            }
+                        }
+                    }));
+        }
+
+        M3BottomSheet.showActions(this, "Add to Folder", itemLabel, items);
+    }
+
+    private interface FolderNameCallback {
+        void onConfirm(String name);
+    }
+
+    private void showFolderNameDialog(String title, String initialText, final FolderNameCallback callback) {
+        dismissActivePopover();
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        activePopoverDialog = dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.dimAmount = 0.45f;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.CENTER;
+            win.setAttributes(lp);
+            LiquidGlass.applyWindowBlur(win, dp(32));
+        }
+
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        backdrop.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                v.setPadding(0, 0, 0, ime.bottom);
+                return insets;
+            }
+        });
+        backdrop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+
+        int cardW = Math.min(screenWidthPx() - dp(48), dp(340));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        int surface = getColor(R.color.m3_surface_container_high);
+        int glassFill = (surface & 0x00FFFFFF) | 0xE6000000;
+        card.setBackground(LiquidGlass.createGlassDrawable(this, glassFill, 26f, true));
+        card.setElevation(dp(12));
+        card.setClickable(true);
+        card.setLayoutParams(new FrameLayout.LayoutParams(
+                cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText(title);
+        titleTv.setTextColor(getColor(R.color.m3_on_surface));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        card.addView(titleTv);
+
+        final EditText input = new EditText(this);
+        input.setHint("Folder name (e.g. Agents, Core)");
+        input.setText(initialText != null ? initialText : "");
+        input.setSelection(input.getText().length());
+        input.setTextColor(getColor(R.color.m3_on_surface));
+        input.setHintTextColor(getColor(R.color.text_muted));
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setBackgroundResource(R.drawable.bg_search_pill);
+        input.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inLp.topMargin = dp(14);
+        inLp.bottomMargin = dp(16);
+        input.setLayoutParams(inLp);
+        card.addView(input);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+
+        TextView cancelBtn = makeActionPill("Cancel", R.drawable.bg_pill_ghost,
+                getColor(R.color.m3_on_surface_variant), new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        Haptics.tick(LauncherActivity.this);
+                        dialog.dismiss();
+                    }
+                });
+        btnRow.addView(cancelBtn);
+
+        final Runnable submitAction = new Runnable() {
+            @Override
+            public void run() {
+                String name = input.getText().toString().trim();
+                if (name.isEmpty()) {
+                    Haptics.error(LauncherActivity.this);
+                    showToast("Enter a folder name", true);
+                    return;
+                }
+                hideKeyboard(input);
+                dialog.dismiss();
+                if (callback != null) {
+                    callback.onConfirm(name);
+                }
+            }
+        };
+
+        TextView saveBtn = makeActionPill("Save", R.drawable.bg_pill_filter_active,
+                getColor(R.color.m3_primary), new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        submitAction.run();
+                    }
+                });
+        btnRow.addView(saveBtn);
+        card.addView(btnRow);
+
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    submitAction.run();
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        backdrop.addView(card);
+        dialog.setContentView(backdrop);
+        dialog.show();
+
+        card.setScaleX(0.88f);
+        card.setScaleY(0.88f);
+        card.setAlpha(0f);
+        card.animate().alpha(1f).setDuration(140L).start();
+        SpringAnimator.animateScale(card, 1.0f, SPRING_POP_STIFFNESS, SPRING_POP_DAMPING);
+        input.requestFocus();
+    }
+
+    // -------------------------------------------------------------------------
+    // Kiln Banner & Page 1 Fleet Space Rendering
+    // -------------------------------------------------------------------------
 
     private void renderKilnBanner(FleetModels.FleetSnapshot snap) {
         kilnBanner.removeAllViews();
@@ -1116,10 +2627,11 @@ public final class LauncherActivity extends Activity {
             lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             pill.addView(lbl);
 
+            SpringAnimator.attachPressSpring(pill, 0.94f);
             pill.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    vibrateTick();
+                    Haptics.click(LauncherActivity.this);
                     showToast(slug + (reachable ? (" online · " + sessions + " sessions") : " offline"), !reachable);
                 }
             });
@@ -1204,10 +2716,11 @@ public final class LauncherActivity extends Activity {
             col.addView(s);
             card.addView(col);
 
+            SpringAnimator.attachPressSpring(card, 0.97f);
             card.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    vibrateTick();
+                    Haptics.click(LauncherActivity.this);
                     ChompyLauncher.openUrlInBrowser(LauncherActivity.this, url);
                 }
             });
@@ -1254,6 +2767,7 @@ public final class LauncherActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMarginEnd(dp(8));
         pill.setLayoutParams(lp);
+        SpringAnimator.attachPressSpring(pill, 0.93f);
         pill.setOnClickListener(click);
         return pill;
     }
@@ -1262,9 +2776,32 @@ public final class LauncherActivity extends Activity {
     // Material 3 Expressive Bottom Sheets (Zero AlertDialogs!)
     // -------------------------------------------------------------------------
 
-    private void showSessionShortcutMenu(final FleetModels.SessionInfo s) {
+    private void showSessionShortcutMenu(final FleetModels.SessionInfo s, final View anchorView) {
         final String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
+        final String key = s.uniqueKey();
+        final boolean expanded = BridgePrefs.isSessionExpanded(this, key);
+        List<String> topKeys = currentTopLevelSessionKeys();
+        int idx = topKeys.indexOf(key);
+
         List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                expanded ? "Collapse to Icon" : "Expand to Live Card",
+                expanded
+                        ? "Remove live terminal card from Home strip"
+                        : "Stream live libghostty-vt output right on Home",
+                expanded ? R.drawable.ic_close : R.drawable.ic_terminal,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean nowExpanded = BridgePrefs.toggleExpandedSession(LauncherActivity.this, key);
+                        Haptics.tick(LauncherActivity.this);
+                        renderLiveCards(true);
+                        showToast(nowExpanded
+                                ? ("Live card active: " + s.cleanTitle())
+                                : ("Collapsed " + s.cleanTitle()), false);
+                    }
+                }));
         items.add(new M3BottomSheet.ActionItem(
                 "Open Window",
                 "Instant 0ms pooled libghostty session",
@@ -1273,7 +2810,7 @@ public final class LauncherActivity extends Activity {
                 new Runnable() {
                     @Override
                     public void run() {
-                        SessionWindowActivity.launch(LauncherActivity.this, s, baseUrl);
+                        SessionWindowActivity.launchFromView(LauncherActivity.this, s, baseUrl, anchorView);
                     }
                 }));
         items.add(new M3BottomSheet.ActionItem(
@@ -1309,6 +2846,46 @@ public final class LauncherActivity extends Activity {
                         beamSession(s);
                     }
                 }));
+
+        if (idx > 0) {
+            items.add(new M3BottomSheet.ActionItem(
+                    "Move Earlier",
+                    "Shift earlier in your Home grid",
+                    R.drawable.ic_arrow_back,
+                    R.color.m3_on_surface,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            moveSessionOrder(key, -1);
+                        }
+                    }));
+        }
+        if (idx >= 0 && idx < topKeys.size() - 1) {
+            items.add(new M3BottomSheet.ActionItem(
+                    "Move Later",
+                    "Shift later in your Home grid",
+                    R.drawable.ic_chevron_right,
+                    R.color.m3_on_surface,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            moveSessionOrder(key, +1);
+                        }
+                    }));
+        }
+
+        items.add(new M3BottomSheet.ActionItem(
+                "Add to Folder…",
+                "Organize into a frosted Material You folder",
+                R.drawable.ic_apps,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showAddToFolderSheet(key, s.cleanTitle());
+                    }
+                }));
+
         items.add(new M3BottomSheet.ActionItem(
                 "Open full PTY in Chompy",
                 "Hand off pane to Chompy client",
@@ -1339,8 +2916,11 @@ public final class LauncherActivity extends Activity {
                 items);
     }
 
-    private void showAppPinSheet(final AppCatalog.AppEntry app) {
+    private void showAppPinSheet(final AppCatalog.AppEntry app, boolean fromHomeGrid) {
         final boolean currentlyPinned = BridgePrefs.isPinnedHomePackage(this, app.packageName);
+        List<String> pinnedPkgs = BridgePrefs.getPinnedHomePackages(this);
+        int idx = pinnedPkgs.indexOf(app.packageName);
+
         List<M3BottomSheet.ActionItem> items = new ArrayList<>();
         items.add(new M3BottomSheet.ActionItem(
                 currentlyPinned ? "Unpin from Home" : "Pin to Home",
@@ -1353,11 +2933,52 @@ public final class LauncherActivity extends Activity {
                     @Override
                     public void run() {
                         boolean pinned = BridgePrefs.togglePinnedHomePackage(LauncherActivity.this, app.packageName);
+                        Haptics.tick(LauncherActivity.this);
                         rebuildPinnedHomeApps();
                         showToast(pinned ? ("Pinned " + app.label + " to Home")
                                 : ("Unpinned " + app.label), false);
                     }
                 }));
+
+        if (fromHomeGrid && currentlyPinned && idx > 0) {
+            items.add(new M3BottomSheet.ActionItem(
+                    "Move Earlier",
+                    "Shift earlier among pinned apps",
+                    R.drawable.ic_arrow_back,
+                    R.color.m3_on_surface,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            movePinnedAppOrder(app.packageName, -1);
+                        }
+                    }));
+        }
+        if (fromHomeGrid && currentlyPinned && idx >= 0 && idx < pinnedPkgs.size() - 1) {
+            items.add(new M3BottomSheet.ActionItem(
+                    "Move Later",
+                    "Shift later among pinned apps",
+                    R.drawable.ic_chevron_right,
+                    R.color.m3_on_surface,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            movePinnedAppOrder(app.packageName, +1);
+                        }
+                    }));
+        }
+
+        items.add(new M3BottomSheet.ActionItem(
+                "Add to Folder…",
+                "Organize into a frosted Material You folder",
+                R.drawable.ic_apps,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showAddToFolderSheet(app.packageName, app.label);
+                    }
+                }));
+
         items.add(new M3BottomSheet.ActionItem(
                 "Open " + app.label,
                 app.packageName,
@@ -1418,6 +3039,8 @@ public final class LauncherActivity extends Activity {
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
+                                if (res.ok) Haptics.approve(LauncherActivity.this);
+                                else Haptics.error(LauncherActivity.this);
                                 showToast(res.ok ? ("Spawned " + agent) : ("Spawn failed: " + res.message), !res.ok);
                                 fetchOnceAsync();
                             }
@@ -1450,11 +3073,13 @@ public final class LauncherActivity extends Activity {
                                             if (!text.isEmpty()) {
                                                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                                                 if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("rex-fleet", text));
+                                                Haptics.approve(LauncherActivity.this);
                                                 showToast("Pulled " + text.length() + " chars", false);
                                             } else {
                                                 showToast("Fleet clipboard is empty", false);
                                             }
                                         } else {
+                                            Haptics.error(LauncherActivity.this);
                                             showToast("Pull failed: " + res.message, true);
                                         }
                                     }
@@ -1479,6 +3104,7 @@ public final class LauncherActivity extends Activity {
                             if (cs != null) clip = cs.toString();
                         }
                         if (clip.isEmpty()) {
+                            Haptics.error(LauncherActivity.this);
                             showToast("Pixel clipboard is empty", true);
                             return;
                         }
@@ -1490,6 +3116,8 @@ public final class LauncherActivity extends Activity {
                                 mainHandler.post(new Runnable() {
                                     @Override
                                     public void run() {
+                                        if (res.ok) Haptics.approve(LauncherActivity.this);
+                                        else Haptics.error(LauncherActivity.this);
                                         showToast(res.ok ? ("Pushed " + payload.length() + " chars")
                                                 : ("Push failed: " + res.message), !res.ok);
                                     }
@@ -1506,6 +3134,7 @@ public final class LauncherActivity extends Activity {
                 new Runnable() {
                     @Override
                     public void run() {
+                        Haptics.beam(LauncherActivity.this);
                         FleetClient.disownAllAsync(LauncherActivity.this);
                         showToast("Disowned desktop tiles", false);
                     }
@@ -1515,7 +3144,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void approveSession(final FleetModels.SessionInfo s) {
-        vibrateTick();
+        Haptics.approve(this);
         showToast("Approved " + s.cleanTitle(), false);
         FleetClient.runAsync(new Runnable() {
             @Override
@@ -1525,6 +3154,7 @@ public final class LauncherActivity extends Activity {
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
+                            Haptics.error(LauncherActivity.this);
                             showToast("Approve failed: " + res.message, true);
                         }
                     });
@@ -1536,7 +3166,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void beamSession(final FleetModels.SessionInfo s) {
-        vibrateTick();
+        Haptics.beam(this);
         showToast("Beamed " + s.cleanTitle() + " → desktop", false);
         FleetClient.runAsync(new Runnable() {
             @Override
@@ -1546,6 +3176,7 @@ public final class LauncherActivity extends Activity {
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
+                            Haptics.error(LauncherActivity.this);
                             showToast("Beam failed: " + res.message, true);
                         }
                     });
@@ -1555,7 +3186,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void interruptSession(final FleetModels.SessionInfo s) {
-        vibrateTick();
+        Haptics.error(this);
         showToast("Sent ^C to " + s.cleanTitle(), false);
         FleetClient.runAsync(new Runnable() {
             @Override
@@ -1566,7 +3197,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void answerKiln(final FleetModels.KilnDecision d, final String answer) {
-        vibrateTick();
+        Haptics.approve(this);
         showToast("Answered Kiln: " + answer, false);
         FleetClient.runAsync(new Runnable() {
             @Override
@@ -1575,8 +3206,12 @@ public final class LauncherActivity extends Activity {
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (!res.ok) showToast("Kiln error: " + res.message, true);
-                        else fetchOnceAsync();
+                        if (!res.ok) {
+                            Haptics.error(LauncherActivity.this);
+                            showToast("Kiln error: " + res.message, true);
+                        } else {
+                            fetchOnceAsync();
+                        }
                     }
                 });
             }
@@ -1589,7 +3224,7 @@ public final class LauncherActivity extends Activity {
         final String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
         final RexSessionPool pool = RexSessionPool.getInstance(this);
 
-        // 1. Matching Rex Sessions (each opens its own window!)
+        // 1. Matching Rex Sessions (each opens its own window with hero clip-reveal!)
         if (currentSnapshot != null) {
             boolean hdr = false;
             int cnt = 0;
@@ -1611,8 +3246,9 @@ public final class LauncherActivity extends Activity {
                             new View.OnClickListener() {
                                 @Override
                                 public void onClick(View v) {
+                                    Haptics.click(LauncherActivity.this);
                                     closeDrawer();
-                                    SessionWindowActivity.launch(LauncherActivity.this, s, baseUrl);
+                                    SessionWindowActivity.launchFromView(LauncherActivity.this, s, baseUrl, v);
                                 }
                             }));
                     if (++cnt >= 6) break;
@@ -1643,8 +3279,8 @@ public final class LauncherActivity extends Activity {
                 row.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
-                        vibrateTick();
-                        showAppPinSheet(app);
+                        Haptics.tick(LauncherActivity.this);
+                        showAppPinSheet(app, false);
                         return true;
                     }
                 });
@@ -1673,6 +3309,7 @@ public final class LauncherActivity extends Activity {
                             new View.OnClickListener() {
                                 @Override
                                 public void onClick(View v) {
+                                    Haptics.click(LauncherActivity.this);
                                     closeDrawer();
                                     ChompyLauncher.openUrlInBrowser(LauncherActivity.this, url);
                                 }
@@ -1698,7 +3335,7 @@ public final class LauncherActivity extends Activity {
 
     private void dispatchVoiceCommand(final String query) {
         closeDrawer();
-        vibrateTick();
+        Haptics.click(this);
         showToast("Dispatching: " + query, false);
         FleetClient.runAsync(new Runnable() {
             @Override
@@ -1710,6 +3347,8 @@ public final class LauncherActivity extends Activity {
                         String summary = res.json != null
                                 ? res.json.optString("summary", res.message)
                                 : res.message;
+                        if (res.ok) Haptics.approve(LauncherActivity.this);
+                        else Haptics.error(LauncherActivity.this);
                         showToast(res.ok ? summary : ("Dispatch: " + summary), !res.ok);
                         fetchOnceAsync();
                     }
@@ -1728,6 +3367,12 @@ public final class LauncherActivity extends Activity {
                     @Override
                     public void run() {
                         allApps = loaded;
+                        appsByPackage.clear();
+                        for (AppCatalog.AppEntry app : loaded) {
+                            if (!appsByPackage.containsKey(app.packageName)) {
+                                appsByPackage.put(app.packageName, app);
+                            }
+                        }
                         appGridAdapter.notifyDataSetChanged();
                         rebuildPinnedHomeApps();
                         renderDock(dockApps);
@@ -1740,26 +3385,20 @@ public final class LauncherActivity extends Activity {
     private void rebuildPinnedHomeApps() {
         pinnedHomeApps.clear();
         List<String> pinnedPkgs = BridgePrefs.getPinnedHomePackages(this);
-        if (!pinnedPkgs.isEmpty() && !allApps.isEmpty()) {
-            Map<String, AppCatalog.AppEntry> byPkg = new HashMap<>();
-            for (AppCatalog.AppEntry app : allApps) {
-                if (!byPkg.containsKey(app.packageName)) {
-                    byPkg.put(app.packageName, app);
-                }
-            }
+        if (!pinnedPkgs.isEmpty() && !appsByPackage.isEmpty()) {
             for (String pkg : pinnedPkgs) {
-                AppCatalog.AppEntry entry = byPkg.get(pkg);
+                AppCatalog.AppEntry entry = appsByPackage.get(pkg);
                 if (entry != null) {
                     pinnedHomeApps.add(entry);
                 }
             }
         }
-        sessionGridAdapter.notifyDataSetChanged();
+        rebuildHomeItems();
     }
 
     private void launchAndroidApp(AppCatalog.AppEntry app) {
         if (app == null) return;
-        vibrateTick();
+        Haptics.click(this);
         if (ChompyLauncher.PKG_CHOMPY.equals(app.packageName)
                 || ChompyLauncher.PKG_RHUBARB.equals(app.packageName)) {
             FleetClient.disownAllAsync(LauncherActivity.this);
@@ -1780,12 +3419,13 @@ public final class LauncherActivity extends Activity {
         dockLayout.addView(makeDockVectorItem("Apps", R.drawable.ic_apps, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
                 openDrawer(false);
             }
         }));
     }
 
-    private View makeDockAppItem(String label, android.graphics.drawable.Drawable icon, View.OnClickListener click) {
+    private View makeDockAppItem(String label, Drawable icon, View.OnClickListener click) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
@@ -1808,6 +3448,7 @@ public final class LauncherActivity extends Activity {
         tv.setPadding(0, dp(4), 0, 0);
         item.addView(tv);
 
+        SpringAnimator.attachPressSpring(item);
         item.setOnClickListener(click);
         return item;
     }
@@ -1841,6 +3482,7 @@ public final class LauncherActivity extends Activity {
         tv.setPadding(0, dp(4), 0, 0);
         item.addView(tv);
 
+        SpringAnimator.attachPressSpring(item);
         item.setOnClickListener(click);
         return item;
     }
@@ -1866,7 +3508,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private View makeSearchRowDrawable(String title, String subtitle,
-                                       android.graphics.drawable.Drawable icon, View.OnClickListener click) {
+                                       Drawable icon, View.OnClickListener click) {
         ImageView iv = null;
         if (icon != null) {
             iv = new ImageView(this);
@@ -1917,6 +3559,7 @@ public final class LauncherActivity extends Activity {
         }
 
         row.addView(col);
+        SpringAnimator.attachPressSpring(row, 0.97f);
         row.setOnClickListener(click);
         return row;
     }
@@ -1931,22 +3574,9 @@ public final class LauncherActivity extends Activity {
         mainHandler.postDelayed(clearToastRunnable, 2600L);
     }
 
-    private void vibrateTick() {
-        try {
-            Vibrator v = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                if (vm != null) v = vm.getDefaultVibrator();
-            }
-            if (v != null && v.hasVibrator()) {
-                v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK));
-            }
-        } catch (Exception ignored) {}
-    }
-
     private void hideKeyboard(View v) {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+        if (imm != null && v != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
     }
 
     private int dp(int value) {
@@ -1954,26 +3584,19 @@ public final class LauncherActivity extends Activity {
     }
 
     /**
-     * Renders every Rex session as a first-class Android squircle App Icon on the Home grid
-     * (with warm-live glow indicators from {@link RexSessionPool}), followed by pinned favorite
-     * Android apps from {@link BridgePrefs}, plus a subtle "+ New" icon at the end.
+     * Renders frosted Material You folders, custom-ordered Rex session Liquid Glass icons
+     * (with warm-live glow indicators from {@link RexSessionPool}), pinned favorite Android
+     * apps from {@link BridgePrefs}, plus a subtle "+ New" icon at the end.
      */
     private final class SessionGridAdapter extends BaseAdapter {
         @Override
         public int getCount() {
-            return homeSessions.size() + pinnedHomeApps.size() + 1;
+            return homeItems.size();
         }
 
         @Override
         public Object getItem(int position) {
-            if (position < homeSessions.size()) {
-                return homeSessions.get(position);
-            }
-            int appIdx = position - homeSessions.size();
-            if (appIdx < pinnedHomeApps.size()) {
-                return pinnedHomeApps.get(appIdx);
-            }
-            return null;
+            return homeItems.get(position);
         }
 
         @Override
@@ -1983,18 +3606,46 @@ public final class LauncherActivity extends Activity {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
-            LinearLayout cell = new LinearLayout(LauncherActivity.this);
+            final LinearLayout cell = new LinearLayout(LauncherActivity.this);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.setBackgroundResource(R.drawable.bg_row_ripple);
             cell.setPadding(dp(4), dp(6), dp(4), dp(6));
 
-            int sessionCount = homeSessions.size();
-            int pinnedCount = pinnedHomeApps.size();
+            final HomeGridItem item = homeItems.get(position);
 
-            // 1. Active Rex Session Squircle
-            if (position < sessionCount) {
-                final FleetModels.SessionInfo s = homeSessions.get(position);
+            // 1. Frosted Material You Folder
+            if (item.type == HomeGridItem.TYPE_FOLDER) {
+                List<Bitmap> previews = buildFolderPreviewBitmaps(item.folderKeys);
+                ImageView iv = new ImageView(LauncherActivity.this);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(62), dp(62)));
+                iv.setImageBitmap(SessionIconFactory.createFolderIcon(LauncherActivity.this, previews));
+                cell.addView(iv);
+
+                cell.addView(makeIconLabel(item.folderName));
+
+                SpringAnimator.attachPressSpring(cell);
+                cell.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        Haptics.click(LauncherActivity.this);
+                        showFolderDialog(item.folderName);
+                    }
+                });
+                cell.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override
+                    public boolean onLongClick(View v) {
+                        Haptics.tick(LauncherActivity.this);
+                        showFolderOptionsSheet(item.folderName);
+                        return true;
+                    }
+                });
+                return cell;
+            }
+
+            // 2. Active Rex Session Superellipse Icon
+            if (item.type == HomeGridItem.TYPE_SESSION && item.session != null) {
+                final FleetModels.SessionInfo s = item.session;
                 final String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
                 String clean = s.cleanTitle();
                 String slug = s.hostSlug(baseUrl);
@@ -2008,29 +3659,29 @@ public final class LauncherActivity extends Activity {
 
                 cell.addView(makeIconLabel(clean));
 
+                SpringAnimator.attachPressSpring(cell);
                 cell.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        vibrateTick();
-                        SessionWindowActivity.launch(LauncherActivity.this, s, baseUrl);
+                        Haptics.click(LauncherActivity.this);
+                        SessionWindowActivity.launchFromView(LauncherActivity.this, s, baseUrl, cell);
                     }
                 });
 
                 cell.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
-                        vibrateTick();
-                        showSessionShortcutMenu(s);
+                        Haptics.tick(LauncherActivity.this);
+                        showSessionShortcutMenu(s, cell);
                         return true;
                     }
                 });
                 return cell;
             }
 
-            // 2. Pinned Favorite Android App
-            int appIdx = position - sessionCount;
-            if (appIdx < pinnedCount) {
-                final AppCatalog.AppEntry app = pinnedHomeApps.get(appIdx);
+            // 3. Pinned Favorite Android App
+            if (item.type == HomeGridItem.TYPE_APP && item.app != null) {
+                final AppCatalog.AppEntry app = item.app;
                 ImageView iv = new ImageView(LauncherActivity.this);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(56), dp(56));
                 ilp.topMargin = dp(3);
@@ -2043,6 +3694,7 @@ public final class LauncherActivity extends Activity {
 
                 cell.addView(makeIconLabel(app.label));
 
+                SpringAnimator.attachPressSpring(cell);
                 cell.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -2053,15 +3705,15 @@ public final class LauncherActivity extends Activity {
                 cell.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
-                        vibrateTick();
-                        showAppPinSheet(app);
+                        Haptics.tick(LauncherActivity.this);
+                        showAppPinSheet(app, true);
                         return true;
                     }
                 });
                 return cell;
             }
 
-            // 3. Final icon: Material You circular "+ New" action
+            // 4. Final icon: Material You circular "+ New" action
             FrameLayout sq = new FrameLayout(LauncherActivity.this);
             LinearLayout.LayoutParams sqlp = new LinearLayout.LayoutParams(dp(56), dp(56));
             sqlp.topMargin = dp(3);
@@ -2082,10 +3734,11 @@ public final class LauncherActivity extends Activity {
             lbl.setTextColor(getColor(R.color.m3_on_surface_variant));
             cell.addView(lbl);
 
+            SpringAnimator.attachPressSpring(cell);
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    vibrateTick();
+                    Haptics.click(LauncherActivity.this);
                     showSpawnSheet();
                 }
             });
@@ -2155,6 +3808,7 @@ public final class LauncherActivity extends Activity {
                 tv.setPadding(0, dp(6), 0, 0);
                 cell.addView(tv);
 
+                SpringAnimator.attachPressSpring(cell);
                 cell.setTag(new View[] { iv, tv });
             }
 
@@ -2170,8 +3824,8 @@ public final class LauncherActivity extends Activity {
             cell.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override
                 public boolean onLongClick(View v) {
-                    vibrateTick();
-                    showAppPinSheet(app);
+                    Haptics.tick(LauncherActivity.this);
+                    showAppPinSheet(app, false);
                     return true;
                 }
             });
