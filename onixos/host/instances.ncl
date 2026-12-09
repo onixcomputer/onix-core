@@ -162,4 +162,41 @@ in
     service = "rex",
     roles.host.machines = ["aspen2"],
   },
+
+  kiln-fleet-agent = {
+    service = "kiln-fleet-agent",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        user = "brittonr",
+        group = "brittonr",
+        uid = 1555,
+        home = "/home/brittonr",
+        herdr_session = "kiln",
+        coordinator_url = "http://100.110.43.11:8095",
+        worktree_root = "/home/brittonr/.local/state/kiln-fleet/worktrees",
+        required_units = [
+          "herdr-kiln.service",
+          "mantle-rust-cache.service",
+          "mantle-cas-http.service",
+        ],
+      },
+    },
+  },
+
+  mantle-fleet = {
+    service = "mantle-fleet",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        user = "brittonr",
+        group = "brittonr",
+        uid = 1555,
+        home = "/home/brittonr",
+        cas_http_enable = true,
+        cas_bind_address = "100.82.25.30",
+        cas_port = 7780,
+      },
+    },
+  },
 }

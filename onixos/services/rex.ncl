@@ -21,20 +21,18 @@ fun onix =>
       },
       packages = ["bash", "coreutils", "jq", "rex", "tailscale"],
       roles.host = {
-        settings = {
-          user | String | default = "brittonr",
-          tailscale_serve_port | Number | default = 7443,
-          peer_hosts
-            | { _ : String }
-            | default
-            = {
-              aspen1 = "https://aspen1.bison-tailor.ts.net:7443",
-              aspen3 = "https://aspen3-1.bison-tailor.ts.net:7443",
-              britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:7443",
-              britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
-              instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net",
-            },
-        },
+        user | String | default = "brittonr",
+        tailscale_serve_port | Number | default = 7443,
+        peer_hosts
+          | { _ : String }
+          | default
+          = {
+            aspen1 = "https://aspen1.bison-tailor.ts.net:7443",
+            aspen3 = "https://aspen3-1.bison-tailor.ts.net:7443",
+            britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:7443",
+            britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
+            instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net",
+          },
       },
     },
 

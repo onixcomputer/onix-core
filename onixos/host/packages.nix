@@ -134,6 +134,14 @@ let
     jq = bin pkgs.jq;
     # rex
     rex = self.inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
+    # kiln-fleet-agent + mantle-fleet
+    inherit (pkgs) bubblewrap git herdr nushell;
+    kiln = self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    "kiln-branchfs-fuse" =
+      self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln-branchfs-fuse;
+    "kiln-fleet" = self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln-fleet;
+    "mantle-bin" = self.inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
+    omp = self.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp;
     # host-common
     fish = cfg.programs.fish.package or pkgs.fish;
     inherit (pkgs) direnv;
