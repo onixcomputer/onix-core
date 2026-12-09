@@ -1,0 +1,11 @@
+{
+  "depends_on": [
+    "cutover-physical-hosts-to-onixos",
+    "gate-onixos-fleet-in-chaoscontrol"
+  ],
+  "workflow_profile": {
+    "id": "spec-driven",
+    "source": "change_create",
+    "version": 1
+  }
+}
