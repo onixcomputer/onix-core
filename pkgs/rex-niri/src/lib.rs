@@ -3,6 +3,7 @@
 pub mod beam;
 pub mod cockpit_rpc;
 pub mod cockpit_ui;
+pub mod continuity;
 pub mod daemon;
 pub mod desk;
 pub mod endpoint;

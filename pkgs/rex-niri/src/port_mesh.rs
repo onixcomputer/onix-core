@@ -21,27 +21,61 @@ use url::Url;
 
 use crate::cockpit_rpc;
 use crate::cockpit_ui;
+use crate::continuity::{
+    ContinuityStore, DevicePresence, FileDropRecord, MAX_CONTINUITY_CLIPBOARD_BYTES,
+    MAX_FILE_DROP_BYTES, MirroredNotification, sanitize_drop_filename,
+};
 use crate::endpoint::local_hostname;
-use crate::status::HostProbeResult;
+use crate::status::{HostProbeResult, now_epoch_ms};
 use crate::theme_sync::{self, ThemeState, ThemeSyncConfig};
 use crate::tunnels::{
     build_ssh_port_forward_args, lookup_ssh_endpoint_for_host, pick_free_local_port,
 };
 use crate::validate::{sanitize_slug, validate_host_label};
+use crate::wm::{WmBackend, copy_to_clipboard, detect_wm_backend};
 
 pub const DEFAULT_PORT_MESH_PORT: u16 = 18080;
 pub const PORT_MESH_ENV: &str = "REX_NIRI_PORT_MESH_PORT";
 pub const PORT_MESH_BASE_URL_ENV: &str = "REX_NIRI_PORT_MESH_BASE_URL";
+pub const MAX_MESH_CLIPBOARD_BYTES: usize = 256 * 1024;
 const MAX_HTTP_HEAD_BYTES: usize = 64 * 1024;
 const MAX_ACTION_BODY_BYTES: usize = 4 * 1024;
+const MAX_CLIPBOARD_JSON_BODY_BYTES: usize = MAX_MESH_CLIPBOARD_BYTES + 16 * 1024;
+const MAX_CONTINUITY_JSON_BODY_BYTES: usize = 256 * 1024;
+const MAX_CONTINUITY_CLIPBOARD_JSON_BODY_BYTES: usize = MAX_CONTINUITY_CLIPBOARD_BYTES + 16 * 1024;
+const MAX_CONTINUITY_DROP_JSON_BODY_BYTES: usize = 23 * 1024 * 1024;
 const MAX_UPLOAD_JSON_BODY_BYTES: usize = 14 * 1024 * 1024;
 const MAX_HTML_REWRITE_BYTES: usize = 2 * 1024 * 1024;
 const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+const DROP_BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const UPSTREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(60);
 const SSE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const SSE_PING_INTERVAL: Duration = Duration::from_secs(15);
 const IDLE_TUNNEL_TTL: Duration = Duration::from_secs(600);
 const REAP_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Bounded in-memory clipboard buffer (capped at 256 KiB) shared between `rex-niri daemon`
+/// (`clipboard_written` events) and Port Mesh (`GET`/`POST /api/clipboard`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SharedClipboardState {
+    pub text: String,
+    pub updated_ms: u64,
+}
+
+impl SharedClipboardState {
+    /// Stores UTF-8 `text`, truncating cleanly at a UTF-8 boundary if it exceeds 256 KiB.
+    pub fn set(&mut self, mut text: String, now_ms: u64) {
+        if text.len() > MAX_MESH_CLIPBOARD_BYTES {
+            let mut cut = MAX_MESH_CLIPBOARD_BYTES;
+            while cut > 0 && !text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            text.truncate(cut);
+        }
+        self.text = text;
+        self.updated_ms = now_ms;
+    }
+}
 
 /// Parses `REX_NIRI_PORT_MESH_PORT` (`None`/empty -> `Some(18080)`, `"0"` -> `None`, invalid -> `None`).
 pub fn parse_port_mesh_port(raw: Option<&str>) -> Option<u16> {
@@ -181,6 +215,18 @@ pub enum MeshRoute {
     EventsApi,
     PeekApi,
     KilnApi,
+    ClipboardGet,
+    ClipboardPost,
+    ContinuityStateGet,
+    ContinuityPresencePost,
+    ContinuityClipboardGet,
+    ContinuityClipboardPost,
+    ContinuityNotificationsPost,
+    ContinuityNotifReplyPost,
+    ContinuityNotifReplyAckPost,
+    ContinuityDropPost,
+    ContinuityDropFileGet(Option<String>),
+    ContinuityDropAckPost,
     Manifest,
     Icon,
     ServiceWorker,
@@ -272,7 +318,9 @@ pub struct ParsedHttpHead {
     pub target: String,
     pub host: Option<String>,
     pub origin: Option<String>,
+    pub referer: Option<String>,
     pub rex_cockpit: Option<String>,
+    pub rex_client: Option<String>,
     pub content_length: Option<usize>,
 }
 
@@ -292,7 +340,9 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
 
     let mut host = None;
     let mut origin = None;
+    let mut referer = None;
     let mut rex_cockpit = None;
+    let mut rex_client = None;
     let mut content_length = None;
     for line in lines {
         if line.is_empty() {
@@ -307,9 +357,15 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
             } else if name.eq_ignore_ascii_case("origin") {
                 ensure!(origin.is_none(), "duplicate Origin header");
                 origin = Some(val.to_owned());
+            } else if name.eq_ignore_ascii_case("referer") {
+                ensure!(referer.is_none(), "duplicate Referer header");
+                referer = Some(val.to_owned());
             } else if name.eq_ignore_ascii_case("x-rex-cockpit") {
                 ensure!(rex_cockpit.is_none(), "duplicate X-Rex-Cockpit header");
                 rex_cockpit = Some(val.to_owned());
+            } else if name.eq_ignore_ascii_case("x-rex-client") {
+                ensure!(rex_client.is_none(), "duplicate X-Rex-Client header");
+                rex_client = Some(val.to_owned());
             } else if name.eq_ignore_ascii_case("content-length") {
                 ensure!(content_length.is_none(), "duplicate Content-Length header");
                 ensure!(
@@ -329,7 +385,9 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
         target,
         host,
         origin,
+        referer,
         rex_cockpit,
+        rex_client,
         content_length,
     })
 }
@@ -374,10 +432,15 @@ fn parse_host_and_port(raw_host: &str) -> Option<(String, Option<u16>)> {
     Some((raw.to_ascii_lowercase(), None))
 }
 
-/// Strictly validates CSRF headers on mobile/cockpit action `POST /api/action/*` requests:
+/// Strictly validates CSRF headers on mobile/cockpit `POST /api/action/*`, `POST /api/clipboard`,
+/// and `POST /api/continuity/*` requests:
 /// - `Host` must be on the cockpit allowlist (`127.0.0.1`, `localhost`, `::1`, or `*.ts.net`)
-/// - `X-Rex-Cockpit: 1` must be present
-/// - `Origin` must be present and its host+port must strictly match `Host`
+/// - Either:
+///   - Browser cockpit: `X-Rex-Cockpit: 1` (or `X-Rex-Client: rex-bridge`) AND an `Origin` header
+///     whose host+port strictly matches `Host`, OR
+///   - Native Android companion (`rex-bridge`, which may omit `Origin`/`Referer`):
+///     `X-Rex-Client: rex-bridge` with BOTH `Origin` and `Referer` absent.
+/// - Any request carrying an untrusted or mismatched `Origin` is always rejected.
 pub fn validate_action_post(parsed_headers: &ParsedHttpHead) -> bool {
     let Some(raw_host) = parsed_headers.host.as_deref() else {
         return false;
@@ -390,11 +453,19 @@ pub fn validate_action_post(parsed_headers: &ParsedHttpHead) -> bool {
     {
         return false;
     }
-    if parsed_headers.rex_cockpit.as_deref() != Some("1") {
+    let has_cockpit_hdr = parsed_headers.rex_cockpit.as_deref() == Some("1");
+    let has_bridge_hdr = parsed_headers
+        .rex_client
+        .as_deref()
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("rex-bridge"));
+    if !has_cockpit_hdr && !has_bridge_hdr {
         return false;
     }
     let Some(origin_raw) = parsed_headers.origin.as_deref() else {
-        return false;
+        // Native Android `HttpURLConnection` may omit `Origin` and `Referer` while setting
+        // `X-Rex-Client: rex-bridge`. Browsers cannot forge custom headers cross-origin without
+        // sending `Origin` (and triggering a CORS preflight we never grant).
+        return has_bridge_hdr && parsed_headers.referer.is_none();
     };
     let origin_trimmed = origin_raw.trim();
     if origin_trimmed.is_empty()
@@ -586,6 +657,12 @@ fn resolve_mesh_route_with_mesh_port(
         || is_valid_ts_net_host(&host_no_port)
     {
         if matches!(method, "GET" | "HEAD") {
+            if let Some(drop_id) = path_only.strip_prefix("/api/continuity/drops/")
+                && !drop_id.is_empty()
+                && !drop_id.contains('/')
+            {
+                return MeshRoute::ContinuityDropFileGet(Some(drop_id.to_owned()));
+            }
             match path_only {
                 "/" => return MeshRoute::Dashboard,
                 "/api/ports" => return MeshRoute::DashboardApi,
@@ -594,6 +671,10 @@ fn resolve_mesh_route_with_mesh_port(
                 "/api/events" => return MeshRoute::EventsApi,
                 "/api/peek" => return MeshRoute::PeekApi,
                 "/api/kiln" => return MeshRoute::KilnApi,
+                "/api/clipboard" => return MeshRoute::ClipboardGet,
+                "/api/continuity/state" => return MeshRoute::ContinuityStateGet,
+                "/api/continuity/clipboard" => return MeshRoute::ContinuityClipboardGet,
+                "/api/continuity/drop/file" => return MeshRoute::ContinuityDropFileGet(None),
                 "/manifest.webmanifest" => return MeshRoute::Manifest,
                 "/icon.svg" => return MeshRoute::Icon,
                 "/sw.js" => return MeshRoute::ServiceWorker,
@@ -602,6 +683,14 @@ fn resolve_mesh_route_with_mesh_port(
         }
         if method == "POST" {
             match path_only {
+                "/api/clipboard" => return MeshRoute::ClipboardPost,
+                "/api/continuity/presence" => return MeshRoute::ContinuityPresencePost,
+                "/api/continuity/clipboard" => return MeshRoute::ContinuityClipboardPost,
+                "/api/continuity/notifications" => return MeshRoute::ContinuityNotificationsPost,
+                "/api/continuity/notif-reply" => return MeshRoute::ContinuityNotifReplyPost,
+                "/api/continuity/notif-reply-ack" => return MeshRoute::ContinuityNotifReplyAckPost,
+                "/api/continuity/drop" => return MeshRoute::ContinuityDropPost,
+                "/api/continuity/drop-ack" => return MeshRoute::ContinuityDropAckPost,
                 "/api/action/beam" => return MeshRoute::ActionBeam,
                 "/api/action/desk-save" => return MeshRoute::ActionDeskSave,
                 "/api/action/desk-restore" => return MeshRoute::ActionDeskRestore,
@@ -1118,6 +1207,36 @@ async fn write_http_response<W: tokio::io::AsyncWrite + Unpin>(
 ) -> Result<()> {
     let header = format!(
         "HTTP/1.1 {status_line}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).await?;
+    if send_body && !body.is_empty() {
+        stream.write_all(body).await?;
+    }
+    stream.flush().await?;
+    let _ = stream.shutdown().await;
+    Ok(())
+}
+
+async fn write_download_response<W: tokio::io::AsyncWrite + Unpin>(
+    stream: &mut W,
+    content_type: &str,
+    filename: &str,
+    body: &[u8],
+    send_body: bool,
+) -> Result<()> {
+    let safe_ct = if content_type.is_empty()
+        || content_type
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\r' | '\n'))
+    {
+        "application/octet-stream"
+    } else {
+        content_type
+    };
+    let safe_name = sanitize_drop_filename(filename);
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {safe_ct}\r\nContent-Disposition: attachment; filename=\"{safe_name}\"\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(header.as_bytes()).await?;
@@ -1850,6 +1969,28 @@ pub enum MeshAction {
 }
 
 type ActionExecutor = Arc<dyn Fn(MeshAction) -> Result<()> + Send + Sync>;
+type DropNotifyCallback = Arc<dyn Fn(&FileDropRecord) + Send + Sync>;
+
+fn default_drop_notify(drop: &FileDropRecord) {
+    let Some(saved_path) = drop.saved_path.clone() else {
+        return;
+    };
+    if detect_wm_backend() == WmBackend::None
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && std::env::var_os("DISPLAY").is_none()
+        && !cfg!(target_os = "macos")
+    {
+        return;
+    }
+    let from = drop.from_device.clone();
+    let filename = drop.filename.clone();
+    tokio::spawn(async move {
+        let _ = copy_to_clipboard(&saved_path).await;
+        let title = format!("📥 Dropped from {from}");
+        let body = format!("{filename} → {saved_path} (path copied)");
+        let _ = crate::wm::send_notification(&title, &body, "normal").await;
+    });
+}
 
 fn spawn_rex_niri_action(action: MeshAction) -> Result<()> {
     let exe = std::env::current_exe()
@@ -1909,14 +2050,31 @@ async fn read_bounded_request_body(
     content_length: Option<usize>,
     max_bytes: usize,
 ) -> Result<Vec<u8>> {
+    read_bounded_request_body_with_timeout(
+        client,
+        already_read,
+        content_length,
+        max_bytes,
+        HTTP_HEAD_TIMEOUT,
+    )
+    .await
+}
+
+async fn read_bounded_request_body_with_timeout(
+    client: &mut TcpStream,
+    already_read: &[u8],
+    content_length: Option<usize>,
+    max_bytes: usize,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
     if let Some(len) = content_length {
         ensure!(len <= max_bytes, "request body exceeds {max_bytes} bytes");
         let mut body = Vec::with_capacity(len);
         let initial = already_read.len().min(len);
         body.extend_from_slice(&already_read[..initial]);
         if body.len() < len {
-            let mut tmp = [0u8; 1024];
-            tokio::time::timeout(HTTP_HEAD_TIMEOUT, async {
+            let mut tmp = [0u8; 16 * 1024];
+            tokio::time::timeout(timeout, async {
                 while body.len() < len {
                     let want = (len - body.len()).min(tmp.len());
                     let n = client.read(&mut tmp[..want]).await?;
@@ -1938,10 +2096,12 @@ async fn read_bounded_request_body(
     Ok(already_read.to_vec())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_sse_events(
     client: &mut TcpStream,
     mesh_port: u16,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    continuity: Arc<ContinuityStore>,
     mut shutdown: watch::Receiver<bool>,
     send_body: bool,
     theme_config: ThemeSyncConfig,
@@ -1983,6 +2143,8 @@ async fn handle_sse_events(
             Ok(serde_json::to_string(&status)?)
         };
 
+    let mut continuity_rx = continuity.subscribe();
+
     let initial_hosts: Vec<HostProbeResult> = {
         let guard = fleet_cache.lock().await;
         guard.values().cloned().collect()
@@ -1991,6 +2153,10 @@ async fn handle_sse_events(
     let mut last_payload = build_snapshot(&initial_hosts, cached_kiln.as_ref(), &last_theme)?;
     let initial_event = format!("event: status\ndata: {last_payload}\n\n");
     client.write_all(initial_event.as_bytes()).await?;
+
+    let mut last_continuity = serde_json::to_string(&continuity.snapshot_json())?;
+    let initial_cont_event = format!("event: continuity\ndata: {last_continuity}\n\n");
+    client.write_all(initial_cont_event.as_bytes()).await?;
     client.flush().await?;
 
     if *shutdown.borrow() {
@@ -2017,6 +2183,24 @@ async fn handle_sse_events(
             read_res = client.read(&mut disconnect_buf) => {
                 if matches!(read_res, Ok(0) | Err(_)) {
                     break;
+                }
+            }
+            cont_res = continuity_rx.recv() => {
+                match cont_res {
+                    Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let next_continuity = serde_json::to_string(&continuity.snapshot_json())?;
+                        if next_continuity != last_continuity {
+                            let event = format!("event: continuity\ndata: {next_continuity}\n\n");
+                            if client.write_all(event.as_bytes()).await.is_err()
+                                || client.flush().await.is_err()
+                            {
+                                break;
+                            }
+                            last_continuity = next_continuity;
+                            last_sent = Instant::now();
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
             theme_res = theme_rx.recv() => {
@@ -2102,13 +2286,17 @@ async fn handle_sse_events(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_mesh_connection(
     mut client: TcpStream,
     mesh_port: u16,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
+    continuity: Arc<ContinuityStore>,
     tunnel_pool: Arc<Mutex<TunnelPool>>,
     shutdown: watch::Receiver<bool>,
     action_executor: ActionExecutor,
+    drop_notify: DropNotifyCallback,
     theme_config: ThemeSyncConfig,
     theme_tx: broadcast::Sender<ThemeState>,
     theme_lock: Arc<Mutex<()>>,
@@ -2251,6 +2439,7 @@ async fn handle_mesh_connection(
                 &mut client,
                 mesh_port,
                 fleet_cache,
+                continuity,
                 shutdown,
                 send_body,
                 theme_config,
@@ -2344,6 +2533,1060 @@ async fn handle_mesh_connection(
                 json!({ "reachable": false, "decisions": [], "claims_count": 0, "claims": [] })
             };
             let body = serde_json::to_vec_pretty(&snap)?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ClipboardGet => {
+            let snap = {
+                let guard = clipboard_state.lock().await;
+                guard.clone()
+            };
+            let body = serde_json::to_vec(&json!({
+                "text": snap.text,
+                "updated_ms": snap.updated_ms,
+            }))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ClipboardPost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_CLIPBOARD_JSON_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized clipboard body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(text) = req_val.get("text").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'text'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            if text.len() > MAX_MESH_CLIPBOARD_BYTES {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": format!("clipboard text exceeds {MAX_MESH_CLIPBOARD_BYTES} byte limit")
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let updated_ms = now_epoch_ms();
+            let text_owned = text.to_owned();
+            let bytes_len = text_owned.len();
+            let clip_source = req_val
+                .get("source")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    if parsed
+                        .rex_client
+                        .as_deref()
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case("rex-bridge"))
+                    {
+                        "comet"
+                    } else {
+                        "cockpit"
+                    }
+                });
+            let _ = continuity.push_clipboard(
+                clip_source,
+                "text/plain",
+                &text_owned,
+                false,
+                updated_ms,
+            );
+            {
+                let mut guard = clipboard_state.lock().await;
+                guard.set(text_owned.clone(), updated_ms);
+            }
+            #[cfg(not(test))]
+            if detect_wm_backend() != WmBackend::None && !text_owned.is_empty() {
+                tokio::spawn(async move {
+                    let _ = copy_to_clipboard(&text_owned).await;
+                });
+            }
+            let body = serde_json::to_vec(&json!({
+                "ok": true,
+                "bytes": bytes_len,
+                "updated_ms": updated_ms,
+            }))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ContinuityStateGet => {
+            let body = serde_json::to_vec(&continuity.snapshot_json())?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ContinuityPresencePost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_CONTINUITY_JSON_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized presence body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(device_id) = req_val.get("device_id").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'device_id'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let presence = DevicePresence {
+                device_id: device_id.to_owned(),
+                device_name: req_val
+                    .get("device_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(device_id)
+                    .to_owned(),
+                platform: req_val
+                    .get("platform")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_owned(),
+                active: req_val
+                    .get("active")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+                kind: req_val
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("app")
+                    .to_owned(),
+                title: req_val
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                subtitle: req_val
+                    .get("subtitle")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                url: req_val
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                host: req_val
+                    .get("host")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                session_id: req_val
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                package_name: req_val
+                    .get("package_name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                updated_ms: 0,
+            };
+            match continuity.upsert_presence(presence, now_epoch_ms()) {
+                Ok(stored) => {
+                    let body = serde_json::to_vec(&json!({ "ok": true, "device": stored }))?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ContinuityClipboardGet => {
+            let body = serde_json::to_vec(&continuity.clipboard_json())?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ContinuityClipboardPost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_CONTINUITY_CLIPBOARD_JSON_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized clipboard body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(text) = req_val.get("text").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'text'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            if text.is_empty() || text.len() > MAX_CONTINUITY_CLIPBOARD_BYTES {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": format!(
+                        "clipboard text must be 1..={MAX_CONTINUITY_CLIPBOARD_BYTES} bytes"
+                    )
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let source = req_val
+                .get("source")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    if parsed
+                        .rex_client
+                        .as_deref()
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case("rex-bridge"))
+                    {
+                        "comet"
+                    } else {
+                        "cockpit"
+                    }
+                });
+            let mime = req_val
+                .get("mime")
+                .and_then(Value::as_str)
+                .unwrap_or("text/plain");
+            let is_otp = req_val
+                .get("is_otp")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let now_ms = now_epoch_ms();
+            let entry = continuity
+                .push_clipboard(source, mime, text, is_otp, now_ms)
+                .expect("non-empty text");
+            {
+                let mut guard = clipboard_state.lock().await;
+                guard.set(entry.text.clone(), now_ms);
+            }
+            #[cfg(not(test))]
+            if detect_wm_backend() != WmBackend::None && !entry.text.is_empty() {
+                let copy_text = entry.text.clone();
+                tokio::spawn(async move {
+                    let _ = copy_to_clipboard(&copy_text).await;
+                });
+            }
+            let body = serde_json::to_vec(&json!({ "ok": true, "entry": entry }))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ContinuityNotificationsPost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_CONTINUITY_JSON_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized notifications body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let device_id = req_val
+                .get("device_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("comet");
+            let Some(arr) = req_val.get("notifications").and_then(Value::as_array) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing array field 'notifications'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let now_ms = now_epoch_ms();
+            let mut parsed_notifs = Vec::with_capacity(arr.len());
+            for item in arr {
+                let Some(key) = item.get("key").and_then(Value::as_str) else {
+                    continue;
+                };
+                parsed_notifs.push(MirroredNotification {
+                    key: key.to_owned(),
+                    device_id: item
+                        .get("device_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(device_id)
+                        .to_owned(),
+                    package_name: item
+                        .get("package_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    app_label: item
+                        .get("app_label")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    title: item
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    text: item
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    otp_code: item
+                        .get("otp_code")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    can_reply: item
+                        .get("can_reply")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    ts_ms: item
+                        .get("ts_ms")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(now_ms),
+                });
+            }
+            match continuity.replace_device_notifications(device_id, parsed_notifs, now_ms) {
+                Ok(outcome) => {
+                    if let Some(latest_otp) = outcome.new_otp_codes.last() {
+                        let mut guard = clipboard_state.lock().await;
+                        guard.set(latest_otp.clone(), now_ms);
+                    }
+                    let body = serde_json::to_vec(&json!({
+                        "ok": true,
+                        "count": outcome.stored_count,
+                        "new_otps": outcome.new_otp_codes,
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ContinuityNotifReplyPost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_ACTION_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized reply body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let device_id = req_val
+                .get("device_id")
+                .and_then(Value::as_str)
+                .unwrap_or("comet");
+            let (Some(notif_key), Some(text)) = (
+                req_val.get("notif_key").and_then(Value::as_str),
+                req_val.get("text").and_then(Value::as_str),
+            ) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing 'notif_key' or 'text'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            match continuity.enqueue_reply(device_id, notif_key, text, now_epoch_ms()) {
+                Ok(reply) => {
+                    let body = serde_json::to_vec(&json!({ "ok": true, "reply": reply }))?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ContinuityNotifReplyAckPost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_ACTION_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized ack body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(reply_id) = req_val.get("reply_id").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'reply_id'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let removed = continuity.ack_reply(reply_id, now_epoch_ms());
+            let body = serde_json::to_vec(&json!({ "ok": true, "removed": removed }))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
+        MeshRoute::ContinuityDropPost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body_with_timeout(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_CONTINUITY_DROP_JSON_BODY_BYTES,
+                DROP_BODY_TIMEOUT,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized drop body (max 16 MiB decoded)" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "413 Payload Too Large",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(filename) = req_val.get("filename").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'filename'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(b64) = req_val
+                .get("data_base64")
+                .or_else(|| req_val.get("content_base64"))
+                .and_then(Value::as_str)
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'data_base64'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid base64 payload" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            if decoded.len() > MAX_FILE_DROP_BYTES {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": "decoded file exceeds 16 MiB limit"
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "413 Payload Too Large",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let from_device = req_val
+                .get("from_device")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_owned();
+            let target_device = req_val
+                .get("target_device")
+                .and_then(Value::as_str)
+                .unwrap_or("desktop")
+                .to_owned();
+            let mime = req_val
+                .get("mime")
+                .and_then(Value::as_str)
+                .unwrap_or("application/octet-stream")
+                .to_owned();
+            let fname_owned = filename.to_owned();
+            let now_ms = now_epoch_ms();
+            let store_clone = Arc::clone(&continuity);
+            let store_res = tokio::task::spawn_blocking(move || {
+                store_clone.store_file_drop(
+                    &from_device,
+                    &target_device,
+                    &fname_owned,
+                    &mime,
+                    &decoded,
+                    now_ms,
+                )
+            })
+            .await;
+
+            match store_res {
+                Ok(Ok(drop_rec)) => {
+                    if let Some(ref saved) = drop_rec.saved_path {
+                        {
+                            let mut guard = clipboard_state.lock().await;
+                            guard.set(saved.clone(), now_ms);
+                        }
+                        drop_notify(&drop_rec);
+                    }
+                    let body = serde_json::to_vec(&json!({ "ok": true, "drop": drop_rec }))?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Ok(Err(err)) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "500 Internal Server Error",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "500 Internal Server Error",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ContinuityDropFileGet(path_drop_id) => {
+            let params = parse_query_params(&parsed.target);
+            let drop_id_owned = path_drop_id.or_else(|| {
+                params
+                    .get("id")
+                    .map(String::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            });
+            let Some(id_owned) = drop_id_owned else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing query param 'id'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let store_clone = Arc::clone(&continuity);
+            let file_res =
+                tokio::task::spawn_blocking(move || store_clone.read_drop_file(&id_owned)).await;
+            match file_res {
+                Ok(Some((fname, mime, bytes))) => {
+                    write_download_response(&mut client, &mime, &fname, &bytes, send_body).await?;
+                }
+                _ => {
+                    let body = serde_json::to_vec(
+                        &json!({ "ok": false, "error": "drop file not found" }),
+                    )?;
+                    write_http_response(
+                        &mut client,
+                        "404 Not Found",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+            }
+        }
+        MeshRoute::ContinuityDropAckPost => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_ACTION_BODY_BYTES,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized ack body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(drop_id) = req_val
+                .get("drop_id")
+                .or_else(|| req_val.get("id"))
+                .and_then(Value::as_str)
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'drop_id'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let removed = continuity.ack_drop(drop_id, now_epoch_ms());
+            let body = serde_json::to_vec(&json!({ "ok": true, "removed": removed }))?;
             write_http_response(
                 &mut client,
                 "200 OK",
@@ -3548,15 +4791,41 @@ pub async fn serve_port_mesh_listener(
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
-    serve_port_mesh_listener_with_executor(
+    serve_port_mesh_listener_with_hooks(
         listener,
         fleet_cache,
+        Arc::new(Mutex::new(SharedClipboardState::default())),
+        Arc::new(ContinuityStore::new()),
         shutdown,
         Arc::new(spawn_rex_niri_action),
+        Arc::new(default_drop_notify),
+        ThemeSyncConfig::default(),
     )
     .await
 }
 
+/// Runs the Port Mesh listener on an already-bound `listener` with explicit clipboard and continuity stores.
+pub async fn serve_port_mesh_listener_with_continuity(
+    listener: TcpListener,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
+    continuity: Arc<ContinuityStore>,
+    shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    serve_port_mesh_listener_with_hooks(
+        listener,
+        fleet_cache,
+        clipboard_state,
+        continuity,
+        shutdown,
+        Arc::new(spawn_rex_niri_action),
+        Arc::new(default_drop_notify),
+        ThemeSyncConfig::default(),
+    )
+    .await
+}
+
+#[cfg(test)]
 async fn serve_port_mesh_listener_with_executor(
     listener: TcpListener,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
@@ -3573,11 +4842,36 @@ async fn serve_port_mesh_listener_with_executor(
     .await
 }
 
+#[cfg(test)]
 async fn serve_port_mesh_listener_with_options(
     listener: TcpListener,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    shutdown: watch::Receiver<bool>,
+    action_executor: ActionExecutor,
+    theme_config: ThemeSyncConfig,
+) -> Result<()> {
+    serve_port_mesh_listener_with_hooks(
+        listener,
+        fleet_cache,
+        Arc::new(Mutex::new(SharedClipboardState::default())),
+        Arc::new(ContinuityStore::new()),
+        shutdown,
+        action_executor,
+        Arc::new(|_| {}),
+        theme_config,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_port_mesh_listener_with_hooks(
+    listener: TcpListener,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
+    continuity: Arc<ContinuityStore>,
     mut shutdown: watch::Receiver<bool>,
     action_executor: ActionExecutor,
+    drop_notify: DropNotifyCallback,
     theme_config: ThemeSyncConfig,
 ) -> Result<()> {
     let mesh_port = listener.local_addr()?.port();
@@ -3593,9 +4887,12 @@ async fn serve_port_mesh_listener_with_options(
                 match accept_res {
                     Ok((stream, _)) => {
                         let cache = Arc::clone(&fleet_cache);
+                        let clip = Arc::clone(&clipboard_state);
+                        let cont = Arc::clone(&continuity);
                         let pool = Arc::clone(&tunnel_pool);
                         let conn_shutdown = shutdown.clone();
                         let exec = Arc::clone(&action_executor);
+                        let drop_cb = Arc::clone(&drop_notify);
                         let cfg = theme_config.clone();
                         let tx = theme_tx.clone();
                         let tlock = Arc::clone(&theme_lock);
@@ -3604,9 +4901,12 @@ async fn serve_port_mesh_listener_with_options(
                                 stream,
                                 mesh_port,
                                 cache,
+                                clip,
+                                cont,
                                 pool,
                                 conn_shutdown,
                                 exec,
+                                drop_cb,
                                 cfg,
                                 tx,
                                 tlock,
@@ -3643,10 +4943,51 @@ pub async fn run_port_mesh(
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
+    run_port_mesh_with_clipboard(
+        port,
+        fleet_cache,
+        Arc::new(Mutex::new(SharedClipboardState::default())),
+        shutdown,
+    )
+    .await
+}
+
+/// Binds `127.0.0.1:<port>` and serves Port Mesh with a shared clipboard buffer.
+pub async fn run_port_mesh_with_clipboard(
+    port: u16,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
+    shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    run_port_mesh_with_continuity(
+        port,
+        fleet_cache,
+        clipboard_state,
+        Arc::new(ContinuityStore::new()),
+        shutdown,
+    )
+    .await
+}
+
+/// Binds `127.0.0.1:<port>` and serves Port Mesh with shared clipboard and continuity stores.
+pub async fn run_port_mesh_with_continuity(
+    port: u16,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
+    continuity: Arc<ContinuityStore>,
+    shutdown: watch::Receiver<bool>,
+) -> Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
         .with_context(|| format!("failed to bind Port Mesh on 127.0.0.1:{port}"))?;
-    serve_port_mesh_listener(listener, fleet_cache, shutdown).await
+    serve_port_mesh_listener_with_continuity(
+        listener,
+        fleet_cache,
+        clipboard_state,
+        continuity,
+        shutdown,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -4573,7 +5914,9 @@ mod tests {
             target: "/api/action/desk-save".to_owned(),
             host: host.map(str::to_owned),
             origin: origin.map(str::to_owned),
+            referer: None,
             rex_cockpit: cockpit.map(str::to_owned),
+            rex_client: None,
             content_length: Some(2),
         };
 
@@ -5403,6 +6746,314 @@ mod tests {
         let _ = stop_tx.send(true);
         let mut rest = Vec::new();
         let _ = tokio::time::timeout(Duration::from_secs(2), sse_sock.read_to_end(&mut rest)).await;
+        srv.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn continuity_api_csrf_roundtrips_drops_and_sse_events() {
+        let tmp = tempfile::tempdir().unwrap();
+        let continuity = Arc::new(ContinuityStore::with_dirs(
+            "britton-desktop".to_owned(),
+            tmp.path().join("FromPixel"),
+            tmp.path().join("outgoing"),
+        ));
+        let clipboard = Arc::new(Mutex::new(SharedClipboardState::default()));
+        let cache = Arc::new(Mutex::new(BTreeMap::new()));
+        let notified_drops = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let notified_clone = Arc::clone(&notified_drops);
+        let drop_cb: DropNotifyCallback = Arc::new(move |rec| {
+            if let Some(ref p) = rec.saved_path {
+                notified_clone.lock().unwrap().push(p.clone());
+            }
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener_with_hooks(
+            listener,
+            cache,
+            Arc::clone(&clipboard),
+            Arc::clone(&continuity),
+            stop_rx,
+            Arc::new(|_| Ok(())),
+            drop_cb,
+            ThemeSyncConfig::default(),
+        ));
+
+        let send_raw = |req: String| async move {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut out = Vec::new();
+            s.read_to_end(&mut out).await.unwrap();
+            out
+        };
+        let send = |req: String| async move { String::from_utf8(send_raw(req).await).unwrap() };
+
+        // 1. Host rebind protection rejects evil Host on GET /api/continuity/state.
+        let r_host = send(
+            "GET /api/continuity/state HTTP/1.1\r\nHost: evil.example.com\r\n\r\n".to_owned(),
+        )
+        .await;
+        assert!(r_host.starts_with("HTTP/1.1 403 Forbidden"), "{r_host}");
+
+        // 2. CSRF protection rejects POST /api/continuity/* without valid headers or mismatched Origin.
+        for path in [
+            "/api/continuity/presence",
+            "/api/continuity/clipboard",
+            "/api/continuity/notifications",
+            "/api/continuity/notif-reply",
+            "/api/continuity/notif-reply-ack",
+            "/api/continuity/drop",
+            "/api/continuity/drop-ack",
+        ] {
+            let r_no_hdr = send(format!(
+                "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 2\r\n\r\n{{}}"
+            ))
+            .await;
+            assert!(
+                r_no_hdr.starts_with("HTTP/1.1 403 Forbidden"),
+                "{path} missing hdr: {r_no_hdr}"
+            );
+            let r_evil_origin = send(format!(
+                "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\nX-Rex-Cockpit: 1\r\nContent-Length: 2\r\n\r\n{{}}"
+            ))
+            .await;
+            assert!(
+                r_evil_origin.starts_with("HTTP/1.1 403 Forbidden"),
+                "{path} evil origin: {r_evil_origin}"
+            );
+        }
+
+        // 3. Open SSE connection BEFORE mutations and verify initial `event: continuity` arrives.
+        let mut sse = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        sse.write_all(
+            format!("GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
+        )
+        .await
+        .unwrap();
+        let mut sse_buf = Vec::new();
+        let mut sse_tmp = [0u8; 4096];
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline {
+            let text = String::from_utf8_lossy(&sse_buf);
+            if text.contains("event: status\n") && text.contains("event: continuity\n") {
+                break;
+            }
+            let n = tokio::time::timeout(Duration::from_millis(500), sse.read(&mut sse_tmp))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 0);
+            sse_buf.extend_from_slice(&sse_tmp[..n]);
+        }
+        let initial_sse = String::from_utf8_lossy(&sse_buf).into_owned();
+        assert!(
+            initial_sse.contains("event: continuity\ndata: "),
+            "{initial_sse}"
+        );
+
+        // 4. POST /api/continuity/presence updates state AND pushes live SSE `event: continuity`.
+        let pres_body = serde_json::to_string(&json!({
+            "device_id": "comet",
+            "device_name": "Pixel 9 Pro Fold",
+            "platform": "android",
+            "active": true,
+            "kind": "webapp",
+            "title": "Rust Docs",
+            "url": "https://doc.rust-lang.org"
+        }))
+        .unwrap();
+        let r_pres = send(format!(
+            "POST /api/continuity/presence HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{pres_body}",
+            pres_body.len()
+        ))
+        .await;
+        assert!(r_pres.starts_with("HTTP/1.1 200 OK"), "{r_pres}");
+
+        let mut live_sse_buf = Vec::new();
+        let live_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < live_deadline {
+            let text = String::from_utf8_lossy(&live_sse_buf);
+            if text.contains("event: continuity\n") && text.contains("Rust Docs") {
+                break;
+            }
+            let n = tokio::time::timeout(Duration::from_millis(500), sse.read(&mut sse_tmp))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 0);
+            live_sse_buf.extend_from_slice(&sse_tmp[..n]);
+        }
+        assert!(
+            String::from_utf8_lossy(&live_sse_buf).contains("Rust Docs"),
+            "{}",
+            String::from_utf8_lossy(&live_sse_buf)
+        );
+        drop(sse);
+
+        // 5. POST /api/clipboard AND POST /api/continuity/clipboard both populate the 15-item ring.
+        let c1 = r#"{"text":"from legacy endpoint"}"#;
+        let r_c1 = send(format!(
+            "POST /api/clipboard HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{c1}",
+            c1.len()
+        ))
+        .await;
+        assert!(r_c1.starts_with("HTTP/1.1 200 OK"), "{r_c1}");
+
+        let c2 = r#"{"source":"comet","text":"from continuity endpoint","is_otp":false}"#;
+        let r_c2 = send(format!(
+            "POST /api/continuity/clipboard HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{c2}",
+            c2.len()
+        ))
+        .await;
+        assert!(r_c2.starts_with("HTTP/1.1 200 OK"), "{r_c2}");
+
+        let r_cget = send(format!(
+            "GET /api/continuity/clipboard HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        ))
+        .await;
+        let (_, b_cget) = r_cget.split_once("\r\n\r\n").unwrap();
+        let v_cget: Value = serde_json::from_str(b_cget).unwrap();
+        assert_eq!(v_cget["current"]["text"], "from continuity endpoint");
+        assert_eq!(v_cget["history"].as_array().unwrap().len(), 2);
+        assert_eq!(v_cget["history"][1]["text"], "from legacy endpoint");
+
+        // 6. POST /api/continuity/notifications with OTP auto-pushes OTP to clipboard ring + SharedClipboardState.
+        let n_body = serde_json::to_string(&json!({
+            "device_id": "comet",
+            "notifications": [{
+                "key": "0|com.msg|1",
+                "package_name": "com.msg",
+                "app_label": "Messages",
+                "title": "Auth",
+                "text": "Code: 918273",
+                "otp_code": "918273",
+                "can_reply": true
+            }]
+        }))
+        .unwrap();
+        let r_n = send(format!(
+            "POST /api/continuity/notifications HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{n_body}",
+            n_body.len()
+        ))
+        .await;
+        assert!(r_n.starts_with("HTTP/1.1 200 OK"), "{r_n}");
+        assert_eq!(clipboard.lock().await.text, "918273");
+        assert_eq!(continuity.latest_clipboard_text().as_deref(), Some("918273"));
+
+        // 7. POST /api/continuity/notif-reply & notif-reply-ack roundtrip.
+        let rep_body = r#"{"device_id":"comet","notif_key":"0|com.msg|1","text":"omw"}"#;
+        let r_rep = send(format!(
+            "POST /api/continuity/notif-reply HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{rep_body}",
+            rep_body.len()
+        ))
+        .await;
+        assert!(r_rep.starts_with("HTTP/1.1 200 OK"), "{r_rep}");
+        let (_, b_rep) = r_rep.split_once("\r\n\r\n").unwrap();
+        let v_rep: Value = serde_json::from_str(b_rep).unwrap();
+        let reply_id = v_rep["reply"]["reply_id"].as_str().unwrap().to_owned();
+
+        let ack_body = serde_json::to_string(&json!({ "reply_id": reply_id })).unwrap();
+        let r_ack = send(format!(
+            "POST /api/continuity/notif-reply-ack HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{ack_body}",
+            ack_body.len()
+        ))
+        .await;
+        assert!(r_ack.starts_with("HTTP/1.1 200 OK"), "{r_ack}");
+        let (_, b_ack) = r_ack.split_once("\r\n\r\n").unwrap();
+        let v_ack: Value = serde_json::from_str(b_ack).unwrap();
+        assert_eq!(v_ack["removed"], true);
+
+        // 8. Desktop drop saves file, updates clipboard state, and invokes drop_notify callback.
+        let payload_b64 = base64::engine::general_purpose::STANDARD.encode(b"pixel-photo-bytes");
+        let drop_desk_body = serde_json::to_string(&json!({
+            "from_device": "comet",
+            "target_device": "desktop",
+            "filename": "shot.png",
+            "mime": "image/png",
+            "data_base64": payload_b64
+        }))
+        .unwrap();
+        let r_dd = send(format!(
+            "POST /api/continuity/drop HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{drop_desk_body}",
+            drop_desk_body.len()
+        ))
+        .await;
+        assert!(r_dd.starts_with("HTTP/1.1 200 OK"), "{r_dd}");
+        let (_, b_dd) = r_dd.split_once("\r\n\r\n").unwrap();
+        let v_dd: Value = serde_json::from_str(b_dd).unwrap();
+        let saved_path = v_dd["drop"]["saved_path"].as_str().unwrap();
+        assert_eq!(std::fs::read(saved_path).unwrap(), b"pixel-photo-bytes");
+        assert_eq!(
+            notified_drops.lock().unwrap().as_slice(),
+            &[saved_path.to_owned()]
+        );
+        assert_eq!(clipboard.lock().await.text, saved_path);
+
+        // 9. Outgoing phone drop: GET /api/continuity/drop/file?id=... AND /api/continuity/drops/<id>
+        //    stream bytes + headers, drop-ack deletes it.
+        let out_b64 = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nhello");
+        let drop_phone_body = serde_json::to_string(&json!({
+            "from_device": "britton-desktop",
+            "target_device": "comet",
+            "filename": "chart.png",
+            "mime": "image/png",
+            "data_base64": out_b64
+        }))
+        .unwrap();
+        let r_dp = send(format!(
+            "POST /api/continuity/drop HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{drop_phone_body}",
+            drop_phone_body.len()
+        ))
+        .await;
+        assert!(r_dp.starts_with("HTTP/1.1 200 OK"), "{r_dp}");
+        let (_, b_dp) = r_dp.split_once("\r\n\r\n").unwrap();
+        let v_dp: Value = serde_json::from_str(b_dp).unwrap();
+        let drop_id = v_dp["drop"]["drop_id"].as_str().unwrap().to_owned();
+        let dl_url = v_dp["drop"]["download_url"].as_str().unwrap().to_owned();
+        assert!(dl_url.starts_with("/api/continuity/drop/file?id="));
+
+        for req_path in [dl_url.clone(), format!("/api/continuity/drops/{drop_id}")] {
+            let raw_dl = send_raw(format!(
+                "GET {req_path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+            ))
+            .await;
+            let sep = raw_dl.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+            let dl_head = std::str::from_utf8(&raw_dl[..sep]).unwrap();
+            let dl_body = &raw_dl[sep + 4..];
+            assert!(dl_head.starts_with("HTTP/1.1 200 OK"), "{dl_head}");
+            assert!(dl_head.contains("Content-Type: image/png"), "{dl_head}");
+            assert!(
+                dl_head.contains("Content-Disposition: attachment; filename=\"chart.png\""),
+                "{dl_head}"
+            );
+            assert!(
+                dl_head.contains("X-Content-Type-Options: nosniff"),
+                "{dl_head}"
+            );
+            assert_eq!(dl_body, b"\x89PNG\r\n\x1a\nhello");
+        }
+
+        let dack_body = serde_json::to_string(&json!({ "drop_id": drop_id })).unwrap();
+        let r_dack = send(format!(
+            "POST /api/continuity/drop-ack HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{dack_body}",
+            dack_body.len()
+        ))
+        .await;
+        assert!(r_dack.starts_with("HTTP/1.1 200 OK"), "{r_dack}");
+
+        // Subsequent GET returns 404 after ack.
+        let r_dl_gone = send(format!(
+            "GET {dl_url} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        ))
+        .await;
+        assert!(
+            r_dl_gone.starts_with("HTTP/1.1 404 Not Found"),
+            "{r_dl_gone}"
+        );
+
+        let _ = stop_tx.send(true);
         srv.await.unwrap().unwrap();
     }
 }

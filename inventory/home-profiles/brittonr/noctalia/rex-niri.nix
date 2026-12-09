@@ -526,6 +526,396 @@ let
       '
     '';
   };
+
+  rexPixelApp = pkgs.writeShellApplication {
+    name = "rex-pixel-app";
+    runtimeInputs = [
+      pkgs.android-tools
+      pkgs.coreutils
+      pkgs.fuzzel
+      pkgs.gawk
+      pkgs.gnugrep
+      pkgs.gnused
+      pkgs.libnotify
+      pkgs.scrcpy
+      adbIroh
+    ];
+    text = ''
+      usage() {
+        cat >&2 <<'EOF'
+      Usage:
+        rex-pixel-app                  Mirror full Pixel screen via scrcpy
+        rex-pixel-app --pick           Pick a launchable Pixel app via fuzzel in a virtual display
+        rex-pixel-app <package_name>   Launch <package_name> in a virtual-display Niri window
+      EOF
+      }
+
+      notify_err() {
+        local msg="$1"
+        printf 'rex-pixel-app: %s\n' "$msg" >&2
+        notify-send -u critical "Pixel App" "$msg" >/dev/null 2>&1 || true
+      }
+
+      resolve_pixel_serial() {
+        local devices serial port iroh_host
+        devices="$(adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }' || true)"
+        if printf '%s\n' "$devices" | grep -Fxq "127.0.0.1:15555"; then
+          printf '%s\n' "127.0.0.1:15555"
+          return 0
+        fi
+        serial="$(printf '%s\n' "$devices" | head -n 1)"
+        if [[ -n "$serial" ]]; then
+          printf '%s\n' "$serial"
+          return 0
+        fi
+
+        if command -v adb-iroh >/dev/null 2>&1; then
+          iroh_host="''${REX_PIXEL_IROH_HOST:-aspen3}"
+          port="''${ADB_IROH_PORT:-15037}"
+          if ! (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            adb-iroh connect "$iroh_host" "$port" >/dev/null 2>&1 || true
+          else
+            exec 3>&-
+          fi
+          if (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            exec 3>&-
+            devices="$(ADB_SERVER_SOCKET="tcp:127.0.0.1:''${port}" adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }' || true)"
+            if printf '%s\n' "$devices" | grep -Fxq "127.0.0.1:15555"; then
+              printf 'iroh:%s\n' "127.0.0.1:15555"
+              return 0
+            fi
+            serial="$(printf '%s\n' "$devices" | head -n 1)"
+            if [[ -n "$serial" ]]; then
+              printf 'iroh:%s\n' "$serial"
+              return 0
+            fi
+          fi
+        fi
+        return 1
+      }
+
+      pick_mode=0
+      pkg=""
+      case "''${1:-}" in
+        -h | --help)
+          usage
+          exit 0
+          ;;
+        --pick)
+          pick_mode=1
+          ;;
+        "")
+          ;;
+        -*)
+          printf 'rex-pixel-app: unknown option: %s\n' "$1" >&2
+          usage
+          exit 1
+          ;;
+        *)
+          pkg="$1"
+          ;;
+      esac
+
+      resolved="$(resolve_pixel_serial || true)"
+      if [[ -z "$resolved" ]]; then
+        notify_err "Pixel unreachable (no local or adb-iroh ADB device found)"
+        exit 1
+      fi
+
+      if [[ "$resolved" == iroh:* ]]; then
+        export ADB_SERVER_SOCKET="tcp:127.0.0.1:''${ADB_IROH_PORT:-15037}"
+        serial="''${resolved#iroh:}"
+      else
+        serial="$resolved"
+      fi
+
+      if [[ "$pick_mode" -eq 1 ]]; then
+        apps="$(
+          adb -s "$serial" shell cmd package query-activities --brief \
+            -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null \
+            | tr -d '\r' \
+            | sed -nE 's|^[[:space:]]*([A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+)/.*$|\1|p' \
+            | sort -u || true
+        )"
+        if [[ -z "$apps" ]]; then
+          apps="$(
+            adb -s "$serial" shell pm list packages -3 2>/dev/null \
+              | tr -d '\r' \
+              | sed -n 's/^package://p' \
+              | sort -u || true
+          )"
+        fi
+        if [[ -z "$apps" ]]; then
+          notify_err "Could not list launchable apps on Pixel ($serial)"
+          exit 1
+        fi
+        pkg="$(printf '%s\n' "$apps" | fuzzel --dmenu --prompt="Pixel App ❯ " || true)"
+        if [[ -z "$pkg" ]]; then
+          exit 0
+        fi
+      fi
+
+      if [[ -n "$pkg" ]]; then
+        if [[ ! "$pkg" =~ ^[A-Za-z0-9._]+$ ]]; then
+          notify_err "Invalid Android package name: $pkg"
+          exit 1
+        fi
+        if ! scrcpy \
+          --serial "$serial" \
+          --new-display=1080x2200/420 \
+          --start-app="$pkg" \
+          --window-title="Pixel · $pkg" \
+          --video-codec=h265 \
+          --no-audio-playback; then
+          rc=$?
+          notify_err "Failed to launch $pkg on Pixel ($serial)"
+          exit "$rc"
+        fi
+      else
+        if ! scrcpy \
+          --serial "$serial" \
+          --window-title="Pixel Mirror" \
+          --video-codec=h265 \
+          --no-audio-playback; then
+          rc=$?
+          notify_err "Failed to mirror Pixel ($serial)"
+          exit "$rc"
+        fi
+      fi
+    '';
+  };
+
+  rexPixelCamera = pkgs.writeShellApplication {
+    name = "rex-pixel-camera";
+    runtimeInputs = [
+      pkgs.android-tools
+      pkgs.coreutils
+      pkgs.gawk
+      pkgs.gnugrep
+      pkgs.libnotify
+      pkgs.procps
+      pkgs.scrcpy
+      adbIroh
+    ];
+    text = ''
+      notify_info() {
+        notify-send "Pixel Camera" "$1" >/dev/null 2>&1 || true
+      }
+
+      notify_err() {
+        local msg="$1"
+        printf 'rex-pixel-camera: %s\n' "$msg" >&2
+        notify-send -u critical "Pixel Camera" "$msg" >/dev/null 2>&1 || true
+      }
+
+      if pgrep -f "scrcpy.*--video-source=camera" >/dev/null 2>&1; then
+        pkill -f "scrcpy.*--video-source=camera" >/dev/null 2>&1 || true
+        notify_info "Pixel Camera stopped"
+        exit 0
+      fi
+
+      resolve_pixel_serial() {
+        local devices serial port iroh_host
+        devices="$(adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }' || true)"
+        if printf '%s\n' "$devices" | grep -Fxq "127.0.0.1:15555"; then
+          printf '%s\n' "127.0.0.1:15555"
+          return 0
+        fi
+        serial="$(printf '%s\n' "$devices" | head -n 1)"
+        if [[ -n "$serial" ]]; then
+          printf '%s\n' "$serial"
+          return 0
+        fi
+
+        if command -v adb-iroh >/dev/null 2>&1; then
+          iroh_host="''${REX_PIXEL_IROH_HOST:-aspen3}"
+          port="''${ADB_IROH_PORT:-15037}"
+          if ! (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            adb-iroh connect "$iroh_host" "$port" >/dev/null 2>&1 || true
+          else
+            exec 3>&-
+          fi
+          if (exec 3<>/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            exec 3>&-
+            devices="$(ADB_SERVER_SOCKET="tcp:127.0.0.1:''${port}" adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }' || true)"
+            if printf '%s\n' "$devices" | grep -Fxq "127.0.0.1:15555"; then
+              printf 'iroh:%s\n' "127.0.0.1:15555"
+              return 0
+            fi
+            serial="$(printf '%s\n' "$devices" | head -n 1)"
+            if [[ -n "$serial" ]]; then
+              printf 'iroh:%s\n' "$serial"
+              return 0
+            fi
+          fi
+        fi
+        return 1
+      }
+
+      resolved="$(resolve_pixel_serial || true)"
+      if [[ -z "$resolved" ]]; then
+        notify_err "Pixel unreachable (no local or adb-iroh ADB device found)"
+        exit 1
+      fi
+
+      if [[ "$resolved" == iroh:* ]]; then
+        export ADB_SERVER_SOCKET="tcp:127.0.0.1:''${ADB_IROH_PORT:-15037}"
+        serial="''${resolved#iroh:}"
+      else
+        serial="$resolved"
+      fi
+
+      camera_size="''${REX_PIXEL_CAMERA_SIZE:-1920x1080}"
+      sink="''${REX_PIXEL_CAMERA_V4L2_SINK:-/dev/video10}"
+      if [[ -c "$sink" && -w "$sink" ]]; then
+        scrcpy \
+          --serial "$serial" \
+          --video-source=camera \
+          --camera-facing=back \
+          --camera-size="$camera_size" \
+          --v4l2-sink="$sink" \
+          --no-playback \
+          </dev/null >/dev/null 2>&1 &
+        cam_pid=$!
+        sleep 0.6
+        if kill -0 "$cam_pid" 2>/dev/null; then
+          disown "$cam_pid" 2>/dev/null || true
+          notify_info "Pixel ''${camera_size} Continuity Camera live on $sink"
+          exit 0
+        fi
+        notify_err "Failed to start Pixel Continuity Camera on $sink"
+        exit 1
+      fi
+
+      scrcpy \
+        --serial "$serial" \
+        --video-source=camera \
+        --camera-facing=back \
+        --camera-size="$camera_size" \
+        --window-title="Pixel Camera" \
+        </dev/null >/dev/null 2>&1 &
+      cam_pid=$!
+      sleep 0.6
+      if kill -0 "$cam_pid" 2>/dev/null; then
+        disown "$cam_pid" 2>/dev/null || true
+        notify_info "Pixel ''${camera_size} Camera preview live"
+        exit 0
+      fi
+      notify_err "Failed to start Pixel Camera preview"
+      exit 1
+    '';
+  };
+
+  rexDrop = pkgs.writeShellApplication {
+    name = "rex-drop";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.curl
+      pkgs.gnugrep
+      pkgs.jq
+      pkgs.libnotify
+      pkgs.wl-clipboard
+      rexNiri
+    ];
+    text = ''
+      usage() {
+        cat >&2 <<'EOF'
+      Usage:
+        rex-drop <file> [--to <target>]   Drop file to Pixel/device via rex-niri drop
+        rex-drop                          Drop Wayland clipboard image (PNG) to comet, or push clipboard text to Continuity
+      EOF
+      }
+
+      notify_info() {
+        notify-send "Rex Drop" "$1" >/dev/null 2>&1 || true
+      }
+
+      notify_err() {
+        local msg="$1"
+        printf 'rex-drop: %s\n' "$msg" >&2
+        notify-send -u critical "Rex Drop" "$msg" >/dev/null 2>&1 || true
+      }
+
+      if [[ $# -gt 0 ]]; then
+        case "$1" in
+          -h | --help)
+            usage
+            exit 0
+            ;;
+          *)
+            exec rex-niri drop "$@"
+            ;;
+        esac
+      fi
+
+      tmp_dir="$(mktemp -d)"
+      chmod 0700 "$tmp_dir"
+      trap 'rm -rf "$tmp_dir"' EXIT
+
+      types="$(wl-paste --list-types 2>/dev/null || true)"
+      if printf '%s\n' "$types" | grep -Eq '^image/png([[:space:];]|$)'; then
+        ts="$(date +%Y%m%d-%H%M%S)"
+        img_name="pixel-clip-''${ts}.png"
+        img_path="''${tmp_dir}/''${img_name}"
+        if ! wl-paste --type image/png > "$img_path" 2>/dev/null || [[ ! -s "$img_path" ]]; then
+          notify_err "Failed to read PNG image from Wayland clipboard"
+          exit 1
+        fi
+        if rex-niri drop "$img_path" --to comet; then
+          notify_info "Dropped ''${img_name} → comet"
+          exit 0
+        fi
+        notify_err "Failed to drop clipboard image to comet"
+        exit 1
+      fi
+
+      clip_file="''${tmp_dir}/clip.txt"
+      payload_file="''${tmp_dir}/payload.json"
+      wl-paste --no-newline > "$clip_file" 2>/dev/null || true
+      if [[ ! -s "$clip_file" ]]; then
+        notify_err "Wayland clipboard is empty"
+        exit 1
+      fi
+
+      source_host="''${HOSTNAME:-$(uname -n 2>/dev/null || printf 'linux')}"
+      jq -Rs --arg source "$source_host" '{ text: ., source: $source, is_otp: false }' < "$clip_file" > "$payload_file"
+
+      local_port="''${REX_NIRI_PORT_MESH_PORT:-${portMeshPort}}"
+      local_origin="http://127.0.0.1:''${local_port}"
+      fallback_origin="''${REX_NIRI_PORT_MESH_BASE_URL:-${portMeshBaseUrl}}"
+      fallback_origin="''${fallback_origin%/}"
+
+      push_clip() {
+        local origin="$1"
+        curl -fsS --max-time 4 -X POST \
+          -H "Content-Type: application/json" \
+          -H "X-Rex-Cockpit: 1" \
+          -H "Origin: ''${origin}" \
+          --data-binary @- \
+          "''${origin}/api/continuity/clipboard" < "$payload_file" >/dev/null 2>&1
+      }
+
+      if push_clip "$local_origin" || { [[ -n "$fallback_origin" && "$fallback_origin" != "$local_origin" ]] && push_clip "$fallback_origin"; }; then
+        notify_info "Pushed clipboard text to Continuity ring"
+        exit 0
+      fi
+
+      notify_err "Failed to push clipboard text to Continuity API"
+      exit 1
+    '';
+  };
+
+  daemonBinPath = lib.makeBinPath [
+    pkgs.fuzzel
+    pkgs.libnotify
+    pkgs.scrcpy
+    pkgs.wl-clipboard
+    rexNiri
+    rexPixelApp
+    rexPixelCamera
+    rexDrop
+  ];
+  daemonServicePath = "PATH=${daemonBinPath}:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
 in
 {
   options.onix.rexNiri.packages = lib.mkOption {
@@ -536,6 +926,9 @@ in
       rex-niri = rexNiri;
       rex-quick-toggle = rexQuickToggle;
       rex-fleet-preview = rexFleetPreview;
+      rex-pixel-app = rexPixelApp;
+      rex-pixel-camera = rexPixelCamera;
+      rex-drop = rexDrop;
     };
     description = "Rex-to-Niri bridge package, shared with Noctalia plugin and cockpit wiring.";
   };
@@ -547,6 +940,11 @@ in
       rexFleetPreview
       rexAwayNotify
       adbIroh
+      rexPixelApp
+      rexPixelCamera
+      rexDrop
+      pkgs.scrcpy
+      pkgs.wl-clipboard
     ]
     ++ lib.optional isAspen3 adbIrohServe;
 
@@ -595,7 +993,7 @@ in
           Type = "simple";
           ExecStart = "${lib.getExe' rexNiri "rex-niri"} daemon";
           Environment = [
-            servicePath
+            daemonServicePath
             "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
             "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
             "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"

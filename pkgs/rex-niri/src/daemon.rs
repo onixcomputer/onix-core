@@ -3,6 +3,7 @@
 //! notifications, live daemon-cached fleet status, and Noctalia widget refresh triggers.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{Hash as _, Hasher as _};
 use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -16,18 +17,25 @@ use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, client, hosts, session, terminal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
 use url::Url;
 
+use crate::continuity::{
+    ContinuityStore, DevicePresence, MAX_CONTINUITY_CLIPBOARD_BYTES, MirroredNotification,
+};
 use crate::endpoint::{
     RexEndpoint, connect_control, daemon_status_cache_path, download_bytes_stream_to_file,
     fleet_dir, list_fleet_sockets, local_hostname, local_socket_path, resolve_attach_endpoint,
     rex_open_dir, runtime_dir,
 };
-use crate::niri::run_niri_focus_watcher;
+use crate::niri::{NiriWindow, get_focused_window, run_niri_focus_watcher};
 use crate::pids::{has_live_rex_attach_for_candidates, signal_app_id, signal_session_rex_attach};
-use crate::port_mesh::{configured_port_mesh_port, format_mesh_url, run_port_mesh};
+use crate::port_mesh::{
+    SharedClipboardState, configured_port_mesh_port, format_mesh_url,
+    run_port_mesh_with_continuity,
+};
 use crate::snapshot::{HostSnapshot, capture_host_snapshot, save_host_snapshot};
 use crate::status::{
     HostProbeResult, PortInfo, SessionStatus, collect_view_block_ids, extract_ports_from_response,
@@ -45,8 +53,8 @@ use crate::validate::{
     validate_open_url, validate_rex_id_token, validate_safe_download_filename,
 };
 use crate::wm::{
-    MenuPickOutcome, WmBackend, confirm_dialog_async, copy_to_clipboard, detect_wm_backend,
-    open_desktop_target, pick_menu_async, prompt_input_async,
+    MenuPickOutcome, WmBackend, command_on_path, confirm_dialog_async, copy_to_clipboard,
+    detect_wm_backend, open_desktop_target, pick_menu_async, prompt_input_async,
 };
 
 const SOCKET_SCAN_INTERVAL: Duration = Duration::from_secs(5);
@@ -1319,6 +1327,8 @@ struct ClipboardJob {
 
 async fn clipboard_sync_worker(
     slot: Arc<Mutex<Option<ClipboardJob>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
+    continuity: Arc<ContinuityStore>,
     notify: Arc<Notify>,
     mut shutdown: watch::Receiver<bool>,
 ) {
@@ -1338,12 +1348,16 @@ async fn clipboard_sync_worker(
             let Some(job) = job else {
                 break;
             };
-            sync_clipboard_to_wayland(job).await;
+            sync_clipboard_to_wayland(job, &clipboard_state, &continuity).await;
         }
     }
 }
 
-async fn sync_clipboard_to_wayland(job: ClipboardJob) {
+async fn sync_clipboard_to_wayland(
+    job: ClipboardJob,
+    clipboard_state: &Arc<Mutex<SharedClipboardState>>,
+    continuity: &Arc<ContinuityStore>,
+) {
     let inline_complete = job
         .inline_text
         .as_deref()
@@ -1420,7 +1434,451 @@ async fn sync_clipboard_to_wayland(job: ClipboardJob) {
         text.truncate(cut);
     }
 
-    let _ = copy_to_clipboard(&text).await;
+    let ts_ms = now_epoch_ms();
+    {
+        let mut guard = clipboard_state.lock().await;
+        guard.set(text.clone(), ts_ms);
+    }
+    let _ = continuity.push_clipboard(&local_hostname(), "text/plain", &text, false, ts_ms);
+
+    if detect_wm_backend() != WmBackend::None {
+        let _ = copy_to_clipboard(&text).await;
+    }
+}
+
+const NIRI_PRESENCE_POLL_INTERVAL: Duration = Duration::from_secs(3);
+const NIRI_PRESENCE_REFRESH_INTERVAL: Duration = Duration::from_secs(120);
+
+/// Classifies a focused Niri window into a [`DevicePresence`] for Continuity Handoff.
+pub fn build_niri_presence(
+    win: &NiriWindow,
+    hosts: &[HostProbeResult],
+    local_host: &str,
+    now_ms: u64,
+) -> DevicePresence {
+    let app_id = win
+        .app_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let win_title = win
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let mut kind = "app".to_owned();
+    let mut host_out: Option<String> = None;
+    let mut session_id_out: Option<String> = None;
+
+    if let Some(aid) = app_id
+        && aid.starts_with("rex.")
+    {
+        kind = "session".to_owned();
+        'fleet: for h in hosts {
+            for sess in &h.sessions {
+                let cands = session_app_id_candidates(&h.name, &sess.label, &sess.id, local_host);
+                if app_id_matches_candidates(aid, &cands) {
+                    host_out = Some(if h.local && !local_host.is_empty() {
+                        local_host.to_owned()
+                    } else {
+                        h.name.clone()
+                    });
+                    session_id_out = Some(sess.id.clone());
+                    break 'fleet;
+                }
+            }
+        }
+        if host_out.is_none() {
+            let mut parts = aid.split('.');
+            let _prefix = parts.next();
+            if let (Some(h_slug), Some(s_slug)) = (parts.next(), parts.next())
+                && !h_slug.is_empty()
+                && !s_slug.is_empty()
+            {
+                host_out = Some(if h_slug == "local" && !local_host.is_empty() {
+                    local_host.to_owned()
+                } else {
+                    h_slug.to_owned()
+                });
+                session_id_out = Some(s_slug.to_owned());
+            }
+        }
+    }
+
+    let title = win_title.or(app_id).unwrap_or("Desktop").to_owned();
+
+    DevicePresence {
+        device_id: local_host.to_owned(),
+        device_name: local_host.to_owned(),
+        platform: "linux".to_owned(),
+        active: true,
+        kind,
+        title,
+        subtitle: app_id.map(str::to_owned),
+        url: None,
+        host: host_out,
+        session_id: session_id_out,
+        package_name: None,
+        updated_ms: now_ms,
+    }
+}
+
+async fn niri_presence_publisher_worker(
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    continuity: Arc<ContinuityStore>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    if detect_wm_backend() != WmBackend::Niri {
+        return;
+    }
+    let host_id = local_hostname();
+    let mut last_sig: Option<(Option<String>, Option<String>)> = None;
+    let mut last_published: Option<Instant> = None;
+    let mut tick = tokio::time::interval(NIRI_PRESENCE_POLL_INTERVAL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() {
+                    break;
+                }
+            }
+            _ = tick.tick() => {
+                if let Some(win) = get_focused_window(Duration::from_millis(800)).await {
+                    let sig = (win.app_id.clone(), win.title.clone());
+                    let should_refresh = last_sig.as_ref() != Some(&sig)
+                        || last_published
+                            .is_none_or(|t| t.elapsed() >= NIRI_PRESENCE_REFRESH_INTERVAL);
+                    if should_refresh {
+                        let hosts: Vec<HostProbeResult> = {
+                            let guard = fleet_cache.lock().await;
+                            guard.values().cloned().collect()
+                        };
+                        let now_ms = now_epoch_ms();
+                        let presence = build_niri_presence(&win, &hosts, &host_id, now_ms);
+                        let _ = continuity.upsert_presence(presence, now_ms);
+                        last_sig = Some(sig);
+                        last_published = Some(Instant::now());
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn content_hash_u64(text: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn should_skip_clipboard_state_line(line: &str) -> bool {
+    let state = line.trim();
+    state.eq_ignore_ascii_case("sensitive")
+        || state.eq_ignore_ascii_case("clear")
+        || state.eq_ignore_ascii_case("nil")
+}
+
+fn trim_truncated_utf8_tail(bytes: &[u8]) -> &[u8] {
+    let len = bytes.len();
+    if len == 0 {
+        return bytes;
+    }
+    let mut start = len;
+    while start > 0 && (len - start) < 4 && (bytes[start - 1] & 0b1100_0000) == 0b1000_0000 {
+        start -= 1;
+    }
+    if start == 0 {
+        return if len < 4 { &[] } else { bytes };
+    }
+    let lead = bytes[start - 1];
+    let expected = if lead & 0b1000_0000 == 0 {
+        1
+    } else if lead & 0b1110_0000 == 0b1100_0000 {
+        2
+    } else if lead & 0b1111_0000 == 0b1110_0000 {
+        3
+    } else if lead & 0b1111_1000 == 0b1111_0000 {
+        4
+    } else {
+        return bytes;
+    };
+    let available = len - (start - 1);
+    if available < expected {
+        &bytes[..start - 1]
+    } else {
+        bytes
+    }
+}
+
+fn decode_bounded_clipboard_bytes(raw: &[u8], max_bytes: usize) -> Option<String> {
+    if raw.is_empty() || max_bytes == 0 {
+        return None;
+    }
+    let slice = if raw.len() > max_bytes {
+        trim_truncated_utf8_tail(&raw[..max_bytes])
+    } else {
+        raw
+    };
+    if slice.is_empty() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(slice).into_owned();
+    if text.is_empty() { None } else { Some(text) }
+}
+
+async fn read_wayland_clipboard_text_bounded() -> Option<String> {
+    let mut cmd = Command::new("wl-paste");
+    cmd.args(["--type", "text", "--no-newline"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let mut buf = Vec::new();
+    let read_res = tokio::time::timeout(Duration::from_secs(2), async {
+        let mut bounded = (&mut stdout).take((MAX_CONTINUITY_CLIPBOARD_BYTES as u64) + 1);
+        bounded.read_to_end(&mut buf).await
+    })
+    .await;
+    drop(stdout);
+    let _ = tokio::time::timeout(Duration::from_millis(200), child.wait()).await;
+    if !matches!(read_res, Ok(Ok(_))) {
+        return None;
+    }
+    decode_bounded_clipboard_bytes(&buf, MAX_CONTINUITY_CLIPBOARD_BYTES)
+}
+
+async fn wayland_clipboard_watcher_worker(
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
+    continuity: Arc<ContinuityStore>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    if !cfg!(target_os = "linux")
+        || !command_on_path("wl-paste")
+        || (detect_wm_backend() == WmBackend::None && std::env::var_os("WAYLAND_DISPLAY").is_none())
+    {
+        return;
+    }
+
+    let local_host = local_hostname();
+    let mut last_hash: Option<u64> = None;
+    let mut backoff = Duration::from_secs(1);
+
+    loop {
+        if *shutdown.borrow() {
+            break;
+        }
+        let started = Instant::now();
+        let mut child = match Command::new("wl-paste")
+            .args([
+                "--type",
+                "text",
+                "--no-newline",
+                "--watch",
+                "sh",
+                "-c",
+                r#"printf "%s\n" "${CLIPBOARD_STATE:-data}""#,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+            Err(_) => {
+                tokio::select! {
+                    _ = shutdown.changed() => break,
+                    _ = tokio::time::sleep(backoff) => {}
+                }
+                backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
+                continue;
+            }
+        };
+
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            continue;
+        };
+        let mut lines = BufReader::new(stdout).lines();
+
+        loop {
+            tokio::select! {
+                _ = shutdown.changed() => {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    return;
+                }
+                line_res = lines.next_line() => {
+                    match line_res {
+                        Ok(Some(state_line)) => {
+                            if should_skip_clipboard_state_line(&state_line) {
+                                continue;
+                            }
+                            if let Some(text) = read_wayland_clipboard_text_bounded().await {
+                                let h = content_hash_u64(&text);
+                                if last_hash == Some(h) {
+                                    continue;
+                                }
+                                last_hash = Some(h);
+                                // Ignore echoes of text already at the top of Continuity's ring
+                                // (e.g. written by remote phone clipboard or OTP auto-copy).
+                                if continuity.latest_clipboard_text().as_deref() == Some(text.as_str()) {
+                                    continue;
+                                }
+                                let ts_ms = now_epoch_ms();
+                                let _ = continuity.push_clipboard(
+                                    &local_host,
+                                    "text/plain",
+                                    &text,
+                                    false,
+                                    ts_ms,
+                                );
+                                let mut guard = clipboard_state.lock().await;
+                                guard.set(text, ts_ms);
+                            }
+                        }
+                        Ok(None) | Err(_) => break,
+                    }
+                }
+            }
+        }
+
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        if started.elapsed() >= Duration::from_secs(30) {
+            backoff = Duration::from_secs(1);
+        }
+        tokio::select! {
+            _ = shutdown.changed() => break,
+            _ = tokio::time::sleep(backoff) => {}
+        }
+        backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MirroredNotifDiff {
+    to_notify: Vec<MirroredNotification>,
+    new_otps: Vec<(String, String, String)>, // (otp_code, app_label, title)
+}
+
+fn diff_mirrored_notifications(
+    seen: &mut HashMap<String, (String, String, Option<String>)>,
+    current: &[MirroredNotification],
+) -> MirroredNotifDiff {
+    let active_keys: HashSet<&str> = current.iter().map(|n| n.key.as_str()).collect();
+    seen.retain(|k, _| active_keys.contains(k.as_str()));
+
+    let mut to_notify = Vec::new();
+    let mut new_otps = Vec::new();
+
+    for n in current {
+        let prev = seen.get(&n.key);
+        let content_changed = match prev {
+            None => true,
+            Some((prev_title, prev_text, _)) => prev_title != &n.title || prev_text != &n.text,
+        };
+        if content_changed {
+            to_notify.push(n.clone());
+        }
+        if let Some(ref otp) = n.otp_code {
+            let prev_otp = prev.and_then(|(_, _, o)| o.as_deref());
+            if prev_otp != Some(otp.as_str()) {
+                new_otps.push((otp.clone(), n.app_label.clone(), n.title.clone()));
+            }
+        }
+        seen.insert(
+            n.key.clone(),
+            (n.title.clone(), n.text.clone(), n.otp_code.clone()),
+        );
+    }
+
+    MirroredNotifDiff {
+        to_notify,
+        new_otps,
+    }
+}
+
+async fn send_mirrored_notify_send(summary: &str, body: &str) {
+    if detect_wm_backend() == WmBackend::None
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && std::env::var_os("DISPLAY").is_none()
+        && !cfg!(target_os = "macos")
+    {
+        return;
+    }
+    if cfg!(target_os = "macos") {
+        let _ = crate::wm::send_notification(summary, body, "normal").await;
+        return;
+    }
+    let clean_summary = sanitize_ui_text(summary, 140);
+    let clean_body = sanitize_ui_text(body, 280);
+    let mut cmd = Command::new("notify-send");
+    cmd.args(["-a", "Rex Pixel", "--", &clean_summary, &clean_body])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let _ = tokio::time::timeout(Duration::from_secs(3), cmd.status()).await;
+}
+
+async fn mirrored_pixel_notification_alerter_worker(
+    continuity: Arc<ContinuityStore>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let mut rx = continuity.subscribe();
+    let mut seen: HashMap<String, (String, String, Option<String>)> = HashMap::new();
+
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() {
+                    break;
+                }
+            }
+            recv = rx.recv() => {
+                if matches!(recv, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                    break;
+                }
+                let current = continuity.notifications_for_device("comet");
+                let diff = diff_mirrored_notifications(&mut seen, &current);
+
+                for notif in diff.to_notify {
+                    let label = if notif.app_label.is_empty() {
+                        "Pixel"
+                    } else {
+                        notif.app_label.as_str()
+                    };
+                    let summary = if notif.title.is_empty() {
+                        format!("📱 {label}")
+                    } else {
+                        format!("📱 {label}: {}", notif.title)
+                    };
+                    send_mirrored_notify_send(&summary, &notif.text).await;
+                }
+
+                for (otp, app_label, title) in diff.new_otps {
+                    if detect_wm_backend() != WmBackend::None {
+                        let _ = copy_to_clipboard(&otp).await;
+                    }
+                    let summary = format!("🔑 2FA code {otp} copied to clipboard");
+                    let body = if title.is_empty() {
+                        app_label
+                    } else {
+                        format!("{app_label}: {title}")
+                    };
+                    send_mirrored_notify_send(&summary, &body).await;
+                }
+            }
+        }
+    }
 }
 
 async fn noctalia_refresh_worker(notify: Arc<Notify>, mut shutdown: watch::Receiver<bool>) {
@@ -1524,6 +1982,7 @@ struct SharedDaemonCtx {
     focused_app_id: Arc<Mutex<Option<String>>>,
     focus_gen_tx: watch::Sender<u64>,
     clipboard_slot: Arc<Mutex<Option<ClipboardJob>>>,
+    clipboard_state: Arc<Mutex<SharedClipboardState>>,
     clipboard_notify: Arc<Notify>,
 }
 
@@ -2444,8 +2903,10 @@ pub async fn run_daemon() -> Result<()> {
         focused_app_id: Arc::new(Mutex::new(None)),
         focus_gen_tx: focus_gen_tx.clone(),
         clipboard_slot: Arc::new(Mutex::new(None)),
+        clipboard_state: Arc::new(Mutex::new(SharedClipboardState::default())),
         clipboard_notify: Arc::new(Notify::new()),
     };
+    let continuity = Arc::new(ContinuityStore::new());
     let (global_tx, global_rx) = watch::channel(false);
 
     let refresh_handle = tokio::spawn(noctalia_refresh_worker(
@@ -2459,7 +2920,23 @@ pub async fn run_daemon() -> Result<()> {
     ));
     let clipboard_handle = tokio::spawn(clipboard_sync_worker(
         Arc::clone(&ctx.clipboard_slot),
+        Arc::clone(&ctx.clipboard_state),
+        Arc::clone(&continuity),
         Arc::clone(&ctx.clipboard_notify),
+        global_rx.clone(),
+    ));
+    let niri_presence_handle = tokio::spawn(niri_presence_publisher_worker(
+        Arc::clone(&ctx.fleet_cache),
+        Arc::clone(&continuity),
+        global_rx.clone(),
+    ));
+    let wayland_clip_handle = tokio::spawn(wayland_clipboard_watcher_worker(
+        Arc::clone(&ctx.clipboard_state),
+        Arc::clone(&continuity),
+        global_rx.clone(),
+    ));
+    let pixel_notif_handle = tokio::spawn(mirrored_pixel_notification_alerter_worker(
+        Arc::clone(&continuity),
         global_rx.clone(),
     ));
     let iroh_pull_handle = tokio::spawn(iroh_sync_pull_worker(global_rx.clone()));
@@ -2477,9 +2954,13 @@ pub async fn run_daemon() -> Result<()> {
 
     let port_mesh_handle = configured_port_mesh_port().map(|mesh_port| {
         let cache = Arc::clone(&ctx.fleet_cache);
+        let clip_state = Arc::clone(&ctx.clipboard_state);
+        let cont = Arc::clone(&continuity);
         let rx = global_rx.clone();
         tokio::spawn(async move {
-            if let Err(err) = run_port_mesh(mesh_port, cache, rx).await {
+            if let Err(err) =
+                run_port_mesh_with_continuity(mesh_port, cache, clip_state, cont, rx).await
+            {
                 eprintln!("rex-niri port-mesh: {err:#}");
             }
         })
@@ -2556,6 +3037,9 @@ pub async fn run_daemon() -> Result<()> {
         let _ = handle.await;
     }
     let _ = clipboard_handle.await;
+    let _ = niri_presence_handle.await;
+    let _ = wayland_clip_handle.await;
+    let _ = pixel_notif_handle.await;
     let _ = iroh_pull_handle.await;
     let _ = refresh_handle.await;
     let _ = cache_handle.await;
@@ -3161,5 +3645,144 @@ mod tests {
         assert_eq!(stored[19].session_label, "build-24 [31m");
         assert_eq!(stored[19].message, "alert #24line");
         assert!(stored[19].away);
+    }
+
+    #[test]
+    fn build_niri_presence_classifies_apps_and_rex_sessions() {
+        let hosts = vec![HostProbeResult {
+            name: "aspen1".to_owned(),
+            local: false,
+            reachable: true,
+            sessions: vec![SessionStatus {
+                id: "session:42".to_owned(),
+                label: "onix-core".to_owned(),
+                status: "working".to_owned(),
+                open_in_niri: true,
+                niri_window_id: Some(7),
+                blocks: Vec::new(),
+                attention_message: None,
+                ports: Vec::new(),
+            }],
+            configured_remote_hosts: Vec::new(),
+        }];
+
+        let rex_win = NiriWindow {
+            id: 7,
+            app_id: Some("rex.aspen1.onix-core".to_owned()),
+            title: Some("cargo test".to_owned()),
+            is_focused: true,
+        };
+        let p_sess = build_niri_presence(&rex_win, &hosts, "britton-desktop", 12345);
+        assert_eq!(p_sess.device_id, "britton-desktop");
+        assert_eq!(p_sess.platform, "linux");
+        assert_eq!(p_sess.kind, "session");
+        assert_eq!(p_sess.host.as_deref(), Some("aspen1"));
+        assert_eq!(p_sess.session_id.as_deref(), Some("session:42"));
+        assert_eq!(p_sess.subtitle.as_deref(), Some("rex.aspen1.onix-core"));
+
+        let app_win = NiriWindow {
+            id: 8,
+            app_id: Some("firefox".to_owned()),
+            title: Some("GitHub".to_owned()),
+            is_focused: true,
+        };
+        let p_app = build_niri_presence(&app_win, &hosts, "britton-desktop", 12346);
+        assert_eq!(p_app.kind, "app");
+        assert_eq!(p_app.title, "GitHub");
+        assert_eq!(p_app.subtitle.as_deref(), Some("firefox"));
+        assert!(p_app.host.is_none());
+        assert!(p_app.session_id.is_none());
+    }
+
+    #[test]
+    fn diff_mirrored_notifications_dedups_and_detects_updates_and_otps() {
+        let mut seen = HashMap::new();
+        let n1 = MirroredNotification {
+            key: "k1".to_owned(),
+            device_id: "comet".to_owned(),
+            package_name: "com.msg".to_owned(),
+            app_label: "Messages".to_owned(),
+            title: "Bank".to_owned(),
+            text: "Code 123456".to_owned(),
+            otp_code: Some("123456".to_owned()),
+            can_reply: true,
+            ts_ms: 100,
+        };
+
+        let d1 = diff_mirrored_notifications(&mut seen, std::slice::from_ref(&n1));
+        assert_eq!(d1.to_notify.len(), 1);
+        assert_eq!(d1.new_otps.len(), 1);
+        assert_eq!(d1.new_otps[0].0, "123456");
+
+        // Same notification again produces no duplicate alerts or OTP copies.
+        let d2 = diff_mirrored_notifications(&mut seen, std::slice::from_ref(&n1));
+        assert!(d2.to_notify.is_empty());
+        assert!(d2.new_otps.is_empty());
+
+        // Updated message text triggers notification again, without re-triggering unchanged OTP.
+        let mut n1_updated = n1.clone();
+        n1_updated.text = "Second message".to_owned();
+        let d3 = diff_mirrored_notifications(&mut seen, std::slice::from_ref(&n1_updated));
+        assert_eq!(d3.to_notify.len(), 1);
+        assert!(d3.new_otps.is_empty());
+    }
+
+    #[test]
+    fn wayland_clipboard_truncation_preserves_utf8_boundaries_and_skips_sensitive_states() {
+        assert!(should_skip_clipboard_state_line("sensitive"));
+        assert!(should_skip_clipboard_state_line(" SENSITIVE\n"));
+        assert!(should_skip_clipboard_state_line("clear"));
+        assert!(should_skip_clipboard_state_line("nil"));
+        assert!(!should_skip_clipboard_state_line("data"));
+        assert!(!should_skip_clipboard_state_line(""));
+
+        // 4-byte emoji `🦀` (F0 9F A6 80): cutting at 1, 2, or 3 bytes into the next emoji must
+        // never emit U+FFFD replacement characters and must match exact char boundaries.
+        let crabs = "🦀".repeat(5); // 20 bytes
+        for cap in [5usize, 6, 7] {
+            let decoded = decode_bounded_clipboard_bytes(crabs.as_bytes(), cap).unwrap();
+            assert_eq!(decoded, "🦀", "cap={cap}");
+            assert!(!decoded.contains('\u{FFFD}'));
+        }
+        assert_eq!(
+            decode_bounded_clipboard_bytes(crabs.as_bytes(), 8).unwrap(),
+            "🦀🦀"
+        );
+
+        // 2-byte `é` (C3 A9) and 3-byte `€` (E2 82 AC) boundary checks.
+        let mixed = "aé€🦀"; // 1 + 2 + 3 + 4 = 10 bytes
+        assert_eq!(
+            decode_bounded_clipboard_bytes(mixed.as_bytes(), 2).unwrap(),
+            "a"
+        );
+        assert_eq!(
+            decode_bounded_clipboard_bytes(mixed.as_bytes(), 3).unwrap(),
+            "aé"
+        );
+        assert_eq!(
+            decode_bounded_clipboard_bytes(mixed.as_bytes(), 5).unwrap(),
+            "aé"
+        );
+        assert_eq!(
+            decode_bounded_clipboard_bytes(mixed.as_bytes(), 6).unwrap(),
+            "aé€"
+        );
+        assert_eq!(
+            decode_bounded_clipboard_bytes(mixed.as_bytes(), 9).unwrap(),
+            "aé€"
+        );
+        assert_eq!(
+            decode_bounded_clipboard_bytes(mixed.as_bytes(), 10).unwrap(),
+            "aé€🦀"
+        );
+
+        // At 128 KiB limit with multi-byte payload, decoded output contains no U+FFFD and <= 128 KiB.
+        let huge = format!("x{}", "🦀".repeat(40_000));
+        let clipped =
+            decode_bounded_clipboard_bytes(huge.as_bytes(), MAX_CONTINUITY_CLIPBOARD_BYTES)
+                .unwrap();
+        assert!(clipped.len() <= MAX_CONTINUITY_CLIPBOARD_BYTES);
+        assert!(!clipped.contains('\u{FFFD}'));
+        assert!(huge.starts_with(&clipped));
     }
 }

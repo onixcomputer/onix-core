@@ -1,20 +1,28 @@
 //! Multi-subcommand Rex-to-Niri/Noctalia CLI and background supervisors (`rex-niri`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use base64::Engine as _;
 use clap::{Args, Parser, Subcommand};
 use rexrs::ClientKind;
 use rexrs::api::{BlockMethod, Layout, session, terminal};
 use serde::Serialize;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use url::Url;
 
 use rex_niri::beam::execute_beam;
+use rex_niri::continuity::{
+    ClipboardEntry, DevicePresence, MAX_FILE_DROP_BYTES, MirroredNotification,
+};
 use rex_niri::desk::{build_desk_state, load_desk_state, plan_desk_restore, save_desk_state};
 use rex_niri::endpoint::{
-    MAX_UPLOAD_BYTES, RexEndpoint, connect_control, fleet_dir, list_fleet_sockets, local_hostname,
-    local_socket_path, resolve_attach_endpoint, upload_file_to_block,
+    MAX_UPLOAD_BYTES, RexEndpoint, connect_control, daemon_status_cache_path, fleet_dir,
+    list_fleet_sockets, local_hostname, local_socket_path, resolve_attach_endpoint,
+    upload_file_to_block,
 };
 use rex_niri::migrate::{
     GitSyncPlan, MigratedConversation, detect_migratable_conversations, quiesce_source_blocks,
@@ -22,7 +30,10 @@ use rex_niri::migrate::{
 };
 use rex_niri::pids::signal_all_rex_attach;
 use rex_niri::placement::compute_placement;
-use rex_niri::port_mesh::{configured_port_mesh_port, format_mesh_url};
+use rex_niri::port_mesh::{
+    DEFAULT_PORT_MESH_PORT, PORT_MESH_BASE_URL_ENV, PORT_MESH_ENV, configured_port_mesh_port,
+    format_mesh_url, parse_port_mesh_base_url, parse_port_mesh_port,
+};
 use rex_niri::snapshot::{
     build_rex_layout_and_resumes, capture_and_save_host_snapshot, capture_session_snapshot,
     resurrect_host, shell_quote_argv,
@@ -38,19 +49,19 @@ use rex_niri::sync::{
 };
 use rex_niri::terminal_launcher::{
     AttachInvocation, LaunchCommand, build_terminal_command, resolve_rex_attach_bin,
-    select_terminal, spawn_detached,
+    resolve_rex_niri_bin, select_terminal, spawn_detached,
 };
 use rex_niri::tunnels::{
     build_ssh_port_forward_args, lookup_ssh_endpoint_for_host, pick_free_local_port,
 };
 use rex_niri::validate::{
     app_id, block_app_id, is_local_host_label, parse_pwd_to_path, sanitize_ui_text, status_glyph,
-    validate_host_label,
+    validate_host_label, validate_open_url, validate_rex_id_token,
 };
 use rex_niri::wm::{
-    command_on_path, consume_window_into_column, find_wm_window_by_app_ids, focus_wm_window,
-    get_focused_wm_window, list_wm_windows, open_desktop_target, pick_menu_blocking,
-    send_notification, wm_window_rex_app_id,
+    command_on_path, consume_window_into_column, copy_to_clipboard, find_wm_window_by_app_ids,
+    focus_wm_window, get_focused_wm_window, list_wm_windows, open_desktop_target,
+    pick_menu_blocking, prompt_input_async, send_notification, wm_window_rex_app_id,
 };
 
 #[derive(Debug, Parser)]
@@ -97,6 +108,14 @@ enum Commands {
     Status(StatusArgs),
     /// Open a fuzzel dmenu picker over all hosts, sessions, and listening ports.
     Picker(PickerArgs),
+    /// Pull active Handoff item from the freshest remote device (URL, Rex session, or Pixel app).
+    Handoff,
+    /// Drop a file (<= 16 MiB) to another device via Continuity (defaults to `comet`).
+    Drop(DropArgs),
+    /// Pick an item from the 15-entry cross-device Continuity clipboard ring via fuzzel.
+    ClipHistory(ClipHistoryArgs),
+    /// Reply to a mirrored Pixel notification via fuzzel.
+    ReplyNotif,
     /// Supervise persistent SSH Unix-socket tunnels under $XDG_RUNTIME_DIR/rex-fleet.
     Tunnels,
     /// Run desktop integration daemon (Port Mesh, snapshots, fuzzel prompts, URL open, notifications).
@@ -368,6 +387,25 @@ struct PickerArgs {
     /// Terminal emulator binary override for spawning new tiles.
     #[arg(long)]
     terminal: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct DropArgs {
+    /// Local file path to send (max 16 MiB; larger files should use `sendme`).
+    path: PathBuf,
+    /// Target device ID (defaults to `comet`).
+    #[arg(long, default_value = "comet")]
+    to: String,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct ClipHistoryArgs {
+    /// Output machine-readable JSON instead of launching fuzzel.
+    #[arg(long)]
+    json: bool,
 }
 
 fn reject_leading_dash(opt: Option<&str>, flag: &str) -> Result<()> {
@@ -2055,6 +2093,554 @@ async fn run_preview(args: PreviewArgs) -> Result<()> {
     .await
 }
 
+fn continuity_candidate_base_urls_with(
+    env_port: Option<&str>,
+    cache_mesh_port: Option<u16>,
+    env_base_url: Option<&str>,
+) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut push_unique = |u: String| {
+        let trimmed = u.trim_end_matches('/').to_owned();
+        if !trimmed.is_empty() && !urls.contains(&trimmed) {
+            urls.push(trimmed);
+        }
+    };
+
+    if let Some(raw_env) = env_port.map(str::trim).filter(|s| !s.is_empty())
+        && let Some(port) = parse_port_mesh_port(Some(raw_env))
+    {
+        push_unique(format!("http://127.0.0.1:{port}"));
+    }
+    if let Some(port) = cache_mesh_port.filter(|&p| p > 0) {
+        push_unique(format!("http://127.0.0.1:{port}"));
+    }
+    push_unique(format!("http://127.0.0.1:{DEFAULT_PORT_MESH_PORT}"));
+    if let Some(base) = parse_port_mesh_base_url(env_base_url) {
+        push_unique(base);
+    }
+    urls
+}
+
+fn read_daemon_cache_mesh_port() -> Option<u16> {
+    let raw = std::fs::read(daemon_status_cache_path()).ok()?;
+    let val = serde_json::from_slice::<Value>(&raw).ok()?;
+    let port = val.get("mesh_port").and_then(Value::as_u64)?;
+    u16::try_from(port).ok().filter(|&p| p > 0)
+}
+
+fn continuity_candidate_base_urls() -> Vec<String> {
+    let env_port = std::env::var(PORT_MESH_ENV).ok();
+    let cache_port = read_daemon_cache_mesh_port();
+    let env_base = std::env::var(PORT_MESH_BASE_URL_ENV).ok();
+    continuity_candidate_base_urls_with(env_port.as_deref(), cache_port, env_base.as_deref())
+}
+
+async fn continuity_http_request_one(
+    base_url: &str,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<(u16, Vec<u8>)> {
+    let parsed = Url::parse(base_url).with_context(|| format!("invalid base URL {base_url:?}"))?;
+    if parsed.scheme() == "https" {
+        let full_url = format!("{}{}", base_url.trim_end_matches('/'), path);
+        let mut cmd = tokio::process::Command::new("curl");
+        cmd.args([
+            "-sS",
+            "--max-time",
+            &timeout.as_secs().max(1).to_string(),
+            "-X",
+            method,
+            "-w",
+            "\n%{http_code}",
+        ]);
+        if method == "POST" {
+            cmd.args([
+                "-H",
+                "X-Rex-Cockpit: 1",
+                "-H",
+                &format!("Origin: {}", base_url.trim_end_matches('/')),
+                "-H",
+                "Content-Type: application/json",
+                "--data-binary",
+                "@-",
+            ]);
+        }
+        cmd.arg(&full_url)
+            .stdin(if body.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = cmd
+            .spawn()
+            .context("failed to spawn curl for HTTPS fallback")?;
+        let stdin_opt = child.stdin.take();
+        let out = tokio::time::timeout(timeout + Duration::from_secs(2), async move {
+            let write_fut = async {
+                if let (Some(payload), Some(mut stdin)) = (body, stdin_opt) {
+                    // Ignore BrokenPipe when curl exits early so curl's real stderr is preserved.
+                    let _ = stdin.write_all(payload).await;
+                    let _ = stdin.shutdown().await;
+                }
+            };
+            let wait_fut = child.wait_with_output();
+            let ((), out_res) = tokio::join!(write_fut, wait_fut);
+            out_res
+        })
+        .await
+        .context("HTTPS continuity request timed out")??;
+        ensure!(
+            out.status.success(),
+            "curl failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        let raw = out.stdout;
+        let split_pos = raw
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .context("malformed curl status output")?;
+        let code_str = std::str::from_utf8(&raw[split_pos + 1..])?.trim();
+        let status: u16 = code_str.parse().context("invalid HTTP status from curl")?;
+        return Ok((status, raw[..split_pos].to_vec()));
+    }
+
+    ensure!(
+        parsed.scheme() == "http",
+        "unsupported continuity URL scheme {:?}",
+        parsed.scheme()
+    );
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("continuity URL missing host"))?;
+    let port = parsed
+        .port_or_known_default()
+        .ok_or_else(|| anyhow::anyhow!("continuity URL missing port"))?;
+    let host_header = format!("{host}:{port}");
+    let connect_host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_owned();
+
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\n")
+        .into_bytes();
+    if method == "POST" {
+        req.extend_from_slice(b"X-Rex-Cockpit: 1\r\n");
+        req.extend_from_slice(format!("Origin: http://{host_header}\r\n").as_bytes());
+        req.extend_from_slice(b"Content-Type: application/json\r\n");
+        let len = body.map_or(0, <[u8]>::len);
+        req.extend_from_slice(format!("Content-Length: {len}\r\n").as_bytes());
+    }
+    req.extend_from_slice(b"\r\n");
+    if let Some(payload) = body {
+        req.extend_from_slice(payload);
+    }
+
+    tokio::time::timeout(timeout, async move {
+        let mut stream = tokio::net::TcpStream::connect((connect_host.as_str(), port))
+            .await
+            .with_context(|| format!("failed to connect to {connect_host}:{port}"))?;
+        stream.write_all(&req).await?;
+        stream.flush().await?;
+
+        let mut resp = Vec::with_capacity(4096);
+        let mut tmp = [0u8; 8192];
+        loop {
+            let n = stream.read(&mut tmp).await?;
+            if n == 0 {
+                break;
+            }
+            ensure!(
+                resp.len().saturating_add(n) <= 4 * 1024 * 1024,
+                "continuity HTTP response exceeds 4 MiB"
+            );
+            resp.extend_from_slice(&tmp[..n]);
+        }
+
+        let sep = resp
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .context("malformed HTTP response (missing header terminator)")?;
+        let head = std::str::from_utf8(&resp[..sep]).context("non-UTF8 HTTP response head")?;
+        let status_line = head.lines().next().context("empty HTTP response")?;
+        let status = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse::<u16>().ok())
+            .context("malformed HTTP status line")?;
+        Ok((status, resp[sep + 4..].to_vec()))
+    })
+    .await
+    .context("continuity HTTP request timed out")?
+}
+
+async fn continuity_api_json_with_urls(
+    urls: &[String],
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+    timeout: Duration,
+) -> Result<Value> {
+    let payload_bytes = match body {
+        Some(v) => Some(serde_json::to_vec(v)?),
+        None => None,
+    };
+    let mut last_err = anyhow::anyhow!("no Port Mesh continuity endpoints configured");
+    for (idx, base) in urls.iter().enumerate() {
+        let has_more = idx + 1 < urls.len();
+        match continuity_http_request_one(base, method, path, payload_bytes.as_deref(), timeout)
+            .await
+        {
+            Ok((status, resp_bytes)) => {
+                let parsed: Value = serde_json::from_slice(&resp_bytes).unwrap_or_else(|_| {
+                    json!({ "ok": false, "error": String::from_utf8_lossy(&resp_bytes).trim() })
+                });
+                if (200..300).contains(&status) {
+                    return Ok(parsed);
+                }
+                let msg = parsed
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("request failed");
+                let err =
+                    anyhow::anyhow!("continuity {method} {path} returned HTTP {status}: {msg}");
+                if matches!(status, 403 | 404) && has_more {
+                    last_err = err;
+                    continue;
+                }
+                return Err(err);
+            }
+            Err(err) => {
+                last_err = err;
+            }
+        }
+    }
+    Err(last_err)
+        .context("failed to reach local Port Mesh continuity API (is rex-niri daemon running?)")
+}
+
+async fn continuity_api_json(
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+    timeout: Duration,
+) -> Result<Value> {
+    let urls = continuity_candidate_base_urls();
+    continuity_api_json_with_urls(&urls, method, path, body, timeout).await
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HandoffAction {
+    OpenUrl(String),
+    OpenSession { host: String, session_id: String },
+    OpenPixelApp(String),
+    NoneAvailable,
+}
+
+fn is_safe_android_package(pkg: &str) -> bool {
+    !pkg.is_empty()
+        && pkg.len() <= 160
+        && !pkg.starts_with('-')
+        && !pkg.starts_with('.')
+        && !pkg.contains("..")
+        && pkg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
+}
+
+fn select_handoff_action(devices: &[DevicePresence], local_host: &str) -> HandoffAction {
+    let mut remote: Vec<&DevicePresence> = devices
+        .iter()
+        .filter(|d| d.active && !is_local_host_label(&d.device_id, local_host))
+        .collect();
+    remote.sort_by_key(|b| std::cmp::Reverse(b.updated_ms));
+
+    for dev in remote {
+        if let Some(raw_url) = dev.url.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            && let Ok(safe_url) = validate_open_url(raw_url)
+            && (safe_url.starts_with("http://") || safe_url.starts_with("https://"))
+        {
+            return HandoffAction::OpenUrl(safe_url);
+        }
+
+        if dev.kind.eq_ignore_ascii_case("session")
+            && let (Some(host), Some(sess)) = (
+                dev.host.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+                dev.session_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+            )
+            && validate_host_label(host).is_ok()
+            && validate_rex_id_token(sess, "session_id").is_ok()
+        {
+            return HandoffAction::OpenSession {
+                host: host.to_owned(),
+                session_id: sess.to_owned(),
+            };
+        }
+
+        if dev.device_id.eq_ignore_ascii_case("comet")
+            && let Some(pkg) = dev
+                .package_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| is_safe_android_package(p))
+        {
+            return HandoffAction::OpenPixelApp(pkg.to_owned());
+        }
+    }
+
+    HandoffAction::NoneAvailable
+}
+
+async fn run_handoff() -> Result<()> {
+    let state =
+        continuity_api_json("GET", "/api/continuity/state", None, Duration::from_secs(3)).await?;
+    let devices: Vec<DevicePresence> = state
+        .get("devices")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+
+    let local_host = local_hostname();
+    match select_handoff_action(&devices, &local_host) {
+        HandoffAction::OpenUrl(url) => {
+            open_desktop_target(&url)?;
+            println!("handoff: opened {url}");
+        }
+        HandoffAction::OpenSession { host, session_id } => {
+            spawn_detached(&LaunchCommand {
+                program: resolve_rex_niri_bin(),
+                args: vec!["open".to_owned(), host.clone(), session_id.clone()],
+            })?;
+            println!("handoff: opened session {host}/{session_id}");
+        }
+        HandoffAction::OpenPixelApp(pkg) => {
+            spawn_detached(&LaunchCommand {
+                program: "rex-pixel-app".to_owned(),
+                args: vec![pkg.clone()],
+            })?;
+            println!("handoff: launched Pixel app {pkg}");
+        }
+        HandoffAction::NoneAvailable => {
+            let _ = send_notification("Handoff", "No active remote handoff item", "normal").await;
+            println!("handoff: no active remote device activity");
+        }
+    }
+    Ok(())
+}
+
+fn infer_mime_from_path(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("json") => "application/json",
+        Some("txt" | "md" | "rs" | "nix" | "toml" | "yaml" | "yml" | "log") => "text/plain",
+        Some("html" | "htm") => "text/html",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mp3") => "audio/mpeg",
+        Some("ogg") => "audio/ogg",
+        Some("wav") => "audio/wav",
+        Some("zip") => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn run_drop(args: DropArgs) -> Result<()> {
+    reject_leading_dash(Some(&args.to), "--to")?;
+    let meta = std::fs::metadata(&args.path)
+        .with_context(|| format!("cannot read file {}", args.path.display()))?;
+    ensure!(
+        meta.is_file(),
+        "drop target {} is not a regular file",
+        args.path.display()
+    );
+    let size = meta.len() as usize;
+    if size > MAX_FILE_DROP_BYTES {
+        let mib = (meta.len() as f64) / (1024.0 * 1024.0);
+        bail!(
+            "file {} is {:.1} MiB (limit 16 MiB) — use `sendme send {}` for large files",
+            args.path.display(),
+            mib,
+            args.path.display()
+        );
+    }
+    let bytes = std::fs::read(&args.path)
+        .with_context(|| format!("failed to read {}", args.path.display()))?;
+    ensure!(
+        bytes.len() <= MAX_FILE_DROP_BYTES,
+        "file size changed and now exceeds 16 MiB — use `sendme send {}`",
+        args.path.display()
+    );
+
+    let filename = args
+        .path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("drop.bin");
+    let mime = infer_mime_from_path(&args.path);
+    let data_base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let payload = json!({
+        "from_device": local_hostname(),
+        "target_device": args.to,
+        "filename": filename,
+        "mime": mime,
+        "data_base64": data_base64,
+    });
+
+    let resp = continuity_api_json(
+        "POST",
+        "/api/continuity/drop",
+        Some(&payload),
+        Duration::from_secs(30),
+    )
+    .await?;
+
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&resp)?);
+    } else {
+        println!(
+            "dropped {} ({} bytes) → {}",
+            filename,
+            bytes.len(),
+            args.to
+        );
+    }
+    Ok(())
+}
+
+async fn run_clip_history(args: ClipHistoryArgs) -> Result<()> {
+    let resp = continuity_api_json(
+        "GET",
+        "/api/continuity/clipboard",
+        None,
+        Duration::from_secs(3),
+    )
+    .await?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&resp)?);
+        return Ok(());
+    }
+    let history: Vec<ClipboardEntry> = resp
+        .get("history")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    if history.is_empty() {
+        let _ = send_notification("Clipboard Ring", "Clipboard history is empty", "normal").await;
+        println!("clip-history: empty");
+        return Ok(());
+    }
+
+    let rows: Vec<String> = history
+        .iter()
+        .map(|entry| {
+            let src = sanitize_ui_text(&entry.source, 24);
+            let prev = sanitize_ui_text(&entry.preview, 110);
+            if entry.is_otp {
+                format!("🔑 [2FA] {src} · {prev}")
+            } else {
+                format!("{src} · {prev}")
+            }
+        })
+        .collect();
+
+    if let Some(idx) = pick_menu_blocking("Clipboard Ring", &rows)?
+        && let Some(chosen) = history.get(idx)
+    {
+        copy_to_clipboard(&chosen.text).await?;
+        println!("copied clipboard entry from {}", chosen.source);
+    }
+    Ok(())
+}
+
+async fn run_reply_notif() -> Result<()> {
+    let state =
+        continuity_api_json("GET", "/api/continuity/state", None, Duration::from_secs(3)).await?;
+    let all_notifs: Vec<MirroredNotification> = state
+        .get("notifications")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let replyable: Vec<MirroredNotification> =
+        all_notifs.into_iter().filter(|n| n.can_reply).collect();
+    if replyable.is_empty() {
+        let _ = send_notification("Pixel Reply", "No replyable notifications", "normal").await;
+        println!("reply-notif: no replyable notifications");
+        return Ok(());
+    }
+
+    let rows: Vec<String> = replyable
+        .iter()
+        .map(|n| {
+            let app = sanitize_ui_text(&n.app_label, 28);
+            let title = sanitize_ui_text(&n.title, 48);
+            let body = sanitize_ui_text(&n.text, 80);
+            format!("📱 {app} · {title} — {body}")
+        })
+        .collect();
+
+    let Some(idx) = pick_menu_blocking("Reply to notification", &rows)? else {
+        return Ok(());
+    };
+    let chosen = &replyable[idx];
+    let prompt_title = format!(
+        "Reply to {} ({})",
+        sanitize_ui_text(&chosen.app_label, 24),
+        sanitize_ui_text(&chosen.title, 36)
+    );
+    let Some(reply_text) = prompt_input_async(
+        &prompt_title,
+        Some("Type reply..."),
+        None,
+        Duration::from_secs(120),
+        None,
+    )
+    .await
+    else {
+        return Ok(());
+    };
+    let trimmed = reply_text.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+
+    let payload = json!({
+        "device_id": chosen.device_id,
+        "notif_key": chosen.key,
+        "text": trimmed,
+    });
+    continuity_api_json(
+        "POST",
+        "/api/continuity/notif-reply",
+        Some(&payload),
+        Duration::from_secs(5),
+    )
+    .await?;
+    let _ = send_notification(
+        &format!("Reply sent → {}", chosen.app_label),
+        trimmed,
+        "normal",
+    )
+    .await;
+    println!("reply queued for {} ({})", chosen.app_label, chosen.title);
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
@@ -2075,6 +2661,10 @@ async fn main() {
         Commands::Forward(args) => run_forward(args).await,
         Commands::Status(args) => run_status(args).await,
         Commands::Picker(args) => run_picker(args).await,
+        Commands::Handoff => run_handoff().await,
+        Commands::Drop(args) => run_drop(args).await,
+        Commands::ClipHistory(args) => run_clip_history(args).await,
+        Commands::ReplyNotif => run_reply_notif().await,
         Commands::Tunnels => rex_niri::tunnels::run_tunnels_supervisor().await,
         Commands::Daemon => rex_niri::daemon::run_daemon().await,
     };
@@ -2469,5 +3059,246 @@ mod tests {
                 Some("block:01a25207-17ca-7e2f-8a23-0c02a3f9f5ff".to_owned())
             ))
         );
+    }
+
+    #[test]
+    fn cli_parses_continuity_subcommands_and_selects_handoff_action() {
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "handoff"]).unwrap().command,
+            Commands::Handoff
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "drop", "/tmp/shot.png"])
+                .unwrap()
+                .command,
+            Commands::Drop(d) if d.path == Path::new("/tmp/shot.png") && d.to == "comet"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "drop", "/tmp/a.pdf", "--to", "aspen3", "--json"])
+                .unwrap()
+                .command,
+            Commands::Drop(d) if d.to == "aspen3" && d.json
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "clip-history", "--json"])
+                .unwrap()
+                .command,
+            Commands::ClipHistory(c) if c.json
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "reply-notif"])
+                .unwrap()
+                .command,
+            Commands::ReplyNotif
+        ));
+
+        let local_dev = DevicePresence {
+            device_id: "britton-desktop".to_owned(),
+            device_name: "britton-desktop".to_owned(),
+            platform: "linux".to_owned(),
+            active: true,
+            kind: "webapp".to_owned(),
+            title: "Local".to_owned(),
+            subtitle: None,
+            url: Some("https://local.example".to_owned()),
+            host: None,
+            session_id: None,
+            package_name: None,
+            updated_ms: 9999,
+        };
+        let comet_web = DevicePresence {
+            device_id: "comet".to_owned(),
+            device_name: "Pixel".to_owned(),
+            platform: "android".to_owned(),
+            active: true,
+            kind: "webapp".to_owned(),
+            title: "Docs".to_owned(),
+            subtitle: None,
+            url: Some("https://docs.rs/tokio".to_owned()),
+            host: None,
+            session_id: None,
+            package_name: Some("com.example.browser".to_owned()),
+            updated_ms: 2000,
+        };
+        let comet_sess = DevicePresence {
+            device_id: "comet".to_owned(),
+            device_name: "Pixel".to_owned(),
+            platform: "android".to_owned(),
+            active: true,
+            kind: "session".to_owned(),
+            title: "onix-core".to_owned(),
+            subtitle: None,
+            url: None,
+            host: Some("aspen1".to_owned()),
+            session_id: Some("session:7".to_owned()),
+            package_name: None,
+            updated_ms: 3000,
+        };
+        let comet_app = DevicePresence {
+            device_id: "comet".to_owned(),
+            device_name: "Pixel".to_owned(),
+            platform: "android".to_owned(),
+            active: true,
+            kind: "app".to_owned(),
+            title: "Signal".to_owned(),
+            subtitle: None,
+            url: None,
+            host: None,
+            session_id: None,
+            package_name: Some("org.thoughtcrime.securesms".to_owned()),
+            updated_ms: 4000,
+        };
+
+        assert_eq!(
+            select_handoff_action(&[local_dev.clone(), comet_web], "britton-desktop"),
+            HandoffAction::OpenUrl("https://docs.rs/tokio".to_owned())
+        );
+        assert_eq!(
+            select_handoff_action(&[local_dev.clone(), comet_sess], "britton-desktop"),
+            HandoffAction::OpenSession {
+                host: "aspen1".to_owned(),
+                session_id: "session:7".to_owned()
+            }
+        );
+        assert_eq!(
+            select_handoff_action(&[local_dev.clone(), comet_app.clone()], "britton-desktop"),
+            HandoffAction::OpenPixelApp("org.thoughtcrime.securesms".to_owned())
+        );
+
+        let inactive_fresher = DevicePresence {
+            device_id: "aspen3".to_owned(),
+            device_name: "aspen3".to_owned(),
+            platform: "linux".to_owned(),
+            active: false,
+            kind: "webapp".to_owned(),
+            title: "Stale".to_owned(),
+            subtitle: None,
+            url: Some("https://stale.example".to_owned()),
+            host: None,
+            session_id: None,
+            package_name: None,
+            updated_ms: 9000,
+        };
+        let active_non_actionable = DevicePresence {
+            device_id: "aspen3".to_owned(),
+            device_name: "aspen3".to_owned(),
+            platform: "linux".to_owned(),
+            active: true,
+            kind: "app".to_owned(),
+            title: "Firefox".to_owned(),
+            subtitle: Some("firefox".to_owned()),
+            url: None,
+            host: None,
+            session_id: None,
+            package_name: None,
+            updated_ms: 8000,
+        };
+        assert_eq!(
+            select_handoff_action(
+                &[local_dev, inactive_fresher, active_non_actionable, comet_app],
+                "britton-desktop"
+            ),
+            HandoffAction::OpenPixelApp("org.thoughtcrime.securesms".to_owned())
+        );
+
+        assert_eq!(infer_mime_from_path(Path::new("a.PNG")), "image/png");
+        assert_eq!(
+            infer_mime_from_path(Path::new("doc.pdf")),
+            "application/pdf"
+        );
+        assert_eq!(
+            infer_mime_from_path(Path::new("blob.unknown")),
+            "application/octet-stream"
+        );
+    }
+
+    #[test]
+    fn continuity_candidate_urls_prefer_daemon_cache_port_when_env_unset() {
+        let urls = continuity_candidate_base_urls_with(
+            None,
+            Some(18088),
+            Some("https://britton-desktop.bison-tailor.ts.net:7444"),
+        );
+        assert_eq!(
+            urls,
+            vec![
+                "http://127.0.0.1:18088".to_owned(),
+                "http://127.0.0.1:18080".to_owned(),
+                "https://britton-desktop.bison-tailor.ts.net:7444".to_owned(),
+            ]
+        );
+
+        let urls_env = continuity_candidate_base_urls_with(Some("18099"), Some(18088), None);
+        assert_eq!(
+            urls_env,
+            vec![
+                "http://127.0.0.1:18099".to_owned(),
+                "http://127.0.0.1:18088".to_owned(),
+                "http://127.0.0.1:18080".to_owned(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn continuity_api_fails_over_past_404_and_403_to_next_candidate() {
+        let l_404 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p_404 = l_404.local_addr().unwrap().port();
+        let l_403 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p_403 = l_403.local_addr().unwrap().port();
+        let l_ok = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p_ok = l_ok.local_addr().unwrap().port();
+
+        let h_404 = tokio::spawn(async move {
+            let (mut s, _) = l_404.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf).await;
+            let _ = s
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found",
+                )
+                .await;
+        });
+        let h_403 = tokio::spawn(async move {
+            let (mut s, _) = l_403.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf).await;
+            let _ = s
+                .write_all(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\nConnection: close\r\n\r\nforbidden",
+                )
+                .await;
+        });
+        let h_ok = tokio::spawn(async move {
+            let (mut s, _) = l_ok.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf).await;
+            let body = r#"{"ok":true,"updated_ms":42}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        });
+
+        let urls = vec![
+            format!("http://127.0.0.1:{p_404}"),
+            format!("http://127.0.0.1:{p_403}"),
+            format!("http://127.0.0.1:{p_ok}"),
+        ];
+        let val = continuity_api_json_with_urls(
+            &urls,
+            "GET",
+            "/api/continuity/state",
+            None,
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(val["ok"], true);
+        assert_eq!(val["updated_ms"], 42);
+
+        h_404.await.unwrap();
+        h_403.await.unwrap();
+        h_ok.await.unwrap();
     }
 }
