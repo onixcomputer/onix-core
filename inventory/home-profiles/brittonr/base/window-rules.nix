@@ -13,6 +13,7 @@ let
   plugins = inputs.self.packages.x86_64-linux.wasm-plugins;
   wasm = import "${inputs.self}/lib/wasm.nix" { inherit plugins; };
   data = wasm.evalNickelFile ./window-rules.ncl;
+  defaultApps = wasm.evalNickelFile ./apps.ncl;
 
   subs = {
     "@sysmon-title@" = "^${config.apps.sysmon.name}$";
@@ -20,10 +21,22 @@ let
 
   resolvePlaceholder = s: subs.${s} or s;
 
+  resolveAppId =
+    appId:
+    if appId == defaultApps.terminal.appId then config.apps.terminal.appId else appId;
+
+  resolveAssignment =
+    entry:
+    entry
+    // {
+      appId = resolveAppId entry.appId;
+    };
+
   resolveOverride =
     entry:
     entry
     // {
+      appId = resolveAppId entry.appId;
       title = resolvePlaceholder entry.title;
     };
 in
@@ -32,7 +45,7 @@ in
     assignments = lib.mkOption {
       type = lib.types.listOf lib.types.attrs;
       readOnly = true;
-      default = data.assignments;
+      default = map resolveAssignment data.assignments;
       description = "Workspace assignments by app-id regex";
     };
     titleOverrides = lib.mkOption {

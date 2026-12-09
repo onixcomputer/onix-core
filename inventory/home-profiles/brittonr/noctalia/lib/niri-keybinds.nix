@@ -42,11 +42,56 @@ let
     in
     "${b.key} { ${actionStr} }";
 
+  isRio = config.apps.terminal.name == "rio";
+
+  # Translate terminal-specific CLI flags so niri-keybinds.ncl stays
+  # terminal-agnostic while hosts can run either Kitty or Rio:
+  #   - Rio requires `--working-dir <dir>` (not `--directory`)
+  #   - Rio requires `-e <cmd> [args...]` (bare command args are rejected)
+  adaptSpawnForTerminal =
+    spawn:
+    if !isRio then
+      spawn
+    else if
+      builtins.length spawn == 3
+      && builtins.elemAt spawn 0 == "sh"
+      && builtins.elemAt spawn 1 == "-c"
+      && pkgs.lib.hasPrefix "@terminal@ --directory $(@xcwd@)" (builtins.elemAt spawn 2)
+    then
+      let
+        shellCmd = builtins.elemAt spawn 2;
+        suffix = pkgs.lib.removePrefix "@terminal@ --directory $(@xcwd@)" shellCmd;
+        rioShellCmd =
+          if suffix == "" then
+            "@terminal@ --working-dir $(@xcwd@)"
+          else
+            "@terminal@ --working-dir $(@xcwd@) -e${suffix}";
+      in
+      [
+        "sh"
+        "-c"
+        rioShellCmd
+      ]
+    else if
+      builtins.length spawn > 1
+      && builtins.head spawn == "@terminal@"
+      && builtins.elemAt spawn 1 != "-e"
+      && builtins.elemAt spawn 1 != "--command"
+    then
+      [
+        (builtins.head spawn)
+        "-e"
+      ]
+      ++ builtins.tail spawn
+    else
+      spawn;
+
   # Render a single spawn binding to KDL
   renderSpawn =
     b:
     let
-      args = builtins.concatStringsSep " " (map (a: ''"${resolve a}"'') b.spawn);
+      spawnArgs = adaptSpawnForTerminal b.spawn;
+      args = builtins.concatStringsSep " " (map (a: ''"${resolve a}"'') spawnArgs);
     in
     "${b.key} { spawn ${args}; }";
 

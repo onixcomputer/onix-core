@@ -105,7 +105,7 @@ enum Commands {
 
 #[derive(Debug, Args)]
 struct OpenArgs {
-    /// Terminal emulator binary (`kitty`, `ghostty`, `foot`, `alacritty`, `wezterm`, etc.).
+    /// Terminal emulator binary (`kitty`, `rio`, `ghostty`, `foot`, `alacritty`, `wezterm`, etc.).
     #[arg(long)]
     terminal: Option<String>,
     /// Target block ID inside the session.

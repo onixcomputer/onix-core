@@ -2,7 +2,8 @@
 #
 # Data and contracts live in apps.ncl.
 # This module resolves @placeholder@ tokens to store paths and
-# exposes each app as a readOnly HM option.
+# exposes each app as an overridable HM option (per-host overrides
+# can switch e.g. apps.terminal without duplicating base profiles).
 {
   inputs,
   lib,
@@ -16,6 +17,7 @@ let
 
   subs = {
     "@kitty@" = "${pkgs.kitty}/bin/kitty";
+    "@rio@" = "${pkgs.rio}/bin/rio";
   };
 
   resolvePlaceholder = s: subs.${s} or s;
@@ -31,7 +33,6 @@ let
     description: app:
     lib.mkOption {
       type = lib.types.attrs;
-      readOnly = true;
       default = resolveApp app;
       inherit description;
     };

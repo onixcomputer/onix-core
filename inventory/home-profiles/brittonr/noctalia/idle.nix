@@ -61,8 +61,26 @@ let
   # Launch screensaver in a fullscreen terminal window.
   # The window-rule in niri.nix matches app-id "screensaver" and
   # opens it fullscreen + floating.
-  # Uses kitty with inline config overrides — wezterm removed --config
-  # CLI flag. Pure black (#000000) background for OLED power savings.
+  # Uses Rio when apps.terminal is rio (rio.nix already configures pure
+  # OLED #000000 background and Plain mode), otherwise Kitty with inline
+  # config overrides.
+  screensaverCommand =
+    if config.apps.terminal.name == "rio" then
+      ''
+        ${pkgs.rio}/bin/rio \
+          --app-id screensaver \
+          -e pipes-rs -p ${toString screensaverPipeCount} -r ${screensaverPipeRate} &
+      ''
+    else
+      ''
+        ${pkgs.kitty}/bin/kitty \
+          --class screensaver \
+          -o background=#000000 \
+          -o window_padding_width=0 \
+          -o hide_window_decorations=yes \
+          -e pipes-rs -p ${toString screensaverPipeCount} -r ${screensaverPipeRate} &
+      '';
+
   screensaver-start = pkgs.writeShellApplication {
     name = "screensaver-start";
     runtimeInputs = [
@@ -72,12 +90,7 @@ let
     text = ''
       # Don't stack screensavers
       pgrep -f "pipes-rs" >/dev/null && exit 0
-      ${pkgs.kitty}/bin/kitty \
-        --class screensaver \
-        -o background=#000000 \
-        -o window_padding_width=0 \
-        -o hide_window_decorations=yes \
-        -e pipes-rs -p ${toString screensaverPipeCount} -r ${screensaverPipeRate} &
+      ${screensaverCommand}
     '';
   };
 

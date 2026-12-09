@@ -69,8 +69,39 @@ let
       noctaliaWidget = hm.programs.noctalia.settings.widget or { };
       mediaMaxLength = (noctaliaWidget.media or { }).max_length or 999;
       activeWindowMaxLength = (noctaliaWidget.active_window or { }).max_length or 999;
+      expectedTerminalName = if hostName == "aspen3" then "rio" else "kitty";
+      terminalApp = hm.apps.terminal;
+      sessionVars = hm.home.sessionVariables or { };
+      noctaliaLauncher = hm.programs.noctalia.settings.appLauncher or { };
+      windowRuleAssignments = hm.windowRules.assignments or [ ];
+      terminalWindowRule = builtins.filter (
+        rule: (rule.workspace or "") == "1" && (rule.appId or "") == terminalApp.appId
+      ) windowRuleAssignments;
 
       assertions = [
+        {
+          name = "${hostName}: apps.terminal.name is ${expectedTerminalName}";
+          condition =
+            (terminalApp.name or "") == expectedTerminalName
+            && lib.hasSuffix "/bin/${expectedTerminalName}" (terminalApp.command or "");
+        }
+        {
+          name = "${hostName}: REX_NIRI_TERMINAL matches apps.terminal.command";
+          condition = (sessionVars.REX_NIRI_TERMINAL or "") == terminalApp.command;
+        }
+        {
+          name = "${hostName}: workspace 1 window rule tracks apps.terminal.appId";
+          condition = terminalWindowRule != [ ];
+        }
+        {
+          name = "${hostName}: aspen3 sets TERMINAL and Noctalia launcher terminalCommand to rio -e";
+          condition =
+            hostName != "aspen3"
+            || (
+              (sessionVars.TERMINAL or "") == terminalApp.command
+              && (noctaliaLauncher.terminalCommand or "") == "${terminalApp.command} -e"
+            );
+        }
         {
           name = "${hostName}: rio config uses pure OLED #000000 background";
           condition = lib.hasInfix ''background = "#000000"'' rioConfigText;
@@ -139,6 +170,7 @@ let
     {
       inherit
         hostName
+        expectedTerminalName
         assertions
         niriActivationFile
         rioConfigFile
@@ -225,6 +257,34 @@ in
               echo "${host.hostName}: niri-config.kdl still references retired neon cyan #06b6d4" >&2
               exit 1
             fi
+            ${lib.optionalString (host.expectedTerminalName == "rio") ''
+              # 1b. aspen3 renders Rio CLI flags (--working-dir and -e), never Kitty --directory
+              grep -Eq '/bin/rio --working-dir \$\(' "$niri_config" || {
+                echo "${host.hostName}: niri-config.kdl missing rio --working-dir binding" >&2
+                exit 1
+              }
+              grep -Eq '/bin/rio --working-dir \$\([^)]+\) -e yazi' "$niri_config" || {
+                echo "${host.hostName}: niri-config.kdl missing rio --working-dir ... -e yazi binding" >&2
+                exit 1
+              }
+              for tui_cmd in btop impala bluetui; do
+                grep -Eq "/bin/rio\" \"-e\" \"$tui_cmd\"" "$niri_config" || {
+                  echo "${host.hostName}: niri-config.kdl missing rio -e $tui_cmd binding" >&2
+                  exit 1
+                }
+              done
+              if grep -Eq '/bin/rio --directory' "$niri_config"; then
+                echo "${host.hostName}: niri-config.kdl still passes Kitty --directory flag to rio" >&2
+                exit 1
+              fi
+            ''}
+            ${lib.optionalString (host.expectedTerminalName == "kitty") ''
+              # 1b. britton-desktop stays cleanly on Kitty bindings
+              grep -Eq '/bin/kitty --directory \$\(' "$niri_config" || {
+                echo "${host.hostName}: niri-config.kdl missing kitty --directory binding" >&2
+                exit 1
+              }
+            ''}
 
             # 2. Rio config exists and contains OP-XY palette + all 16 ANSI hex tones
             rio_config=${lib.escapeShellArg host.rioConfigFile}

@@ -400,6 +400,15 @@ in
   ];
 
   home-manager.users.brittonr = {
+    # Primary terminal emulator on aspen3: Rio (GPU-accelerated, OP-XY OLED
+    # palette, Plain mode with Rex as the sole multiplexer). Kitty stays
+    # installed as a fallback during transition.
+    apps.terminal = {
+      name = "rio";
+      command = "${pkgs.rio}/bin/rio";
+      appId = "(^|\\.)[Rr]io";
+    };
+
     systemd.user.settings.Manager.DefaultLimitMEMLOCK = toString amdNpuMemlockBytes;
 
     # r[impl onix.aspen3.power.idle]
@@ -471,6 +480,7 @@ in
     home.sessionVariables = {
       RAD_HOME = radicleDesktopHome;
       RAD_SOCKET = radicleDesktopSocket;
+      TERMINAL = "${pkgs.rio}/bin/rio";
     };
 
     programs.mpv.config."volume-max" = lib.mkForce mpvVolumeMaxPercent;

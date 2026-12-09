@@ -13,8 +13,7 @@
 # opening fuzzel, which is what the menu is built from.
 #
 # Environment:
-#   ONIX_JUMP_TERMINAL        terminal command that accepts --directory DIR and a
-#                             trailing program (kitty)
+#   ONIX_JUMP_TERMINAL        terminal command (kitty or rio; defaults to kitty)
 #   ONIX_JUMP_GIT_ROOT        repository root ($HOME/git)
 #   ONIX_JUMP_REMOTE_TIMEOUT  seconds allowed for each remote host query (1)
 #   KILN_FLEET_SERVER         Kiln base URL used when kiln-cockpit-gui is absent
@@ -163,20 +162,40 @@ open_cockpit() {
   fi
 }
 
+is_rio_terminal() {
+  [ "$(basename "$terminal")" = "rio" ]
+}
+
+launch_terminal_cmd() {
+  if is_rio_terminal; then
+    setsid -f "$terminal" -e "$@" >/dev/null 2>&1
+  else
+    setsid -f "$terminal" "$@" >/dev/null 2>&1
+  fi
+}
+
+launch_terminal_dir() {
+  if is_rio_terminal; then
+    setsid -f "$terminal" --working-dir "$1" >/dev/null 2>&1
+  else
+    setsid -f "$terminal" --directory "$1" >/dev/null 2>&1
+  fi
+}
+
 case "$kind" in
   window) niri msg action focus-window --id "$arg1" ;;
   rex)
     if command -v rex-niri >/dev/null; then
       setsid -f rex-niri open "${arg1:-local}" ${arg2:+"$arg2"} >/dev/null 2>&1
     elif [ -n "${arg1:-}" ] && [ "$arg1" != "local" ]; then
-      setsid -f "$terminal" rex -S "$arg1" >/dev/null 2>&1
+      launch_terminal_cmd rex -S "$arg1"
     else
-      setsid -f "$terminal" rex >/dev/null 2>&1
+      launch_terminal_cmd rex
     fi
     ;;
-  herdr-session) setsid -f "$terminal" herdr session attach "$arg1" >/dev/null 2>&1 ;;
-  herdr-remote) setsid -f "$terminal" herdr --remote "$arg1" --session "$arg2" >/dev/null 2>&1 ;;
-  repo) setsid -f "$terminal" --directory "$arg1" >/dev/null 2>&1 ;;
+  herdr-session) launch_terminal_cmd herdr session attach "$arg1" ;;
+  herdr-remote) launch_terminal_cmd herdr --remote "$arg1" --session "$arg2" ;;
+  repo) launch_terminal_dir "$arg1" ;;
   kiln) open_cockpit ;;
   *)
     echo "onix-jump: unknown entry kind '$kind'" >&2

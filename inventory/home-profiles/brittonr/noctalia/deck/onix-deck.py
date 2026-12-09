@@ -116,6 +116,34 @@ SWARM_LAST = env_int("ONIX_DECK_SWARM_LAST", 15)
 TERMINAL = os.environ.get("ONIX_DECK_TERMINAL", "kitty")
 
 
+def is_rio_terminal(terminal=None):
+    return os.path.basename(terminal or TERMINAL) == "rio"
+
+
+def terminal_dir_argv(path, terminal=None):
+    term = terminal or TERMINAL
+    flag = "--working-dir" if is_rio_terminal(term) else "--directory"
+    return [term, flag, path]
+
+
+def terminal_exec_argv(*cmd, app_id=None, title=None, terminal=None):
+    term = terminal or TERMINAL
+    argv = [term]
+    if is_rio_terminal(term):
+        if app_id:
+            argv.extend(["--app-id", app_id])
+        if title:
+            argv.extend(["--title-placeholder", title])
+        argv.append("-e")
+    else:
+        if app_id:
+            argv.extend(["--class", app_id])
+        if title:
+            argv.extend(["--title", title])
+    argv.extend(cmd)
+    return argv
+
+
 # --- Paths -------------------------------------------------------------------
 
 def state_home():
@@ -896,7 +924,7 @@ def jump_argv(card):
     worktree = card["worktree_path"]
     if not target:
         if worktree and os.path.isdir(worktree):
-            return [TERMINAL, "--directory", os.path.abspath(worktree)]
+            return terminal_dir_argv(os.path.abspath(worktree))
         return None
     scheme, _, rest = target.partition(":")
     if target.startswith(("http://", "https://")):
@@ -918,17 +946,17 @@ def jump_argv(card):
                 return None
         if shutil.which("rex-niri"):
             return ["rex-niri", "open", host, session] if sep else ["rex-niri", "open", host]
-        return [TERMINAL, "rex"] if host == "local" else [TERMINAL, "rex", "-S", host]
+        return terminal_exec_argv("rex") if host == "local" else terminal_exec_argv("rex", "-S", host)
     if scheme == "herdr":
         sep = "/" if "/" in rest else "#" if "#" in rest else ""
         if sep:
             machine, _, session = rest.partition(sep)
             if not machine or not session or machine.startswith("-") or session.startswith("-"):
                 return None
-            return [TERMINAL, "herdr", "--remote", machine, "--session", session]
+            return terminal_exec_argv("herdr", "--remote", machine, "--session", session)
         if not rest or rest.startswith("-"):
             return None
-        return [TERMINAL, "herdr", "session", "attach", rest]
+        return terminal_exec_argv("herdr", "session", "attach", rest)
     if scheme == "window":
         if not rest.isdigit():
             return None
@@ -937,11 +965,11 @@ def jump_argv(card):
         path = os.path.abspath(os.path.expanduser(rest))
         if not rest or not os.path.isdir(path):
             return None
-        return [TERMINAL, "--directory", path]
+        return terminal_dir_argv(path)
     if target.startswith(("/", "~")):
         path = os.path.abspath(os.path.expanduser(target))
         if os.path.isdir(path):
-            return [TERMINAL, "--directory", path]
+            return terminal_dir_argv(path)
     return None
 
 
@@ -1388,7 +1416,7 @@ def spawn(args):
         print("onix-deck: " + text)
         return 0
     deck = os.environ.get("ONIX_DECK_SELF") or shutil.which("onix-deck") or os.path.abspath(sys.argv[0])
-    argv = [TERMINAL, "--class", "onix-deck", "--title", "onix-deck", deck]
+    argv = terminal_exec_argv(deck, app_id="onix-deck", title="onix-deck")
     if args.dry_run:
         argv.append("--dry-run")
     detach(argv)

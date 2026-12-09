@@ -8,7 +8,11 @@ config: {
       viewMode
       enableClipboardHistory
       ;
-    terminalCommand = "${config.apps.terminal.command} start --";
+    terminalCommand =
+      if config.apps.terminal.name == "rio" then
+        "${config.apps.terminal.command} -e"
+      else
+        "${config.apps.terminal.command} start --";
     autoPasteClipboard = false;
     enableClipPreview = true;
     clipboardWrapText = true;

@@ -136,6 +136,11 @@ pub fn build_terminal_command(
             args.push("--app-id".to_owned());
             args.push(app_id.to_owned());
         }
+        "rio" => {
+            args.push("--app-id".to_owned());
+            args.push(app_id.to_owned());
+            args.push("-e".to_owned());
+        }
         "ghostty" => {
             args.push(format!("--class={app_id}"));
             args.push("-e".to_owned());
@@ -351,6 +356,29 @@ mod tests {
                 "--class",
                 "rex.aspen1.redox",
                 "--",
+                "rex-attach",
+                "--host",
+                "aspen1",
+                "--session",
+                "redox"
+            ]
+        );
+
+        let rio = build_terminal_command(
+            "/nix/store/hash-rio/bin/rio",
+            None,
+            "rex.aspen1.redox",
+            "rex-attach",
+            &attach_args,
+        )
+        .unwrap();
+        assert_eq!(rio.program, "/nix/store/hash-rio/bin/rio");
+        assert_eq!(
+            rio.args,
+            vec![
+                "--app-id",
+                "rex.aspen1.redox",
+                "-e",
                 "rex-attach",
                 "--host",
                 "aspen1",
