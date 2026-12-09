@@ -43,6 +43,7 @@ let
   ];
 
   aspen3UiAuditScript = ../tests/desktop-ui/aspen3-ui-audit.sh;
+  desktopVisualAuditJava = ../tests/desktop-ui/DesktopVisualAudit.java;
 
   mkHostCheck =
     hostName:
@@ -63,6 +64,11 @@ let
       braunWallpaperSource = if braunWallpaperEntry != null then braunWallpaperEntry.source else null;
       braunWallpaperOption = hm.onix.opxy.braunWallpaper or null;
       noctaliaWallpaper = hm.programs.noctalia.settings.wallpaper or { };
+      noctaliaBarMain = hm.programs.noctalia.settings.bar.main or { };
+      noctaliaBarEnd = noctaliaBarMain.end or [ ];
+      noctaliaWidget = hm.programs.noctalia.settings.widget or { };
+      mediaMaxLength = (noctaliaWidget.media or { }).max_length or 999;
+      activeWindowMaxLength = (noctaliaWidget.active_window or { }).max_length or 999;
 
       assertions = [
         {
@@ -110,6 +116,24 @@ let
             && (noctaliaWallpaper.directory or "") == hm.paths.wallpapersRepo
             && (noctaliaWallpaper.directory_dark or "") == "${hm.xdg.dataHome}/wallpapers";
         }
+        {
+          name = "${hostName}: flush top bar (margin_edge == 0) enforces radius == 0 to avoid corner ears";
+          condition =
+            (noctaliaBarMain.margin_edge or 0) != 0
+            || (noctaliaBarMain.radius or (-1)) == 0;
+        }
+        {
+          name = "${hostName}: bar.main.end stays <= 12 widgets and drops cpu/ram/disk";
+          condition =
+            builtins.length noctaliaBarEnd <= 12
+            && !(builtins.elem "cpu" noctaliaBarEnd)
+            && !(builtins.elem "ram" noctaliaBarEnd)
+            && !(builtins.elem "disk" noctaliaBarEnd);
+        }
+        {
+          name = "${hostName}: widget.media.max_length <= 180 and widget.active_window.max_length <= 64";
+          condition = mediaMaxLength <= 180 && activeWindowMaxLength <= 64;
+        }
       ];
     in
     {
@@ -137,14 +161,19 @@ in
             pkgs.bash
             pkgs.gnugrep
             pkgs.gnused
+            pkgs.jdk21_headless
             pkgs.python3
           ];
         }
         ''
           set -euo pipefail
 
-          # 0. Verify aspen3 desktop UI audit script passes bash syntax check
+          # 0. Verify aspen3 desktop UI audit script syntax & pure-JDK visual auditor compilation
           bash -n ${lib.escapeShellArg aspen3UiAuditScript}
+          audit_tmp="$(mktemp -d)"
+          cp ${lib.escapeShellArg desktopVisualAuditJava} "$audit_tmp/DesktopVisualAudit.java"
+          javac -Xlint:all -Werror -d "$audit_tmp" "$audit_tmp/DesktopVisualAudit.java"
+          rm -rf "$audit_tmp"
 
           ${lib.optionalString (failedAssertions != [ ]) ''
             echo "Desktop OP-XY configuration checks failed:" >&2
@@ -211,7 +240,7 @@ in
               }
             done
 
-            # 3. Noctalia rex-fleet/widget.luau contains OP-XY host accents
+            # 3. Noctalia rex-fleet/widget.luau contains OP-XY host accents & compact bar budget
             widget_luau="${host.brittonrPluginDir}/rex-fleet/widget.luau"
             test -f "$widget_luau" || {
               echo "${host.hostName}: missing rex-fleet/widget.luau at $widget_luau" >&2
@@ -227,6 +256,26 @@ in
               echo "${host.hostName}: rex-fleet/widget.luau still references retired neon cyan #06b6d4" >&2
               exit 1
             fi
+            grep -Fq "local maxBarPills = 2" "$widget_luau" || {
+              echo "${host.hostName}: rex-fleet/widget.luau must cap maxBarPills = 2" >&2
+              exit 1
+            }
+            if grep -Fq "portSuffix" "$widget_luau" || grep -Eq 'pillText.*:\{port\}' "$widget_luau"; then
+              echo "${host.hostName}: rex-fleet/widget.luau must not append :port to bar pill labels" >&2
+              exit 1
+            fi
+            for forbidden_btn in act-pour-desktop act-desk-save act-desk-restore act-port-mesh; do
+              if grep -Fq "$forbidden_btn" "$widget_luau"; then
+                echo "${host.hostName}: rex-fleet/widget.luau must not render top-bar button $forbidden_btn" >&2
+                exit 1
+              fi
+            done
+            for ipc_ev in desk-save desk-restore port-mesh cockpit pour-desktop; do
+              grep -Fq "\"$ipc_ev\"" "$widget_luau" || {
+                echo "${host.hostName}: rex-fleet/widget.luau missing IPC handler $ipc_ev" >&2
+                exit 1
+              }
+            done
 
             # 4. Braun grille 4K PNG builds and has exact 3840x2160 PNG IHDR
             verify_png_3840x2160 "${host.hostName}" ${lib.escapeShellArg host.braunWallpaperSource}

@@ -16,7 +16,7 @@ in
       auto_hide = config.bar.displayMode == "auto_hide";
       margin_edge = if config.bar.floating then 4 else 0;
       margin_ends = 0;
-      radius = 12;
+      radius = if config.bar.floating then 12 else 0;
       capsule = config.bar.showCapsule;
       start = [
         "launcher"
@@ -28,9 +28,6 @@ in
         "media"
       ];
       end = [
-        "cpu"
-        "ram"
-        "disk"
         "tray"
         "network"
         "privacy"
@@ -63,7 +60,7 @@ in
       empty_color = "secondary";
     };
 
-    active_window.max_length = 145;
+    active_window.max_length = 48;
 
     clock = {
       format = "{:%a %b %d  %H:%M}";
@@ -71,7 +68,7 @@ in
     };
 
     media = {
-      max_length = 350;
+      max_length = 140;
       artist_first = true;
       title_scroll = "always";
     };

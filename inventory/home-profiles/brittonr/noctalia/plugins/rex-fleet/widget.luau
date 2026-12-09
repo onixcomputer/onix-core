@@ -73,7 +73,8 @@ local maxConcurrentPreviews = 1
 local maxTransientFailures = 3
 local maxPortsPerSession = 3
 local maxMeshPorts = 6
-local maxBarPills = 4
+local maxBarPills = 2
+local maxBarPillLabelLen = 12
 local maxTooltipSessions = 14
 local daemonCacheMaxAgeMs = 15000
 local defaultPortMeshUrl = "http://127.0.0.1:18080/"
@@ -187,7 +188,7 @@ end
 local function hostSpaceBadge(hostName: string, isLocal: boolean?): string
   local canonical = resolveHostSpaceName(hostName, isLocal)
   if canonical == "britton-desktop" then
-    return "desk"
+    return "bd"
   end
   if canonical == "aspen3" then
     return "a3"
@@ -696,8 +697,6 @@ local function collectBarWindowPills(r: StatusReport?): ({ BarWindowPill }, numb
           local port = firstPortNumber(sess)
           local blockId = pickActiveBlockId(sess)
           local key = previewCacheKey(host.name, sess.id, blockId)
-          local paneSuffix = if sess.blocks and #sess.blocks > 1 then `·{#sess.blocks}` else ""
-          local portSuffix = if port ~= nil then `:{port}` else ""
           local stateTag = ""
           local attention = isAttentionStatus(sess.status)
           if attention then
@@ -706,7 +705,8 @@ local function collectBarWindowPills(r: StatusReport?): ({ BarWindowPill }, numb
             stateTag = "~ "
           end
 
-          local pillText = `{stateTag}{truncateText(label, 14)}{paneSuffix}{portSuffix}`
+          -- Keep bar pills compact: strip :port and pane suffixes (both stay in hover tooltip & picker).
+          local pillText = `{stateTag}{truncateText(label, maxBarPillLabelLen)}`
           local tipParts: { string } = { `{canonicalHost}/{label}` }
           if sess.open_in_niri then
             if type(sess.niri_window_id) == "number" then
@@ -971,11 +971,6 @@ local function onOpenPortMeshPrimary()
   openUrl(primary)
 end
 
-local function onOpenPortMeshSecondary()
-  local _, secondary = resolvePortMeshUrls(report)
-  openUrl(secondary)
-end
-
 local function onOpenCockpit()
   openUrl(tailnetPortMeshUrl)
 end
@@ -999,19 +994,6 @@ local function onQuickPourOrOpen()
   else
     noctalia.runAsync({ command, "open", target.host, target.sessionId })
   end
-end
-
-local function onQuickPourPickerOrPreview()
-  local command = rexNiriCommand()
-  if command == "" then
-    return
-  end
-  local target = findQuickTarget(report)
-  if target ~= nil and target.kind == "open" and target.previewPort ~= nil then
-    noctalia.runAsync({ command, "preview", target.host, tostring(target.previewPort) })
-    return
-  end
-  noctalia.runAsync({ command, "pour", "--picker" })
 end
 
 render = function()
@@ -1078,19 +1060,6 @@ render = function()
           })
         )
       end
-    end
-  end
-
-  local primaryMeshUrl, secondaryMeshUrl = resolvePortMeshUrls(r)
-  local quickTarget = findQuickTarget(r)
-  local pourTooltip = `Pour focused session -> {desktopPourTarget} (right-click: picker)`
-  if quickTarget ~= nil then
-    if quickTarget.kind == "pour" then
-      pourTooltip = `Pour {quickTarget.host}/{quickTarget.sessionLabel} -> {desktopPourTarget} (right-click: picker)`
-    elseif quickTarget.previewPort ~= nil then
-      pourTooltip = `Open {quickTarget.host}/{quickTarget.sessionLabel} (right-click: preview :{quickTarget.previewPort})`
-    else
-      pourTooltip = `Open {quickTarget.host}/{quickTarget.sessionLabel} (right-click: pour picker)`
     end
   end
 
@@ -1205,56 +1174,6 @@ render = function()
       )
     end
   end
-
-  table.insert(
-    rootChildren,
-    ui.button({
-      key = "act-desk-save",
-      glyph = "device-floppy",
-      glyphSize = 13,
-      variant = "ghost",
-      enabled = hasCommand,
-      tooltip = "Desk Save (rex-niri desk save)",
-      onClick = onDeskSave,
-    })
-  )
-  table.insert(
-    rootChildren,
-    ui.button({
-      key = "act-desk-restore",
-      glyph = "download",
-      glyphSize = 13,
-      variant = "ghost",
-      enabled = hasCommand,
-      tooltip = "Desk Restore (rex-niri desk restore)",
-      onClick = onDeskRestore,
-    })
-  )
-  table.insert(
-    rootChildren,
-    ui.button({
-      key = "act-port-mesh",
-      glyph = "world",
-      glyphSize = 13,
-      variant = "ghost",
-      tooltip = `Rex Cockpit PWA (left: {primaryMeshUrl} / right: {secondaryMeshUrl})`,
-      onClick = onOpenPortMeshPrimary,
-      onRightClick = onOpenPortMeshSecondary,
-    })
-  )
-  table.insert(
-    rootChildren,
-    ui.button({
-      key = "act-pour-desktop",
-      glyph = "device-desktop",
-      glyphSize = 13,
-      variant = "ghost",
-      enabled = hasCommand,
-      tooltip = pourTooltip,
-      onClick = onQuickPourOrOpen,
-      onRightClick = onQuickPourPickerOrPreview,
-    })
-  )
 
   barWidget.render(container({ key = "rex-fleet-root", gap = 4, align = "center" }, rootChildren))
 end
