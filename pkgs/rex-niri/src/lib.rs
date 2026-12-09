@@ -11,6 +11,7 @@ pub mod niri;
 pub mod pids;
 pub mod placement;
 pub mod port_mesh;
+pub mod resize;
 pub mod snapshot;
 pub mod status;
 pub mod sync;

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::{self, Write as _};
 use std::os::fd::RawFd;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -18,8 +18,12 @@ use tokio_tungstenite::tungstenite::Message;
 use rex_niri::daemon::{daemon_keymap, handle_perform_payload_for_host, unsupported_call_reply};
 use rex_niri::endpoint::{RexEndpoint, connect_control, open_data_stream, resolve_attach_endpoint};
 use rex_niri::pids::{PidFileGuard, validate_app_id};
+use rex_niri::resize::{
+    ResizeScheduler, build_resize_request, in_post_resize_sync_window, is_sane_size,
+    trace_resize_enabled, trace_resize_event, wrap_post_resize_chunk, wrap_sync_frame,
+};
 use rex_niri::status::{collect_view_block_ids, find_matching_session, session_not_found_err};
-use rex_niri::tty::{RawModeGuard, TerminalSize, query_winsize};
+use rex_niri::tty::{RawModeGuard, query_winsize};
 use rex_niri::validate::{
     app_id, block_app_id, format_osc2_title, highest_program_state, normalize_program_state,
 };
@@ -104,20 +108,6 @@ fn write_stdout_bytes(bytes: &[u8]) -> io::Result<()> {
     let mut out = io::stdout().lock();
     out.write_all(bytes)?;
     out.flush()
-}
-
-fn build_resize_request(ws: TerminalSize) -> terminal::Resize {
-    let cols = u64::from(ws.cols);
-    let rows = u64::from(ws.rows);
-    let mut req = terminal::Resize::new(cols, rows);
-    if ws.width_px > 0 && ws.height_px > 0 {
-        let cell_w = u64::from(ws.width_px) / cols;
-        let cell_h = u64::from(ws.height_px) / rows;
-        if cell_w > 0 && cell_h > 0 {
-            req = req.cell_width_px(cell_w).cell_height_px(cell_h);
-        }
-    }
-    req
 }
 
 fn contains_osc_title(vt: &[u8]) -> bool {
@@ -256,6 +246,7 @@ fn drain_valid_utf8(buf: &mut Vec<u8>) -> String {
 async fn process_stream_chunk(
     chunk: &[u8],
     emit_output: bool,
+    sync_output: bool,
     skipper: &mut SnapshotSkipper,
     apc_parser: &mut ApcParser,
     client: &mut rexrs::AsyncRexClient<rex_niri::endpoint::WsTransport>,
@@ -292,7 +283,11 @@ async fn process_stream_chunk(
             match part {
                 StreamPart::Output(vt) => {
                     if emit_output {
-                        write_stdout_bytes(vt)?;
+                        if sync_output {
+                            write_stdout_bytes(&wrap_post_resize_chunk(vt))?;
+                        } else {
+                            write_stdout_bytes(vt)?;
+                        }
                         if contains_osc_title(vt) {
                             emit_osc2(host_label, session_label, statuses, current_title);
                         }
@@ -435,10 +430,16 @@ async fn run_attach(cli: Cli) -> Result<()> {
     };
     let _pid_guard = PidFileGuard::create(&effective_app_id).ok();
 
+    let trace_resize = trace_resize_enabled();
+    let mut resize_sched = ResizeScheduler::from_env();
+    let own_client_id = client.welcome().client.as_ref().map(|c| c.id.clone());
+    let mut last_resize_sent_at: Option<Instant> = None;
+
     // Claim ownership so resize takes effect immediately.
-    let _ = client
+    let mut owns_block = client
         .call(session::OwnBlock::new(&session_id).block_ids([Some(block_id.clone())]))
-        .await;
+        .await
+        .is_ok();
 
     let mut current_title = client
         .call(terminal::Title::new().on(&session_id, &block_id))
@@ -458,8 +459,8 @@ async fn run_attach(cli: Cli) -> Result<()> {
     }
 
     // Open `rex.data.terminal.v1` WebSocket first and consume the initial `GHOSTSNP` TLV
-    // snapshot envelope BEFORE fetching VT restore and sending `terminal.resize`, so no
-    // resize-triggered redraw is ever swallowed by `SnapshotSkipper`.
+    // snapshot envelope BEFORE sending initial `terminal.resize` and fetching VT restore,
+    // so no resize-triggered redraw is ever swallowed by `SnapshotSkipper`.
     let data_ticket = client
         .call(data::Connect::new(&session_id, &block_id, "terminal").subprotocol(DATA_PROTOCOL))
         .await
@@ -519,6 +520,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
         && process_stream_chunk(
             &initial_tail,
             false,
+            false,
             &mut skipper,
             &mut apc_parser,
             &mut client,
@@ -538,22 +540,41 @@ async fn run_attach(cli: Cli) -> Result<()> {
     // Enter raw mode before writing VT restore sequences so error/signal paths always reset modes.
     let _raw_guard = RawModeGuard::enter()?;
 
-    let vt_restore = fetch_vt_restore(&mut client, &session_id, &block_id).await?;
-    if !vt_restore.is_empty() {
-        write_stdout_bytes(vt_restore.as_bytes())?;
-    }
-    emit_osc2(&host_label, &session_label, &statuses, &current_title);
-
-    // Send initial terminal size (including cell pixel geometry) now that the live stream is ready.
-    if let Some(ws) = query_winsize() {
+    // Send initial terminal size (with rounded cell pixel geometry) BEFORE fetching VT restore so
+    // the server reflows to our exact cols x rows and `vt_restore` renders cleanly on the first frame.
+    if let Some(ws) = query_winsize()
+        && is_sane_size(ws)
+    {
+        let started = Instant::now();
         let _ = client
             .call(build_resize_request(ws).on(&session_id, &block_id))
             .await;
+        let finished = Instant::now();
+        resize_sched.record_initial_sent(ws);
+        last_resize_sent_at = Some(finished);
+        if trace_resize {
+            trace_resize_event(
+                "initial_attach",
+                ws,
+                0,
+                finished.saturating_duration_since(started),
+            );
+        }
     }
+
+    let vt_restore = fetch_vt_restore(&mut client, &session_id, &block_id).await?;
+    if !vt_restore.is_empty() {
+        write_stdout_bytes(&wrap_sync_frame(vt_restore.as_bytes()))?;
+    }
+    emit_osc2(&host_label, &session_label, &statuses, &current_title);
 
     let (mut stdin_rx, _stdin_handle) = spawn_stdin_reader()?;
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<client::Reply>();
     let mut should_detach = false;
+
+    let resize_sleep = tokio::time::sleep(Duration::from_secs(86_400));
+    tokio::pin!(resize_sleep);
+    let mut armed_deadline: Option<Instant> = None;
 
     loop {
         while let Some(ev) = client.drain_events().next() {
@@ -562,10 +583,13 @@ async fn run_attach(cli: Cli) -> Result<()> {
                 &endpoint,
                 &session_id,
                 &block_id,
+                own_client_id.as_deref(),
                 &host_label,
                 &mut session_label,
                 &mut current_title,
                 &mut statuses,
+                &mut owns_block,
+                &mut resize_sched,
                 &reply_tx,
             ) {
                 should_detach = true;
@@ -576,13 +600,26 @@ async fn run_attach(cli: Cli) -> Result<()> {
             break;
         }
 
+        let pending_deadline = resize_sched.next_deadline();
+        if pending_deadline != armed_deadline {
+            if let Some(deadline) = pending_deadline {
+                resize_sleep
+                    .as_mut()
+                    .reset(tokio::time::Instant::from_std(deadline));
+            }
+            armed_deadline = pending_deadline;
+        }
+
         tokio::select! {
             frame = data_socket.next() => {
                 match frame {
                     Some(Ok(Message::Binary(bytes))) => {
+                        let sync_output =
+                            in_post_resize_sync_window(last_resize_sent_at, Instant::now());
                         if process_stream_chunk(
                             &bytes,
                             true,
+                            sync_output,
                             &mut skipper,
                             &mut apc_parser,
                             &mut client,
@@ -610,10 +647,13 @@ async fn run_attach(cli: Cli) -> Result<()> {
                             &endpoint,
                             &session_id,
                             &block_id,
+                            own_client_id.as_deref(),
                             &host_label,
                             &mut session_label,
                             &mut current_title,
                             &mut statuses,
+                            &mut owns_block,
+                            &mut resize_sched,
                             &reply_tx,
                         ) {
                             break;
@@ -638,27 +678,76 @@ async fn run_attach(cli: Cli) -> Result<()> {
                     .await
                     .context("terminal.write failed")?;
             }
+            _ = &mut resize_sleep, if pending_deadline.is_some() => {
+                let deadline = pending_deadline.expect("pending_deadline guarded by select");
+                armed_deadline = None;
+                let now = Instant::now().max(deadline);
+                if let Some(ready) = resize_sched.take_ready_with_stats(now) {
+                    if !owns_block
+                        && client
+                            .call(session::OwnBlock::new(&session_id).block_ids([Some(block_id.clone())]))
+                            .await
+                            .is_ok()
+                    {
+                        owns_block = true;
+                    }
+                    let started = Instant::now();
+                    let _ = client
+                        .call(build_resize_request(ready.size).on(&session_id, &block_id))
+                        .await;
+                    let finished = Instant::now();
+                    last_resize_sent_at = Some(finished);
+                    if trace_resize {
+                        let reason = if ready.forced { "focus_or_sync" } else { "sigwinch" };
+                        trace_resize_event(
+                            reason,
+                            ready.size,
+                            ready.coalesced,
+                            finished.saturating_duration_since(started),
+                        );
+                    }
+                }
+            }
             _ = sigwinch.recv() => {
                 if let Some(ws) = query_winsize() {
-                    let _ = client
-                        .call(build_resize_request(ws).on(&session_id, &block_id))
-                        .await;
+                    resize_sched.note_sigwinch(ws, Instant::now());
                 }
             }
             _ = sigusr1.recv() => {
-                let _ = client
+                if client
                     .call(session::OwnBlock::new(&session_id).block_ids([Some(block_id.clone())]))
-                    .await;
+                    .await
+                    .is_ok()
+                {
+                    owns_block = true;
+                }
                 if let Some(ws) = query_winsize() {
-                    let _ = client
-                        .call(build_resize_request(ws).on(&session_id, &block_id))
-                        .await;
+                    let now = Instant::now();
+                    resize_sched.note_focus_regained(ws, now);
+                    if let Some(ready) = resize_sched.take_ready_with_stats(now) {
+                        let started = Instant::now();
+                        let _ = client
+                            .call(build_resize_request(ready.size).on(&session_id, &block_id))
+                            .await;
+                        let finished = Instant::now();
+                        last_resize_sent_at = Some(finished);
+                        if trace_resize {
+                            trace_resize_event(
+                                "focus_regained",
+                                ready.size,
+                                ready.coalesced,
+                                finished.saturating_duration_since(started),
+                            );
+                        }
+                    }
                 }
             }
             _ = sigusr2.recv() => {
                 let _ = client
                     .call(session::DisownBlock::new(&session_id).block_ids([Some(block_id.clone())]))
                     .await;
+                owns_block = false;
+                resize_sched.note_disowned();
             }
             _ = sighup.recv() => {
                 should_detach = true;
@@ -702,7 +791,7 @@ async fn handle_apc_metadata(
             let vt = fetch_vt_restore(client, session_id, block_id).await?;
             let mut redraw = Vec::from(&b"\x1b[2J\x1b[H"[..]);
             redraw.extend_from_slice(vt.as_bytes());
-            write_stdout_bytes(&redraw)?;
+            write_stdout_bytes(&wrap_sync_frame(&redraw))?;
             Ok(false)
         }
         _ => Ok(false),
@@ -715,10 +804,13 @@ fn handle_control_event(
     endpoint: &RexEndpoint,
     target_session_id: &str,
     target_block_id: &str,
+    own_client_id: Option<&str>,
     host_label: &str,
     session_label: &mut String,
     current_title: &mut String,
     statuses: &mut HashMap<String, String>,
+    owns_block: &mut bool,
+    resize_sched: &mut ResizeScheduler,
     reply_tx: &mpsc::UnboundedSender<client::Reply>,
 ) -> bool {
     // Client-scoped requests (`client_perform_requested` / `client_call_requested`) arrive
@@ -768,6 +860,16 @@ fn handle_control_event(
                 return true;
             }
         }
+        "block_owner_changed" => {
+            if event.payload.get("block_id").and_then(Value::as_str) == Some(target_block_id) {
+                let new_owner = event.payload.get("owner").and_then(Value::as_str);
+                let is_ours = own_client_id.is_some_and(|me| new_owner == Some(me));
+                *owns_block = is_ours;
+                if !is_ours {
+                    resize_sched.note_disowned();
+                }
+            }
+        }
         "block_event" => {
             if event.payload.get("block_id").and_then(Value::as_str) != Some(target_block_id)
                 || event.payload.get("creator_name").and_then(Value::as_str)
@@ -814,6 +916,20 @@ fn handle_control_event(
                     }
                     emit_osc2(host_label, session_label, statuses, current_title);
                 }
+                "resized" | "size_changed" => {
+                    let cols = body
+                        .get("columns")
+                        .or_else(|| body.get("cols"))
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u16::try_from(v).ok());
+                    let rows = body
+                        .get("rows")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u16::try_from(v).ok());
+                    if let (Some(cols), Some(rows)) = (cols, rows) {
+                        resize_sched.note_remote_size_changed(cols, rows);
+                    }
+                }
                 _ => {}
             }
         }
@@ -836,6 +952,8 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rex_niri::tty::TerminalSize;
+    use serde_json::json;
 
     #[test]
     fn cli_parses_new_with_and_without_label() {
@@ -871,17 +989,25 @@ mod tests {
     }
 
     #[test]
-    fn builds_resize_with_cell_pixel_dimensions() {
+    fn builds_resize_with_rounded_cell_pixel_dimensions() {
         let req = build_resize_request(TerminalSize {
             cols: 120,
             rows: 40,
-            width_px: 1200,
+            width_px: 1260,
             height_px: 800,
         });
         assert_eq!(req.columns, 120);
         assert_eq!(req.rows, 40);
-        assert_eq!(req.cell_width_px, Some(10));
+        assert_eq!(req.cell_width_px, Some(11));
         assert_eq!(req.cell_height_px, Some(20));
+
+        let req_down = build_resize_request(TerminalSize {
+            cols: 120,
+            rows: 40,
+            width_px: 1250,
+            height_px: 800,
+        });
+        assert_eq!(req_down.cell_width_px, Some(10));
 
         let no_px = build_resize_request(TerminalSize {
             cols: 80,
@@ -891,6 +1017,85 @@ mod tests {
         });
         assert_eq!(no_px.cell_width_px, None);
         assert_eq!(no_px.cell_height_px, None);
+    }
+
+    #[test]
+    fn control_events_track_remote_resize_and_block_owner_changes() {
+        let ep = RexEndpoint::Unix(std::path::PathBuf::from("/tmp/rex-test.sock"));
+        let mut session_label = "dev".to_owned();
+        let mut current_title = String::new();
+        let mut statuses = HashMap::new();
+        let mut owns_block = true;
+        let mut resize_sched = ResizeScheduler::new(Duration::from_millis(45));
+        let desktop = TerminalSize {
+            cols: 120,
+            rows: 40,
+            width_px: 1200,
+            height_px: 800,
+        };
+        resize_sched.record_initial_sent(desktop);
+        let (reply_tx, _reply_rx) = mpsc::unbounded_channel();
+
+        // Another client takes ownership -> owns_block flips false and scheduler marks dirty.
+        let owner_ev = rexrs::Event {
+            seq: 1,
+            session_id: Some("session:1".to_owned()),
+            name: "block_owner_changed".to_owned(),
+            payload: json!({
+                "block_id": "block:1",
+                "owner": "client:pixel"
+            }),
+        };
+        assert!(!handle_control_event(
+            owner_ev,
+            &ep,
+            "session:1",
+            "block:1",
+            Some("client:desktop"),
+            "local",
+            &mut session_label,
+            &mut current_title,
+            &mut statuses,
+            &mut owns_block,
+            &mut resize_sched,
+            &reply_tx,
+        ));
+        assert!(!owns_block);
+        assert!(resize_sched.is_dirty());
+
+        // Reset dirty state, then simulate a remote terminal.resized block_event (48x28).
+        resize_sched.record_initial_sent(desktop);
+        assert!(!resize_sched.is_dirty());
+        let resize_ev = rexrs::Event {
+            seq: 2,
+            session_id: Some("session:1".to_owned()),
+            name: "block_event".to_owned(),
+            payload: json!({
+                "block_id": "block:1",
+                "creator_name": "com.superlogical.terminal",
+                "name": "resized",
+                "payload": { "columns": 48, "rows": 28 }
+            }),
+        };
+        assert!(!handle_control_event(
+            resize_ev,
+            &ep,
+            "session:1",
+            "block:1",
+            Some("client:desktop"),
+            "local",
+            &mut session_label,
+            &mut current_title,
+            &mut statuses,
+            &mut owns_block,
+            &mut resize_sched,
+            &reply_tx,
+        ));
+        assert!(resize_sched.is_dirty());
+
+        let now = Instant::now();
+        resize_sched.note_focus_regained(desktop, now);
+        assert_eq!(resize_sched.take_ready(now), Some(desktop));
     }
 
     #[test]
