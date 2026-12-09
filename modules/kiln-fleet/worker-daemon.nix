@@ -61,6 +61,7 @@ let
       "--token-file"
       shadowCfg.tokenFile
     ]
+    ++ lib.optional shadowCfg.shadowOnly "--shadow-only"
   );
 in
 {
@@ -138,6 +139,12 @@ in
         default = null;
         description = "Optional absolute path to a GitHub/forge token file for shadow status publication.";
       };
+
+      shadowOnly = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Observe terminal runs and publish `kiln/ci-shadow` without executing duplicate jobs (use when `kiln-web-lattice.service` executes runs).";
+      };
     };
   };
 
@@ -168,6 +175,10 @@ in
           assertion =
             !shadowCfg.enable || shadowCfg.tokenFile == null || lib.hasPrefix "/" shadowCfg.tokenFile;
           message = "onix.kilnFleet.workerDaemon.shadowPublication.tokenFile must be null or an absolute path";
+        }
+        {
+          assertion = !shadowCfg.shadowOnly || shadowCfg.enable;
+          message = "onix.kilnFleet.workerDaemon.shadowPublication.shadowOnly requires shadowPublication.enable = true";
         }
       ];
     })
@@ -247,6 +258,7 @@ in
           RestartSec = "5s";
           UMask = "0077";
           NoNewPrivileges = true;
+          PrivateTmp = true;
           ProtectSystem = "strict";
           ProtectHome = false;
           ReadWritePaths = map (p: "-${p}") cfg.extraReadWritePaths;

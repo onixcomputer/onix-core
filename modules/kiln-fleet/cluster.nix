@@ -83,6 +83,18 @@ let
         cfg.stateDir
       ]
     )
+    ++ lib.optionals (cfg.tickMs != null) (
+      map utils.escapeSystemdExecArg [
+        "--cluster-tick-ms"
+        (toString cfg.tickMs)
+      ]
+    )
+    ++ lib.optionals (cfg.preferredLeader != null) (
+      map utils.escapeSystemdExecArg [
+        "--cluster-preferred-leader"
+        cfg.preferredLeader
+      ]
+    )
     ++ lib.optional cfg.bootstrap (utils.escapeSystemdExecArg "--cluster-bootstrap")
   );
 
@@ -216,6 +228,27 @@ in
       '';
     };
 
+    tickMs = lib.mkOption {
+      type = lib.types.nullOr (lib.types.ints.between 10 2000);
+      default = 150;
+      description = ''
+        Raft tick interval in milliseconds passed to `--cluster-tick-ms`.
+        150ms gives a 300ms heartbeat and 900ms-1800ms election timeout on the
+        preferred leader, avoiding spurious elections over Tailscale + ZFS fsync
+        while preserving <2s failover.
+      '';
+    };
+
+    preferredLeader = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = fleet.coordinator;
+      description = ''
+        Preferred Raft leader node ID passed to `--cluster-preferred-leader`.
+        Non-preferred standby leaders cleanly transfer leadership back once the
+        preferred coordinator catches up, keeping autonomous dispatch active.
+      '';
+    };
+
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -272,6 +305,13 @@ in
       {
         assertion = lib.all (url: lib.hasPrefix "http://100." url) (lib.attrValues cfg.peerApiUrls);
         message = "modules/kiln-fleet/cluster.nix: every peerApiUrls value must be a Tailscale CGNAT (http://100.*) HTTP URL";
+      }
+      {
+        assertion =
+          cfg.preferredLeader == null
+          || cfg.preferredLeader == cfg.nodeId
+          || builtins.hasAttr cfg.preferredLeader cfg.peers;
+        message = "modules/kiln-fleet/cluster.nix: preferredLeader must be null, nodeId, or a declared Raft peer";
       }
     ];
 

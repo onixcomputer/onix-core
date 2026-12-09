@@ -225,6 +225,18 @@ let
           clusterCfg.stateDir
         ]
       )
+      ++ lib.optionals ((clusterCfg.tickMs or null) != null) (
+        map utils.escapeSystemdExecArg [
+          "--cluster-tick-ms"
+          (toString clusterCfg.tickMs)
+        ]
+      )
+      ++ lib.optionals ((clusterCfg.preferredLeader or null) != null) (
+        map utils.escapeSystemdExecArg [
+          "--cluster-preferred-leader"
+          clusterCfg.preferredLeader
+        ]
+      )
       ++ lib.optional (clusterCfg.bootstrap or false) (utils.escapeSystemdExecArg "--cluster-bootstrap")
     )
   );
