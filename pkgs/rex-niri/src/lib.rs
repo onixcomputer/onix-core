@@ -15,6 +15,7 @@ pub mod snapshot;
 pub mod status;
 pub mod sync;
 pub mod terminal_launcher;
+pub mod theme_sync;
 pub mod tty;
 pub mod tunnels;
 pub mod validate;

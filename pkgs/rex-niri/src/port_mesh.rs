@@ -16,13 +16,14 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, Command};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, broadcast, watch};
 use url::Url;
 
 use crate::cockpit_rpc;
 use crate::cockpit_ui;
 use crate::endpoint::local_hostname;
 use crate::status::HostProbeResult;
+use crate::theme_sync::{self, ThemeState, ThemeSyncConfig};
 use crate::tunnels::{
     build_ssh_port_forward_args, lookup_ssh_endpoint_for_host, pick_free_local_port,
 };
@@ -176,6 +177,7 @@ pub enum MeshRoute {
     Dashboard,
     DashboardApi,
     StatusApi,
+    ThemeApi,
     EventsApi,
     PeekApi,
     KilnApi,
@@ -191,6 +193,7 @@ pub enum MeshRoute {
     ActionSpawn,
     ActionTeleport,
     ActionTranscribe,
+    ActionTheme,
     Proxy(MeshTarget),
     PathProxy {
         target: MeshTarget,
@@ -587,6 +590,7 @@ fn resolve_mesh_route_with_mesh_port(
                 "/" => return MeshRoute::Dashboard,
                 "/api/ports" => return MeshRoute::DashboardApi,
                 "/api/status" => return MeshRoute::StatusApi,
+                "/api/theme" => return MeshRoute::ThemeApi,
                 "/api/events" => return MeshRoute::EventsApi,
                 "/api/peek" => return MeshRoute::PeekApi,
                 "/api/kiln" => return MeshRoute::KilnApi,
@@ -607,6 +611,7 @@ fn resolve_mesh_route_with_mesh_port(
                 "/api/action/spawn" => return MeshRoute::ActionSpawn,
                 "/api/action/teleport" => return MeshRoute::ActionTeleport,
                 "/api/action/transcribe" => return MeshRoute::ActionTranscribe,
+                "/api/action/theme" => return MeshRoute::ActionTheme,
                 _ => {}
             }
         }
@@ -801,6 +806,15 @@ pub fn render_status_json_with_base_url(
     mesh_port: u16,
     base_url: Option<&str>,
 ) -> Value {
+    render_status_json_with_theme(hosts, mesh_port, base_url, &theme_sync::load_theme_state())
+}
+
+fn render_status_json_with_theme(
+    hosts: &[HostProbeResult],
+    mesh_port: u16,
+    base_url: Option<&str>,
+    theme: &ThemeState,
+) -> Value {
     let mut payload = render_ports_json_with_base_url(hosts, mesh_port, base_url);
     let mut host_rows = Vec::new();
     let mut session_rows: Vec<(u8, String, String, Value)> = Vec::new();
@@ -849,6 +863,8 @@ pub fn render_status_json_with_base_url(
     payload["attention_count"] = json!(attention_count);
     payload["hosts"] = json!(host_rows);
     payload["sessions"] = json!(sessions);
+    payload["theme"] =
+        serde_json::to_value(theme).unwrap_or_else(|_| json!(ThemeState::default()));
     payload
 }
 
@@ -1928,6 +1944,8 @@ async fn handle_sse_events(
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     mut shutdown: watch::Receiver<bool>,
     send_body: bool,
+    theme_config: ThemeSyncConfig,
+    mut theme_rx: broadcast::Receiver<ThemeState>,
 ) -> Result<()> {
     let head = concat!(
         "HTTP/1.1 200 OK\r\n",
@@ -1951,19 +1969,26 @@ async fn handle_sse_events(
         None
     };
 
-    let build_snapshot = |hosts: &[HostProbeResult], kiln: Option<&Value>| -> Result<String> {
-        let mut status = render_status_json(hosts, mesh_port);
-        if let Some(k) = kiln {
-            status["kiln"] = k.clone();
-        }
-        Ok(serde_json::to_string(&status)?)
-    };
+    let build_snapshot =
+        |hosts: &[HostProbeResult], kiln: Option<&Value>, theme: &ThemeState| -> Result<String> {
+            let mut status = render_status_json_with_theme(
+                hosts,
+                mesh_port,
+                configured_port_mesh_base_url().as_deref(),
+                theme,
+            );
+            if let Some(k) = kiln {
+                status["kiln"] = k.clone();
+            }
+            Ok(serde_json::to_string(&status)?)
+        };
 
     let initial_hosts: Vec<HostProbeResult> = {
         let guard = fleet_cache.lock().await;
         guard.values().cloned().collect()
     };
-    let mut last_payload = build_snapshot(&initial_hosts, cached_kiln.as_ref())?;
+    let mut last_theme = theme_config.load_state();
+    let mut last_payload = build_snapshot(&initial_hosts, cached_kiln.as_ref(), &last_theme)?;
     let initial_event = format!("event: status\ndata: {last_payload}\n\n");
     client.write_all(initial_event.as_bytes()).await?;
     client.flush().await?;
@@ -1994,6 +2019,37 @@ async fn handle_sse_events(
                     break;
                 }
             }
+            theme_res = theme_rx.recv() => {
+                let next_theme = match theme_res {
+                    Ok(state) => Some(state),
+                    Err(broadcast::error::RecvError::Lagged(_)) => Some(theme_config.load_state()),
+                    Err(broadcast::error::RecvError::Closed) => None,
+                };
+                if let Some(next_theme) = next_theme {
+                    let theme_json = serde_json::to_string(&next_theme)?;
+                    let theme_event = format!("event: theme\ndata: {theme_json}\n\n");
+                    if client.write_all(theme_event.as_bytes()).await.is_err() {
+                        break;
+                    }
+                    let hosts: Vec<HostProbeResult> = {
+                        let guard = fleet_cache.lock().await;
+                        guard.values().cloned().collect()
+                    };
+                    let next_payload = build_snapshot(&hosts, cached_kiln.as_ref(), &next_theme)?;
+                    if next_payload != last_payload {
+                        let status_event = format!("event: status\ndata: {next_payload}\n\n");
+                        if client.write_all(status_event.as_bytes()).await.is_err() {
+                            break;
+                        }
+                        last_payload = next_payload;
+                    }
+                    if client.flush().await.is_err() {
+                        break;
+                    }
+                    last_theme = next_theme;
+                    last_sent = Instant::now();
+                }
+            }
             _ = poll_tick.tick() => {
                 poll_count = poll_count.wrapping_add(1);
                 if poll_count.is_multiple_of(3)
@@ -2005,15 +2061,30 @@ async fn handle_sse_events(
                     let guard = fleet_cache.lock().await;
                     guard.values().cloned().collect()
                 };
-                let next_payload = build_snapshot(&hosts, cached_kiln.as_ref())?;
+                let current_theme = theme_config.load_state();
+                let mut wrote_any = false;
+                if current_theme != last_theme {
+                    let theme_json = serde_json::to_string(&current_theme)?;
+                    let theme_event = format!("event: theme\ndata: {theme_json}\n\n");
+                    if client.write_all(theme_event.as_bytes()).await.is_err() {
+                        break;
+                    }
+                    last_theme = current_theme.clone();
+                    wrote_any = true;
+                }
+                let next_payload = build_snapshot(&hosts, cached_kiln.as_ref(), &current_theme)?;
                 if next_payload != last_payload {
                     let event = format!("event: status\ndata: {next_payload}\n\n");
-                    if client.write_all(event.as_bytes()).await.is_err()
-                        || client.flush().await.is_err()
-                    {
+                    if client.write_all(event.as_bytes()).await.is_err() {
                         break;
                     }
                     last_payload = next_payload;
+                    wrote_any = true;
+                }
+                if wrote_any {
+                    if client.flush().await.is_err() {
+                        break;
+                    }
                     last_sent = Instant::now();
                 } else if last_sent.elapsed() >= SSE_PING_INTERVAL {
                     if client.write_all(b": ping\n\n").await.is_err()
@@ -2038,6 +2109,9 @@ async fn handle_mesh_connection(
     tunnel_pool: Arc<Mutex<TunnelPool>>,
     shutdown: watch::Receiver<bool>,
     action_executor: ActionExecutor,
+    theme_config: ThemeSyncConfig,
+    theme_tx: broadcast::Sender<ThemeState>,
+    theme_lock: Arc<Mutex<()>>,
 ) -> Result<()> {
     let _ = client.set_nodelay(true);
     let mut buf = Vec::with_capacity(4096);
@@ -2141,7 +2215,12 @@ async fn handle_mesh_connection(
             .await?;
         }
         MeshRoute::StatusApi => {
-            let mut status = render_status_json(&hosts, mesh_port);
+            let mut status = render_status_json_with_theme(
+                &hosts,
+                mesh_port,
+                configured_port_mesh_base_url().as_deref(),
+                &theme_config.load_state(),
+            );
             if let Some(url) = configured_kiln_url() {
                 status["kiln"] = cockpit_rpc::fetch_kiln_snapshot(Some(url.as_str())).await;
             }
@@ -2155,8 +2234,29 @@ async fn handle_mesh_connection(
             )
             .await?;
         }
+        MeshRoute::ThemeApi => {
+            let state = theme_config.load_state();
+            let json = serde_json::to_vec_pretty(&theme_sync::render_theme_api_json(&state))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &json,
+                send_body,
+            )
+            .await?;
+        }
         MeshRoute::EventsApi => {
-            handle_sse_events(&mut client, mesh_port, fleet_cache, shutdown, send_body).await?;
+            handle_sse_events(
+                &mut client,
+                mesh_port,
+                fleet_cache,
+                shutdown,
+                send_body,
+                theme_config,
+                theme_tx.subscribe(),
+            )
+            .await?;
         }
         MeshRoute::PeekApi => {
             let params = parse_query_params(&parsed.target);
@@ -3227,6 +3327,124 @@ async fn handle_mesh_connection(
                 }
             }
         }
+        MeshRoute::ActionTheme => {
+            if !validate_action_post(&parsed) {
+                let body = serde_json::to_vec(&json!({
+                    "ok": false,
+                    "error": "CSRF validation failed (require matching Origin and X-Rex-Cockpit: 1)"
+                }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let body_bytes = match read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_ACTION_BODY_BYTES,
+            )
+            .await
+            {
+                Ok(b) => b,
+                Err(err) => {
+                    let body = serde_json::to_vec(&json!({
+                        "ok": false,
+                        "error": format!("{err:#}")
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            };
+            let req_val: Value = match serde_json::from_slice(&body_bytes) {
+                Ok(v) => v,
+                Err(_) => {
+                    let body = serde_json::to_vec(&json!({
+                        "ok": false,
+                        "error": "invalid JSON body"
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            };
+            let next_state = {
+                let _guard = theme_lock.lock().await;
+                let current = theme_config.load_state();
+                let next = match theme_sync::parse_and_apply_theme_update(
+                    &current,
+                    &req_val,
+                    theme_sync::now_epoch_secs(),
+                ) {
+                    Ok(state) => state,
+                    Err(err) => {
+                        let body = serde_json::to_vec(&json!({
+                            "ok": false,
+                            "error": format!("{err:#}")
+                        }))?;
+                        write_http_response(
+                            &mut client,
+                            "400 Bad Request",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    }
+                };
+                if let Err(err) = theme_config.save_state(&next) {
+                    let body = serde_json::to_vec(&json!({
+                        "ok": false,
+                        "error": format!("{err:#}")
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "500 Internal Server Error",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+                next
+            };
+            if let Err(err) = theme_config.spawn_apply_if_needed(&next_state) {
+                eprintln!("rex-niri theme-sync apply spawn error: {err:#}");
+            }
+            let _ = theme_tx.send(next_state.clone());
+            let body = serde_json::to_vec(&json!({
+                "ok": true,
+                "theme": next_state,
+            }))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
         MeshRoute::Redirect(location) => {
             write_redirect_response(&mut client, &location, send_body).await?;
         }
@@ -3342,11 +3560,30 @@ pub async fn serve_port_mesh_listener(
 async fn serve_port_mesh_listener_with_executor(
     listener: TcpListener,
     fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
+    shutdown: watch::Receiver<bool>,
+    action_executor: ActionExecutor,
+) -> Result<()> {
+    serve_port_mesh_listener_with_options(
+        listener,
+        fleet_cache,
+        shutdown,
+        action_executor,
+        ThemeSyncConfig::default(),
+    )
+    .await
+}
+
+async fn serve_port_mesh_listener_with_options(
+    listener: TcpListener,
+    fleet_cache: Arc<Mutex<BTreeMap<String, HostProbeResult>>>,
     mut shutdown: watch::Receiver<bool>,
     action_executor: ActionExecutor,
+    theme_config: ThemeSyncConfig,
 ) -> Result<()> {
     let mesh_port = listener.local_addr()?.port();
     let tunnel_pool = Arc::new(Mutex::new(TunnelPool::default()));
+    let (theme_tx, _) = broadcast::channel::<ThemeState>(32);
+    let theme_lock = Arc::new(Mutex::new(()));
     let mut reap_tick = tokio::time::interval(REAP_INTERVAL);
     reap_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
@@ -3359,6 +3596,9 @@ async fn serve_port_mesh_listener_with_executor(
                         let pool = Arc::clone(&tunnel_pool);
                         let conn_shutdown = shutdown.clone();
                         let exec = Arc::clone(&action_executor);
+                        let cfg = theme_config.clone();
+                        let tx = theme_tx.clone();
+                        let tlock = Arc::clone(&theme_lock);
                         tokio::spawn(async move {
                             let _ = handle_mesh_connection(
                                 stream,
@@ -3367,6 +3607,9 @@ async fn serve_port_mesh_listener_with_executor(
                                 pool,
                                 conn_shutdown,
                                 exec,
+                                cfg,
+                                tx,
+                                tlock,
                             )
                             .await;
                         });
@@ -4861,6 +5104,305 @@ mod tests {
         assert!(r3.contains("href=\"/untouched\""), "{r3}");
 
         let _ = stop_tx.send(true);
+        srv.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn route_resolution_handles_theme_api_and_action_routes() {
+        let hosts = sample_hosts();
+        assert_eq!(
+            resolve_mesh_route(Some("127.0.0.1:18080"), "GET", "/api/theme", &hosts, "aspen3"),
+            MeshRoute::ThemeApi
+        );
+        assert_eq!(
+            resolve_mesh_route(
+                Some("aspen3-1.bison-tailor.ts.net:7444"),
+                "GET",
+                "/api/theme",
+                &hosts,
+                "aspen3"
+            ),
+            MeshRoute::ThemeApi
+        );
+        assert_eq!(
+            resolve_mesh_route(
+                Some("aspen3-1.bison-tailor.ts.net:7444"),
+                "POST",
+                "/api/action/theme",
+                &hosts,
+                "aspen3"
+            ),
+            MeshRoute::ActionTheme
+        );
+        assert_eq!(
+            resolve_mesh_route(
+                Some("127.0.0.1:18080"),
+                "GET",
+                "/api/action/theme",
+                &hosts,
+                "aspen3"
+            ),
+            MeshRoute::NotFound
+        );
+    }
+
+    #[tokio::test]
+    async fn theme_api_status_persistence_validation_sse_and_apply_dispatch() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state_file = dir.path().join("onix-theme/state.json");
+        let apply_marker = dir.path().join("apply-invocations.log");
+        let fake_apply = dir.path().join("fake-onix-theme");
+        std::fs::write(
+            &fake_apply,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n",
+                apply_marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_apply, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut map = BTreeMap::new();
+        map.insert("local".to_owned(), sample_hosts().remove(0));
+        let cache = Arc::new(Mutex::new(map));
+        let executor: ActionExecutor = Arc::new(|_| Ok(()));
+        let theme_cfg = ThemeSyncConfig {
+            state_file: Some(state_file.clone()),
+            apply_bin_override: Some(Some(fake_apply)),
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener_with_options(
+            listener, cache, stop_rx, executor, theme_cfg,
+        ));
+
+        let send = |req: String| async move {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).await.unwrap();
+            out
+        };
+
+        // 1. GET /api/theme returns default state when state file does not exist yet
+        let r_default = send(format!(
+            "GET /api/theme HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        ))
+        .await;
+        assert!(r_default.starts_with("HTTP/1.1 200 OK"), "{r_default}");
+        let (_, b_default) = r_default.split_once("\r\n\r\n").unwrap();
+        let v_default: Value = serde_json::from_str(b_default).unwrap();
+        assert_eq!(v_default["pack"], "op-xy");
+        assert_eq!(v_default["mode"], "dark");
+        assert_eq!(v_default["density"], "studio");
+        assert_eq!(v_default["shader"], "none");
+        assert_eq!(v_default["source"], "default");
+        assert_eq!(v_default["updated_at"], 0);
+        assert_eq!(
+            v_default["available_packs"],
+            json!([
+                "op-xy",
+                "op-1-field",
+                "braun-tp1",
+                "e-ink-focus",
+                "kanagawa",
+                "tokyo-night"
+            ])
+        );
+
+        // 2. GET /api/status embeds canonical theme object
+        let r_status = send(
+            "GET /api/status HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n"
+                .to_owned(),
+        )
+        .await;
+        assert!(r_status.starts_with("HTTP/1.1 200 OK"), "{r_status}");
+        let (_, b_status) = r_status.split_once("\r\n\r\n").unwrap();
+        let v_status: Value = serde_json::from_str(b_status).unwrap();
+        assert_eq!(v_status["theme"]["pack"], "op-xy");
+        assert_eq!(v_status["theme"]["mode"], "dark");
+        assert_eq!(v_status["theme"]["density"], "studio");
+        assert_eq!(v_status["theme"]["shader"], "none");
+
+        // 3. Connect SSE client before posting theme updates to verify live `event: theme` broadcast
+        let mut sse_sock = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        sse_sock
+            .write_all(
+                b"GET /api/events HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut sse_buf = Vec::new();
+        let mut chunk = [0u8; 2048];
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let n = sse_sock.read(&mut chunk).await.unwrap();
+                assert!(n > 0);
+                sse_buf.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&sse_buf);
+                if text.contains("event: status\ndata: ") && text.ends_with("\n\n") {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for initial SSE status");
+
+        // 4. CSRF rejection on POST /api/action/theme (missing X-Rex-Cockpit & bad Origin)
+        let csrf_body = r#"{"pack":"op-1-field","source":"pixel"}"#;
+        let r_csrf = send(format!(
+            "POST /api/action/theme HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{csrf_body}",
+            csrf_body.len()
+        ))
+        .await;
+        assert!(r_csrf.starts_with("HTTP/1.1 403 Forbidden"), "{r_csrf}");
+
+        // 5. Valid POST from Pixel (Tailscale Host) infers `light` for `op-1-field`, persists,
+        //    spawns detached `onix-theme apply`, and emits SSE `event: theme`
+        let pixel_body = r#"{"pack":"op-1-field","density":"zen","shader":"subtle-grain","source":"pixel"}"#;
+        let r_ok = send(format!(
+            "POST /api/action/theme HTTP/1.1\r\nHost: aspen3-1.bison-tailor.ts.net:7444\r\nOrigin: https://aspen3-1.bison-tailor.ts.net:7444\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{pixel_body}",
+            pixel_body.len()
+        ))
+        .await;
+        assert!(r_ok.starts_with("HTTP/1.1 200 OK"), "{r_ok}");
+        let (_, b_ok) = r_ok.split_once("\r\n\r\n").unwrap();
+        let v_ok: Value = serde_json::from_str(b_ok).unwrap();
+        assert_eq!(v_ok["ok"], true);
+        assert_eq!(v_ok["theme"]["pack"], "op-1-field");
+        assert_eq!(v_ok["theme"]["mode"], "light");
+        assert_eq!(v_ok["theme"]["density"], "zen");
+        assert_eq!(v_ok["theme"]["shader"], "subtle-grain");
+        assert_eq!(v_ok["theme"]["source"], "pixel");
+        assert!(v_ok["theme"]["updated_at"].as_u64().unwrap() > 0);
+
+        // Verify atomic state file persisted with 0600 permissions and reloaded by GET /api/theme + GET /api/status
+        let file_mode = std::fs::metadata(&state_file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(file_mode, 0o600);
+        let persisted = theme_sync::load_theme_state_from_path(&state_file);
+        assert_eq!(persisted.pack, "op-1-field");
+        assert_eq!(persisted.mode, "light");
+
+        let r_theme_after = send(format!(
+            "GET /api/theme HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        ))
+        .await;
+        let (_, b_theme_after) = r_theme_after.split_once("\r\n\r\n").unwrap();
+        let v_theme_after: Value = serde_json::from_str(b_theme_after).unwrap();
+        assert_eq!(v_theme_after["pack"], "op-1-field");
+        assert_eq!(v_theme_after["mode"], "light");
+
+        let r_status_after = send(format!(
+            "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        ))
+        .await;
+        let (_, b_status_after) = r_status_after.split_once("\r\n\r\n").unwrap();
+        let v_status_after: Value = serde_json::from_str(b_status_after).unwrap();
+        assert_eq!(v_status_after["theme"]["pack"], "op-1-field");
+        assert_eq!(v_status_after["theme"]["mode"], "light");
+
+        // Verify immediate SSE `event: theme` broadcast arrived on open `/api/events` stream
+        let mut live_sse = Vec::new();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let n = sse_sock.read(&mut chunk).await.unwrap();
+                assert!(n > 0);
+                live_sse.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&live_sse);
+                if text.contains("event: theme\ndata: ") && text.contains("\"op-1-field\"") {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for immediate SSE theme broadcast");
+
+        // Verify detached apply script ran with strictly allowlisted arguments
+        let apply_log = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&apply_marker)
+                    && text.contains("--source pixel")
+                {
+                    return text;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("timed out waiting for detached onix-theme apply");
+        assert_eq!(
+            apply_log.trim(),
+            "apply --no-notify-daemon --pack op-1-field --mode light --density zen --shader subtle-grain --source pixel"
+        );
+
+        // 6. POST from source == "desktop" updates state without re-spawning onix-theme apply
+        let desktop_body = r#"{"pack":"tokyo-night","source":"desktop"}"#;
+        let r_desk = send(format!(
+            "POST /api/action/theme HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{desktop_body}",
+            desktop_body.len()
+        ))
+        .await;
+        assert!(r_desk.starts_with("HTTP/1.1 200 OK"), "{r_desk}");
+        let (_, b_desk) = r_desk.split_once("\r\n\r\n").unwrap();
+        let v_desk: Value = serde_json::from_str(b_desk).unwrap();
+        assert_eq!(v_desk["theme"]["pack"], "tokyo-night");
+        assert_eq!(v_desk["theme"]["mode"], "dark");
+        // Density & shader preserved from previous state
+        assert_eq!(v_desk["theme"]["density"], "zen");
+        assert_eq!(v_desk["theme"]["shader"], "subtle-grain");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            std::fs::read_to_string(&apply_marker).unwrap().lines().count(),
+            1,
+            "source == desktop must not spawn onix-theme apply"
+        );
+
+        // 7. Strict 400 rejections: invalid pack, density, shader, shell-injection, oversized body
+        let invalid_payloads = [
+            r#"{"pack":"solarized","source":"pixel"}"#,
+            r#"{"pack":"op-xy","mode":"sepia","source":"pixel"}"#,
+            r#"{"pack":"op-xy","density":"ultra-wide","source":"pixel"}"#,
+            r#"{"pack":"op-xy","shader":"bloom","source":"pixel"}"#,
+            r#"{"pack":"op-xy; touch /tmp/pwned","source":"pixel"}"#,
+            r#"{"pack":"op-xy","source":"pixel; rm -rf /"}"#,
+            r#"{"pack":"op-xy","source":"$(whoami)"}"#,
+            r#"{"source":"pixel"}"#,
+            r#"not-json"#,
+        ];
+        for bad in invalid_payloads {
+            let resp = send(format!(
+                "POST /api/action/theme HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{bad}",
+                bad.len()
+            ))
+            .await;
+            assert!(
+                resp.starts_with("HTTP/1.1 400 Bad Request"),
+                "expected 400 for payload {bad}, got: {resp}"
+            );
+            let (_, body) = resp.split_once("\r\n\r\n").unwrap();
+            let v: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(v["ok"], false);
+        }
+
+        // Oversized body (> 4096 bytes) -> 400
+        let huge = format!(r#"{{"pack":"op-xy","source":"{}"}}"#, "a".repeat(5000));
+        let r_huge = send(format!(
+            "POST /api/action/theme HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Rex-Cockpit: 1\r\nContent-Length: {}\r\n\r\n{huge}",
+            huge.len()
+        ))
+        .await;
+        assert!(
+            r_huge.starts_with("HTTP/1.1 400 Bad Request"),
+            "expected 400 for oversized body, got: {r_huge}"
+        );
+
+        let _ = stop_tx.send(true);
+        let mut rest = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(2), sse_sock.read_to_end(&mut rest)).await;
         srv.await.unwrap().unwrap();
     }
 }
