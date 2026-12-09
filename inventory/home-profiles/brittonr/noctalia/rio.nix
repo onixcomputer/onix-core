@@ -7,7 +7,6 @@
   ...
 }:
 let
-  theme = config.theme.data;
   k = config.keymap;
   ta = k.terminalActions;
 
@@ -231,35 +230,36 @@ in
     ime-cursor-positioning = true
     use-kitty-keyboard-protocol = true
 
+    # OP-XY / Dieter Rams monochrome + TE Vermilion palette (matches Pixel GhosttyTerminalView)
     [colors]
-    background = "${theme.bg.hex}"
-    foreground = "${theme.fg.hex}"
-    cursor = "${theme.fg.hex}"
-    vi-cursor = "${theme.accent.hex}"
-    selection-background = "${theme.accent.hex}"
-    selection-foreground = "${theme.bg.hex}"
-    hint-background = "${theme.accent.hex}"
-    hint-foreground = "${theme.bg.hex}"
-    search-match-background = "${theme.bg_highlight.hex}"
-    search-match-foreground = "${theme.fg.hex}"
-    search-focused-match-background = "${theme.accent.hex}"
-    search-focused-match-foreground = "${theme.bg.hex}"
-    black = "${theme.term_black.hex}"
-    red = "${theme.term_red.hex}"
-    green = "${theme.term_green.hex}"
-    yellow = "${theme.term_yellow.hex}"
-    blue = "${theme.term_blue.hex}"
-    magenta = "${theme.term_magenta.hex}"
-    cyan = "${theme.term_cyan.hex}"
-    white = "${theme.term_white.hex}"
-    light-black = "${theme.term_bright_black.hex}"
-    light-red = "${theme.term_bright_red.hex}"
-    light-green = "${theme.term_bright_green.hex}"
-    light-yellow = "${theme.term_bright_yellow.hex}"
-    light-blue = "${theme.term_bright_blue.hex}"
-    light-magenta = "${theme.term_bright_magenta.hex}"
-    light-cyan = "${theme.term_bright_cyan.hex}"
-    light-white = "${theme.term_bright_white.hex}"
+    background = "#000000"
+    foreground = "#F2F1ED"
+    cursor = "#FF4500"
+    vi-cursor = "#FF4500"
+    selection-background = "#242424"
+    selection-foreground = "#F2F1ED"
+    hint-background = "#FF4500"
+    hint-foreground = "#000000"
+    search-match-background = "#242424"
+    search-match-foreground = "#F2F1ED"
+    search-focused-match-background = "#FF4500"
+    search-focused-match-foreground = "#000000"
+    black = "#141414"
+    red = "#D9534F"
+    green = "#4CAF78"
+    yellow = "#E0A84B"
+    blue = "#6F8FA8"
+    magenta = "#B08498"
+    cyan = "#6CA39E"
+    white = "#D8D6D0"
+    light-black = "#555553"
+    light-red = "#FF4500"
+    light-green = "#2EBD6E"
+    light-yellow = "#E5A93C"
+    light-blue = "#8BA9C2"
+    light-magenta = "#C49BB0"
+    light-cyan = "#88BCB6"
+    light-white = "#F2F1ED"
 
     [hints]
     alphabet = "${k.hintChars}"

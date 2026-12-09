@@ -70,6 +70,7 @@ let
   driftRustfsChecks = (import ./_drift-rustfs-checks.nix) innerArgs;
   onixosChecks = (import ./_onixos-checks.nix) innerArgs;
   airplayChecks = (import ./_airplay-checks.nix) innerArgs;
+  desktopOpxyChecks = (import ./_desktop-opxy-checks.nix) innerArgs;
 
   packageChecks = lib.mapAttrs' (n: lib.nameValuePair "package-${n}") self'.packages;
   devShellChecks = lib.mapAttrs' (n: lib.nameValuePair "devShell-${n}") self'.devShells;
@@ -117,6 +118,7 @@ in
     // (searxngChecks.checks or { })
     // onixosChecks.checks
     // (airplayChecks.checks or { })
+    // (desktopOpxyChecks.checks or { })
     // packageChecks
     // devShellChecks;
 }

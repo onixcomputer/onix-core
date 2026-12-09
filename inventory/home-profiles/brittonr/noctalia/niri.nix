@@ -38,19 +38,21 @@ let
 
   niriPackage = inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri;
 
-  # Deterministic Canario Spaces per-host accent palette (shared with plugins/rex-fleet)
-  # so every Rex window visually signals which host you're typing on.
+  # Deterministic OP-XY Canario Spaces per-host accent palette (shared with
+  # plugins/rex-fleet and Pixel rex-android) so every Rex window visually
+  # signals which host you're typing on across phone and desktop.
   rexSpacePalette = {
-    "britton-desktop" = "#f59e0b"; # amber
-    "aspen3" = "#06b6d4"; # cyan
-    "aspen1" = "#10b981"; # emerald
-    "aspen2" = "#6366f1"; # indigo
-    "britton-air" = "#f43f5e"; # rose
-    "instantfill-vm" = "#a855f7"; # violet
-    "cproof-brittonr" = "#14b8a6"; # teal
+    "britton-desktop" = "#FF4500"; # TE Vermilion Orange
+    "aspen3" = "#7890A8"; # OP-1 Muted Steel Blue
+    "aspen1" = "#2EBD6E"; # Muted Hardware Mint
+    "aspen2" = "#E5A93C"; # OP-1 Warm Ochre
+    "britton-air" = "#A8A8A4"; # Anodized Warm Silver
+    "instantfill-vm" = "#8E8E93"; # Matte Neutral Slate
+    "instantfill" = "#8E8E93"; # Matte Neutral Slate
+    "cproof-brittonr" = "#8E8E93"; # Matte Neutral Slate
   };
 
-  localRexHex = rexSpacePalette.${hostName} or "#14b8a6";
+  localRexHex = rexSpacePalette.${hostName} or "#8E8E93";
 
   rexHostColors = [
     {
@@ -80,6 +82,10 @@ let
     {
       host = "instantfill-vm";
       hex = rexSpacePalette."instantfill-vm";
+    }
+    {
+      host = "instantfill";
+      hex = rexSpacePalette."instantfill";
     }
     {
       host = "cproof-brittonr";
@@ -121,7 +127,7 @@ let
 
   rexPreviewRule = renderRexRule {
     prefix = "preview";
-    hex = "#06b6d4";
+    hex = "#7890A8";
   };
 
   # Animated mathematical wallpaper (spirographs, attractors, 3D surfaces)
@@ -485,6 +491,8 @@ let
     }).wrapper;
 in
 {
+  imports = [ ../../shared/desktop/opxy-braun-wallpaper.nix ];
+
   home = {
     packages = [
       pkgs.xwayland-satellite

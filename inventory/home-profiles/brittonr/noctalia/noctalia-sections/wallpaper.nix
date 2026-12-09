@@ -1,44 +1,26 @@
-# Wallpaper settings for noctalia-shell
+# Wallpaper settings for noctalia-shell (v5 schema)
 config: {
   # -- Wallpaper --
   wallpaper = {
     enabled = true;
-    overviewEnabled = false;
+    # Preserve ~/git/wallpapers as the primary wallpaper directory while
+    # surfacing the hermetic 4K OP-XY Braun grille in dark mode.
     directory = config.paths.wallpapersRepo;
-    monitorDirectories = [ ];
-    enableMultiMonitorDirectories = false;
-    showHiddenFiles = false;
-    viewMode = "single";
-    setWallpaperOnAllMonitors = true;
-    inherit (config.wallpaper)
-      fillMode
-      automationEnabled
-      transitionDuration
-      transitionType
-      randomIntervalSec
-      ;
-    wallpaperChangeMode = config.wallpaper.changeMode;
-    fillColor = "#000000";
-    useSolidColor = true;
-    solidColor = "#000000";
-    skipStartupTransition = false;
-    transitionEdgeSmoothness = 0.05;
-    panelPosition = "follow_bar";
-    hideWallpaperFilenames = false;
-    overviewBlur = 0.4;
-    overviewTint = 0.6;
-    useWallhaven = false;
-    wallhavenQuery = "";
-    wallhavenSorting = "relevance";
-    wallhavenOrder = "desc";
-    wallhavenCategories = "111";
-    wallhavenPurity = "100";
-    wallhavenRatios = "";
-    wallhavenApiKey = "";
-    wallhavenResolutionMode = "atleast";
-    wallhavenResolutionWidth = "";
-    wallhavenResolutionHeight = "";
-    sortOrder = "name";
-    favorites = [ ];
+    directory_dark = "${config.xdg.dataHome}/wallpapers";
+    directory_light = "";
+    per_monitor_directories = false;
+    fill_mode = config.wallpaper.fillMode;
+    fill_color = "#000000";
+    edge_smoothness = 0.05;
+    sync_transitions = true;
+    transition_duration = config.wallpaper.transitionDuration;
+    transition_on_startup = false;
+    automation = {
+      enabled = config.wallpaper.automationEnabled;
+      interval_seconds = config.wallpaper.randomIntervalSec;
+      order = config.wallpaper.changeMode;
+      pause_on_fullscreen = false;
+      recursive = false;
+    };
   };
 }

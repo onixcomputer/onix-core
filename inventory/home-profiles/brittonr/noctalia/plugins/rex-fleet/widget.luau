@@ -80,17 +80,18 @@ local defaultPortMeshUrl = "http://127.0.0.1:18080/"
 local tailnetPortMeshUrl = "https://aspen3-1.bison-tailor.ts.net:7444/"
 local desktopPourTarget = "britton-desktop"
 
--- Deterministic Canario Spaces per-host accent palette (matches niri.nix).
+-- Deterministic OP-XY Canario Spaces per-host accent palette (matches niri.nix & Pixel rex-android).
 local hostAccentPalette: { [string]: string } = {
-  ["britton-desktop"] = "#f59e0b", -- amber
-  ["aspen3"] = "#06b6d4", -- cyan
-  ["aspen1"] = "#10b981", -- emerald
-  ["aspen2"] = "#6366f1", -- indigo
-  ["britton-air"] = "#f43f5e", -- rose
-  ["instantfill-vm"] = "#a855f7", -- violet
-  ["cproof-brittonr"] = "#14b8a6", -- teal
+  ["britton-desktop"] = "#FF4500", -- TE Vermilion Orange
+  ["aspen3"] = "#7890A8", -- OP-1 Muted Steel Blue
+  ["aspen1"] = "#2EBD6E", -- Muted Hardware Mint
+  ["aspen2"] = "#E5A93C", -- OP-1 Warm Ochre
+  ["britton-air"] = "#A8A8A4", -- Anodized Warm Silver
+  ["instantfill-vm"] = "#8E8E93", -- Matte Neutral Slate
+  ["instantfill"] = "#8E8E93", -- Matte Neutral Slate
+  ["cproof-brittonr"] = "#8E8E93", -- Matte Neutral Slate
 }
-local defaultHostAccent = "#14b8a6"
+local defaultHostAccent = "#8E8E93"
 
 type PreviewEntry = {
   text: string,
@@ -202,6 +203,9 @@ local function hostSpaceBadge(hostName: string, isLocal: boolean?): string
   end
   if canonical == "instantfill-vm" then
     return "vm"
+  end
+  if canonical == "instantfill" then
+    return "if"
   end
   if canonical == "cproof-brittonr" then
     return "cp"
