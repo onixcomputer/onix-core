@@ -1,12 +1,12 @@
 id          = "brittonr/rex-fleet"
 name        = "Rex Fleet"
-version     = "1.0.0"
-plugin_api  = 24
-min_noctalia = "5.0.0"
+version     = "1.1.0"
+plugin_api  = 32
+min_noctalia = "5.2.0"
 author      = "brittonr"
 license     = "MIT"
 icon        = "terminal"
-description = "Live Rex terminal fleet status across hosts and Niri windows, with a fuzzel session picker."
+description = "Color-coded Canario Spaces Rex fleet bar with live hover pane previews and a fuzzel session picker."
 tags        = ["Bar", "System"]
 
 # Home Manager substitutes the store path of rex-niri.
@@ -16,6 +16,22 @@ type            = "string"
 label_key       = "settings.rex-niri-command.label"
 description_key = "settings.rex-niri-command.description"
 default         = "@rexNiri@"
+
+[[setting]]
+key             = "previewCommand"
+type            = "string"
+label_key       = "settings.preview-command.label"
+description_key = "settings.preview-command.description"
+default         = "rex-fleet-preview"
+
+[[setting]]
+key             = "previewLines"
+type            = "int"
+label_key       = "settings.preview-lines.label"
+description_key = "settings.preview-lines.description"
+default         = 7
+min             = 3
+max             = 12
 
 [[setting]]
 key             = "pollInterval"

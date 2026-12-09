@@ -4,6 +4,14 @@
       "label": "rex-niri command",
       "description": "Executable called for fleet status (--json) and the left-click session picker."
     },
+    "preview-command": {
+      "label": "Live preview helper",
+      "description": "Executable called to capture the last non-empty ANSI-stripped lines of a Rex block on hover."
+    },
+    "preview-lines": {
+      "label": "Preview tail lines",
+      "description": "Number of non-empty lines to show in session hover live pane previews."
+    },
     "poll-interval": {
       "label": "Poll interval (seconds)",
       "description": "How often to poll rex-niri status --json in seconds."

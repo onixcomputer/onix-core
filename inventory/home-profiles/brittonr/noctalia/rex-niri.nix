@@ -313,6 +313,205 @@ let
       esac
     '';
   };
+  rexQuickToggle = pkgs.writeShellApplication {
+    name = "rex-quick-toggle";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.findutils
+      pkgs.jq
+      pkgs.util-linux
+    ];
+    text = ''
+      app_id="rex.scratch"
+      session_name="scratch"
+      rex_attach="${lib.getExe' rexNiri "rex-attach"}"
+      terminal="''${REX_NIRI_TERMINAL:-${config.apps.terminal.command}}"
+      runtime_dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+      if [[ -z "''${NIRI_SOCKET:-}" && -d "$runtime_dir" ]]; then
+        latest_sock=""
+        while IFS= read -r candidate; do
+          [[ -S "$candidate" ]] && latest_sock="$candidate"
+        done < <(find "$runtime_dir" -maxdepth 1 -type s -name 'niri.wayland-*.sock' -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-)
+        if [[ -n "$latest_sock" ]]; then
+          export NIRI_SOCKET="$latest_sock"
+        fi
+      fi
+
+      windows_json="$(niri msg --json windows 2>/dev/null || printf '[]')"
+      win_id="$(jq -r --arg aid "$app_id" 'map(select(.app_id == $aid)) | .[0].id // empty' <<< "$windows_json")"
+
+      if [[ -n "$win_id" ]]; then
+        win_focused="$(jq -r --arg aid "$app_id" 'map(select(.app_id == $aid)) | .[0].is_focused // false' <<< "$windows_json")"
+        if [[ "$win_focused" == "true" ]]; then
+          # Dismiss only the Wayland client window; keep the persistent local Rex session alive.
+          niri msg action close-window --id "$win_id" >/dev/null 2>&1 || true
+          exit 0
+        fi
+
+        win_ws_id="$(jq -r --arg aid "$app_id" 'map(select(.app_id == $aid)) | .[0].workspace_id // empty' <<< "$windows_json")"
+        ws_json="$(niri msg --json workspaces 2>/dev/null || printf '[]')"
+        focused_ws_id="$(jq -r 'map(select(.is_focused == true)) | .[0].id // empty' <<< "$ws_json")"
+        focused_ws_name="$(jq -r 'map(select(.is_focused == true)) | .[0].name // empty' <<< "$ws_json")"
+        focused_ws_idx="$(jq -r 'map(select(.is_focused == true)) | .[0].idx // empty' <<< "$ws_json")"
+        focused_output="$(jq -r 'map(select(.is_focused == true)) | .[0].output // empty' <<< "$ws_json")"
+        win_output=""
+        if [[ -n "$win_ws_id" ]]; then
+          win_output="$(jq -r --argjson wid "$win_ws_id" 'map(select(.id == $wid)) | .[0].output // empty' <<< "$ws_json")"
+        fi
+
+        if [[ -n "$focused_output" && -n "$win_output" && "$win_output" != "$focused_output" ]]; then
+          niri msg action move-window-to-monitor --id "$win_id" "$focused_output" >/dev/null 2>&1 || true
+        fi
+
+        target_ws="''${focused_ws_name:-$focused_ws_idx}"
+        if [[ -n "$focused_ws_id" && "$win_ws_id" != "$focused_ws_id" && -n "$target_ws" ]]; then
+          niri msg action move-window-to-workspace --window-id "$win_id" --focus false "$target_ws" >/dev/null 2>&1 || true
+        fi
+
+        niri msg action focus-window --id "$win_id" >/dev/null 2>&1 || true
+        exit 0
+      fi
+
+      scratch_session_id=""
+      if command -v rex >/dev/null 2>&1; then
+        scratch_session_id="$(
+          timeout --kill-after=0.3 2s rex --timeout 2s ls --json 2>/dev/null \
+            | jq -r --arg lbl "$session_name" '.sessions[]? | select(.label == $lbl) | .session_id' \
+            | head -n1 || true
+        )"
+      fi
+
+      if [[ -n "$scratch_session_id" ]]; then
+        attach_args=(--host local --session "$scratch_session_id" --app-id "$app_id")
+      else
+        attach_args=(--host local --new "$session_name" --app-id "$app_id")
+      fi
+
+      term_base="$(basename "$terminal")"
+      case "$term_base" in
+        kitty)
+          setsid -f "$terminal" --class "$app_id" --title "Rex Scratch" "$rex_attach" "''${attach_args[@]}" >/dev/null 2>&1 < /dev/null
+          ;;
+        rio)
+          setsid -f "$terminal" --app-id "$app_id" -e "$rex_attach" "''${attach_args[@]}" >/dev/null 2>&1 < /dev/null
+          ;;
+        ghostty)
+          setsid -f "$terminal" "--class=$app_id" -e "$rex_attach" "''${attach_args[@]}" >/dev/null 2>&1 < /dev/null
+          ;;
+        foot | footclient)
+          setsid -f "$terminal" "--app-id=$app_id" "$rex_attach" "''${attach_args[@]}" >/dev/null 2>&1 < /dev/null
+          ;;
+        alacritty)
+          setsid -f "$terminal" --class "$app_id" -e "$rex_attach" "''${attach_args[@]}" >/dev/null 2>&1 < /dev/null
+          ;;
+        wezterm)
+          setsid -f "$terminal" start --class "$app_id" -- "$rex_attach" "''${attach_args[@]}" >/dev/null 2>&1 < /dev/null
+          ;;
+        *)
+          setsid -f "$terminal" -e "$rex_attach" "''${attach_args[@]}" >/dev/null 2>&1 < /dev/null
+          ;;
+      esac
+    '';
+  };
+
+  rexFleetPreview = pkgs.writeShellApplication {
+    name = "rex-fleet-preview";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gawk
+    ];
+    text = ''
+      # Fetch the last N ANSI-stripped non-empty lines of a Rex session/block
+      # with a strict 1.5s budget so Noctalia hover popovers never stall.
+      # Usage: rex-fleet-preview <host> [session-id] [block-id] [lines]
+      host="''${1:-}"
+      session_id="''${2:-}"
+      block_id="''${3:-}"
+      max_lines="''${4:-7}"
+
+      is_safe_arg() {
+        local v="$1"
+        [[ -n "$v" && "$v" != -* && ! "$v" =~ [[:cntrl:]] ]]
+      }
+
+      if ! is_safe_arg "$host"; then
+        exit 2
+      fi
+      if [[ -n "$session_id" && "$session_id" != "-" ]] && ! is_safe_arg "$session_id"; then
+        exit 2
+      fi
+      if [[ -n "$block_id" && "$block_id" != "-" ]] && ! is_safe_arg "$block_id"; then
+        exit 2
+      fi
+      if [[ ! "$max_lines" =~ ^[0-9]+$ ]]; then
+        max_lines=7
+      fi
+      if (( max_lines < 1 )); then
+        max_lines=1
+      elif (( max_lines > 12 )); then
+        max_lines=12
+      fi
+
+      if ! command -v rex >/dev/null 2>&1; then
+        exit 1
+      fi
+
+      capture_args=(capture --format=text --trim)
+      if [[ -n "$session_id" && "$session_id" != "-" ]]; then
+        capture_args+=(--session "$session_id")
+      fi
+      if [[ -n "$block_id" && "$block_id" != "-" ]]; then
+        capture_args+=(--block "$block_id")
+      fi
+
+      local_host="$(uname -n 2>/dev/null || true)"
+      local_host="''${local_host%%.*}"
+      runtime_dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+      fleet_sock="$runtime_dir/rex-fleet/''${host}.sock"
+
+      raw_output=""
+      if [[ "$host" == "local" || ( -n "$local_host" && "$host" == "$local_host" ) ]]; then
+        raw_output="$(timeout --kill-after=0.25 1.5s rex --autostart=false --timeout 1.5s "''${capture_args[@]}" 2>/dev/null || true)"
+      elif [[ -S "$fleet_sock" ]]; then
+        raw_output="$(timeout --kill-after=0.25 1.5s rex --autostart=false --timeout 1.5s -S "unix://$fleet_sock" "''${capture_args[@]}" 2>/dev/null || true)"
+        if [[ -z "$raw_output" ]]; then
+          raw_output="$(timeout --kill-after=0.25 1.5s rex --autostart=false --timeout 1.5s -S "$host" "''${capture_args[@]}" 2>/dev/null || true)"
+        fi
+      else
+        raw_output="$(timeout --kill-after=0.25 1.5s rex --autostart=false --timeout 1.5s -S "$host" "''${capture_args[@]}" 2>/dev/null || true)"
+      fi
+
+      if [[ -z "$raw_output" ]]; then
+        exit 1
+      fi
+
+      printf '%s\n' "$raw_output" | awk -v max_lines="$max_lines" -v max_cols=92 '
+        {
+          # Strip ANSI CSI, OSC, 2-byte ESC sequences, and C0 control characters.
+          gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "")
+          gsub(/\033\][^\007\033]*(\007|\033\\)/, "")
+          gsub(/\033[@-Z\\-_]/, "")
+          gsub(/\r/, "")
+          gsub(/[\000-\010\013-\037\177]/, "")
+          sub(/[ \t]+$/, "")
+          if ($0 ~ /[^ \t]/) {
+            if (length($0) > max_cols) {
+              $0 = substr($0, 1, max_cols - 1) "…"
+            }
+            buf[count++] = $0
+          }
+        }
+        END {
+          start = count - max_lines
+          if (start < 0) start = 0
+          for (i = start; i < count; i++) {
+            print buf[i]
+          }
+        }
+      '
+    '';
+  };
 in
 {
   options.onix.rexNiri.packages = lib.mkOption {
@@ -321,6 +520,8 @@ in
     readOnly = true;
     default = {
       rex-niri = rexNiri;
+      rex-quick-toggle = rexQuickToggle;
+      rex-fleet-preview = rexFleetPreview;
     };
     description = "Rex-to-Niri bridge package, shared with Noctalia plugin and cockpit wiring.";
   };
@@ -328,6 +529,8 @@ in
   config = {
     home.packages = [
       rexNiri
+      rexQuickToggle
+      rexFleetPreview
       rexAwayNotify
       adbIroh
     ]

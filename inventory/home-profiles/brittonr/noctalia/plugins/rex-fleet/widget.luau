@@ -1,9 +1,10 @@
 --!strict
 -- Rex fleet bar pill: polls `rex-niri status --json` (resilient to missing or
--- stale `daemon-status.json`), surfaces blocked/error agents as an attention
--- badge, renders rich tooltip session rows, keeps left-click picker /
--- middle-click next-attention / right-click refresh, and exposes one-click
--- Liquid Compute quick actions (Desk Save, Desk Restore, Port Mesh, Pour/Open).
+-- stale `daemon-status.json`), tints host Space pills/badges with the shared
+-- per-host accent palette, fetches throttled non-blocking live pane previews
+-- on hover via `rex-fleet-preview`, surfaces blocked/error agents as an
+-- attention badge, keeps left-click picker / middle-click next-attention /
+-- right-click refresh, and exposes one-click Liquid Compute quick actions.
 
 type BlockInfo = {
   id: string,
@@ -65,6 +66,10 @@ type QuickTarget = {
 
 local commandTimeoutMs = 4000
 local actionTimeoutMs = 8000
+local previewTimeoutMs = 1500
+local previewHoverTtlMs = 2500
+local previewBackgroundTtlMs = 12000
+local maxConcurrentPreviews = 1
 local maxTransientFailures = 3
 local maxPortsPerSession = 3
 local maxMeshPorts = 6
@@ -75,6 +80,31 @@ local defaultPortMeshUrl = "http://127.0.0.1:18080/"
 local tailnetPortMeshUrl = "https://aspen3-1.bison-tailor.ts.net:7444/"
 local desktopPourTarget = "britton-desktop"
 
+-- Deterministic Canario Spaces per-host accent palette (matches niri.nix).
+local hostAccentPalette: { [string]: string } = {
+  ["britton-desktop"] = "#f59e0b", -- amber
+  ["aspen3"] = "#06b6d4", -- cyan
+  ["aspen1"] = "#10b981", -- emerald
+  ["aspen2"] = "#6366f1", -- indigo
+  ["britton-air"] = "#f43f5e", -- rose
+  ["instantfill-vm"] = "#a855f7", -- violet
+  ["cproof-brittonr"] = "#14b8a6", -- teal
+}
+local defaultHostAccent = "#14b8a6"
+
+type PreviewEntry = {
+  text: string,
+  fetchedAtMs: number,
+  failed: boolean,
+}
+
+type HoveredPreviewTarget = {
+  key: string,
+  host: string,
+  sessionId: string,
+  blockId: string?,
+}
+
 local report: StatusReport? = nil
 local errorText = ""
 local consecutiveErrors = 0
@@ -82,9 +112,55 @@ local running = false
 local actionRunning = false
 local nextPoll = 0
 
+local previewCache: { [string]: PreviewEntry } = {}
+local previewInFlight: { [string]: boolean } = {}
+local previewInFlightCount = 0
+local hoveredTarget: HoveredPreviewTarget? = nil
+
+local render: () -> ()
+
+local function detectLocalHostname(): string
+  local raw = noctalia.readFile("/etc/hostname")
+  if type(raw) ~= "string" or raw == "" then
+    raw = noctalia.readFile("/proc/sys/kernel/hostname")
+  end
+  if type(raw) ~= "string" or raw == "" then
+    raw = noctalia.getenv("HOSTNAME")
+  end
+  if type(raw) == "string" and raw ~= "" then
+    local trimmed = noctalia.string.trim(raw)
+    local shortName = string.match(trimmed, "^([^%.]+)")
+    if shortName and shortName ~= "" then
+      return shortName
+    end
+  end
+  return ""
+end
+
+local localHostname = detectLocalHostname()
+
 local function rexNiriCommand(): string
   local v = noctalia.getConfig("rexNiriCommand")
   return if type(v) == "string" then v else ""
+end
+
+local function previewCommand(): string
+  local v = noctalia.getConfig("previewCommand")
+  if type(v) == "string" then
+    local trimmed = noctalia.string.trim(v)
+    if trimmed ~= "" then
+      return trimmed
+    end
+  end
+  return "rex-fleet-preview"
+end
+
+local function previewLines(): number
+  local v = noctalia.getConfig("previewLines")
+  if type(v) == "number" then
+    return math.clamp(math.floor(v), 3, 12)
+  end
+  return 7
 end
 
 local function pollSeconds(): number
@@ -93,6 +169,44 @@ local function pollSeconds(): number
     return v
   end
   return 10
+end
+
+local function resolveHostSpaceName(hostName: string, isLocal: boolean?): string
+  if (isLocal == true or hostName == "local") and localHostname ~= "" then
+    return localHostname
+  end
+  return hostName
+end
+
+local function hostAccentColor(hostName: string, isLocal: boolean?): string
+  local canonical = resolveHostSpaceName(hostName, isLocal)
+  return hostAccentPalette[canonical] or defaultHostAccent
+end
+
+local function hostSpaceBadge(hostName: string, isLocal: boolean?): string
+  local canonical = resolveHostSpaceName(hostName, isLocal)
+  if canonical == "britton-desktop" then
+    return "desk"
+  end
+  if canonical == "aspen3" then
+    return "a3"
+  end
+  if canonical == "aspen1" then
+    return "a1"
+  end
+  if canonical == "aspen2" then
+    return "a2"
+  end
+  if canonical == "britton-air" then
+    return "air"
+  end
+  if canonical == "instantfill-vm" then
+    return "vm"
+  end
+  if canonical == "cproof-brittonr" then
+    return "cp"
+  end
+  return canonical
 end
 
 local function isSafeArg(value: string?): boolean
@@ -148,19 +262,6 @@ local function truncateText(s: string, maxLen: number): string
     return string.sub(s, 1, maxLen)
   end
   return string.sub(s, 1, maxLen - 1) .. "…"
-end
-
-local function shortHostPrefix(host: HostInfo): string
-  if host["local"] == true or host.name == "local" or host.name == "aspen3" then
-    return ""
-  end
-  if host.name == "britton-desktop" then
-    return "desk:"
-  end
-  if host.name == "britton-air" then
-    return "air:"
-  end
-  return `{host.name}:`
 end
 
 local function formatBlockTitles(blocks: { BlockInfo }?): string?
@@ -422,14 +523,140 @@ end
 
 type BarWindowPill = {
   host: string,
+  hostDisplayName: string,
+  hostBadge: string,
+  accentHex: string,
   sessionId: string,
   sessionLabel: string,
+  activeBlockId: string?,
+  previewKey: string,
   text: string,
   tooltip: string,
-  color: string?,
+  isAttention: boolean,
   rank: number,
   previewPort: number?,
 }
+
+local function previewCacheKey(host: string, sessionId: string, blockId: string?): string
+  return `{host}/{sessionId}/{blockId or "-"}`
+end
+
+local function pickActiveBlockId(s: SessionInfo): string?
+  if not s.blocks or #s.blocks == 0 then
+    return nil
+  end
+  for _, blk in s.blocks do
+    if isSafeArg(blk.id) and isAttentionStatus(blk.status) then
+      return blk.id
+    end
+  end
+  for _, blk in s.blocks do
+    if isSafeArg(blk.id) and blk.status == "working" then
+      return blk.id
+    end
+  end
+  for _, blk in s.blocks do
+    if isSafeArg(blk.id) and blk.open_in_niri then
+      return blk.id
+    end
+  end
+  if isSafeArg(s.blocks[1].id) then
+    return s.blocks[1].id
+  end
+  return nil
+end
+
+local function isCommandAvailable(cmd: string): boolean
+  if cmd == "" then
+    return false
+  end
+  if string.sub(cmd, 1, 1) == "/" then
+    return noctalia.fileExists(cmd)
+  end
+  return noctalia.commandExists(cmd)
+end
+
+local function requestPreview(host: string, sessionId: string, blockId: string?, ttlMs: number)
+  if not isSafeArg(host) or not isSafeArg(sessionId) then
+    return
+  end
+  if blockId ~= nil and not isSafeArg(blockId) then
+    return
+  end
+  local cmd = previewCommand()
+  if not isCommandAvailable(cmd) then
+    return
+  end
+
+  local key = previewCacheKey(host, sessionId, blockId)
+  local now = noctalia.nowMs()
+  local existing = previewCache[key]
+  if existing ~= nil and (now - existing.fetchedAtMs) < ttlMs then
+    return
+  end
+  if previewInFlight[key] or previewInFlightCount >= maxConcurrentPreviews then
+    return
+  end
+
+  previewInFlight[key] = true
+  previewInFlightCount += 1
+
+  local accepted = noctalia.runAsync({
+    cmd,
+    host,
+    sessionId,
+    blockId or "-",
+    tostring(previewLines()),
+  }, function(res: CommandResult)
+    previewInFlight[key] = nil
+    previewInFlightCount = math.max(0, previewInFlightCount - 1)
+
+    local fetchedAt = noctalia.nowMs()
+    if not res.timedOut and res.exitCode == 0 then
+      local trimmed = noctalia.string.trim(res.stdout)
+      previewCache[key] = {
+        text = trimmed,
+        fetchedAtMs = fetchedAt,
+        failed = false,
+      }
+    else
+      local prev = previewCache[key]
+      if prev ~= nil and prev.text ~= "" then
+        previewCache[key] = {
+          text = prev.text,
+          fetchedAtMs = fetchedAt,
+          failed = true,
+        }
+      else
+        previewCache[key] = {
+          text = "",
+          fetchedAtMs = fetchedAt,
+          failed = true,
+        }
+      end
+    end
+    render()
+  end, previewTimeoutMs)
+
+  if not accepted then
+    previewInFlight[key] = nil
+    previewInFlightCount = math.max(0, previewInFlightCount - 1)
+  end
+end
+
+local function formatLivePreviewBlock(key: string): string?
+  local entry = previewCache[key]
+  if entry ~= nil and entry.text ~= "" then
+    return entry.text
+  end
+  if previewInFlight[key] then
+    return "(loading live preview…)"
+  end
+  if entry ~= nil and entry.failed then
+    return "(live preview unavailable)"
+  end
+  return nil
+end
 
 local function sessionBarRank(s: SessionInfo): number
   if isAttentionStatus(s.status) then
@@ -455,28 +682,28 @@ local function collectBarWindowPills(r: StatusReport?): ({ BarWindowPill }, numb
   local allPills: { BarWindowPill } = {}
   for _, host in r.hosts do
     if host.reachable and isSafeArg(host.name) and type(host.sessions) == "table" then
-      local prefix = shortHostPrefix(host)
+      local canonicalHost = resolveHostSpaceName(host.name, host["local"])
+      local accentHex = hostAccentColor(host.name, host["local"])
+      local badge = hostSpaceBadge(host.name, host["local"])
       for _, sess in host.sessions do
         if isSafeArg(sess.id) then
           local label = sessionDisplayName(sess)
           local rank = sessionBarRank(sess)
           local port = firstPortNumber(sess)
+          local blockId = pickActiveBlockId(sess)
+          local key = previewCacheKey(host.name, sess.id, blockId)
           local paneSuffix = if sess.blocks and #sess.blocks > 1 then `·{#sess.blocks}` else ""
           local portSuffix = if port ~= nil then `:{port}` else ""
           local stateTag = ""
-          local color: string? = nil
-          if isAttentionStatus(sess.status) then
+          local attention = isAttentionStatus(sess.status)
+          if attention then
             stateTag = "! "
-            color = "error"
           elseif sess.status == "working" then
             stateTag = "~ "
-            color = "primary"
-          elseif sess.open_in_niri then
-            color = "primary"
           end
 
-          local pillText = `{stateTag}{prefix}{truncateText(label, 14)}{paneSuffix}{portSuffix}`
-          local tipParts: { string } = { `{host.name}/{label}` }
+          local pillText = `{stateTag}{truncateText(label, 14)}{paneSuffix}{portSuffix}`
+          local tipParts: { string } = { `{canonicalHost}/{label}` }
           if sess.open_in_niri then
             if type(sess.niri_window_id) == "number" then
               table.insert(tipParts, `Niri #{sess.niri_window_id}`)
@@ -501,18 +728,28 @@ local function collectBarWindowPills(r: StatusReport?): ({ BarWindowPill }, numb
           if portsText then
             table.insert(tipParts, portsText)
           end
+
           local hint = if port ~= nil
             then `(L: focus/open | R: preview :{port})`
             else `(L: focus/open | R: pour -> {desktopPourTarget})`
-          table.insert(tipParts, hint)
+          local headerLine = table.concat(tipParts, " · ")
+          local previewText = formatLivePreviewBlock(key)
+          local fullTooltip = if previewText ~= nil
+            then `{headerLine}\n────────────────────────\n{previewText}\n{hint}`
+            else `{headerLine}\n{hint}`
 
           table.insert(allPills, {
             host = host.name,
+            hostDisplayName = canonicalHost,
+            hostBadge = badge,
+            accentHex = accentHex,
             sessionId = sess.id,
             sessionLabel = label,
+            activeBlockId = blockId,
+            previewKey = key,
             text = pillText,
-            tooltip = table.concat(tipParts, " · "),
-            color = color,
+            tooltip = fullTooltip,
+            isAttention = attention,
             rank = rank,
             previewPort = port,
           })
@@ -538,6 +775,21 @@ local function collectBarWindowPills(r: StatusReport?): ({ BarWindowPill }, numb
   end
   local hiddenCount = math.max(0, #allPills - limit)
   return shown, hiddenCount
+end
+
+local function prewarmTopPreview(r: StatusReport?)
+  local pills, _ = collectBarWindowPills(r)
+  if #pills == 0 then
+    return
+  end
+  local now = noctalia.nowMs()
+  for _, pill in pills do
+    local entry = previewCache[pill.previewKey]
+    if entry == nil or (now - entry.fetchedAtMs) >= previewBackgroundTtlMs then
+      requestPreview(pill.host, pill.sessionId, pill.activeBlockId, previewBackgroundTtlMs)
+      return
+    end
+  end
 end
 
 local function tooltipRows(r: StatusReport): { TooltipRow }
@@ -591,8 +843,11 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
 
   local shownSessions = 0
   local omittedSessions = 0
+  local topPreviewTitle: string? = nil
+  local topPreviewText: string? = nil
   for _, host in r.hosts do
-    local hostKey = if host["local"] then `{host.name} (local)` else host.name
+    local canonicalHost = resolveHostSpaceName(host.name, host["local"])
+    local hostKey = if host["local"] then `{canonicalHost} (local)` else canonicalHost
     if not host.reachable then
       table.insert(rows, { key = hostKey, value = "offline" })
     else
@@ -604,14 +859,31 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
           if shownSessions < maxTooltipSessions then
             shownSessions += 1
             local name = sessionDisplayName(sess)
-            local rowKey = `{host.name}/{name}`
+            local rowKey = `{canonicalHost}/{name}`
             table.insert(rows, { key = rowKey, value = formatSession(sess) })
+            local blockId = pickActiveBlockId(sess)
+            local pKey = previewCacheKey(host.name, sess.id, blockId)
+            local entry = previewCache[pKey]
+            if entry ~= nil and entry.text ~= "" then
+              local isHovered = hoveredTarget ~= nil and hoveredTarget.key == pKey
+              if isHovered or topPreviewText == nil then
+                topPreviewTitle = rowKey
+                topPreviewText = entry.text
+              end
+            end
           else
             omittedSessions += 1
           end
         end
       end
     end
+  end
+
+  if topPreviewTitle ~= nil and topPreviewText ~= nil then
+    table.insert(rows, {
+      key = `Preview {topPreviewTitle}`,
+      value = topPreviewText,
+    })
   end
 
   if omittedSessions > 0 then
@@ -623,7 +895,7 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
 
   table.insert(rows, {
     key = "Actions",
-    value = "L: picker | M: next-attention | R: refresh | Pill: focus window",
+    value = "L: picker | M: next-attention | R: refresh | Hover pill: live pane tail",
   })
 
   return rows
@@ -738,7 +1010,7 @@ local function onQuickPourPickerOrPreview()
   noctalia.runAsync({ command, "pour", "--picker" })
 end
 
-local function render()
+render = function()
   local r = report
   local hasCommand = rexNiriCommand() ~= ""
   local glyphName = "terminal"
@@ -784,6 +1056,27 @@ local function render()
     }))
   end
 
+  -- Compact per-host Space color dots on the status chip for active hosts.
+  if r ~= nil and type(r.hosts) == "table" then
+    for _, host in r.hosts do
+      if host.reachable and host.sessions and #host.sessions > 0 then
+        local canonical = resolveHostSpaceName(host.name, host["local"])
+        local accentHex = hostAccentColor(host.name, host["local"])
+        table.insert(
+          statusChildren,
+          ui.box({
+            key = `space-dot-{host.name}`,
+            width = 6,
+            height = 6,
+            radius = 3,
+            fill = accentHex,
+            tooltip = `{canonical}: {#host.sessions} session(s)`,
+          })
+        )
+      end
+    end
+  end
+
   local primaryMeshUrl, secondaryMeshUrl = resolvePortMeshUrls(r)
   local quickTarget = findQuickTarget(r)
   local pourTooltip = `Pour focused session -> {desktopPourTarget} (right-click: picker)`
@@ -811,14 +1104,53 @@ local function render()
       local targetSessionId = pill.sessionId
       local targetLabel = pill.sessionLabel
       local targetPort = pill.previewPort
+      local targetBlockId = pill.activeBlockId
+      local targetPreviewKey = pill.previewKey
+
+      local function onPillHover(hovered: string)
+        if hovered == "true" then
+          hoveredTarget = {
+            key = targetPreviewKey,
+            host = targetHost,
+            sessionId = targetSessionId,
+            blockId = targetBlockId,
+          }
+          requestPreview(targetHost, targetSessionId, targetBlockId, previewHoverTtlMs)
+        elseif hoveredTarget ~= nil and hoveredTarget.key == targetPreviewKey then
+          hoveredTarget = nil
+        end
+      end
+
+      local pillChildren: { UiNode } = {
+        ui.box({
+          key = `win-dot-{idx}-{targetHost}-{targetSessionId}`,
+          width = 7,
+          height = 7,
+          radius = 4,
+          fill = pill.accentHex,
+        }),
+      }
+      if pill.hostBadge ~= "" then
+        table.insert(
+          pillChildren,
+          ui.label({
+            key = `win-host-{idx}-{targetHost}-{targetSessionId}`,
+            text = pill.hostBadge,
+            fontSize = 11,
+            fontWeight = "bold",
+            color = pill.accentHex,
+          })
+        )
+      end
       table.insert(
-        rootChildren,
+        pillChildren,
         ui.button({
-          key = `win-pill-{idx}-{targetHost}-{targetSessionId}`,
-          label = pill.text,
-          color = pill.color,
+          key = `win-btn-{idx}-{targetHost}-{targetSessionId}`,
+          text = pill.text,
           variant = "ghost",
+          controlSize = "sm",
           tooltip = pill.tooltip,
+          onHover = onPillHover,
           onClick = function()
             noctalia.runAsync({ command, "open", targetHost, targetSessionId })
           end,
@@ -837,14 +1169,32 @@ local function render()
           end,
         })
       )
+
+      table.insert(
+        rootChildren,
+        ui.row({
+          key = `win-pill-{idx}-{targetHost}-{targetSessionId}`,
+          gap = 4,
+          paddingH = 5,
+          paddingV = 1,
+          radius = 8,
+          align = "center",
+          fill = if pill.isAttention then "error/0.20" else (pill.accentHex .. "22"),
+          border = if pill.isAttention then "error" else (pill.accentHex .. "aa"),
+          borderWidth = 1,
+          tooltip = pill.tooltip,
+          onHover = onPillHover,
+        }, pillChildren)
+      )
     end
     if hiddenCount > 0 then
       table.insert(
         rootChildren,
         ui.button({
           key = "win-pill-more",
-          label = `+{hiddenCount}`,
+          text = `+{hiddenCount}`,
           variant = "ghost",
+          controlSize = "sm",
           tooltip = `{hiddenCount} more Rex session(s) — click to open picker`,
           onClick = onClick,
         })
@@ -945,6 +1295,7 @@ local function refresh()
       noctalia.log("rex-fleet: " .. errorText)
     else
       consecutiveErrors = 0
+      prewarmTopPreview(report)
     end
     render()
   end, commandTimeoutMs)
@@ -953,6 +1304,9 @@ end
 function update()
   if os.time() >= nextPoll then
     refresh()
+  end
+  if hoveredTarget ~= nil then
+    requestPreview(hoveredTarget.host, hoveredTarget.sessionId, hoveredTarget.blockId, previewHoverTtlMs)
   end
 end
 
