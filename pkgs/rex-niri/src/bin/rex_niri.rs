@@ -16,6 +16,10 @@ use rex_niri::endpoint::{
     MAX_UPLOAD_BYTES, RexEndpoint, connect_control, fleet_dir, list_fleet_sockets, local_hostname,
     local_socket_path, resolve_attach_endpoint, upload_file_to_block,
 };
+use rex_niri::migrate::{
+    GitSyncPlan, MigratedConversation, detect_migratable_conversations, quiesce_source_blocks,
+    sync_session_git_repos, transfer_conversation,
+};
 use rex_niri::pids::signal_all_rex_attach;
 use rex_niri::placement::compute_placement;
 use rex_niri::port_mesh::{configured_port_mesh_port, format_mesh_url};
@@ -166,9 +170,25 @@ struct PourArgs {
     /// Also launch the safe chosen OSC 7577 resume command in each poured block.
     #[arg(long)]
     resume_programs: bool,
+    /// Live-migrate agent conversations (`agy`, `claude`, `omp`) and their per-conversation state files to the target host (implies `--resume-programs`).
+    #[arg(long)]
+    migrate: bool,
+    /// Transfer unpushed git commits (`git bundle`) and tracked dirty diffs for unique repo CWDs (fails closed if target is dirty).
+    #[arg(long)]
+    sync_git: bool,
+    /// Close/destroy the source Rex session after the target session is created and resumed cleanly.
+    #[arg(long)]
+    close_source: bool,
     /// Terminal emulator binary override for opening the poured tile.
     #[arg(long)]
     terminal: Option<String>,
+}
+
+impl PourArgs {
+    /// Returns true when OSC 7577 resume commands should be launched (`--resume-programs` or `--migrate`).
+    fn effective_resume_programs(&self) -> bool {
+        self.resume_programs || self.migrate
+    }
 }
 
 #[derive(Debug, Args)]
@@ -1269,12 +1289,20 @@ struct PourPlan {
     pane_count: usize,
     blocks: Vec<PourBlockPlan>,
     resume_programs: bool,
+    migrate: bool,
+    sync_git: bool,
+    close_source: bool,
+    migrated_conversations: Vec<MigratedConversation>,
+    git_sync_plans: Vec<GitSyncPlan>,
+    source_closed: bool,
 }
 
 async fn run_pour(args: PourArgs) -> Result<()> {
     reject_leading_dash(args.target_host.as_deref(), "TARGET_HOST")?;
     reject_leading_dash(args.source_host.as_deref(), "--source-host")?;
     reject_leading_dash(args.session.as_deref(), "--session")?;
+
+    let effective_resume_programs = args.effective_resume_programs();
 
     let (src_host, src_session_query) = match (args.source_host.as_deref(), args.session.as_deref())
     {
@@ -1353,7 +1381,12 @@ async fn run_pour(args: PourArgs) -> Result<()> {
         .call(session::Attach::new(&src_sess.session_id))
         .await;
     let snap = capture_session_snapshot(&mut src_client, &src_sess).await;
-    let _ = tokio::time::timeout(Duration::from_millis(150), src_client.close()).await;
+
+    let detected_conversations = if args.migrate {
+        detect_migratable_conversations(&snap.blocks)?
+    } else {
+        Vec::new()
+    };
 
     let (layout, ordered_resumes) =
         build_rex_layout_and_resumes(snap.layout.as_ref(), &snap.blocks);
@@ -1364,40 +1397,65 @@ async fn run_pour(args: PourArgs) -> Result<()> {
         snap.label.clone()
     };
 
-    let plan = PourPlan {
-        source_host: src_host.clone(),
-        source_session_id: snap.session_id.clone(),
-        source_label: snap.label.clone(),
-        target_host: target_host.clone(),
-        target_label: if target_label.is_empty() {
-            "(auto)".to_owned()
-        } else {
-            target_label.clone()
-        },
-        pane_count,
-        blocks: snap
-            .blocks
-            .iter()
-            .map(|b| PourBlockPlan {
-                source_block_id: b.block_id.clone(),
-                cwd: b.cwd.clone(),
-                resume_command: b.resume_command.clone(),
-            })
-            .collect(),
-        resume_programs: args.resume_programs,
-    };
-
     if args.dry_run {
+        let _ = tokio::time::timeout(Duration::from_millis(150), src_client.close()).await;
+
+        let mut migrated_conversations = Vec::with_capacity(detected_conversations.len());
+        for conv in &detected_conversations {
+            migrated_conversations.push(
+                transfer_conversation(&src_host, &target_host, conv, false, true).await?,
+            );
+        }
+
+        let git_sync_plans = if args.sync_git {
+            sync_session_git_repos(&src_host, &target_host, &snap.blocks, true).await?
+        } else {
+            Vec::new()
+        };
+
+        let plan = PourPlan {
+            source_host: src_host.clone(),
+            source_session_id: snap.session_id.clone(),
+            source_label: snap.label.clone(),
+            target_host: target_host.clone(),
+            target_label: if target_label.is_empty() {
+                "(auto)".to_owned()
+            } else {
+                target_label.clone()
+            },
+            pane_count,
+            blocks: snap
+                .blocks
+                .iter()
+                .map(|b| PourBlockPlan {
+                    source_block_id: b.block_id.clone(),
+                    cwd: b.cwd.clone(),
+                    resume_command: b.resume_command.clone(),
+                })
+                .collect(),
+            resume_programs: effective_resume_programs,
+            migrate: args.migrate,
+            sync_git: args.sync_git,
+            close_source: args.close_source,
+            migrated_conversations,
+            git_sync_plans,
+            source_closed: false,
+        };
+
         if args.json {
             println!("{}", serde_json::to_string_pretty(&plan)?);
         } else {
             println!(
-                "dry-run pour: {}:{} ({}) -> {} ({} pane(s))",
+                "dry-run pour: {}:{} ({}) -> {} ({} pane(s), resume={}, migrate={}, sync_git={}, close_source={})",
                 plan.source_host,
                 plan.source_session_id,
                 plan.source_label,
                 plan.target_host,
-                plan.pane_count
+                plan.pane_count,
+                plan.resume_programs,
+                plan.migrate,
+                plan.sync_git,
+                plan.close_source
             );
             for (i, blk) in plan.blocks.iter().enumerate() {
                 println!(
@@ -1407,9 +1465,67 @@ async fn run_pour(args: PourArgs) -> Result<()> {
                     blk.resume_command
                 );
             }
+            for conv in &plan.migrated_conversations {
+                println!(
+                    "  migrate {} {} [{}]: {:?}",
+                    conv.agent.as_str(),
+                    conv.conversation_id,
+                    conv.status,
+                    conv.relative_paths
+                );
+            }
+            for gp in &plan.git_sync_plans {
+                println!(
+                    "  git-sync {} [{}]: branch={:?} unpushed={} dirty_bytes={} actions={:?}",
+                    gp.repo_root,
+                    gp.status,
+                    gp.branch,
+                    gp.unpushed_commits,
+                    gp.tracked_dirty_bytes,
+                    gp.actions
+                );
+            }
         }
         return Ok(());
     }
+
+    // Live migration step 1: quiesce source agent blocks cleanly before copying conversation state.
+    let quiesced_map = if args.migrate && !detected_conversations.is_empty() {
+        quiesce_source_blocks(&mut src_client, &snap.session_id, &detected_conversations).await
+    } else {
+        std::collections::HashMap::new()
+    };
+    let _ = tokio::time::timeout(Duration::from_millis(150), src_client.close()).await;
+
+    // Live migration step 2: per-conversation state transfer (deduplicated by (agent, uuid)).
+    let mut migrated_conversations = Vec::with_capacity(detected_conversations.len());
+    let mut transferred_keys = std::collections::HashSet::new();
+    for conv in &detected_conversations {
+        let quiesced = quiesced_map.get(&conv.block_id).copied().unwrap_or(false);
+        let key = (conv.agent, conv.conversation_id.clone());
+        if transferred_keys.insert(key) {
+            migrated_conversations.push(
+                transfer_conversation(&src_host, &target_host, conv, quiesced, false).await?,
+            );
+        } else {
+            migrated_conversations.push(MigratedConversation {
+                block_id: conv.block_id.clone(),
+                agent: conv.agent,
+                conversation_id: conv.conversation_id.clone(),
+                relative_paths: Vec::new(),
+                quiesced,
+                status: "deduplicated".to_owned(),
+                detail: Some("conversation already transferred for another block".to_owned()),
+            });
+        }
+    }
+
+    // Live migration step 3: optional `--sync-git` delta transfer (fail-closed on dirty target).
+    let git_sync_plans = if args.sync_git {
+        sync_session_git_repos(&src_host, &target_host, &snap.blocks, false).await?
+    } else {
+        Vec::new()
+    };
 
     let (target_ep, _) = resolve_attach_endpoint(None, Some(&target_host))?;
     let mut target_client = connect_control(
@@ -1447,7 +1563,7 @@ async fn run_pour(args: PourArgs) -> Result<()> {
             .map(|w| w.block_ids.as_slice())
             .unwrap_or(&[]);
         let mut resumed_commands = Vec::new();
-        if args.resume_programs {
+        if effective_resume_programs {
             for (idx, cmd_opt) in ordered_resumes.into_iter().enumerate() {
                 if let Some(cmd) = cmd_opt
                     && let Some(new_bid) = new_blocks.get(idx)
@@ -1481,6 +1597,29 @@ async fn run_pour(args: PourArgs) -> Result<()> {
     })
     .await?;
 
+    // Live migration step 4: optional `--close-source` after target is created and resumed cleanly.
+    let source_closed = if args.close_source
+        && (src_host != target_host || snap.session_id != new_session_id)
+    {
+        let mut close_client = connect_control(
+            &src_ep,
+            ClientKind::Cli,
+            "rex-niri-pour-close-src",
+            Duration::from_secs(5),
+        )
+        .await
+        .context("failed to reconnect to source host to close source session")?;
+        let destroy_res = close_client
+            .call(session::Destroy::new(&snap.session_id))
+            .await
+            .with_context(|| format!("failed to destroy source session {:?}", snap.session_id));
+        let _ = tokio::time::timeout(Duration::from_millis(150), close_client.close()).await;
+        destroy_res?;
+        true
+    } else {
+        false
+    };
+
     if args.json {
         println!(
             "{}",
@@ -1491,13 +1630,23 @@ async fn run_pour(args: PourArgs) -> Result<()> {
                 "target_host": target_host,
                 "target_session_id": new_session_id,
                 "pane_count": pane_count,
+                "resume_programs": effective_resume_programs,
+                "migrate": args.migrate,
+                "sync_git": args.sync_git,
                 "resumed_commands": resumed_commands,
+                "migrated_conversations": migrated_conversations,
+                "git_sync_plans": git_sync_plans,
+                "source_closed": source_closed,
             }))?
         );
     } else {
         println!(
-            "poured {}:{} -> {}:{}",
-            src_host, snap.session_id, target_host, new_session_id
+            "poured {}:{} -> {}:{}{}",
+            src_host,
+            snap.session_id,
+            target_host,
+            new_session_id,
+            if source_closed { " (source closed)" } else { "" }
         );
     }
     Ok(())
@@ -2083,8 +2232,57 @@ mod tests {
             Cli::try_parse_from(["rex-niri", "pour", "--auto", "--need", "p150"])
                 .unwrap()
                 .command,
-            Commands::Pour(p) if p.auto && p.need.as_deref() == Some("p150")
+            Commands::Pour(p) if p.auto && p.need.as_deref() == Some("p150") && !p.migrate && !p.sync_git && !p.close_source && !p.effective_resume_programs()
         ));
+
+        match Cli::try_parse_from([
+            "rex-niri",
+            "pour",
+            "--migrate",
+            "--sync-git",
+            "--close-source",
+            "--dry-run",
+            "aspen3",
+        ])
+        .unwrap()
+        .command
+        {
+            Commands::Pour(p) => {
+                assert_eq!(p.target_host.as_deref(), Some("aspen3"));
+                assert!(p.migrate);
+                assert!(p.sync_git);
+                assert!(p.close_source);
+                assert!(p.dry_run);
+                assert!(!p.resume_programs);
+                assert!(
+                    p.effective_resume_programs(),
+                    "--migrate must imply --resume-programs"
+                );
+            }
+            _ => panic!("expected Pour"),
+        }
+
+        let plan = PourPlan {
+            source_host: "local".to_owned(),
+            source_session_id: "session:1".to_owned(),
+            source_label: "agent".to_owned(),
+            target_host: "aspen3".to_owned(),
+            target_label: "agent".to_owned(),
+            pane_count: 1,
+            blocks: Vec::new(),
+            resume_programs: true,
+            migrate: true,
+            sync_git: true,
+            close_source: true,
+            migrated_conversations: Vec::new(),
+            git_sync_plans: Vec::new(),
+            source_closed: false,
+        };
+        let plan_json = serde_json::to_value(&plan).unwrap();
+        assert!(plan_json.get("migrated_conversations").is_some());
+        assert!(plan_json.get("git_sync_plans").is_some());
+        assert_eq!(plan_json.get("source_closed"), Some(&serde_json::json!(false)));
+        assert_eq!(plan_json.get("resume_programs"), Some(&serde_json::json!(true)));
 
         assert!(matches!(
             Cli::try_parse_from(["rex-niri", "snapshot", "local", "--json"])

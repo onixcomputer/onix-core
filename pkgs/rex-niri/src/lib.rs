@@ -6,6 +6,7 @@ pub mod cockpit_ui;
 pub mod daemon;
 pub mod desk;
 pub mod endpoint;
+pub mod migrate;
 pub mod niri;
 pub mod pids;
 pub mod placement;
