@@ -8,6 +8,7 @@
 # Single source of truth — a typo fails at `ncl export` time
 # instead of silently producing a misconfigured machine.
 let tag_file_tags = [
+  "airplay",
   "amd-gpu",
   "aspen-direct-stream",
   "audio",

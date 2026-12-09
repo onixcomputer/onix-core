@@ -104,6 +104,7 @@ in
         inherit (nixInput.packages.${system}) nix-store nix-util;
       };
     dgx-machine = dgxMachinePackage;
+    doubletake = pkgs.callPackage ../pkgs/doubletake { };
     meshtop = pkgs.callPackage ../pkgs/meshtop { };
     inherit (radicleNodePkgs) radicle-node;
     inherit (pkgs) radicle-httpd;
