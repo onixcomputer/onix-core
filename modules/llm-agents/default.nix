@@ -90,6 +90,7 @@ in
                 pkgs.coreutils
                 pkgs.gnused
                 pkgs.jq
+                pkgs.procps
               ];
               text = builtins.readFile ./rex-osc7501-hook.sh;
             };
@@ -298,6 +299,78 @@ in
                 trap - EXIT
               '';
             };
+            agyRexOsc7501Setup = pkgs.writeShellApplication {
+              name = "agy-rex-osc7501-setup";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.jq
+              ];
+              text = ''
+                hooks_file="$HOME/.gemini/config/hooks.json"
+                hooks_dir="$(dirname "$hooks_file")"
+                hook_bin="/run/current-system/sw/bin/rex-osc7501-hook"
+
+                mkdir -p "$hooks_dir"
+                chmod 0700 "$hooks_dir"
+                if [ -L "$hooks_file" ]; then
+                  printf 'agy-rex-osc7501-setup: %s is a symlink; leaving unchanged\n' "$hooks_file" >&2
+                  exit 0
+                fi
+                if [ ! -e "$hooks_file" ] || [ ! -s "$hooks_file" ]; then
+                  current="{}"
+                else
+                  if ! current="$(jq -e 'if type == "object" then . else error("not object") end' "$hooks_file" 2>/dev/null)"; then
+                    printf 'agy-rex-osc7501-setup: %s is not a valid JSON object; leaving unchanged\n' "$hooks_file" >&2
+                    exit 0
+                  fi
+                fi
+
+                updated="$(
+                  printf '%s\n' "$current" | jq --arg hook "$hook_bin" '
+                    .["rex-osc7501"] = {
+                      SessionStart: [{
+                        type: "command",
+                        command: ($hook + " --antigravity SessionStart"),
+                        timeout: 5
+                      }],
+                      PreInvocation: [{
+                        type: "command",
+                        command: ($hook + " --antigravity PreInvocation"),
+                        timeout: 5
+                      }],
+                      PostToolUse: [{
+                        matcher: "*",
+                        hooks: [{
+                          type: "command",
+                          command: ($hook + " --antigravity PostToolUse"),
+                          timeout: 5
+                        }]
+                      }],
+                      Stop: [{
+                        type: "command",
+                        command: ($hook + " --antigravity Stop"),
+                        timeout: 5
+                      }]
+                    }
+                  '
+                )"
+
+                if [ -e "$hooks_file" ]; then
+                  cur_norm="$(jq -S -c . "$hooks_file" 2>/dev/null || true)"
+                  new_norm="$(printf '%s\n' "$updated" | jq -S -c .)"
+                  if [ "$cur_norm" = "$new_norm" ]; then
+                    exit 0
+                  fi
+                fi
+
+                tmp="$(mktemp "$hooks_dir/.hooks.json.XXXXXX")"
+                trap 'rm -f "$tmp"' EXIT
+                chmod 0600 "$tmp"
+                printf '%s\n' "$updated" > "$tmp"
+                mv -f "$tmp" "$hooks_file"
+                trap - EXIT
+              '';
+            };
           in
           {
             imports = [ (import ./underclass.nix { settings = cfg; }) ];
@@ -308,6 +381,7 @@ in
               map (name: agentPkgs'.${name}) cfg.packages
               ++ lib.optionals isPrimaryInstance [
                 rexOsc7501Hook
+                agyRexOsc7501Setup
                 claudeRexOsc7501Setup
                 codexRexOsc7501Setup
                 geminiRexOsc7501Setup
@@ -347,6 +421,9 @@ in
                     home = {
                       file.".local/bin/rex-osc7501-hook".source = lib.getExe rexOsc7501Hook;
                       activation = {
+                        agyRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+                          run ${lib.getExe agyRexOsc7501Setup} || true
+                        '';
                         claudeRexOsc7501Setup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
                           run ${lib.getExe claudeRexOsc7501Setup} || true
                         '';

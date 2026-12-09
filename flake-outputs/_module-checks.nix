@@ -1367,5 +1367,157 @@ in
       ''}
       touch $out
     '';
+
+    rex-agy-osc7577-resume =
+      let
+        rexPkg = self.inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
+        desktopPackages = self.nixosConfigurations.britton-desktop.config.environment.systemPackages;
+        findPkg =
+          name:
+          lib.findFirst (pkg: (pkg.pname or pkg.name or "") == name) (throw "missing package ${name} on britton-desktop") desktopPackages;
+        rexOsc7501HookPkg = findPkg "rex-osc7501-hook";
+        agySetupPkg = findPkg "agy-rex-osc7501-setup";
+      in
+      pkgs.runCommand "rex-agy-osc7577-resume"
+        {
+          nativeBuildInputs = [
+            pkgs.python3
+            pkgs.jq
+          ];
+        }
+        ''
+          export HOME="$TMPDIR/home"
+          mkdir -p "$HOME"
+
+          # 1. Verify modules/rex/init.lua passes `rex config check` and defines resume.trust.agy
+          REX_CONFIG=${../modules/rex/init.lua} ${lib.getExe rexPkg} config check --json > "$TMPDIR/rex-config.json"
+          python3 - "$TMPDIR/rex-config.json" <<'PY'
+          import json, sys
+
+          with open(sys.argv[1], "r", encoding="utf-8") as fh:
+              data = json.load(fh)
+          rules = {r["name"]: r for r in data.get("resume_rules", [])}
+          assert "agy" in rules, f"missing agy resume rule in {list(rules)}"
+          agy = rules["agy"]
+          rule = agy["rule"]
+          assert rule["command"] == ["agy", "--conversation", {"match": "uuid"}], rule["command"]
+          flags = rule["flags"]
+          assert flags["-c"] == "drop", flags
+          assert flags["--continue"] == "drop", flags
+          assert flags["--conversation"] == {"1": "drop", "values": 1}, flags["--conversation"]
+          for forbidden in ("-p", "--print", "--prompt"):
+              assert forbidden not in flags, f"print flag {forbidden} must not be trusted"
+          assert "ANTIGRAVITY_CLI_CONFIG_DIR" in agy.get("kept_env", []), agy
+          PY
+
+          # 2. Verify agy-rex-osc7501-setup writes SessionStart/PreInvocation/PostToolUse/Stop idempotently
+          ${lib.getExe agySetupPkg}
+          ${lib.getExe agySetupPkg}
+          jq -e '
+            .["rex-osc7501"].SessionStart[0].command == "/run/current-system/sw/bin/rex-osc7501-hook --antigravity SessionStart"
+            and .["rex-osc7501"].PreInvocation[0].command == "/run/current-system/sw/bin/rex-osc7501-hook --antigravity PreInvocation"
+            and .["rex-osc7501"].PostToolUse[0].hooks[0].command == "/run/current-system/sw/bin/rex-osc7501-hook --antigravity PostToolUse"
+            and .["rex-osc7501"].Stop[0].command == "/run/current-system/sw/bin/rex-osc7501-hook --antigravity Stop"
+          ' "$HOME/.gemini/config/hooks.json" >/dev/null
+
+          # 3. Verify rex-osc7501-hook emits cryptographically valid OSC 7577 on a real PTY
+          python3 - ${lib.getExe rexOsc7501HookPkg} <<'PY'
+          import base64, hashlib, json, os, pty, re, select, subprocess, sys
+
+          hook = sys.argv[1]
+          conv_id = "11111111-2222-3333-4444-555555555555"
+          cwd = "/home/brittonr/git/onix-core"
+          token = "test-secret-osc7577-token"
+
+          def run_in_pty(payload, extra_env):
+              master_fd, slave_fd = pty.openpty()
+              env = os.environ.copy()
+              env.pop("REX_SESSION", None)
+              env.pop("REX_BLOCK", None)
+              env.pop("OSC7577_TOKEN", None)
+              env.pop("REX_OSC7577_OWNER_PID", None)
+              env.update(extra_env)
+
+              def attach_ctty():
+                  os.setsid()
+                  import fcntl, termios
+                  fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+
+              proc = subprocess.Popen(
+                  [hook, "--antigravity", "SessionStart"],
+                  stdin=subprocess.PIPE,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  env=env,
+                  preexec_fn=attach_ctty,
+                  close_fds=True,
+              )
+              os.close(slave_fd)
+              out, err = proc.communicate(json.dumps(payload).encode())
+              tty_chunks = []
+              while True:
+                  r, _, _ = select.select([master_fd], [], [], 0.05)
+                  if not r:
+                      break
+                  try:
+                      chunk = os.read(master_fd, 65536)
+                  except OSError:
+                      break
+                  if not chunk:
+                      break
+                  tty_chunks.append(chunk)
+              os.close(master_fd)
+              assert proc.returncode == 0, (proc.returncode, err)
+              assert json.loads(out.decode()) == {}, out
+              return b"".join(tty_chunks).decode("utf-8", "replace")
+
+          tty_out = run_in_pty(
+              {"conversationId": conv_id, "cwd": cwd},
+              {
+                  "REX_BLOCK": "block:test",
+                  "OSC7577_TOKEN": token,
+                  "REX_OSC7577_OWNER_PID": "42424",
+              },
+          )
+          assert "\x1b]7501;state=idle:app=agy:" in tty_out, repr(tty_out)
+          m = re.search(r"\x1b\]7577;([^:\x1b]+(?::[^:\x1b]+)*):mac=([0-9a-f]{64})\x1b\\", tty_out)
+          assert m, f"missing OSC 7577 in {tty_out!r}"
+          body, mac = m.group(1), m.group(2)
+          expected_mac = hashlib.sha256(f"{body}:{token}".encode()).hexdigest()
+          assert mac == expected_mac, (mac, expected_mac)
+          fields = dict(part.split("=", 1) for part in body.split(":"))
+          assert fields["pid"] == "42424", fields
+          assert fields["time"].isdigit(), fields
+          argv = [base64.b64decode(a).decode() for a in fields["argv"].split(",")]
+          assert argv == ["agy", "--conversation", conv_id], argv
+          assert base64.b64decode(fields["cwd"]).decode() == cwd, fields
+
+          # Negative: non-UUID conversationId must not emit OSC 7577
+          tty_bad = run_in_pty(
+              {"conversationId": "not-a-uuid;rm -rf /", "cwd": cwd},
+              {
+                  "REX_BLOCK": "block:test",
+                  "OSC7577_TOKEN": token,
+                  "REX_OSC7577_OWNER_PID": "42424",
+              },
+          )
+          assert "\x1b]7577;" not in tty_bad, repr(tty_bad)
+
+          # Negative: missing OSC7577_TOKEN must not emit OSC 7577
+          tty_notok = run_in_pty(
+              {"conversationId": conv_id, "cwd": cwd},
+              {"REX_BLOCK": "block:test", "REX_OSC7577_OWNER_PID": "42424"},
+          )
+          assert "\x1b]7577;" not in tty_notok, repr(tty_notok)
+
+          # Negative: outside Rex must emit nothing on TTY and still return {}
+          tty_norex = run_in_pty(
+              {"conversationId": conv_id, "cwd": cwd},
+              {"OSC7577_TOKEN": token, "REX_OSC7577_OWNER_PID": "42424"},
+          )
+          assert tty_norex == "", repr(tty_norex)
+          PY
+          touch $out
+        '';
   };
 }

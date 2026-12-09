@@ -110,6 +110,51 @@ rex.action{
   end,
 }
 
+-- Trust Antigravity CLI OSC 7577 Program Resume reports (`agy --conversation <uuid>`).
+-- Print/one-shot flags (-p/--print/--prompt) are intentionally omitted so non-interactive
+-- runs are never resumed, while interactive session flags are preserved or dropped safely.
+rex.set("resume.trust.agy", {
+  command = { "agy", "--conversation", rex.match.uuid },
+  except = {
+    "acp",
+    "agent",
+    "agents",
+    "changelog",
+    "help",
+    "install",
+    "mcp",
+    "mic-serve",
+    "models",
+    "plugin",
+    "plugins",
+  },
+  flags = {
+    ["-c"] = "drop",
+    ["--continue"] = "drop",
+    ["--conversation"] = { "drop", values = 1 },
+    ["-i"] = { "drop", values = 1 },
+    ["--prompt-interactive"] = { "drop", values = 1 },
+    ["--new-project"] = "drop",
+    ["--add-dir"] = { "keep", values = 1 },
+    ["--agent"] = { "keep", values = 1 },
+    ["--dangerously-skip-permissions"] = "keep",
+    ["--effort"] = { "keep", values = 1 },
+    ["--log-file"] = { "keep", values = 1 },
+    ["--mode"] = { "keep", values = 1 },
+    ["--model"] = { "keep", values = 1 },
+    ["--project"] = { "keep", values = 1 },
+    ["--remote-agent"] = "keep",
+    ["--remote-control"] = "keep",
+    ["--sandbox"] = "keep",
+    ["--settings"] = { "keep", values = 1 },
+  },
+  env = {
+    AGY_PROFILE_HOME = "keep",
+    ANTIGRAVITY_CLI_CONFIG_DIR = "keep",
+    GEMINI_CONFIG_DIR = "keep",
+  },
+})
+
 -- Preserve user overrides in $XDG_CONFIG_HOME/rex/init.lua (or ~/.config/rex/init.lua).
 local xdg_cfg = os.getenv("XDG_CONFIG_HOME")
 local home = os.getenv("HOME")

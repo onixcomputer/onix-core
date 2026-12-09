@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Universal Rex OSC 7501 + OSC 9;4 status hook for Claude Code, Codex, Gemini CLI,
-# Hermes, and shell scripts. No-ops silently when not inside a Rex session or
-# without a writable controlling TTY.
+# Universal Rex OSC 7501 + OSC 9;4 status hook (and OSC 7577 Program Resume for
+# Antigravity CLI) for Antigravity CLI, Claude Code, Codex, Gemini CLI, Hermes,
+# and shell scripts. No-ops silently when not inside a Rex session or without a
+# writable controlling TTY.
 set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
 Usage:
   rex-osc7501-hook <working|blocked|done|error|idle> [title] [msg] [kind]
+  rex-osc7501-hook --antigravity <SessionStart|PreInvocation|PostToolUse|PostInvocation|Stop>
   rex-osc7501-hook --claude <PreToolUse|PostToolUse|PermissionRequest|Notification|Stop|SubagentStop|UserPromptSubmit>
   rex-osc7501-hook --codex [json_payload]
   rex-osc7501-hook --gemini <BeforeAgent|BeforeTool|AfterTool|Notification|AfterAgent>
@@ -22,12 +24,19 @@ case "${1:-}" in
     ;;
 esac
 
-if [ -z "${REX_SESSION:-}${REX_BLOCK:-}" ]; then
+noop_exit() {
+  if [ "${1:-}" = "--antigravity" ]; then
+    printf '{}\n'
+  fi
   exit 0
+}
+
+if [ -z "${REX_SESSION:-}${REX_BLOCK:-}" ]; then
+  noop_exit "${1:-}"
 fi
 
 if [ ! -w /dev/tty ] || ! { : >/dev/tty; } 2>/dev/null; then
-  exit 0
+  noop_exit "${1:-}"
 fi
 
 sanitize_field() {
@@ -99,6 +108,79 @@ emit_status() {
   { printf '\033]9;4;%s\007\033]7501;%s\007' "$osc94" "$pairs" >/dev/tty; } 2>/dev/null || true
 }
 
+sha256_hex() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | cut -d' ' -f1
+  else
+    return 1
+  fi
+}
+
+find_ancestor_pid() {
+  local target_comm="$1"
+  local cur="${PPID:-$$}"
+  local hop=0
+  local info ppid comm
+  while [ -n "$cur" ] && [ "$cur" -gt 1 ] 2>/dev/null && [ "$hop" -lt 16 ]; do
+    info="$(ps -o ppid=,comm= -p "$cur" 2>/dev/null || true)"
+    if [ -z "$info" ]; then
+      break
+    fi
+    read -r ppid comm <<<"$info"
+    comm="${comm##*/}"
+    case "$comm" in
+      "$target_comm" | ".${target_comm}-wrapped")
+        printf '%s' "$cur"
+        return 0
+        ;;
+    esac
+    if [ -z "$ppid" ] || [ "$ppid" = "$cur" ]; then
+      break
+    fi
+    cur="$ppid"
+    hop=$((hop + 1))
+  done
+  return 1
+}
+
+emit_agy_resume() {
+  local conv_id="$1"
+  local cwd="${2:-}"
+  if [ -z "${OSC7577_TOKEN:-}" ] || [ -z "$conv_id" ]; then
+    return 0
+  fi
+  if ! [[ "$conv_id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+    return 0
+  fi
+
+  local owner_pid=""
+  if [ -n "${REX_OSC7577_OWNER_PID:-}" ] && [[ "${REX_OSC7577_OWNER_PID}" =~ ^[0-9]+$ ]]; then
+    owner_pid="${REX_OSC7577_OWNER_PID}"
+  else
+    owner_pid="$(find_ancestor_pid "agy" || true)"
+  fi
+  if [ -z "$owner_pid" ]; then
+    return 0
+  fi
+
+  local now a0 a1 a2 body mac
+  now="$(date +%s)"
+  a0="$(b64_encode "agy")"
+  a1="$(b64_encode "--conversation")"
+  a2="$(b64_encode "$conv_id")"
+  body="pid=${owner_pid}:time=${now}:argv=${a0},${a1},${a2}"
+  if [ -n "$cwd" ]; then
+    body="${body}:cwd=$(b64_encode "$cwd")"
+  fi
+  mac="$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | sha256_hex || true)"
+  if [ -z "$mac" ]; then
+    return 0
+  fi
+  { printf '\033]7577;%s:mac=%s\033\134' "$body" "$mac" >/dev/tty; } 2>/dev/null || true
+}
+
 payload=""
 
 jq_str() {
@@ -108,6 +190,73 @@ jq_str() {
   fi
   printf '%s' "$payload" | jq -r "(${expr}) | if type == \"string\" then . else \"\" end" 2>/dev/null || true
 }
+
+if [ "${1:-}" = "--antigravity" ]; then
+  event="${2:-}"
+  if [ ! -t 0 ]; then
+    payload="$(cat 2>/dev/null || true)"
+  fi
+
+  conv_id="$(jq_str '.conversationId // ""')"
+  agy_cwd="$(jq_str '.cwd // .workspacePaths[0] // ""')"
+
+  case "$event" in
+    SessionStart)
+      emit_agy_resume "$conv_id" "$agy_cwd"
+      emit_status "idle" "agy" "" "" "agy"
+      ;;
+    PreInvocation)
+      emit_agy_resume "$conv_id" "$agy_cwd"
+      prompt="$(jq_str '.lastUserInput // ""')"
+      emit_status "working" "${prompt:-agy}" "" "" "agy"
+      ;;
+    PostToolUse)
+      tool="$(jq_str '.toolCall.name // ""')"
+      err_msg="$(jq_str 'if (.error | type) == "object" then (.error.message // (.error | tojson)) elif (.error | type) == "string" then .error elif .error then (.error | tostring) else "" end')"
+      prompt="$(jq_str '.lastUserInput // ""')"
+      title="${prompt:-agy}"
+      if [ -n "$err_msg" ]; then
+        if [ -n "$tool" ]; then
+          msg="tool failed: ${tool}"
+        else
+          msg="tool failed: ${err_msg}"
+        fi
+      elif [ -n "$tool" ]; then
+        msg="after ${tool}"
+      else
+        msg=""
+      fi
+      emit_status "working" "$title" "$msg" "" "agy"
+      ;;
+    PostInvocation)
+      prompt="$(jq_str '.lastUserInput // ""')"
+      emit_status "working" "${prompt:-agy}" "" "" "agy"
+      ;;
+    Stop)
+      emit_agy_resume "$conv_id" "$agy_cwd"
+      reason="$(jq_str '.terminationReason // ""')"
+      err_msg="$(jq_str 'if (.error | type) == "object" then (.error.message // (.error | tojson)) elif (.error | type) == "string" then .error elif .error then (.error | tostring) else "" end')"
+      prompt="$(jq_str '.lastUserInput // ""')"
+      fully_idle="$(jq_str 'if (.fullyIdle | type) == "boolean" then (.fullyIdle | tostring) else "" end')"
+      title="${prompt:-agy}"
+      if [ "$reason" = "ERROR" ] || [ -n "$err_msg" ]; then
+        emit_status "error" "$title" "${err_msg:-agy error}" "" "agy"
+      elif [ "$reason" = "USER_CANCELED" ]; then
+        emit_status "idle" "$title" "" "" "agy"
+      else
+        msg=""
+        if [ "$fully_idle" = "false" ]; then
+          msg="background tasks active"
+        fi
+        emit_status "done" "$title" "$msg" "" "agy"
+      fi
+      ;;
+    *)
+      ;;
+  esac
+  printf '{}\n'
+  exit 0
+fi
 
 if [ "${1:-}" = "--claude" ]; then
   event="${2:-}"
