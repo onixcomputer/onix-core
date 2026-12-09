@@ -334,6 +334,7 @@ in
     shadowPublication = {
       enable = true;
       shadowOnly = true;
+      watchRef = "refs/heads/main";
       repository = "OnixResearch/kiln";
       developerProfilePath = "/home/brittonr/.config/kiln/web-service/developer.json";
       developerIdentity = "307fb975aa2b2752812aff228918f2db52380cc62c5e5751fc1a2fccbd16b5b2";

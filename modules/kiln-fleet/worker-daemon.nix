@@ -62,6 +62,10 @@ let
       shadowCfg.tokenFile
     ]
     ++ lib.optional shadowCfg.shadowOnly "--shadow-only"
+    ++ lib.optionals (shadowCfg.watchRef != null) [
+      "--watch-ref"
+      shadowCfg.watchRef
+    ]
   );
 in
 {
@@ -145,6 +149,12 @@ in
         default = false;
         description = "Observe terminal runs and publish `kiln/ci-shadow` without executing duplicate jobs (use when `kiln-web-lattice.service` executes runs).";
       };
+
+      watchRef = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Optional git ref (`--watch-ref`) in the worker repository to watch for new commits and automatically trigger idempotent CI runs (requires `shadowOnly = true`).";
+      };
     };
   };
 
@@ -179,6 +189,12 @@ in
         {
           assertion = !shadowCfg.shadowOnly || shadowCfg.enable;
           message = "onix.kilnFleet.workerDaemon.shadowPublication.shadowOnly requires shadowPublication.enable = true";
+        }
+        {
+          assertion =
+            shadowCfg.watchRef == null
+            || (shadowCfg.shadowOnly && lib.hasPrefix "refs/" shadowCfg.watchRef);
+          message = "onix.kilnFleet.workerDaemon.shadowPublication.watchRef requires shadowOnly = true and must start with refs/";
         }
       ];
     })
