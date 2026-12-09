@@ -385,6 +385,8 @@ let
       "127.0.0.1:${toString fleet.port}"
       "${fleet.coordinatorAddress}:${toString fleet.port}"
     ];
+    iroh_listen = true;
+    iroh_secret_key_path = "${stateDir}/iroh-secret.key";
     inherit (fleet) peers;
     operators = [ fleet.coordinator ];
     authority_operator = fleet.user;
