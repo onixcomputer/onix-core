@@ -176,8 +176,8 @@ fun onix =>
           let target_rev = ($machine_spec | get -o target_rev | default "" | str trim)
           let spec_gen = ($machine_spec | get -o spec_generation | default 0 | into int)
 
+          let onixos_link = (try { ^%{p.coreutils}/bin/readlink /nix/var/onixos/profiles/system | str trim } catch { "" })
           let profile_link = (
-            let onixos_link = (try { ^%{p.coreutils}/bin/readlink /nix/var/onixos/profiles/system | str trim } catch { "" })
             if ($onixos_link | is-not-empty) {
               $onixos_link
             } else {
