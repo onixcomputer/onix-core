@@ -10,7 +10,21 @@
   ...
 }:
 let
-  rexNiri = pkgs.callPackage ../../../../pkgs/rex-niri { };
+  rexNiriRaw = pkgs.callPackage ../../../../pkgs/rex-niri { };
+  # Wrap rex-niri with the host's configured terminal default so Niri binds,
+  # Noctalia plugins, and non-login shells never fall back to the compiled-in
+  # Kitty default before a full session re-login.
+  rexNiri = pkgs.symlinkJoin {
+    name = "rex-niri-${rexNiriRaw.version}";
+    paths = [ rexNiriRaw ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    postBuild = ''
+      wrapProgram "$out/bin/rex-niri" \
+        --set-default REX_NIRI_TERMINAL "${config.apps.terminal.command}" \
+        --set-default TERMINAL "${config.apps.terminal.command}"
+    '';
+    meta = rexNiriRaw.meta or { };
+  };
 
   servicePath = "PATH=/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
   # Keep instantfill-vm and unknown hosts confirmation-gated for remote open.

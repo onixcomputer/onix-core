@@ -97,6 +97,7 @@ let
       onixThemePkg = lib.findFirst (
         p: (p.pname or (p.name or "")) == "onix-theme"
       ) null (hm.home.packages or [ ]);
+      rexNiriPkg = hm.onix.rexNiri.packages.rex-niri;
       hasAllThemeBundles = lib.all (
         pack:
         (hm.xdg.dataFile ? "onix-themes/${pack}")
@@ -216,12 +217,14 @@ let
       inherit
         hostName
         expectedTerminalName
+        terminalApp
         assertions
         niriActivationFile
         rioConfigFile
         brittonrPluginDir
         braunWallpaperSource
         onixThemePkg
+        rexNiriPkg
         defaultNiriThemeKdl
         niriPkg
         ;
@@ -417,6 +420,14 @@ in
               XDG_STATE_HOME="$sandbox_dir/state" \
               ${lib.escapeShellArg "${host.onixThemePkg}/bin/onix-theme"} list >/dev/null
             rm -rf "$sandbox_dir"
+
+            # 7. rex-niri wrapper defaults REX_NIRI_TERMINAL to the host's apps.terminal.command
+            test -x ${lib.escapeShellArg "${host.rexNiriPkg}/bin/rex-niri"}
+            test -x ${lib.escapeShellArg "${host.rexNiriPkg}/bin/rex-attach"}
+            grep -Fq ${lib.escapeShellArg host.terminalApp.command} ${lib.escapeShellArg "${host.rexNiriPkg}/bin/rex-niri"} || {
+              echo "${host.hostName}: rex-niri wrapper missing default terminal ${host.terminalApp.command}" >&2
+              exit 1
+            }
           '') hostChecks}
 
           echo "Desktop OP-XY checks passed for: ${lib.concatStringsSep ", " targetHosts}" > "$out"
