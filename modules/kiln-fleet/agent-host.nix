@@ -30,8 +30,13 @@ let
     else
       fleet.serverUrl;
   clusterActive = config.onix.kilnFleet.cluster.enable or false;
+  slurmActive = config.services.slurm.client.enable or false;
   requiredUnits = [
     "herdr-kiln.service"
+    "mantle-rust-cache.service"
+    "mantle-cas-http.service"
+  ]
+  ++ lib.optionals slurmActive [
     "slurmd.service"
     "munged.service"
   ]
@@ -145,8 +150,10 @@ let
 in
 {
   imports = [
+    # inputs.kiln-fleet.nixosModules.disk-gc is imported at top-level
+    # inventory/tags/nixos.nix so OnixOS machines (like aspen2) avoid infinite
+    # recursion during `imports` resolution.
     ../mantle-fleet/default.nix
-    inputs.kiln-fleet.nixosModules.disk-gc
   ];
 
   # Hourly garbage collection of stale scratch Cargo targets so agent hosts

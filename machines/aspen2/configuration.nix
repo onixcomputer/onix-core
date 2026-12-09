@@ -6,6 +6,7 @@
 {
   imports = [
     ../../inventory/tags/common/herdr-iroh.nix
+    ../../modules/kiln-fleet/agent-host.nix
     inputs.nixos-hardware.nixosModules.framework-desktop-amd-ai-max-300-series
   ];
 

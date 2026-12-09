@@ -15,6 +15,7 @@
     inputs.multiverse.nixosModules.default
     inputs.underclass.nixosModules.default
     inputs.herdr-iroh.nixosModules.herdr-iroh
+    inputs.kiln-fleet.nixosModules.disk-gc
     ../../modules/rex/nixos.nix
     ./common/fhs-compat.nix
     ./common/zswap.nix

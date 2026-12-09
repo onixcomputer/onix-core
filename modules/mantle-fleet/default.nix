@@ -81,6 +81,18 @@ let
         "rust-cache"
       ];
     }
+    {
+      host = "aspen2";
+      address = "100.82.25.30";
+      transport = "tailscale-only";
+      cache_endpoint = "http://100.82.25.30:7780";
+      role = "builder";
+      capabilities = [
+        "x86_64-linux"
+        "mantle-cas"
+        "rust-cache"
+      ];
+    }
   ];
 
   casPeersConfig = json.generate "kiln-mantle-cas-peers.json" {
@@ -108,6 +120,11 @@ let
         address = "100.100.103.95";
         role = "builder";
       }
+      {
+        host = "aspen2";
+        address = "100.82.25.30";
+        role = "builder";
+      }
     ];
   };
 
@@ -117,6 +134,10 @@ let
       {
         name = "kiln";
         path = "${account.home}/git/OnixResearch/kiln";
+      }
+      {
+        name = "mantle";
+        path = "${account.home}/git/OnixResearch/mantle";
       }
       {
         name = "bounded-exec";

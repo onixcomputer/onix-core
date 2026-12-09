@@ -33,6 +33,7 @@ rec {
     "britton-desktop"
     "aspen3"
     "aspen1"
+    "aspen2"
   ];
   herdrSession = "kiln";
 
@@ -42,11 +43,13 @@ rec {
   herdrMachines = {
     aspen3 = "aspen3";
     aspen1 = "aspen1";
+    aspen2 = "aspen2";
   };
   sshTargets = {
     britton-desktop = "${user}@localhost";
     aspen3 = "${user}@aspen3-1";
     aspen1 = "${user}@aspen1.local";
+    aspen2 = "${user}@100.82.25.30";
   };
   homes = lib.genAttrs agentHosts (_: "/home/${user}");
   worktreeRoot = machine: "${homes.${machine}}/.local/state/kiln-fleet/worktrees";
@@ -78,6 +81,13 @@ rec {
         args = [ ];
       }
     ];
+    aspen2 = [
+      {
+        kind = "omp";
+        slots = 2;
+        args = [ ];
+      }
+    ];
   };
 
   # Repositories enrolled for dispatched work, with each host's checkout.
@@ -89,7 +99,7 @@ rec {
     "brittonr/kiln-fleet-sandbox".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
       host: "${homes.${host}}/git/kiln-fleet-sandbox"
     );
-    "OnixResearch/kiln".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" "aspen1" ] (
+    "OnixResearch/kiln".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" "aspen1" "aspen2" ] (
       host: "${homes.${host}}/git/OnixResearch/kiln"
     );
     "OnixResearch/cairn".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
@@ -98,7 +108,7 @@ rec {
     "OnixResearch/lattice".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
       host: "${homes.${host}}/git/OnixResearch/lattice"
     );
-    "OnixResearch/mantle".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
+    "OnixResearch/mantle".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" "aspen2" ] (
       host: "${homes.${host}}/git/OnixResearch/mantle"
     );
     "OnixResearch/mneme".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
@@ -185,6 +195,7 @@ rec {
     "britton-desktop.bison-tailor.ts.net." = "britton-desktop";
     "aspen3-1.bison-tailor.ts.net." = "aspen3";
     "aspen1.bison-tailor.ts.net." = "aspen1";
+    "aspen2-1.bison-tailor.ts.net." = "aspen2";
   };
 
   allEnrolledRepositories = lib.unique (

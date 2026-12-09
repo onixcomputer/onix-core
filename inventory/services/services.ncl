@@ -1184,6 +1184,10 @@ in
           packages = ["omp"],
           ompUnderclassRemoteHost = "britton-desktop",
         },
+        aspen2.settings = {
+          packages = ["omp"],
+          ompUnderclassRemoteHost = "britton-desktop",
+        },
       },
     },
 
