@@ -194,6 +194,7 @@ let
   clusterEnabled = clusterCfg.enable or false;
   clusterKeySecretPath = generators.${fleet.clusterKeyGenerator}.files."cluster.key".path;
   clusterSortedPeerIds = lib.sort builtins.lessThan (lib.attrNames (clusterCfg.peers or { }));
+  clusterSortedPeerApiIds = lib.sort builtins.lessThan (lib.attrNames (clusterCfg.peerApiUrls or { }));
   formatKeyFileArg = path: if lib.hasPrefix "%d/" path then path else utils.escapeSystemdExecArg path;
   clusterCliExecArgs = lib.optionalString clusterEnabled (
     lib.concatStringsSep " " (
@@ -209,6 +210,10 @@ let
           "--cluster-peer"
           "${peerId}=${clusterCfg.peers.${peerId}}"
         ]) clusterSortedPeerIds
+        ++ lib.concatMap (peerId: [
+          "--cluster-peer-api"
+          "${peerId}=${clusterCfg.peerApiUrls.${peerId}}"
+        ]) clusterSortedPeerApiIds
       )
       ++ [
         "--cluster-key-file"
@@ -358,6 +363,7 @@ let
     ];
     inherit (fleet) peers;
     operators = [ fleet.coordinator ];
+    authority_operator = fleet.user;
     tailscale = lib.getExe pkgs.tailscale;
     implementer = {
       database = "${stateDir}/implementation.sqlite";

@@ -207,4 +207,10 @@ rec {
     lib.mapAttrs (_: node: "${node.tailnetAddress}:${toString node.raftPort}") (
       lib.filterAttrs (name: _: name != host) clusterNodes
     );
+
+  clusterPeerApiUrlsFor =
+    host:
+    lib.mapAttrs (_: node: "http://${node.tailnetAddress}:${toString node.apiPort}") (
+      lib.filterAttrs (name: _: name != host) clusterNodes
+    );
 }

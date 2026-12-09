@@ -323,14 +323,21 @@ in
   # 3-node Molten Raft HA cluster coordinator (genesis bootstrap seed).
   onix.kilnFleet.cluster.enable = true;
 
-  # Continuous `kiln-web-service worker-daemon` (self-CI runner) for
-  # OnixResearch/kiln (`kiln-self-ci`), pinned to the reviewed
+  # Continuous `kiln-web-service worker-daemon` (self-CI runner + kiln/ci-shadow
+  # publisher) for OnixResearch/kiln (`kiln-self-ci-v2`), pinned to the reviewed
   # `kiln.web-worker.v2` profile enrolled in `~/.config/kiln/web-service/service.json`.
   onix.kilnFleet.workerDaemon = {
     enable = true;
     profilePath = "/home/brittonr/.config/kiln/web-service/worker-v2.json";
-    identity = "23b9723695b2d91bfd2ae79483a85b7f52fb69fe3eaf51a5b852392de795408b";
+    identity = "dcf18ce5525a695c133f3f4db6e5ffe48809d9652ce889779b40c7e244a4b72e";
     pollMs = 2000;
+    shadowPublication = {
+      enable = true;
+      repository = "OnixResearch/kiln";
+      developerProfilePath = "/home/brittonr/.config/kiln/web-service/developer.json";
+      developerIdentity = "307fb975aa2b2752812aff228918f2db52380cc62c5e5751fc1a2fccbd16b5b2";
+      tokenFile = "/home/brittonr/.config/kiln/web-service/credentials/github-shadow.token";
+    };
   };
 
   # Serving any other derivation would miss the receipts the deploy guard and

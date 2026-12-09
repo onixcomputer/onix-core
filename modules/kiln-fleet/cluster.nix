@@ -47,6 +47,7 @@ let
   json = pkgs.formats.json { };
 
   sortedPeerIds = lib.sort builtins.lessThan (lib.attrNames cfg.peers);
+  sortedPeerApiIds = lib.sort builtins.lessThan (lib.attrNames cfg.peerApiUrls);
   allClusterAddresses = [ cfg.listen ] ++ lib.attrValues cfg.peers;
   voterCount = 1 + builtins.length sortedPeerIds;
 
@@ -67,6 +68,10 @@ let
         "--cluster-peer"
         "${peerId}=${cfg.peers.${peerId}}"
       ]) sortedPeerIds
+      ++ lib.concatMap (peerId: [
+        "--cluster-peer-api"
+        "${peerId}=${cfg.peerApiUrls.${peerId}}"
+      ]) sortedPeerApiIds
     )
     ++ [
       "--cluster-key-file"
@@ -118,6 +123,7 @@ let
     ];
     inherit (fleet) peers;
     operators = [ fleet.coordinator ];
+    authority_operator = fleet.user;
     tailscale = lib.getExe pkgs.tailscale;
     implementer = {
       database = "${stateDir}/implementation.sqlite";
@@ -165,6 +171,12 @@ in
       type = lib.types.attrsOf lib.types.str;
       default = fleet.clusterPeersFor hostName;
       description = "Map of peer Raft voter nodeId to Tailscale `host:port` address.";
+    };
+
+    peerApiUrls = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = fleet.clusterPeerApiUrlsFor hostName;
+      description = "Map of peer Raft voter nodeId to Tailscale HTTP API base URL (`http://<tailnet-ip>:<apiPort>`) for transparent follower-to-leader forwarding.";
     };
 
     keyFile = lib.mkOption {
@@ -252,6 +264,14 @@ in
       {
         assertion = !cfg.enable || fleet.clusterKeyGenerated;
         message = "modules/kiln-fleet/cluster.nix: onix.kilnFleet.cluster.enable is true on ${hostName}, but shared Clan var `${fleet.clusterKeyGenerator}` has not been generated yet (vars/shared/${fleet.clusterKeyGenerator}/cluster.key/secret). Run `clan vars generate` first.";
+      }
+      {
+        assertion = lib.all (id: builtins.hasAttr id cfg.peers) sortedPeerApiIds;
+        message = "modules/kiln-fleet/cluster.nix: every peerApiUrls key must correspond to a declared Raft peer";
+      }
+      {
+        assertion = lib.all (url: lib.hasPrefix "http://100." url) (lib.attrValues cfg.peerApiUrls);
+        message = "modules/kiln-fleet/cluster.nix: every peerApiUrls value must be a Tailscale CGNAT (http://100.*) HTTP URL";
       }
     ];
 
