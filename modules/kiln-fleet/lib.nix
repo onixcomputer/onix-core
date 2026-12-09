@@ -56,8 +56,6 @@ rec {
   sshPublicKey = publicVar coordinator "kiln-fleet-ssh" "id_ed25519.pub";
 
   # Agent kinds and slots each host offers to dispatched work.
-  # aspen1 participates in observation, pressure probes, and Slurm compute
-  # without local `omp` slots until omp is installed there.
   agents = {
     britton-desktop = [
       {
@@ -73,7 +71,13 @@ rec {
         args = [ ];
       }
     ];
-    aspen1 = [ ];
+    aspen1 = [
+      {
+        kind = "omp";
+        slots = 2;
+        args = [ ];
+      }
+    ];
   };
 
   # Repositories enrolled for dispatched work, with each host's checkout.
@@ -85,8 +89,20 @@ rec {
     "brittonr/kiln-fleet-sandbox".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
       host: "${homes.${host}}/git/kiln-fleet-sandbox"
     );
-    "OnixResearch/kiln".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
+    "OnixResearch/kiln".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" "aspen1" ] (
       host: "${homes.${host}}/git/OnixResearch/kiln"
+    );
+    "OnixResearch/cairn".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
+      host: "${homes.${host}}/git/OnixResearch/cairn"
+    );
+    "OnixResearch/lattice".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
+      host: "${homes.${host}}/git/OnixResearch/lattice"
+    );
+    "OnixResearch/mantle".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
+      host: "${homes.${host}}/git/OnixResearch/mantle"
+    );
+    "OnixResearch/mneme".checkouts = lib.genAttrs [ "britton-desktop" "aspen3" ] (
+      host: "${homes.${host}}/git/OnixResearch/mneme"
     );
   };
 

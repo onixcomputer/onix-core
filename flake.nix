@@ -407,7 +407,7 @@
     # Kiln's fleet orchestration (docs/kiln-fleet.md): `kiln-fleet` on the
     # coordinator, the agent hosts and every swarm member.
     kiln-fleet = {
-      url = "git+https://github.com/OnixResearch/kiln.git?rev=5d8c65139717074f253b71da54fa6449db00ea24";
+      url = "git+https://github.com/OnixResearch/kiln.git?rev=bef3981d3b002f5b3cc69d41cefd8f791c8b6ca4";
     };
     # Mantle deterministic build system (Nickel-authored derivations on Nix store protocol).
     mantle = {

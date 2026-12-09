@@ -1174,9 +1174,13 @@ in
           ompResearchTools = true,
           ompResearchUrl = "http://%{mesh_desktop_address}:7997",
         },
-        # Aspen3 shares the desktop's enrolled pool over SSH instead of running
-        # a second, separately enrolled Underclass service.
+        # Aspen3 and Aspen1 share the desktop's enrolled pool over SSH instead of
+        # running separately enrolled Underclass services.
         aspen3.settings = {
+          packages = ["omp"],
+          ompUnderclassRemoteHost = "britton-desktop",
+        },
+        aspen1.settings = {
           packages = ["omp"],
           ompUnderclassRemoteHost = "britton-desktop",
         },

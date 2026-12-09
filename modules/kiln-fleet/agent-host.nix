@@ -54,6 +54,11 @@ let
     observed_gen=0
     if [ -n "$observed_rev" ] && [ -n "$target_rev" ] && [ "$observed_rev" = "$target_rev" ]; then
       observed_gen="$spec_gen"
+    else
+      profile_link="$(${pkgs.coreutils}/bin/readlink /nix/var/nix/profiles/system 2>/dev/null || true)"
+      if [[ "$profile_link" =~ system-([0-9]+)-link$ ]]; then
+        observed_gen="''${BASH_REMATCH[1]}"
+      fi
     fi
 
     unhealthy=()

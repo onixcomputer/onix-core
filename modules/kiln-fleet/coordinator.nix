@@ -447,6 +447,36 @@ let
     };
   };
 
+  ciTriggersConfig = json.generate "kiln-fleet-ci-triggers.json" {
+    schedulers = [
+      {
+        id = "kiln-main";
+        rule = {
+          kind = "single_branch";
+          branch = "main";
+        };
+      }
+    ];
+    pollers = [
+      {
+        repository = "OnixResearch/kiln";
+        remote = "https://github.com/OnixResearch/kiln.git";
+        ref_name = "refs/heads/main";
+        interval_ms = 60000;
+        schedulers = [ "kiln-main" ];
+      }
+    ];
+    work_targets = [
+      {
+        scheduler = "kiln-main";
+        repository = "OnixResearch/kiln";
+        priority = 100;
+        budget_attempts = 3;
+        permitted_paths = [ "crates/kiln-fleet" ];
+      }
+    ];
+  };
+
   # Validate fleet.json, inventory.json, and enrollment.json at Nix build time
   # before any host can switch to a broken coordinator configuration.
   fleetConfig = pkgs.runCommand "kiln-fleet.json" { } ''
@@ -654,6 +684,7 @@ in
         ln -sfn ${
           generators.${swarm.serviceIdentityGenerator "kiln"}.files.secret-key.path
         } swarm/secret_key
+        ln -sfn ${ciTriggersConfig} ci-triggers.json
         ${lib.optionalString (clusterEnabled && (clusterCfg.stateDir or null) != null) ''
           ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg clusterCfg.stateDir}
         ''}
