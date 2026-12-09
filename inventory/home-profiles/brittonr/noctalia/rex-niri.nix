@@ -29,10 +29,23 @@ let
   servicePath = "PATH=/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
   # Keep instantfill-vm and unknown hosts confirmation-gated for remote open.
   trustedRemoteOpenHosts = "britton-desktop,aspen1,aspen2,britton-air,cproof-brittonr";
-  portMeshPort = "18080";
+  hostName = if osConfig != null then (osConfig.networking.hostName or "") else "";
+  isAspen3 = hostName == "aspen3";
+  isBrittonDesktop = hostName == "britton-desktop";
+  portMeshPort = toString (
+    if osConfig != null then
+      (osConfig.onix.rex.portMeshServe.localPort or (
+        if (osConfig.services.traefik.enable or false) then 18088 else 18080
+      ))
+    else
+      18080
+  );
   kilnUrl = "http://100.110.43.11:8095";
-  isAspen3 = osConfig != null && (osConfig.networking.hostName or "") == "aspen3";
-  portMeshBaseUrl = "https://aspen3-1.bison-tailor.ts.net:7444";
+  portMeshBaseUrl =
+    if isBrittonDesktop then
+      "https://britton-desktop.bison-tailor.ts.net:7444"
+    else
+      "https://aspen3-1.bison-tailor.ts.net:7444";
 
   rexAwayNotify = pkgs.writeShellApplication {
     name = "rex-away-notify";
@@ -954,7 +967,7 @@ in
       REX_NIRI_PORT_MESH_PORT = portMeshPort;
       REX_NIRI_IROH_GROUP = "bots.liquid";
     }
-    // lib.optionalAttrs isAspen3 {
+    // lib.optionalAttrs (isAspen3 || isBrittonDesktop) {
       REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
     };
 
@@ -979,7 +992,7 @@ in
         };
       };
 
-      rex-niri-daemon = {
+      rex-niri-daemon = lib.mkIf (!isBrittonDesktop) {
         Unit = {
           Description = "Rex-to-Niri desktop bridge daemon";
           After = [

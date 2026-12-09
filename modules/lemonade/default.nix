@@ -315,6 +315,12 @@ in
                   after = [ "network-online.target" ];
                   wants = [ "network-online.target" ];
                   wantedBy = [ "multi-user.target" ];
+                  # lemonade-router extracts downloaded Whisper/backend archives via tar/gzip/unzip.
+                  path = [
+                    pkgs.gnutar
+                    pkgs.gzip
+                    pkgs.unzip
+                  ];
 
                   serviceConfig = {
                     # Write our managed config.json before starting
