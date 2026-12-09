@@ -387,6 +387,7 @@ let
     ];
     iroh_listen = true;
     iroh_secret_key_path = "${stateDir}/iroh-secret.key";
+    iroh_peers = fleet.irohPeers;
     inherit (fleet) peers;
     operators = [ fleet.coordinator ];
     authority_operator = fleet.user;

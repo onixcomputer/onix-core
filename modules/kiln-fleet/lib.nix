@@ -198,6 +198,15 @@ rec {
     "aspen2-1.bison-tailor.ts.net." = "aspen2";
   };
 
+  # Cryptographic Ed25519 Iroh EndpointIds the fleet API accepts over
+  # /onix/kiln-rpc/1 and /onix/kiln-raft/1, mapped to machine labels
+  # (persisted at /var/lib/kiln-fleet/iroh-secret.key on each Raft voter).
+  irohPeers = {
+    "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5" = "britton-desktop";
+    "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94" = "aspen1";
+    "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b" = "aspen3";
+  };
+
   allEnrolledRepositories = lib.unique (
     lib.attrNames repositories ++ lib.attrNames observedRepositories
   );
