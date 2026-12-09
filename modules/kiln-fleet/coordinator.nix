@@ -356,13 +356,25 @@ let
       git_blake3=$(b3sum --no-names ${lib.getExe pkgs.git})
       cat > "$out" <<EOF
       {
-        "repository": "${name}",
+        "repository": "${lib.toLower name}",
         "repository_root": "${stateDir}/repositories/${slug}.git",
         "scratch_root": "${stateDir}/scratch/${slug}",
         "git": { "path": "${lib.getExe pkgs.git}", "blake3": "$git_blake3" },
         "worker_uid": ${toString agentAccount.uid}
       }
       EOF
+    '';
+
+  # Content-addressed VerificationProfile per enrolled repository, rendered by
+  # `kiln-fleet` itself so its BLAKE3 matches `VerificationProfile::identity()`
+  # byte-for-byte with zero IFD.
+  profileFor =
+    name:
+    let
+      slug = lib.replaceStrings [ "/" ] [ "__" ] name;
+    in
+    pkgs.runCommand "kiln-verification-profile-${slug}.json" { } ''
+      ${lib.getExe kilnFleet} render-verification-profile --repository ${lib.escapeShellArg (lib.toLower name)} > "$out"
     '';
 
   fleetConfigUnchecked = json.generate "kiln-fleet-unchecked.json" {
@@ -405,7 +417,10 @@ let
       tar = lib.getExe pkgs.gnutar;
       export_root = "${stateDir}/exports";
       verification_profiles = "${stateDir}/verification-profiles";
-      repositories = lib.mapAttrs (name: _: { authority = "${authorityFor name}"; }) fleet.repositories;
+      repositories = lib.mapAttrs (name: _: {
+        authority = "${authorityFor name}";
+        verification_profile = "${profileFor name}";
+      }) fleet.repositories;
       verify_argv = null;
       publish_argv = null;
     };
@@ -626,6 +641,16 @@ in
         for slug in ${lib.concatStringsSep " " repositorySlugs}; do
           [ -d "repositories/$slug.git" ] || ${lib.getExe pkgs.git} init -q --bare "repositories/$slug.git"
         done
+        ${lib.concatMapStringsSep "\n" (
+          name:
+          let
+            profile = profileFor name;
+          in
+          ''
+            profile_id="$(${lib.getExe pkgs.b3sum} --no-names ${profile})"
+            ln -sfn ${profile} "verification-profiles/$profile_id.json"
+          ''
+        ) (lib.attrNames fleet.repositories)}
         ln -sfn ${
           generators.${swarm.serviceIdentityGenerator "kiln"}.files.secret-key.path
         } swarm/secret_key
