@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/webapp_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/m3_surface"
+    android:orientation="vertical">
+
+    <!-- Compact 48dp Pure Matte Material 3 Top App Bar (24dp pill corners, solid m3_surface_container) -->
+    <LinearLayout
+        android:id="@+id/webapp_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="6dp">
+
+        <ImageButton
+            android:id="@+id/webapp_btn_back"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_row_ripple"
+            android:contentDescription="Back"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_arrow_back"
+            android:tint="@color/m3_on_surface_variant" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/webapp_dot"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:layout_marginEnd="7dp"
+                    android:background="@drawable/bg_dot_circle"
+                    android:backgroundTint="@color/m3_primary" />
+
+                <TextView
+                    android:id="@+id/webapp_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="Web App"
+                    android:textColor="@color/m3_on_surface"
+                    android:textSize="14.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/webapp_subtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="middle"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="@color/m3_on_surface_variant"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/webapp_btn_reload"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="2dp"
+            android:background="@drawable/bg_row_ripple"
+            android:contentDescription="Reload"
+            android:padding="8dp"
+            android:scaleType="centerInside" />
+
+        <ImageButton
+            android:id="@+id/webapp_btn_pin"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="2dp"
+            android:background="@drawable/bg_row_ripple"
+            android:contentDescription="Pin to Home"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_plus"
+            android:tint="@color/m3_on_surface_variant" />
+
+        <ImageButton
+            android:id="@+id/webapp_btn_browser"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/bg_row_ripple"
+            android:contentDescription="Open in Browser"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_globe"
+            android:tint="@color/m3_on_surface_variant" />
+    </LinearLayout>
+
+    <!-- Slim 2dp Material 3 Horizontal Load Progress Bar -->
+    <ProgressBar
+        android:id="@+id/webapp_progress"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:indeterminate="false"
+        android:max="100"
+        android:maxHeight="2dp"
+        android:minHeight="2dp"
+        android:progress="0"
+        android:visibility="gone" />
+
+    <!-- Full-Bleed WebView -->
+    <WebView
+        android:id="@+id/webapp_webview"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/m3_surface" />
+
+</LinearLayout>

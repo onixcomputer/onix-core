@@ -1,25 +1,34 @@
 package ch.onixresearch.rexbridge;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.AlarmClock;
+import android.provider.CalendarContract;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -57,6 +66,8 @@ import android.window.OnBackInvokedDispatcher;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -106,6 +117,18 @@ public final class LauncherActivity extends Activity {
     private static final int TOP_DROP_EXPAND = 1;
     private static final int TOP_DROP_REMOVE = 2;
 
+    // Pro App Drawer Categories
+    private static final String CAT_ALL = "All";
+    private static final String CAT_COMMS = "Comms";
+    private static final String CAT_MEDIA = "Media";
+    private static final String CAT_PRODUCTIVITY = "Productivity";
+    private static final String CAT_TOOLS = "Tools";
+    private static final String CAT_GAMES = "Games";
+    private static final String[] DRAWER_CATEGORIES = new String[] {
+            CAT_ALL, CAT_COMMS, CAT_MEDIA, CAT_PRODUCTIVITY, CAT_TOOLS, CAT_GAMES
+    };
+    private static final int REQ_OPTIONAL_PERMS = 4201;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean sseRunning = new AtomicBoolean(false);
     private Thread sseThread;
@@ -113,16 +136,34 @@ public final class LauncherActivity extends Activity {
     // Page 0: Home Canvas
     private FrameLayout rootLayout;
     private LinearLayout homeCanvas;
+    private View glanceContainer;
     private TextView dateView;
+    private ImageButton customizeBtn;
     private LinearLayout whisperRow;
     private View liveDotView;
     private TextView whisperView;
+    private LinearLayout mediaControls;
+    private TextView mediaPrevBtn;
+    private TextView mediaPlayPauseBtn;
+    private TextView mediaNextBtn;
+    private TextView glanceSecondaryChip;
     private LinearLayout kilnBanner;
     private TextView toastView;
+    private LinearLayout homeBody;
+    private LinearLayout primaryColumn;
     private LinearLayout liveCardsRow;
     private GridView sessionsGrid;
+    private ScrollView foldedWidgetsHost;
+    private LinearLayout foldedWidgetsContainer;
+    private LinearLayout widgetsColumn;
+    private ScrollView widgetsScroll;
+    private LinearLayout widgetsContainer;
+    private TextView addWidgetBtn;
     private LinearLayout dockLayout;
     private LinearLayout pixelSearchPill;
+
+    // Real Android AppWidgetHost Manager
+    private LauncherWidgetHost widgetHost;
 
     // Direct Home Grid Drag-and-Drop Overlays
     private LinearLayout dragDropBar;
@@ -144,20 +185,31 @@ public final class LauncherActivity extends Activity {
     private EditText drawerSearch;
     private ImageButton drawerSearchClear;
     private LinearLayout drawerToolsRow;
+    private LinearLayout drawerBrowseChrome;
+    private LinearLayout drawerPredictedRow;
+    private LinearLayout drawerCategoryRow;
     private ScrollView drawerSearchResultsScroll;
     private LinearLayout drawerSearchResults;
+    private FrameLayout drawerAppsFrame;
     private GridView drawerAppsGrid;
+    private AlphaScrubberView drawerAlphaScrubber;
+    private TextView drawerScrubBubble;
 
     // State
     private FleetModels.FleetSnapshot currentSnapshot;
     private FleetModels.SessionInfo handoffSession;
+    private AtAGlanceEngine.GlanceSnapshot currentGlance;
     private final List<FleetModels.SessionInfo> homeSessions = new ArrayList<>();
     private final Map<String, FleetModels.SessionInfo> sessionsByKey = new LinkedHashMap<>();
     private final List<AppCatalog.AppEntry> pinnedHomeApps = new ArrayList<>();
     private final Map<String, AppCatalog.AppEntry> appsByPackage = new HashMap<>();
-    private final Map<String, Bitmap> appBitmapCache = new HashMap<>();
+    private final Map<String, String> appCategoryCache = new HashMap<>();
     private final List<HomeGridItem> homeItems = new ArrayList<>();
     private List<AppCatalog.AppEntry> allApps = new ArrayList<>();
+    private final List<AppCatalog.AppEntry> filteredDrawerApps = new ArrayList<>();
+    private List<AppCatalog.AppEntry> currentDockApps = new ArrayList<>();
+    private String selectedDrawerCategory = CAT_ALL;
+    private int searchGeneration = 0;
 
     private final List<LiveCardBinding> activeLiveCards = new ArrayList<>();
     private String lastLiveCardKeys = "";
@@ -182,6 +234,9 @@ public final class LauncherActivity extends Activity {
     private float lastTouchRawY;
     private boolean dragDownInBottomBar;
     private boolean dragDownInFleetHScroll;
+    private boolean dragDownInWidgetsScroll;
+    private boolean dragDownInDrawerScrubber;
+    private boolean dragDownInDrawerHScroll;
     private VelocityTracker velocityTracker;
     private int transitionGen = 0;
 
@@ -202,6 +257,26 @@ public final class LauncherActivity extends Activity {
     private boolean hoverRingActive = false;
     private final int[] tmpScreenLoc = new int[2];
 
+    private final Runnable badgeChangeListener = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            refreshAtAGlance();
+            if (sessionGridAdapter != null) {
+                sessionGridAdapter.notifyDataSetChanged();
+            }
+            if (!currentDockApps.isEmpty()) {
+                renderDock(currentDockApps);
+            }
+            if (drawerOverlay != null && drawerOverlay.getVisibility() == View.VISIBLE) {
+                renderPredictedRow();
+                if (appGridAdapter != null) {
+                    appGridAdapter.notifyDataSetChanged();
+                }
+            }
+        }
+    };
+
     private final Runnable hoverFolderRunnable = new Runnable() {
         @Override
         public void run() {
@@ -220,6 +295,7 @@ public final class LauncherActivity extends Activity {
         @Override
         public void run() {
             updateDateHeader();
+            refreshAtAGlance();
             mainHandler.postDelayed(this, DATE_TICK_MS);
         }
     };
@@ -242,41 +318,58 @@ public final class LauncherActivity extends Activity {
         static final int TYPE_SESSION = 1;
         static final int TYPE_APP = 2;
         static final int TYPE_NEW = 3;
+        static final int TYPE_WEB_APP = 4;
+        static final int TYPE_APP_PAIR = 5;
 
         final int type;
         final String folderName;
         final List<String> folderKeys;
         final FleetModels.SessionInfo session;
         final AppCatalog.AppEntry app;
+        final BridgePrefs.WebAppItem webApp;
+        final BridgePrefs.AppPairItem appPair;
 
         private HomeGridItem(int type, String folderName, List<String> folderKeys,
-                             FleetModels.SessionInfo session, AppCatalog.AppEntry app) {
+                             FleetModels.SessionInfo session, AppCatalog.AppEntry app,
+                             BridgePrefs.WebAppItem webApp, BridgePrefs.AppPairItem appPair) {
             this.type = type;
             this.folderName = folderName;
             this.folderKeys = folderKeys;
             this.session = session;
             this.app = app;
+            this.webApp = webApp;
+            this.appPair = appPair;
         }
 
         static HomeGridItem folder(String name, List<String> keys) {
-            return new HomeGridItem(TYPE_FOLDER, name, keys, null, null);
+            return new HomeGridItem(TYPE_FOLDER, name, keys, null, null, null, null);
         }
 
         static HomeGridItem session(FleetModels.SessionInfo s) {
-            return new HomeGridItem(TYPE_SESSION, null, null, s, null);
+            return new HomeGridItem(TYPE_SESSION, null, null, s, null, null, null);
         }
 
         static HomeGridItem app(AppCatalog.AppEntry a) {
-            return new HomeGridItem(TYPE_APP, null, null, null, a);
+            return new HomeGridItem(TYPE_APP, null, null, null, a, null, null);
+        }
+
+        static HomeGridItem webApp(BridgePrefs.WebAppItem w) {
+            return new HomeGridItem(TYPE_WEB_APP, null, null, null, null, w, null);
+        }
+
+        static HomeGridItem appPair(BridgePrefs.AppPairItem p) {
+            return new HomeGridItem(TYPE_APP_PAIR, null, null, null, null, null, p);
         }
 
         static HomeGridItem newButton() {
-            return new HomeGridItem(TYPE_NEW, null, null, null, null);
+            return new HomeGridItem(TYPE_NEW, null, null, null, null, null, null);
         }
 
         String stableKey() {
             if (type == TYPE_SESSION && session != null) return session.uniqueKey();
             if (type == TYPE_APP && app != null) return app.packageName;
+            if (type == TYPE_WEB_APP && webApp != null) return "webapp:" + webApp.id;
+            if (type == TYPE_APP_PAIR && appPair != null) return "pair:" + appPair.id;
             if (type == TYPE_FOLDER && folderName != null) return "folder:" + folderName;
             return "__new__";
         }
@@ -284,12 +377,16 @@ public final class LauncherActivity extends Activity {
         String itemPayloadKey() {
             if (type == TYPE_SESSION && session != null) return session.uniqueKey();
             if (type == TYPE_APP && app != null) return app.packageName;
+            if (type == TYPE_WEB_APP && webApp != null) return "webapp:" + webApp.id;
+            if (type == TYPE_APP_PAIR && appPair != null) return "pair:" + appPair.id;
             return null;
         }
 
         String displayLabel() {
             if (type == TYPE_SESSION && session != null) return session.cleanTitle();
             if (type == TYPE_APP && app != null) return app.label;
+            if (type == TYPE_WEB_APP && webApp != null) return webApp.title;
+            if (type == TYPE_APP_PAIR && appPair != null) return appPair.title;
             if (type == TYPE_FOLDER && folderName != null) return folderName;
             return "New";
         }
@@ -332,6 +429,13 @@ public final class LauncherActivity extends Activity {
 
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
 
+        widgetHost = new LauncherWidgetHost(this, new LauncherWidgetHost.Listener() {
+            @Override
+            public void onWidgetsChanged() {
+                refreshWidgetsUI();
+            }
+        });
+
         bindViews();
         applyEdgeToEdgeInsets();
         wireControls();
@@ -357,8 +461,19 @@ public final class LauncherActivity extends Activity {
         }
 
         applyFoldColumns(getResources().getConfiguration());
+        refreshWidgetsUI();
+        buildDrawerCategoryChips();
         loadAppsAsync();
         registerBackCallbacks();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (widgetHost != null) {
+            widgetHost.startListening();
+        }
+        BadgeNotificationListener.addListener(badgeChangeListener);
     }
 
     @Override
@@ -369,6 +484,8 @@ public final class LauncherActivity extends Activity {
         mainHandler.removeCallbacks(dateTicker);
         mainHandler.postDelayed(dateTicker, DATE_TICK_MS);
         applyFoldColumns(getResources().getConfiguration());
+        refreshWidgetsUI();
+        refreshAtAGlance();
         // Immediately reflect any newly warm live sessions from RexSessionPool & re-attach preview cards
         rebuildHomeItems();
         renderLiveCards(true);
@@ -389,13 +506,42 @@ public final class LauncherActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        BadgeNotificationListener.removeListener(badgeChangeListener);
+        if (widgetHost != null) {
+            widgetHost.stopListening();
+        }
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         activityResumed = false;
+        BadgeNotificationListener.removeListener(badgeChangeListener);
+        if (widgetHost != null) {
+            widgetHost.stopListening();
+        }
         detachAllLiveCards();
         cancelHomeItemDrag();
         dismissActivePopover();
         recycleVelocityTracker();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (widgetHost != null && widgetHost.handleActivityResult(requestCode, resultCode, data)) {
+            refreshWidgetsUI();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_OPTIONAL_PERMS) {
+            refreshAtAGlance();
+        }
     }
 
     @Override
@@ -422,7 +568,14 @@ public final class LauncherActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        ThemedIconFactory.clearCache();
         applyFoldColumns(newConfig);
+        refreshWidgetsUI();
+        rebuildHomeItems();
+        if (!currentDockApps.isEmpty()) {
+            renderDock(currentDockApps);
+        }
+        rebuildDrawerBrowseUi();
     }
 
     @Override
@@ -547,14 +700,29 @@ public final class LauncherActivity extends Activity {
     private void bindViews() {
         rootLayout = findViewById(R.id.launcher_root);
         homeCanvas = findViewById(R.id.launcher_home_canvas);
+        glanceContainer = findViewById(R.id.launcher_glance);
         dateView = findViewById(R.id.launcher_date);
+        customizeBtn = findViewById(R.id.launcher_btn_customize);
         whisperRow = findViewById(R.id.launcher_whisper_row);
         liveDotView = findViewById(R.id.launcher_live_dot);
         whisperView = findViewById(R.id.launcher_whisper);
+        mediaControls = findViewById(R.id.launcher_media_controls);
+        mediaPrevBtn = findViewById(R.id.launcher_media_prev);
+        mediaPlayPauseBtn = findViewById(R.id.launcher_media_play_pause);
+        mediaNextBtn = findViewById(R.id.launcher_media_next);
+        glanceSecondaryChip = findViewById(R.id.launcher_glance_secondary_chip);
         kilnBanner = findViewById(R.id.launcher_kiln_banner);
         toastView = findViewById(R.id.launcher_toast);
+        homeBody = findViewById(R.id.launcher_home_body);
+        primaryColumn = findViewById(R.id.launcher_primary_column);
         liveCardsRow = findViewById(R.id.launcher_live_cards_row);
         sessionsGrid = findViewById(R.id.launcher_sessions_grid);
+        foldedWidgetsHost = findViewById(R.id.launcher_folded_widgets_host);
+        foldedWidgetsContainer = findViewById(R.id.launcher_folded_widgets_container);
+        widgetsColumn = findViewById(R.id.launcher_widgets_column);
+        widgetsScroll = findViewById(R.id.launcher_widgets_scroll);
+        widgetsContainer = findViewById(R.id.launcher_widgets_container);
+        addWidgetBtn = findViewById(R.id.launcher_btn_add_widget);
         dockLayout = findViewById(R.id.launcher_dock);
         pixelSearchPill = findViewById(R.id.launcher_pixel_search);
 
@@ -575,9 +743,15 @@ public final class LauncherActivity extends Activity {
         drawerSearch = findViewById(R.id.drawer_search);
         drawerSearchClear = findViewById(R.id.drawer_search_clear);
         drawerToolsRow = findViewById(R.id.drawer_tools_row);
+        drawerBrowseChrome = findViewById(R.id.drawer_browse_chrome);
+        drawerPredictedRow = findViewById(R.id.drawer_predicted_row);
+        drawerCategoryRow = findViewById(R.id.drawer_category_row);
         drawerSearchResultsScroll = findViewById(R.id.drawer_search_results_scroll);
         drawerSearchResults = findViewById(R.id.drawer_search_results);
+        drawerAppsFrame = findViewById(R.id.drawer_apps_frame);
         drawerAppsGrid = findViewById(R.id.drawer_apps_grid);
+        drawerAlphaScrubber = findViewById(R.id.drawer_alpha_scrubber);
+        drawerScrubBubble = findViewById(R.id.drawer_scrub_bubble);
     }
 
     @SuppressWarnings("deprecation")
@@ -599,14 +773,70 @@ public final class LauncherActivity extends Activity {
     private void applyFoldColumns(Configuration cfg) {
         int sw = cfg != null ? cfg.screenWidthDp : getResources().getConfiguration().screenWidthDp;
         isUnfolded = sw >= UNFOLDED_DP_THRESHOLD;
-        int cols = isUnfolded ? 6 : 4;
-        sessionsGrid.setNumColumns(cols);
-        drawerAppsGrid.setNumColumns(cols);
+        int homeCols = isUnfolded ? (sw >= 840 ? 5 : 4) : 4;
+        int drawerCols = isUnfolded ? 6 : 4;
+        sessionsGrid.setNumColumns(homeCols);
+        drawerAppsGrid.setNumColumns(drawerCols);
+
+        if (isUnfolded) {
+            homeBody.setOrientation(LinearLayout.HORIZONTAL);
+            primaryColumn.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f));
+            widgetsColumn.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f));
+            widgetsColumn.setVisibility(View.VISIBLE);
+            foldedWidgetsHost.setVisibility(View.GONE);
+        } else {
+            homeBody.setOrientation(LinearLayout.VERTICAL);
+            primaryColumn.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
+            widgetsColumn.setVisibility(View.GONE);
+            boolean hasWidgets = widgetHost != null && widgetHost.getPinnedWidgetCount() > 0;
+            foldedWidgetsHost.setVisibility(hasWidgets ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void refreshWidgetsUI() {
+        if (widgetHost == null || widgetsContainer == null || foldedWidgetsContainer == null) {
+            return;
+        }
+        int sw = getResources().getConfiguration().screenWidthDp;
+        int count = widgetHost.getPinnedWidgetCount();
+        if (isUnfolded) {
+            foldedWidgetsHost.setVisibility(View.GONE);
+            widgetsColumn.setVisibility(View.VISIBLE);
+            int availWidthDp = Math.max(200, Math.round(sw * (0.85f / 2.0f)) - 24);
+            widgetHost.populateWidgetsContainer(widgetsContainer, availWidthDp);
+            foldedWidgetsContainer.removeAllViews();
+        } else {
+            widgetsColumn.setVisibility(View.GONE);
+            if (count > 0) {
+                int availWidthDp = Math.max(240, sw - 32);
+                widgetHost.populateWidgetsContainer(foldedWidgetsContainer, availWidthDp);
+                widgetsContainer.removeAllViews();
+                foldedWidgetsHost.setVisibility(
+                        foldedWidgetsContainer.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+            } else {
+                foldedWidgetsHost.setVisibility(View.GONE);
+                foldedWidgetsContainer.removeAllViews();
+                widgetsContainer.removeAllViews();
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private void wireControls() {
-        // Apple Handoff Continuity Pill / At-a-Glance Assist Chip
+        // Material 3 Home Customize Action + Long-Press At-a-Glance
+        SpringAnimator.attachPressSpring(customizeBtn, 0.90f);
+        customizeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
+                showHomeCustomizeSheet();
+            }
+        });
+
+        // At-a-Glance Continuity Assist Chip
         SpringAnimator.attachPressSpring(whisperRow, 0.95f);
         View.OnClickListener handoffClick = new View.OnClickListener() {
             @Override
@@ -625,7 +855,57 @@ public final class LauncherActivity extends Activity {
             }
         };
         whisperRow.setOnClickListener(handoffClick);
-        findViewById(R.id.launcher_glance).setOnClickListener(handoffClick);
+        glanceContainer.setOnClickListener(handoffClick);
+        View.OnLongClickListener customizeLongClick = new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                Haptics.tick(LauncherActivity.this);
+                showHomeCustomizeSheet();
+                return true;
+            }
+        };
+        glanceContainer.setOnLongClickListener(customizeLongClick);
+        whisperRow.setOnLongClickListener(customizeLongClick);
+
+        // Compact Material 3 Media Controls
+        SpringAnimator.attachPressSpring(mediaPrevBtn, 0.88f);
+        mediaPrevBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.tick(LauncherActivity.this);
+                BadgeNotificationListener.mediaPrev();
+            }
+        });
+        SpringAnimator.attachPressSpring(mediaPlayPauseBtn, 0.88f);
+        mediaPlayPauseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
+                BadgeNotificationListener.mediaPlayPause();
+            }
+        });
+        SpringAnimator.attachPressSpring(mediaNextBtn, 0.88f);
+        mediaNextBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.tick(LauncherActivity.this);
+                BadgeNotificationListener.mediaNext();
+            }
+        });
+
+        SpringAnimator.attachPressSpring(glanceSecondaryChip, 0.95f);
+
+        // "+ Add Widget" tonal pill in Unfolded Right Widgets Column
+        SpringAnimator.attachPressSpring(addWidgetBtn, 0.94f);
+        addWidgetBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
+                if (widgetHost != null) {
+                    widgetHost.showWidgetPickerSheet();
+                }
+            }
+        });
 
         View pageDots = findViewById(R.id.launcher_page_dots);
         SpringAnimator.attachPressSpring(pageDots, 0.92f);
@@ -735,10 +1015,13 @@ public final class LauncherActivity extends Activity {
                 String q = s.toString().trim();
                 drawerSearchClear.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
                 if (q.isEmpty()) {
+                    ++searchGeneration;
                     drawerSearchResultsScroll.setVisibility(View.GONE);
-                    drawerAppsGrid.setVisibility(View.VISIBLE);
+                    drawerBrowseChrome.setVisibility(View.VISIBLE);
+                    drawerAppsFrame.setVisibility(View.VISIBLE);
                 } else {
-                    drawerAppsGrid.setVisibility(View.GONE);
+                    drawerBrowseChrome.setVisibility(View.GONE);
+                    drawerAppsFrame.setVisibility(View.GONE);
                     drawerSearchResultsScroll.setVisibility(View.VISIBLE);
                     renderSearchResults(q);
                 }
@@ -758,6 +1041,20 @@ public final class LauncherActivity extends Activity {
                     return true;
                 }
                 return false;
+            }
+        });
+
+        // Haptic A-Z Alpha Scrubber + Floating Matte M3 Letter Bubble
+        drawerAlphaScrubber.setListener(new AlphaScrubberView.Listener() {
+            @Override
+            public void onLetterSelected(char letter, float centerY) {
+                showScrubBubble(letter, centerY);
+                scrollDrawerToLetter(letter);
+            }
+
+            @Override
+            public void onScrubEnd() {
+                hideScrubBubble();
             }
         });
 
@@ -792,6 +1089,16 @@ public final class LauncherActivity extends Activity {
                 dragDownInFleetHScroll = fleetPage.getVisibility() == View.VISIBLE
                         && (isPointInsideScrollableHView(fleetHostsRow, rawX, rawY)
                         || isPointInsideScrollableHView(fleetActionsRow, rawX, rawY));
+                dragDownInWidgetsScroll = (widgetsColumn.getVisibility() == View.VISIBLE
+                        && isPointInsideView(widgetsColumn, rawX, rawY))
+                        || (foldedWidgetsHost.getVisibility() == View.VISIBLE
+                        && isPointInsideView(foldedWidgetsHost, rawX, rawY));
+                dragDownInDrawerScrubber = drawerOverlay.getVisibility() == View.VISIBLE
+                        && drawerAppsFrame.getVisibility() == View.VISIBLE
+                        && isPointInsideView(drawerAlphaScrubber, rawX, rawY);
+                dragDownInDrawerHScroll = drawerOverlay.getVisibility() == View.VISIBLE
+                        && (isPointInsideView(drawerToolsRow, rawX, rawY)
+                        || isPointInsideView(drawerCategoryRow, rawX, rawY));
                 recycleVelocityTracker();
                 velocityTracker = VelocityTracker.obtain();
                 addRawVelocityPoint(ev, 0);
@@ -886,11 +1193,12 @@ public final class LauncherActivity extends Activity {
                         if (dx < -touchSlop && Math.abs(dx) > Math.abs(dy) * 1.25f) {
                             beginInteractiveDrag(DRAG_OPEN_FLEET, ev);
                         } else if (dy < -touchSlop && Math.abs(dy) > Math.abs(dx) * 1.35f) {
-                            if (dragDownInBottomBar || !sessionsGrid.canScrollVertically(1)) {
+                            // Never steal vertical swipes starting inside Android widgets (Calendar/Gmail/Tasks)
+                            if (dragDownInBottomBar || (!dragDownInWidgetsScroll && !sessionsGrid.canScrollVertically(1))) {
                                 beginInteractiveDrag(DRAG_OPEN_DRAWER, ev);
                             }
                         } else if (dy > touchSlop && Math.abs(dy) > Math.abs(dx) * 1.35f) {
-                            if (!dragDownInBottomBar && !sessionsGrid.canScrollVertically(-1)) {
+                            if (!dragDownInBottomBar && !dragDownInWidgetsScroll && !sessionsGrid.canScrollVertically(-1)) {
                                 beginInteractiveDrag(DRAG_OPEN_SPOTLIGHT, ev);
                             }
                         }
@@ -904,7 +1212,8 @@ public final class LauncherActivity extends Activity {
                         boolean activeAtTop = drawerSearchResultsScroll.getVisibility() == View.VISIBLE
                                 ? !drawerSearchResultsScroll.canScrollVertically(-1)
                                 : !drawerAppsGrid.canScrollVertically(-1);
-                        if (dy > touchSlop && Math.abs(dy) > Math.abs(dx) * 1.35f && activeAtTop) {
+                        if (!dragDownInDrawerScrubber && !dragDownInDrawerHScroll
+                                && dy > touchSlop && Math.abs(dy) > Math.abs(dx) * 1.35f && activeAtTop) {
                             beginInteractiveDrag(DRAG_CLOSE_DRAWER, ev);
                         }
                     }
@@ -1020,12 +1329,17 @@ public final class LauncherActivity extends Activity {
     // -------------------------------------------------------------------------
 
     private boolean armHomeItemLongPress(HomeGridItem item, View anchor) {
-        if (item == null || item.type == HomeGridItem.TYPE_NEW) return false;
+        if (item == null) return false;
         if (drawerOverlay.getVisibility() == View.VISIBLE
                 || fleetPage.getVisibility() == View.VISIBLE
                 || dragMode != DRAG_NONE
                 || draggingHomeItem != null) {
             return false;
+        }
+        if (item.type == HomeGridItem.TYPE_NEW) {
+            Haptics.tick(this);
+            showHomeCustomizeSheet();
+            return true;
         }
         Haptics.click(this);
         dragPendingItem = item;
@@ -1046,6 +1360,10 @@ public final class LauncherActivity extends Activity {
             showSessionShortcutMenu(item.session, anchor);
         } else if (item.type == HomeGridItem.TYPE_APP && item.app != null) {
             showAppPinSheet(item.app, true);
+        } else if (item.type == HomeGridItem.TYPE_WEB_APP && item.webApp != null) {
+            showWebAppOptionsSheet(item.webApp, anchor);
+        } else if (item.type == HomeGridItem.TYPE_APP_PAIR && item.appPair != null) {
+            showAppPairOptionsSheet(item.appPair);
         }
     }
 
@@ -1121,7 +1439,13 @@ public final class LauncherActivity extends Activity {
                     this, item.session.cleanTitle(), item.session.hostSlug(baseUrl), item.session.status, warmLive));
         } else if (item.type == HomeGridItem.TYPE_APP && item.app != null) {
             iv.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
-            if (item.app.icon != null) iv.setImageDrawable(item.app.icon);
+            bindAppIcon(iv, item.app);
+        } else if (item.type == HomeGridItem.TYPE_WEB_APP && item.webApp != null) {
+            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+            iv.setImageBitmap(ThemedIconFactory.createWebAppIcon(this, item.webApp.title, item.webApp.url));
+        } else if (item.type == HomeGridItem.TYPE_APP_PAIR && item.appPair != null) {
+            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+            iv.setImageBitmap(resolveAppPairBitmap(item.appPair));
         }
         cell.addView(iv);
 
@@ -1152,6 +1476,10 @@ public final class LauncherActivity extends Activity {
             dropExpandTarget.setVisibility(View.GONE);
             dropRemoveTarget.setVisibility(View.VISIBLE);
             dropRemoveTarget.setText("✕ Unpin");
+        } else if (item.type == HomeGridItem.TYPE_WEB_APP || item.type == HomeGridItem.TYPE_APP_PAIR) {
+            dropExpandTarget.setVisibility(View.GONE);
+            dropRemoveTarget.setVisibility(View.VISIBLE);
+            dropRemoveTarget.setText("✕ Remove");
         } else if (item.type == HomeGridItem.TYPE_FOLDER) {
             dropExpandTarget.setVisibility(View.GONE);
             dropRemoveTarget.setVisibility(View.VISIBLE);
@@ -1362,7 +1690,7 @@ public final class LauncherActivity extends Activity {
             return;
         }
 
-        // 2. Top Bar: Unpin / Dissolve / Cancel
+        // 2. Top Bar: Unpin / Remove / Dissolve / Cancel
         if (topTarget == TOP_DROP_REMOVE) {
             if (dragged.type == HomeGridItem.TYPE_APP && dragged.app != null) {
                 if (BridgePrefs.isPinnedHomePackage(this, dragged.app.packageName)) {
@@ -1371,6 +1699,16 @@ public final class LauncherActivity extends Activity {
                 Haptics.tick(this);
                 rebuildPinnedHomeApps();
                 showToast("Unpinned " + dragged.app.label, false);
+            } else if (dragged.type == HomeGridItem.TYPE_WEB_APP && dragged.webApp != null) {
+                BridgePrefs.removeWebApp(this, dragged.webApp.id);
+                Haptics.tick(this);
+                rebuildHomeItems();
+                showToast("Removed " + dragged.webApp.title, false);
+            } else if (dragged.type == HomeGridItem.TYPE_APP_PAIR && dragged.appPair != null) {
+                BridgePrefs.removeAppPair(this, dragged.appPair.id);
+                Haptics.tick(this);
+                rebuildHomeItems();
+                showToast("Removed " + dragged.appPair.title, false);
             } else if (dragged.type == HomeGridItem.TYPE_FOLDER && dragged.folderName != null) {
                 if (BridgePrefs.dissolveFolder(this, dragged.folderName)) {
                     Haptics.tick(this);
@@ -1708,7 +2046,10 @@ public final class LauncherActivity extends Activity {
             case DRAG_OPEN_DRAWER:
                 drawerSearch.setText("");
                 drawerSearchResultsScroll.setVisibility(View.GONE);
-                drawerAppsGrid.setVisibility(View.VISIBLE);
+                drawerBrowseChrome.setVisibility(View.VISIBLE);
+                drawerAppsFrame.setVisibility(View.VISIBLE);
+                drawerScrubBubble.setVisibility(View.GONE);
+                rebuildDrawerBrowseUi();
                 SpringAnimator.cancel(drawerOverlay);
                 SpringAnimator.cancel(homeCanvas);
                 drawerOverlay.animate().cancel();
@@ -1722,7 +2063,10 @@ public final class LauncherActivity extends Activity {
             case DRAG_OPEN_SPOTLIGHT:
                 drawerSearch.setText("");
                 drawerSearchResultsScroll.setVisibility(View.GONE);
-                drawerAppsGrid.setVisibility(View.VISIBLE);
+                drawerBrowseChrome.setVisibility(View.VISIBLE);
+                drawerAppsFrame.setVisibility(View.VISIBLE);
+                drawerScrubBubble.setVisibility(View.GONE);
+                rebuildDrawerBrowseUi();
                 SpringAnimator.cancel(drawerOverlay);
                 SpringAnimator.cancel(homeCanvas);
                 drawerOverlay.animate().cancel();
@@ -2097,7 +2441,10 @@ public final class LauncherActivity extends Activity {
         Haptics.tick(this);
         drawerSearch.setText("");
         drawerSearchResultsScroll.setVisibility(View.GONE);
-        drawerAppsGrid.setVisibility(View.VISIBLE);
+        drawerBrowseChrome.setVisibility(View.VISIBLE);
+        drawerAppsFrame.setVisibility(View.VISIBLE);
+        drawerScrubBubble.setVisibility(View.GONE);
+        rebuildDrawerBrowseUi();
         resetDrawerTransform();
         drawerOverlay.setVisibility(View.VISIBLE);
         drawerOverlay.setAlpha(0f);
@@ -2333,6 +2680,131 @@ public final class LauncherActivity extends Activity {
                 getColor(sseConnected ? R.color.status_ok : R.color.status_blocked)));
         whisperView.setTextColor(getColor(R.color.text_muted));
         whisperView.setText(reachableHosts + " hosts online · " + snap.sessions.size() + " sessions");
+    }
+
+    // -------------------------------------------------------------------------
+    // Smart At-a-Glance: Media Controls + Calendar + Desktop Clipboard + Alarm
+    // -------------------------------------------------------------------------
+
+    private void refreshAtAGlance() {
+        AtAGlanceEngine.fetchAsync(this, new AtAGlanceEngine.Callback() {
+            @Override
+            public void onGlanceUpdated(AtAGlanceEngine.GlanceSnapshot snapshot) {
+                if (isFinishing() || isDestroyed()) return;
+                currentGlance = snapshot;
+                renderAtAGlance(snapshot);
+            }
+        });
+    }
+
+    private void renderAtAGlance(final AtAGlanceEngine.GlanceSnapshot snap) {
+        if (mediaControls == null || glanceSecondaryChip == null) return;
+
+        // 1. Inline Compact Material 3 Media Controls (GONE unless media != null)
+        if (snap != null && snap.media != null) {
+            mediaControls.setVisibility(View.VISIBLE);
+            mediaPlayPauseBtn.setText(snap.media.playing ? "⏸" : "▶");
+        } else {
+            mediaControls.setVisibility(View.GONE);
+        }
+
+        // 2. Secondary Quiet Tonal Pill (Calendar / Desktop Clipboard URL / Next Alarm)
+        if (snap != null && snap.clipboardUrl != null && !snap.clipboardUrl.isEmpty()) {
+            final String clipUrl = snap.clipboardUrl;
+            glanceSecondaryChip.setText("↗ Open link from desktop");
+            glanceSecondaryChip.setTextColor(getColor(R.color.m3_primary));
+            glanceSecondaryChip.setVisibility(View.VISIBLE);
+            glanceSecondaryChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.click(LauncherActivity.this);
+                    AtAGlanceEngine.dismissClipboardUrl(clipUrl);
+                    WebAppWindowActivity.launch(
+                            LauncherActivity.this, extractDomainTitle(clipUrl), clipUrl, glanceSecondaryChip);
+                    refreshAtAGlance();
+                }
+            });
+            return;
+        }
+
+        if (snap != null && snap.calendarTitle != null && !snap.calendarTitle.isEmpty()) {
+            long diffMs = snap.calendarStartMs - System.currentTimeMillis();
+            long mins = Math.round(diffMs / 60000.0);
+            String rel;
+            if (mins <= 1) {
+                rel = " now";
+            } else if (mins < 60) {
+                rel = " in " + mins + "m";
+            } else {
+                long h = mins / 60;
+                long rem = mins % 60;
+                rel = rem > 0 ? (" in " + h + "h " + rem + "m") : (" in " + h + "h");
+            }
+            glanceSecondaryChip.setText("📅 " + snap.calendarTitle + rel);
+            glanceSecondaryChip.setTextColor(getColor(R.color.m3_on_secondary_container));
+            glanceSecondaryChip.setVisibility(View.VISIBLE);
+            glanceSecondaryChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.click(LauncherActivity.this);
+                    if (snap.calendarMeetingUrl != null && !snap.calendarMeetingUrl.isEmpty()) {
+                        WebAppWindowActivity.launch(
+                                LauncherActivity.this,
+                                snap.calendarTitle,
+                                snap.calendarMeetingUrl,
+                                glanceSecondaryChip);
+                        return;
+                    }
+                    try {
+                        Uri eventUri = ContentUris.withAppendedId(
+                                CalendarContract.Events.CONTENT_URI, snap.calendarEventId);
+                        Intent calIntent = new Intent(Intent.ACTION_VIEW, eventUri);
+                        calIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(calIntent);
+                    } catch (Exception ignored) {
+                        showToast("No calendar app available", true);
+                    }
+                }
+            });
+            return;
+        }
+
+        if (snap != null && snap.nextAlarmMs > 0L) {
+            String alarmTime = new SimpleDateFormat("h:mm a", Locale.US).format(new Date(snap.nextAlarmMs));
+            glanceSecondaryChip.setText("⏰ " + alarmTime);
+            glanceSecondaryChip.setTextColor(getColor(R.color.m3_on_secondary_container));
+            glanceSecondaryChip.setVisibility(View.VISIBLE);
+            glanceSecondaryChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.click(LauncherActivity.this);
+                    try {
+                        Intent intent = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                    } catch (Exception ignored) {
+                        showToast("Alarm set for " + alarmTime, false);
+                    }
+                }
+            });
+            return;
+        }
+
+        glanceSecondaryChip.setVisibility(View.GONE);
+        glanceSecondaryChip.setOnClickListener(null);
+    }
+
+    private String extractDomainTitle(String url) {
+        if (url == null || url.trim().isEmpty()) return "Web App";
+        try {
+            Uri uri = Uri.parse(url.trim());
+            String host = uri.getHost();
+            if (host != null && !host.isEmpty()) {
+                if (host.startsWith("www.")) host = host.substring(4);
+                return host;
+            }
+        } catch (Exception ignored) {}
+        return url.trim();
     }
 
     private String computeFingerprint(FleetModels.FleetSnapshot snap) {
@@ -2571,10 +3043,10 @@ public final class LauncherActivity extends Activity {
 
         card.addView(header);
 
-        // Subtle glass hairline
+        // Pure matte Material 3 outline hairline
         View divider = new View(this);
         divider.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        divider.setBackgroundColor(0x22FFFFFF);
+        divider.setBackgroundColor(getColor(R.color.m3_outline_variant));
         card.addView(divider);
 
         // Real embedded libghostty-vt GhosttyTerminalView preview well
@@ -2780,6 +3252,22 @@ public final class LauncherActivity extends Activity {
             }
         }
 
+        // Standalone Web Apps not tucked inside a folder
+        List<BridgePrefs.WebAppItem> webApps = BridgePrefs.getWebApps(this);
+        for (BridgePrefs.WebAppItem webApp : webApps) {
+            if (webApp != null && !tuckedKeys.contains("webapp:" + webApp.id)) {
+                homeItems.add(HomeGridItem.webApp(webApp));
+            }
+        }
+
+        // 1-Tap Fold App Pairs not tucked inside a folder
+        List<BridgePrefs.AppPairItem> appPairs = BridgePrefs.getAppPairs(this);
+        for (BridgePrefs.AppPairItem pair : appPairs) {
+            if (pair != null && !tuckedKeys.contains("pair:" + pair.id)) {
+                homeItems.add(HomeGridItem.appPair(pair));
+            }
+        }
+
         // Final "+ New" action icon
         homeItems.add(HomeGridItem.newButton());
 
@@ -2832,9 +3320,28 @@ public final class LauncherActivity extends Activity {
 
         String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
         RexSessionPool pool = RexSessionPool.getInstance(this);
+        Map<String, BridgePrefs.WebAppItem> webAppsById = indexWebAppsById();
+        Map<String, BridgePrefs.AppPairItem> pairsById = indexAppPairsById();
 
         for (String key : itemKeys) {
             if (previews.size() >= 4) break;
+            if (key == null) continue;
+            if (key.startsWith("webapp:")) {
+                BridgePrefs.WebAppItem w = webAppsById.get(key.substring("webapp:".length()));
+                if (w != null) {
+                    Bitmap bmp = ThemedIconFactory.createWebAppIcon(this, w.title, w.url);
+                    if (bmp != null) previews.add(bmp);
+                }
+                continue;
+            }
+            if (key.startsWith("pair:")) {
+                BridgePrefs.AppPairItem p = pairsById.get(key.substring("pair:".length()));
+                if (p != null) {
+                    Bitmap bmp = resolveAppPairBitmap(p);
+                    if (bmp != null) previews.add(bmp);
+                }
+                continue;
+            }
             FleetModels.SessionInfo s = sessionsByKey.get(key);
             if (s != null) {
                 boolean warmLive = pool.isWarmLive(s.uniqueKey());
@@ -2844,27 +3351,60 @@ public final class LauncherActivity extends Activity {
                 continue;
             }
             AppCatalog.AppEntry app = appsByPackage.get(key);
-            if (app != null && app.icon != null) {
-                Bitmap bmp = getAppPreviewBitmap(app);
+            if (app != null) {
+                Bitmap bmp = resolveAppIconBitmap(app);
                 if (bmp != null) previews.add(bmp);
             }
         }
         return previews;
     }
 
-    private Bitmap getAppPreviewBitmap(AppCatalog.AppEntry app) {
-        if (app == null || app.icon == null) return null;
-        Bitmap cached = appBitmapCache.get(app.packageName);
-        if (cached != null && !cached.isRecycled()) {
-            return cached;
+    private Map<String, BridgePrefs.WebAppItem> indexWebAppsById() {
+        Map<String, BridgePrefs.WebAppItem> map = new HashMap<>();
+        for (BridgePrefs.WebAppItem w : BridgePrefs.getWebApps(this)) {
+            if (w != null && w.id != null) {
+                map.put(w.id, w);
+            }
         }
-        int size = dp(48);
-        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bmp);
-        app.icon.setBounds(0, 0, size, size);
-        app.icon.draw(canvas);
-        appBitmapCache.put(app.packageName, bmp);
-        return bmp;
+        return map;
+    }
+
+    private Map<String, BridgePrefs.AppPairItem> indexAppPairsById() {
+        Map<String, BridgePrefs.AppPairItem> map = new HashMap<>();
+        for (BridgePrefs.AppPairItem p : BridgePrefs.getAppPairs(this)) {
+            if (p != null && p.id != null) {
+                map.put(p.id, p);
+            }
+        }
+        return map;
+    }
+
+    private Bitmap resolveAppIconBitmap(AppCatalog.AppEntry app) {
+        if (app == null) return null;
+        return ThemedIconFactory.createAppIcon(
+                this, app.packageName, app.icon, BridgePrefs.isThemedIconsEnabled(this));
+    }
+
+    private void bindAppIcon(ImageView iv, AppCatalog.AppEntry app) {
+        if (iv == null || app == null) return;
+        Bitmap bmp = resolveAppIconBitmap(app);
+        if (bmp != null) {
+            iv.setImageBitmap(bmp);
+        } else if (app.icon != null) {
+            iv.setImageDrawable(app.icon);
+        }
+    }
+
+    private Bitmap resolveAppPairBitmap(BridgePrefs.AppPairItem pair) {
+        if (pair == null) return null;
+        boolean themed = BridgePrefs.isThemedIconsEnabled(this);
+        AppCatalog.AppEntry left = appsByPackage.get(pair.leftPkg);
+        AppCatalog.AppEntry right = appsByPackage.get(pair.rightPkg);
+        Bitmap leftBmp = ThemedIconFactory.createAppIcon(
+                this, pair.leftPkg, left != null ? left.icon : null, themed);
+        Bitmap rightBmp = ThemedIconFactory.createAppIcon(
+                this, pair.rightPkg, right != null ? right.icon : null, themed);
+        return ThemedIconFactory.createAppPairIcon(this, pair.leftPkg, leftBmp, pair.rightPkg, rightBmp);
     }
 
     // -------------------------------------------------------------------------
@@ -2905,7 +3445,6 @@ public final class LauncherActivity extends Activity {
             lp.height = WindowManager.LayoutParams.MATCH_PARENT;
             lp.gravity = Gravity.CENTER;
             win.setAttributes(lp);
-            LiquidGlass.applyWindowBlur(win, dp(36));
         }
 
         FrameLayout backdrop = new FrameLayout(this);
@@ -2986,6 +3525,8 @@ public final class LauncherActivity extends Activity {
         grid.setClipToPadding(false);
 
         final List<String> liveKeys = new ArrayList<>(itemKeys);
+        final Map<String, BridgePrefs.WebAppItem> folderWebAppsById = indexWebAppsById();
+        final Map<String, BridgePrefs.AppPairItem> folderPairsById = indexAppPairsById();
         final BaseAdapter adapter = new BaseAdapter() {
             @Override
             public int getCount() {
@@ -3013,6 +3554,10 @@ public final class LauncherActivity extends Activity {
 
                 final FleetModels.SessionInfo s = sessionsByKey.get(key);
                 final AppCatalog.AppEntry app = appsByPackage.get(key);
+                final BridgePrefs.WebAppItem webApp = key.startsWith("webapp:")
+                        ? folderWebAppsById.get(key.substring("webapp:".length())) : null;
+                final BridgePrefs.AppPairItem appPair = key.startsWith("pair:")
+                        ? folderPairsById.get(key.substring("pair:".length())) : null;
                 final String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
 
                 if (s != null) {
@@ -3039,7 +3584,7 @@ public final class LauncherActivity extends Activity {
                     ilp.topMargin = dp(2);
                     ilp.bottomMargin = dp(2);
                     iv.setLayoutParams(ilp);
-                    if (app.icon != null) iv.setImageDrawable(app.icon);
+                    bindAppIcon(iv, app);
                     cell.addView(iv);
                     cell.addView(makeFolderCellLabel(app.label));
 
@@ -3049,6 +3594,46 @@ public final class LauncherActivity extends Activity {
                         public void onClick(View v) {
                             dialog.dismiss();
                             launchAndroidApp(app);
+                        }
+                    });
+                } else if (webApp != null) {
+                    ImageView iv = new ImageView(LauncherActivity.this);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(54), dp(54));
+                    ilp.topMargin = dp(2);
+                    ilp.bottomMargin = dp(2);
+                    iv.setLayoutParams(ilp);
+                    iv.setImageBitmap(ThemedIconFactory.createWebAppIcon(
+                            LauncherActivity.this, webApp.title, webApp.url));
+                    cell.addView(iv);
+                    cell.addView(makeFolderCellLabel(webApp.title));
+
+                    SpringAnimator.attachPressSpring(cell);
+                    cell.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            Haptics.click(LauncherActivity.this);
+                            dialog.dismiss();
+                            WebAppWindowActivity.launch(LauncherActivity.this, webApp.title, webApp.url, cell);
+                        }
+                    });
+                } else if (appPair != null) {
+                    ImageView iv = new ImageView(LauncherActivity.this);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(54), dp(54));
+                    ilp.topMargin = dp(2);
+                    ilp.bottomMargin = dp(2);
+                    iv.setLayoutParams(ilp);
+                    iv.setImageBitmap(resolveAppPairBitmap(appPair));
+                    cell.addView(iv);
+                    cell.addView(makeFolderCellLabel(appPair.title));
+
+                    SpringAnimator.attachPressSpring(cell);
+                    cell.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            Haptics.click(LauncherActivity.this);
+                            dialog.dismiss();
+                            AppShortcutsHelper.launchAppPair(
+                                    LauncherActivity.this, appPair.leftPkg, appPair.rightPkg);
                         }
                     });
                 } else {
@@ -3249,7 +3834,6 @@ public final class LauncherActivity extends Activity {
             lp.height = WindowManager.LayoutParams.MATCH_PARENT;
             lp.gravity = Gravity.CENTER;
             win.setAttributes(lp);
-            LiquidGlass.applyWindowBlur(win, dp(32));
         }
 
         FrameLayout backdrop = new FrameLayout(this);
@@ -3598,12 +4182,37 @@ public final class LauncherActivity extends Activity {
             col.addView(s);
             card.addView(col);
 
+            final String pinTitle = !p.process.isEmpty() ? p.process : (":" + p.port);
+            TextView pinBtn = new TextView(this);
+            pinBtn.setText("Pin Web App");
+            pinBtn.setTextColor(getColor(R.color.m3_primary));
+            pinBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            pinBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            pinBtn.setBackgroundResource(R.drawable.bg_pill_filter);
+            pinBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pinLp.setMarginStart(dp(8));
+            pinBtn.setLayoutParams(pinLp);
+            SpringAnimator.attachPressSpring(pinBtn, 0.92f);
+            pinBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    BridgePrefs.addWebApp(LauncherActivity.this, pinTitle, url);
+                    Haptics.approve(LauncherActivity.this);
+                    rebuildHomeItems();
+                    showToast("Pinned " + pinTitle + " to Home", false);
+                }
+            });
+            card.addView(pinBtn);
+
             SpringAnimator.attachPressSpring(card, 0.97f);
+            final String cardTitle = title;
             card.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     Haptics.click(LauncherActivity.this);
-                    ChompyLauncher.openUrlInBrowser(LauncherActivity.this, url);
+                    WebAppWindowActivity.launch(LauncherActivity.this, cardTitle, url, v);
                 }
             });
             fleetPortsContainer.addView(card);
@@ -3801,14 +4410,110 @@ public final class LauncherActivity extends Activity {
 
     private void showAppPinSheet(final AppCatalog.AppEntry app, boolean fromHomeGrid) {
         final boolean currentlyPinned = BridgePrefs.isPinnedHomePackage(this, app.packageName);
+        final boolean currentlyHidden = BridgePrefs.getHiddenPackages(this).contains(app.packageName);
         List<String> pinnedPkgs = BridgePrefs.getPinnedHomePackages(this);
         int idx = pinnedPkgs.indexOf(app.packageName);
 
         List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+
+        // 1. Unread Notifications Peek (up to 2 recent + inline Quick Reply)
+        List<BadgeNotificationListener.NotifSummary> notifs =
+                BadgeNotificationListener.getNotificationsForPackage(app.packageName);
+        if (notifs != null && !notifs.isEmpty()) {
+            int maxNotifs = Math.min(2, notifs.size());
+            for (int i = 0; i < maxNotifs; i++) {
+                final BadgeNotificationListener.NotifSummary ns = notifs.get(i);
+                if (ns == null) continue;
+                String nTitle = (ns.title != null && !ns.title.trim().isEmpty())
+                        ? ns.title.trim() : app.label;
+                String nBody = (ns.text != null && !ns.text.trim().isEmpty())
+                        ? ns.text.trim() : "Unread notification";
+                items.add(new M3BottomSheet.ActionItem(
+                        "• " + nTitle,
+                        nBody,
+                        R.drawable.ic_send,
+                        R.color.m3_primary,
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                if (ns.contentIntent != null) {
+                                    try {
+                                        ns.contentIntent.send(
+                                                LauncherActivity.this,
+                                                0,
+                                                null,
+                                                null,
+                                                null,
+                                                null,
+                                                BadgeNotificationListener.buildBalAllowedOptions());
+                                        return;
+                                    } catch (PendingIntent.CanceledException ignored) {
+                                    } catch (Exception ignored) {}
+                                }
+                                launchAndroidApp(app);
+                            }
+                        }));
+                if (ns.replyAction != null && ns.replyRemoteInput != null) {
+                    items.add(new M3BottomSheet.ActionItem(
+                            "Quick Reply…",
+                            "Reply to " + nTitle,
+                            R.drawable.ic_send,
+                            R.color.status_ok,
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    showQuickReplyDialog(ns);
+                                }
+                            }));
+                }
+            }
+        }
+
+        // 2. Real Android App Shortcuts (up to 4)
+        List<ShortcutInfo> shortcuts = AppShortcutsHelper.getShortcutsForPackage(this, app.packageName, 4);
+        if (shortcuts != null && !shortcuts.isEmpty()) {
+            for (final ShortcutInfo sc : shortcuts) {
+                if (sc == null) continue;
+                CharSequence rawLabel = sc.getShortLabel();
+                if (rawLabel == null || rawLabel.length() == 0) rawLabel = sc.getLongLabel();
+                String scLabel = rawLabel != null ? rawLabel.toString().trim() : "Shortcut";
+                if (scLabel.isEmpty()) scLabel = "Shortcut";
+                items.add(new M3BottomSheet.ActionItem(
+                        scLabel,
+                        "App shortcut",
+                        R.drawable.ic_chevron_right,
+                        R.color.m3_primary,
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                closeDrawer();
+                                BridgePrefs.recordAppLaunch(LauncherActivity.this, app.packageName);
+                                if (!AppShortcutsHelper.launchShortcut(LauncherActivity.this, sc, null)) {
+                                    launchAndroidApp(app);
+                                }
+                            }
+                        }));
+            }
+        }
+
+        // 3. Pair Side-by-Side (1-Tap Fold App Pair)
+        items.add(new M3BottomSheet.ActionItem(
+                "Pair Side-by-Side…",
+                "Create a 1-tap Fold App Pair with " + app.label,
+                R.drawable.ic_split,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showCreateAppPairFlow(app);
+                    }
+                }));
+
+        // 4. Pin / Unpin to Home
         items.add(new M3BottomSheet.ActionItem(
                 currentlyPinned ? "Unpin from Home" : "Pin to Home",
                 currentlyPinned
-                        ? "Remove from your calm Home grid"
+                        ? "Remove from your Home grid"
                         : "Show alongside your Rex sessions on Home",
                 currentlyPinned ? R.drawable.ic_close : R.drawable.ic_plus,
                 currentlyPinned ? R.color.m3_error : R.color.m3_primary,
@@ -3850,9 +4555,10 @@ public final class LauncherActivity extends Activity {
                     }));
         }
 
+        // 5. Add to Folder
         items.add(new M3BottomSheet.ActionItem(
                 "Add to Folder…",
-                "Organize into a frosted Material You folder",
+                "Organize into a Material You folder",
                 R.drawable.ic_apps,
                 R.color.m3_tertiary,
                 new Runnable() {
@@ -3862,20 +4568,744 @@ public final class LauncherActivity extends Activity {
                     }
                 }));
 
+        // 6. Hide / Unhide from Drawer
         items.add(new M3BottomSheet.ActionItem(
-                "Open " + app.label,
+                currentlyHidden ? "Show in Drawer" : "Hide from Drawer",
+                currentlyHidden
+                        ? "Restore to the All Apps grid"
+                        : "Hide from App Drawer (still searchable)",
+                R.drawable.ic_tune,
+                R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        BridgePrefs.setPackageHidden(LauncherActivity.this, app.packageName, !currentlyHidden);
+                        Haptics.tick(LauncherActivity.this);
+                        rebuildDrawerBrowseUi();
+                        showToast(currentlyHidden
+                                ? ("Restored " + app.label)
+                                : ("Hidden " + app.label + " from Drawer"), false);
+                    }
+                }));
+
+        // 7. App Info
+        items.add(new M3BottomSheet.ActionItem(
+                "App Info",
                 app.packageName,
+                R.drawable.ic_more,
+                R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            info.setData(Uri.parse("package:" + app.packageName));
+                            info.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(info);
+                        } catch (Exception ignored) {
+                            showToast("Unable to open App Info", true);
+                        }
+                    }
+                }));
+
+        int badgeCount = BadgeNotificationListener.getBadgeCount(app.packageName);
+        String subtitle = badgeCount > 0
+                ? (badgeCount + (badgeCount == 1 ? " unread notification · " : " unread notifications · ") + app.packageName)
+                : app.packageName;
+        M3BottomSheet.showActions(this, app.label, subtitle, items);
+    }
+
+    private void showQuickReplyDialog(final BadgeNotificationListener.NotifSummary summary) {
+        if (summary == null) return;
+        dismissActivePopover();
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        activePopoverDialog = dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.dimAmount = 0.45f;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.CENTER;
+            win.setAttributes(lp);
+        }
+
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        backdrop.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                v.setPadding(0, 0, 0, ime.bottom);
+                return insets;
+            }
+        });
+        backdrop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+
+        int cardW = Math.min(screenWidthPx() - dp(48), dp(350));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        card.setBackground(LiquidGlass.createGlassDrawable(
+                this, getColor(R.color.m3_surface_container_high), 26f, true));
+        card.setElevation(dp(8));
+        card.setClickable(true);
+        card.setLayoutParams(new FrameLayout.LayoutParams(
+                cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText("Reply to " + (summary.title != null && !summary.title.isEmpty() ? summary.title : "Message"));
+        titleTv.setTextColor(getColor(R.color.m3_on_surface));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        card.addView(titleTv);
+
+        if (summary.text != null && !summary.text.isEmpty()) {
+            TextView ctxTv = new TextView(this);
+            ctxTv.setText(summary.text);
+            ctxTv.setTextColor(getColor(R.color.m3_on_surface_variant));
+            ctxTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            ctxTv.setMaxLines(2);
+            ctxTv.setEllipsize(TextUtils.TruncateAt.END);
+            ctxTv.setPadding(0, dp(4), 0, 0);
+            card.addView(ctxTv);
+        }
+
+        final EditText input = new EditText(this);
+        input.setHint("Type reply…");
+        input.setTextColor(getColor(R.color.m3_on_surface));
+        input.setHintTextColor(getColor(R.color.text_muted));
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        input.setBackgroundResource(R.drawable.bg_search_pill);
+        input.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inLp.topMargin = dp(12);
+        inLp.bottomMargin = dp(14);
+        input.setLayoutParams(inLp);
+        card.addView(input);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+        btnRow.addView(makeActionPill("Cancel", R.drawable.bg_pill_ghost,
+                getColor(R.color.m3_on_surface_variant), new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        Haptics.tick(LauncherActivity.this);
+                        dialog.dismiss();
+                    }
+                }));
+
+        final Runnable sendAction = new Runnable() {
+            @Override
+            public void run() {
+                String text = input.getText().toString().trim();
+                if (text.isEmpty()) {
+                    Haptics.error(LauncherActivity.this);
+                    return;
+                }
+                hideKeyboard(input);
+                dialog.dismiss();
+                boolean sent = BadgeNotificationListener.sendQuickReply(LauncherActivity.this, summary, text);
+                if (sent) {
+                    Haptics.approve(LauncherActivity.this);
+                    showToast("Reply sent", false);
+                } else {
+                    Haptics.error(LauncherActivity.this);
+                    showToast("Quick reply unavailable", true);
+                }
+            }
+        };
+
+        btnRow.addView(makeActionPill("Send", R.drawable.bg_m3_chip_active,
+                getColor(R.color.m3_on_primary_container), new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        sendAction.run();
+                    }
+                }));
+        card.addView(btnRow);
+
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEND
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    sendAction.run();
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        backdrop.addView(card);
+        dialog.setContentView(backdrop);
+        dialog.show();
+        input.requestFocus();
+    }
+
+    private void showAddMenuSheet() {
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                "New Rex Session",
+                "Spawn an agent session on any fleet host",
+                R.drawable.ic_terminal,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showSpawnSheet();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Add Widget",
+                "Pin a live Android widget to your Home screen",
                 R.drawable.ic_apps,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (widgetHost != null) {
+                            widgetHost.showWidgetPickerSheet();
+                        }
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Pin Web App (URL)",
+                "Open any URL as a standalone Recents window",
+                R.drawable.ic_globe,
+                R.color.status_ok,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showAddWebAppDialog();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Create Fold App Pair",
+                "Launch 2 Android apps side-by-side in 1 tap",
+                R.drawable.ic_split,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showCreateAppPairFlow(null);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Customize Home…",
+                "Themed icons, notification badges, hidden apps",
+                R.drawable.ic_tune,
+                R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showHomeCustomizeSheet();
+                    }
+                }));
+        M3BottomSheet.showActions(this, "Add to Home", "Sessions, widgets, web apps & Fold pairs", items);
+    }
+
+    private void showHomeCustomizeSheet() {
+        final boolean themedOn = BridgePrefs.isThemedIconsEnabled(this);
+        final boolean notifGranted = BadgeNotificationListener.isNotificationAccessGranted(this);
+        final boolean notifConnected = BadgeNotificationListener.isConnected();
+
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                "Add Widget",
+                (widgetHost != null ? widgetHost.getPinnedWidgetCount() : 0) + " widgets pinned",
+                R.drawable.ic_plus,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (widgetHost != null) {
+                            widgetHost.showWidgetPickerSheet();
+                        }
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Add Web App",
+                "Pin a standalone URL window to Home",
+                R.drawable.ic_globe,
+                R.color.status_ok,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showAddWebAppDialog();
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Create App Pair",
+                "1-tap side-by-side launch on Pixel Fold",
+                R.drawable.ic_split,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showCreateAppPairFlow(null);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Material You Themed Icons",
+                themedOn ? "Enabled · monochrome dynamic tint" : "Off · full-color circular icons",
+                R.drawable.ic_tune,
+                themedOn ? R.color.m3_primary : R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean next = !themedOn;
+                        BridgePrefs.setThemedIconsEnabled(LauncherActivity.this, next);
+                        ThemedIconFactory.clearCache();
+                        Haptics.tick(LauncherActivity.this);
+                        rebuildHomeItems();
+                        if (!currentDockApps.isEmpty()) {
+                            renderDock(currentDockApps);
+                        }
+                        rebuildDrawerBrowseUi();
+                        showToast(next ? "Material You themed icons enabled" : "Full-color icons enabled", false);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Notification Badges Setup",
+                notifConnected
+                        ? "Connected · badges, quick reply & media controls active"
+                        : (notifGranted ? "Granted · reconnecting listener" : "Tap to enable Notification Access"),
+                R.drawable.ic_check,
+                notifConnected ? R.color.status_ok : R.color.status_blocked,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(intent);
+                        } catch (Exception ignored) {
+                            showToast("Open Android Settings → Notification access", false);
+                        }
+                    }
+                }));
+
+        List<String> missingPerms = collectMissingOptionalPermissions();
+        if (!missingPerms.isEmpty()) {
+            final String[] permArr = missingPerms.toArray(new String[0]);
+            items.add(new M3BottomSheet.ActionItem(
+                    "Enable Calendar, Contacts & Photos",
+                    "Powers At-a-Glance meetings and Spotlight search",
+                    R.drawable.ic_search,
+                    R.color.m3_primary,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            requestPermissions(permArr, REQ_OPTIONAL_PERMS);
+                        }
+                    }));
+        }
+
+        Set<String> hidden = BridgePrefs.getHiddenPackages(this);
+        if (!hidden.isEmpty()) {
+            items.add(new M3BottomSheet.ActionItem(
+                    "Hidden Apps (" + hidden.size() + ")",
+                    "Manage apps hidden from the App Drawer",
+                    R.drawable.ic_apps,
+                    R.color.m3_on_surface_variant,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            showHiddenAppsSheet();
+                        }
+                    }));
+        }
+
+        M3BottomSheet.showActions(this, "Customize Home", "Material You Pixel Fold Launcher", items);
+    }
+
+    private List<String> collectMissingOptionalPermissions() {
+        List<String> missing = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.READ_CALENDAR);
+        }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.READ_CONTACTS);
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.READ_MEDIA_IMAGES);
+            }
+        }
+        return missing;
+    }
+
+    private void showHiddenAppsSheet() {
+        Set<String> hidden = BridgePrefs.getHiddenPackages(this);
+        if (hidden.isEmpty()) {
+            showToast("No hidden apps", false);
+            return;
+        }
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        for (final String pkg : hidden) {
+            AppCatalog.AppEntry entry = appsByPackage.get(pkg);
+            final String label = entry != null ? entry.label : pkg;
+            items.add(new M3BottomSheet.ActionItem(
+                    "Unhide " + label,
+                    pkg,
+                    R.drawable.ic_check,
+                    R.color.m3_primary,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            BridgePrefs.setPackageHidden(LauncherActivity.this, pkg, false);
+                            Haptics.tick(LauncherActivity.this);
+                            rebuildDrawerBrowseUi();
+                            showToast("Restored " + label, false);
+                        }
+                    }));
+        }
+        M3BottomSheet.showActions(this, "Hidden Apps", "Tap any app to restore it to the Drawer", items);
+    }
+
+    private void showAddWebAppDialog() {
+        dismissActivePopover();
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        activePopoverDialog = dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.dimAmount = 0.45f;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.CENTER;
+            win.setAttributes(lp);
+        }
+
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        backdrop.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                v.setPadding(0, 0, 0, ime.bottom);
+                return insets;
+            }
+        });
+        backdrop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+
+        int cardW = Math.min(screenWidthPx() - dp(48), dp(350));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        card.setBackground(LiquidGlass.createGlassDrawable(
+                this, getColor(R.color.m3_surface_container_high), 26f, true));
+        card.setElevation(dp(8));
+        card.setClickable(true);
+        card.setLayoutParams(new FrameLayout.LayoutParams(
+                cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText("Pin Web App");
+        titleTv.setTextColor(getColor(R.color.m3_on_surface));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        card.addView(titleTv);
+
+        final EditText nameInput = new EditText(this);
+        nameInput.setHint("Label (e.g. Kiln, Grafana)");
+        nameInput.setTextColor(getColor(R.color.m3_on_surface));
+        nameInput.setHintTextColor(getColor(R.color.text_muted));
+        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        nameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        nameInput.setSingleLine(true);
+        nameInput.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        nameInput.setBackgroundResource(R.drawable.bg_search_pill);
+        nameInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLp.topMargin = dp(14);
+        nameInput.setLayoutParams(nameLp);
+        card.addView(nameInput);
+
+        final EditText urlInput = new EditText(this);
+        urlInput.setHint("https://…");
+        urlInput.setTextColor(getColor(R.color.m3_on_surface));
+        urlInput.setHintTextColor(getColor(R.color.text_muted));
+        urlInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlInput.setSingleLine(true);
+        urlInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        urlInput.setBackgroundResource(R.drawable.bg_search_pill);
+        urlInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams urlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        urlLp.topMargin = dp(10);
+        urlLp.bottomMargin = dp(16);
+        urlInput.setLayoutParams(urlLp);
+        card.addView(urlInput);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+        btnRow.addView(makeActionPill("Cancel", R.drawable.bg_pill_ghost,
+                getColor(R.color.m3_on_surface_variant), new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        Haptics.tick(LauncherActivity.this);
+                        dialog.dismiss();
+                    }
+                }));
+
+        final Runnable saveAction = new Runnable() {
+            @Override
+            public void run() {
+                String rawUrl = urlInput.getText().toString().trim();
+                if (rawUrl.isEmpty()) {
+                    Haptics.error(LauncherActivity.this);
+                    showToast("Enter a URL", true);
+                    return;
+                }
+                if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
+                    rawUrl = "https://" + rawUrl;
+                }
+                String label = nameInput.getText().toString().trim();
+                if (label.isEmpty()) {
+                    label = extractDomainTitle(rawUrl);
+                }
+                hideKeyboard(urlInput);
+                dialog.dismiss();
+                BridgePrefs.addWebApp(LauncherActivity.this, label, rawUrl);
+                Haptics.approve(LauncherActivity.this);
+                rebuildHomeItems();
+                showToast("Pinned " + label, false);
+            }
+        };
+
+        btnRow.addView(makeActionPill("Pin", R.drawable.bg_m3_chip_active,
+                getColor(R.color.m3_on_primary_container), new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        saveAction.run();
+                    }
+                }));
+        card.addView(btnRow);
+
+        urlInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    saveAction.run();
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        backdrop.addView(card);
+        dialog.setContentView(backdrop);
+        dialog.show();
+        nameInput.requestFocus();
+    }
+
+    private void showCreateAppPairFlow(final AppCatalog.AppEntry firstApp) {
+        if (allApps == null || allApps.isEmpty()) {
+            showToast("Loading installed apps…", false);
+            return;
+        }
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        for (final AppCatalog.AppEntry candidate : allApps) {
+            if (candidate == null) continue;
+            if (firstApp != null && candidate.packageName.equals(firstApp.packageName)) continue;
+            items.add(new M3BottomSheet.ActionItem(
+                    candidate.label,
+                    candidate.packageName,
+                    R.drawable.ic_apps,
+                    R.color.m3_on_surface,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            if (firstApp == null) {
+                                showCreateAppPairFlow(candidate);
+                            } else {
+                                String pairTitle = firstApp.label + " + " + candidate.label;
+                                BridgePrefs.addAppPair(
+                                        LauncherActivity.this,
+                                        pairTitle,
+                                        firstApp.packageName,
+                                        candidate.packageName);
+                                Haptics.approve(LauncherActivity.this);
+                                rebuildHomeItems();
+                                showToast("Saved App Pair: " + pairTitle, false);
+                            }
+                        }
+                    }));
+        }
+        if (firstApp == null) {
+            M3BottomSheet.showActions(this, "Create Fold App Pair", "Step 1: Pick the left app", items);
+        } else {
+            M3BottomSheet.showActions(
+                    this,
+                    "Pair with " + firstApp.label,
+                    "Step 2: Pick the right side-by-side app",
+                    items);
+        }
+    }
+
+    private void showWebAppOptionsSheet(final BridgePrefs.WebAppItem webApp, final View anchor) {
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                "Open Window",
+                webApp.url,
+                R.drawable.ic_globe,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        WebAppWindowActivity.launch(LauncherActivity.this, webApp.title, webApp.url, anchor);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Open in Browser",
+                "Launch in external browser",
+                R.drawable.ic_chevron_right,
                 R.color.m3_on_surface,
                 new Runnable() {
                     @Override
                     public void run() {
-                        closeDrawer();
-                        launchAndroidApp(app);
+                        ChompyLauncher.openUrlInBrowser(LauncherActivity.this, webApp.url);
                     }
                 }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Copy URL",
+                "Copy web app link to clipboard",
+                R.drawable.ic_copy,
+                R.color.m3_on_surface_variant,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText(webApp.title, webApp.url));
+                            Haptics.approve(LauncherActivity.this);
+                            showToast("Copied URL", false);
+                        }
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Add to Folder…",
+                "Organize into a Material You folder",
+                R.drawable.ic_apps,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showAddToFolderSheet("webapp:" + webApp.id, webApp.title);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Remove Web App",
+                "Unpin from Home screen",
+                R.drawable.ic_close,
+                R.color.m3_error,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        BridgePrefs.removeWebApp(LauncherActivity.this, webApp.id);
+                        Haptics.tick(LauncherActivity.this);
+                        rebuildHomeItems();
+                        showToast("Removed " + webApp.title, false);
+                    }
+                }));
+        M3BottomSheet.showActions(this, webApp.title, "Standalone Web App", items);
+    }
 
-        M3BottomSheet.showActions(this, app.label, app.packageName, items);
+    private void showAppPairOptionsSheet(final BridgePrefs.AppPairItem pair) {
+        List<M3BottomSheet.ActionItem> items = new ArrayList<>();
+        items.add(new M3BottomSheet.ActionItem(
+                "Launch Side-by-Side",
+                "Open both apps in split screen",
+                R.drawable.ic_split,
+                R.color.m3_primary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        AppShortcutsHelper.launchAppPair(LauncherActivity.this, pair.leftPkg, pair.rightPkg);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Swap Left / Right",
+                "Reverse split-screen order",
+                R.drawable.ic_tune,
+                R.color.m3_on_surface,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        AppCatalog.AppEntry left = appsByPackage.get(pair.rightPkg);
+                        AppCatalog.AppEntry right = appsByPackage.get(pair.leftPkg);
+                        String newTitle = (left != null ? left.label : pair.rightPkg)
+                                + " + " + (right != null ? right.label : pair.leftPkg);
+                        BridgePrefs.removeAppPair(LauncherActivity.this, pair.id);
+                        BridgePrefs.addAppPair(LauncherActivity.this, newTitle, pair.rightPkg, pair.leftPkg);
+                        Haptics.tick(LauncherActivity.this);
+                        rebuildHomeItems();
+                        showToast("Swapped App Pair", false);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Add to Folder…",
+                "Organize into a Material You folder",
+                R.drawable.ic_apps,
+                R.color.m3_tertiary,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        showAddToFolderSheet("pair:" + pair.id, pair.title);
+                    }
+                }));
+        items.add(new M3BottomSheet.ActionItem(
+                "Remove App Pair",
+                "Unpin from Home screen",
+                R.drawable.ic_close,
+                R.color.m3_error,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        BridgePrefs.removeAppPair(LauncherActivity.this, pair.id);
+                        Haptics.tick(LauncherActivity.this);
+                        rebuildHomeItems();
+                        showToast("Removed " + pair.title, false);
+                    }
+                }));
+        M3BottomSheet.showActions(this, pair.title, "Fold App Pair", items);
     }
 
     private void showPortsSheet() {
@@ -4101,20 +5531,219 @@ public final class LauncherActivity extends Activity {
         });
     }
 
+    private static final class ScoredApp {
+        final AppCatalog.AppEntry app;
+        final int score;
+
+        ScoredApp(AppCatalog.AppEntry app, int score) {
+            this.app = app;
+            this.score = score;
+        }
+    }
+
     private void renderSearchResults(final String query) {
+        final int gen = ++searchGeneration;
         drawerSearchResults.removeAllViews();
         final String qLower = query.toLowerCase(Locale.US);
         final String baseUrl = currentSnapshot != null ? currentSnapshot.activeBaseUrl : "";
         final RexSessionPool pool = RexSessionPool.getInstance(this);
 
-        // 1. Matching Rex Sessions (each opens its own window with hero clip-reveal!)
+        // 1. Calculator / Unit / Hex Card
+        final SpotlightEngine.Result calc = SpotlightEngine.evaluateExpression(query);
+        if (calc != null) {
+            drawerSearchResults.addView(makeSectionLabel("CALCULATOR & CONVERTER"));
+            drawerSearchResults.addView(makeCalcSpotlightCard(calc));
+        }
+
+        // 2. Quick System Actions (Torch ON/OFF, Wi-Fi, BT, Display, Timer, Notifications)
+        List<SpotlightEngine.Result> quickActions = SpotlightEngine.searchQuickActions(query);
+        if (quickActions != null && !quickActions.isEmpty()) {
+            drawerSearchResults.addView(makeSectionLabel("QUICK ACTIONS"));
+            for (final SpotlightEngine.Result qa : quickActions) {
+                if (qa == null) continue;
+                final boolean isTorch = "toggle_torch".equals(qa.actionId);
+                String stateLabel = isTorch ? (SpotlightEngine.isTorchOn() ? "ON" : "OFF") : null;
+                drawerSearchResults.addView(makeSpotlightActionRow(
+                        qa.title,
+                        qa.subtitle,
+                        R.drawable.ic_tune,
+                        stateLabel,
+                        isTorch && SpotlightEngine.isTorchOn(),
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                boolean ok = SpotlightEngine.executeQuickAction(LauncherActivity.this, qa.actionId);
+                                if (ok) {
+                                    Haptics.approve(LauncherActivity.this);
+                                    if (isTorch) {
+                                        renderSearchResults(query);
+                                    } else {
+                                        closeDrawer();
+                                    }
+                                } else {
+                                    Haptics.error(LauncherActivity.this);
+                                    showToast("Action unavailable", true);
+                                }
+                            }
+                        }));
+            }
+        }
+
+        // 3. Contacts (async ContentResolver query inserted in exact section slot)
+        final LinearLayout contactsSlot = new LinearLayout(this);
+        contactsSlot.setOrientation(LinearLayout.VERTICAL);
+        drawerSearchResults.addView(contactsSlot);
+
+        // 4. Recent Screenshots & Files (async MediaStore query inserted in exact section slot)
+        final LinearLayout filesSlot = new LinearLayout(this);
+        filesSlot.setOrientation(LinearLayout.VERTICAL);
+        drawerSearchResults.addView(filesSlot);
+
+        if (query.length() >= 2) {
+            FleetClient.runAsync(new Runnable() {
+                @Override
+                public void run() {
+                    final List<SpotlightEngine.Result> contacts =
+                            SpotlightEngine.searchContacts(LauncherActivity.this, query, 4);
+                    final List<SpotlightEngine.Result> files =
+                            SpotlightEngine.searchRecentFiles(LauncherActivity.this, query, 4);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen != searchGeneration || isFinishing() || isDestroyed()) return;
+                            contactsSlot.removeAllViews();
+                            if (contacts != null && !contacts.isEmpty()) {
+                                contactsSlot.addView(makeSectionLabel("CONTACTS"));
+                                for (final SpotlightEngine.Result c : contacts) {
+                                    if (c == null) continue;
+                                    contactsSlot.addView(makeContactSpotlightRow(c));
+                                }
+                            }
+                            filesSlot.removeAllViews();
+                            if (files != null && !files.isEmpty()) {
+                                filesSlot.addView(makeSectionLabel("RECENT SCREENSHOTS & FILES"));
+                                for (final SpotlightEngine.Result f : files) {
+                                    if (f == null) continue;
+                                    filesSlot.addView(makeFileSpotlightRow(f));
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
+        // 5. Web Apps & Fold App Pairs (fuzzy matched)
+        List<BridgePrefs.WebAppItem> matchedWebApps = new ArrayList<>();
+        for (BridgePrefs.WebAppItem w : BridgePrefs.getWebApps(this)) {
+            if (w == null) continue;
+            int score = Math.max(
+                    SpotlightEngine.fuzzyScore(query, w.title),
+                    SpotlightEngine.fuzzyScore(query, w.url));
+            if (score > 0) matchedWebApps.add(w);
+        }
+        List<BridgePrefs.AppPairItem> matchedPairs = new ArrayList<>();
+        for (BridgePrefs.AppPairItem p : BridgePrefs.getAppPairs(this)) {
+            if (p == null) continue;
+            int score = SpotlightEngine.fuzzyScore(query, p.title);
+            if (score > 0) matchedPairs.add(p);
+        }
+        if (!matchedWebApps.isEmpty() || !matchedPairs.isEmpty()) {
+            drawerSearchResults.addView(makeSectionLabel("WEB APPS & APP PAIRS"));
+            for (final BridgePrefs.WebAppItem w : matchedWebApps) {
+                Bitmap ico = ThemedIconFactory.createWebAppIcon(this, w.title, w.url);
+                drawerSearchResults.addView(makeSearchRowBitmap(
+                        w.title,
+                        w.url,
+                        ico,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                Haptics.click(LauncherActivity.this);
+                                closeDrawer();
+                                WebAppWindowActivity.launch(LauncherActivity.this, w.title, w.url, v);
+                            }
+                        }));
+            }
+            for (final BridgePrefs.AppPairItem p : matchedPairs) {
+                Bitmap ico = resolveAppPairBitmap(p);
+                drawerSearchResults.addView(makeSearchRowBitmap(
+                        p.title,
+                        "Fold App Pair",
+                        ico,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                Haptics.click(LauncherActivity.this);
+                                closeDrawer();
+                                AppShortcutsHelper.launchAppPair(LauncherActivity.this, p.leftPkg, p.rightPkg);
+                            }
+                        }));
+            }
+        }
+
+        // 6. Matching Android Apps (fuzzy-ranked; hidden apps still reachable when searched!)
+        List<ScoredApp> scoredApps = new ArrayList<>();
+        for (AppCatalog.AppEntry app : allApps) {
+            int labelScore = SpotlightEngine.fuzzyScore(query, app.label);
+            int pkgScore = SpotlightEngine.fuzzyScore(query, app.packageName) / 2;
+            int best = Math.max(labelScore, pkgScore);
+            if (best > 0) {
+                scoredApps.add(new ScoredApp(app, best));
+            }
+        }
+        Collections.sort(scoredApps, new Comparator<ScoredApp>() {
+            @Override
+            public int compare(ScoredApp a, ScoredApp b) {
+                int cmp = Integer.compare(b.score, a.score);
+                return cmp != 0 ? cmp : a.app.label.compareToIgnoreCase(b.app.label);
+            }
+        });
+        if (!scoredApps.isEmpty()) {
+            drawerSearchResults.addView(makeSectionLabel("APPS"));
+            int limit = Math.min(8, scoredApps.size());
+            for (int i = 0; i < limit; i++) {
+                final AppCatalog.AppEntry app = scoredApps.get(i).app;
+                int badge = BadgeNotificationListener.getBadgeCount(app.packageName);
+                String sub = badge > 0
+                        ? (badge + " unread · " + app.packageName)
+                        : app.packageName;
+                Bitmap themedBmp = resolveAppIconBitmap(app);
+                View row = themedBmp != null
+                        ? makeSearchRowBitmap(app.label, sub, themedBmp, new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                closeDrawer();
+                                launchAndroidApp(app);
+                            }
+                        })
+                        : makeSearchRowDrawable(app.label, sub, app.icon, new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                closeDrawer();
+                                launchAndroidApp(app);
+                            }
+                        });
+                row.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override
+                    public boolean onLongClick(View v) {
+                        Haptics.tick(LauncherActivity.this);
+                        showAppPinSheet(app, false);
+                        return true;
+                    }
+                });
+                drawerSearchResults.addView(row);
+            }
+        }
+
+        // 7. Matching Rex Sessions & Live Ports
         if (currentSnapshot != null) {
             boolean hdr = false;
             int cnt = 0;
             for (final FleetModels.SessionInfo s : currentSnapshot.sessions) {
                 String hay = (s.cleanTitle() + " " + s.resolvedHostName(baseUrl) + " "
                         + s.hostSlug(baseUrl) + " " + s.status).toLowerCase(Locale.US);
-                if (hay.contains(qLower)) {
+                if (hay.contains(qLower) || SpotlightEngine.fuzzyScore(query, s.cleanTitle()) > 0) {
                     if (!hdr) {
                         drawerSearchResults.addView(makeSectionLabel("REX SESSIONS"));
                         hdr = true;
@@ -4139,40 +5768,6 @@ public final class LauncherActivity extends Activity {
             }
         }
 
-        // 2. Matching Android Apps
-        boolean appHdr = false;
-        int appCnt = 0;
-        for (final AppCatalog.AppEntry app : allApps) {
-            if (app.matches(qLower)) {
-                if (!appHdr) {
-                    drawerSearchResults.addView(makeSectionLabel("APPS"));
-                    appHdr = true;
-                }
-                View row = makeSearchRowDrawable(
-                        app.label,
-                        app.packageName,
-                        app.icon,
-                        new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                closeDrawer();
-                                launchAndroidApp(app);
-                            }
-                        });
-                row.setOnLongClickListener(new View.OnLongClickListener() {
-                    @Override
-                    public boolean onLongClick(View v) {
-                        Haptics.tick(LauncherActivity.this);
-                        showAppPinSheet(app, false);
-                        return true;
-                    }
-                });
-                drawerSearchResults.addView(row);
-                if (++appCnt >= 8) break;
-            }
-        }
-
-        // 3. Matching Live Ports
         if (currentSnapshot != null && !currentSnapshot.ports.isEmpty()) {
             boolean pHdr = false;
             int pCnt = 0;
@@ -4185,8 +5780,9 @@ public final class LauncherActivity extends Activity {
                         drawerSearchResults.addView(makeSectionLabel("PORT MESH"));
                         pHdr = true;
                     }
+                    final String portTitle = ":" + p.port + (p.process.isEmpty() ? "" : " · " + p.process);
                     drawerSearchResults.addView(makeSearchRowDrawable(
-                            ":" + p.port + (p.process.isEmpty() ? "" : " · " + p.process),
+                            portTitle,
                             url,
                             null,
                             new View.OnClickListener() {
@@ -4194,7 +5790,7 @@ public final class LauncherActivity extends Activity {
                                 public void onClick(View v) {
                                     Haptics.click(LauncherActivity.this);
                                     closeDrawer();
-                                    ChompyLauncher.openUrlInBrowser(LauncherActivity.this, url);
+                                    WebAppWindowActivity.launch(LauncherActivity.this, portTitle, url, v);
                                 }
                             }));
                     if (++pCnt >= 4) break;
@@ -4202,7 +5798,7 @@ public final class LauncherActivity extends Activity {
             }
         }
 
-        // 4. Direct Fleet Command
+        // Direct Fleet Command fallback
         drawerSearchResults.addView(makeSectionLabel("FLEET COMMAND"));
         drawerSearchResults.addView(makeSearchRowDrawable(
                 "Run \"" + query + "\"",
@@ -4214,6 +5810,258 @@ public final class LauncherActivity extends Activity {
                         dispatchVoiceCommand(query);
                     }
                 }));
+    }
+
+    private View makeCalcSpotlightCard(final SpotlightEngine.Result calc) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(LiquidGlass.createGlassDrawable(
+                this, getColor(R.color.m3_primary_container), 20f, false));
+        card.setPadding(dp(16), dp(14), dp(14), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(6);
+        card.setLayoutParams(lp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        TextView ans = new TextView(this);
+        ans.setText(calc.title);
+        ans.setTextColor(getColor(R.color.m3_on_primary_container));
+        ans.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        ans.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        ans.setMaxLines(1);
+        ans.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(ans);
+
+        if (calc.subtitle != null && !calc.subtitle.isEmpty()) {
+            TextView sub = new TextView(this);
+            sub.setText(calc.subtitle);
+            sub.setTextColor(getColor(R.color.m3_on_primary_container));
+            sub.setAlpha(0.8f);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            sub.setMaxLines(1);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setPadding(0, dp(2), 0, 0);
+            col.addView(sub);
+        }
+        card.addView(col);
+
+        TextView copyChip = new TextView(this);
+        copyChip.setText("Copy");
+        copyChip.setTextColor(getColor(R.color.m3_on_primary));
+        copyChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        copyChip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        copyChip.setBackground(LiquidGlass.createGlassDrawable(this, getColor(R.color.m3_primary), 999f, false));
+        copyChip.setPadding(dp(12), dp(6), dp(12), dp(6));
+        card.addView(copyChip);
+
+        SpringAnimator.attachPressSpring(card, 0.97f);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String val = (calc.copyValue != null && !calc.copyValue.isEmpty()) ? calc.copyValue : calc.title;
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && val != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("calc", val));
+                    Haptics.approve(LauncherActivity.this);
+                    showToast("Copied " + val, false);
+                }
+            }
+        });
+        return card;
+    }
+
+    private View makeSpotlightActionRow(String title, String subtitle, int iconRes,
+                                        String trailingPill, boolean trailingActive,
+                                        View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_session_group);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(6);
+        row.setLayoutParams(lp);
+
+        FrameLayout circle = new FrameLayout(this);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        clp.setMarginEnd(dp(12));
+        circle.setLayoutParams(clp);
+        circle.setBackgroundResource(trailingActive ? R.drawable.bg_icon_circle_accent : R.drawable.bg_icon_circle);
+
+        ImageView iv = new ImageView(this);
+        iv.setLayoutParams(new FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER));
+        iv.setImageResource(iconRes);
+        iv.setImageTintList(ColorStateList.valueOf(
+                getColor(trailingActive ? R.color.m3_on_primary_container : R.color.m3_primary)));
+        circle.addView(iv);
+        row.addView(circle);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(getColor(R.color.m3_on_surface));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setMaxLines(1);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(t);
+
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView sub = new TextView(this);
+            sub.setText(subtitle);
+            sub.setTextColor(getColor(R.color.m3_on_surface_variant));
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            sub.setMaxLines(1);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            col.addView(sub);
+        }
+        row.addView(col);
+
+        if (trailingPill != null && !trailingPill.isEmpty()) {
+            TextView badge = new TextView(this);
+            badge.setText(trailingPill);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            badge.setBackgroundResource(trailingActive ? R.drawable.bg_m3_chip_active : R.drawable.bg_pill_filter);
+            badge.setTextColor(getColor(trailingActive ? R.color.m3_on_primary_container : R.color.m3_on_surface_variant));
+            badge.setPadding(dp(10), dp(4), dp(10), dp(4));
+            row.addView(badge);
+        }
+
+        SpringAnimator.attachPressSpring(row, 0.97f);
+        row.setOnClickListener(click);
+        return row;
+    }
+
+    private View makeContactSpotlightRow(final SpotlightEngine.Result contact) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_session_group);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(6);
+        row.setLayoutParams(lp);
+
+        TextView avatar = new TextView(this);
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        avLp.setMarginEnd(dp(12));
+        avatar.setLayoutParams(avLp);
+        avatar.setBackgroundResource(R.drawable.bg_icon_circle_accent);
+        avatar.setGravity(Gravity.CENTER);
+        String initial = (contact.title != null && !contact.title.isEmpty())
+                ? contact.title.substring(0, 1).toUpperCase(Locale.US) : "?";
+        avatar.setText(initial);
+        avatar.setTextColor(getColor(R.color.m3_on_primary_container));
+        avatar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        avatar.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        row.addView(avatar);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        TextView t = new TextView(this);
+        t.setText(contact.title);
+        t.setTextColor(getColor(R.color.m3_on_surface));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setMaxLines(1);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(t);
+
+        TextView sub = new TextView(this);
+        sub.setText(contact.phoneNumber != null ? contact.phoneNumber : contact.subtitle);
+        sub.setTextColor(getColor(R.color.m3_on_surface_variant));
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        sub.setMaxLines(1);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(sub);
+        row.addView(col);
+
+        TextView smsBtn = new TextView(this);
+        smsBtn.setText("SMS");
+        smsBtn.setTextColor(getColor(R.color.m3_primary));
+        smsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        smsBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        smsBtn.setBackgroundResource(R.drawable.bg_pill_filter);
+        smsBtn.setPadding(dp(11), dp(5), dp(11), dp(5));
+        SpringAnimator.attachPressSpring(smsBtn, 0.92f);
+        smsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
+                closeDrawer();
+                if (contact.phoneNumber != null && !contact.phoneNumber.isEmpty()) {
+                    try {
+                        Intent sms = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(contact.phoneNumber)));
+                        sms.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(sms);
+                    } catch (Exception ignored) {
+                        showToast("No messaging app available", true);
+                    }
+                }
+            }
+        });
+        row.addView(smsBtn);
+
+        SpringAnimator.attachPressSpring(row, 0.97f);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.click(LauncherActivity.this);
+                closeDrawer();
+                if (contact.phoneNumber != null && !contact.phoneNumber.isEmpty()) {
+                    try {
+                        Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(contact.phoneNumber)));
+                        dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(dial);
+                    } catch (Exception ignored) {
+                        showToast("No dialer app available", true);
+                    }
+                }
+            }
+        });
+        return row;
+    }
+
+    private View makeFileSpotlightRow(final SpotlightEngine.Result file) {
+        return makeSpotlightActionRow(
+                file.title,
+                file.subtitle,
+                R.drawable.ic_clipboard,
+                "Open",
+                false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        Haptics.click(LauncherActivity.this);
+                        closeDrawer();
+                        if (file.contentUri != null) {
+                            try {
+                                Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                                viewIntent.setDataAndType(
+                                        file.contentUri,
+                                        file.mimeType != null ? file.mimeType : "image/*");
+                                viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(viewIntent);
+                            } catch (Exception ignored) {
+                                showToast("Unable to open file", true);
+                            }
+                        }
+                    }
+                });
     }
 
     private void dispatchVoiceCommand(final String query) {
@@ -4246,23 +6094,299 @@ public final class LauncherActivity extends Activity {
             public void run() {
                 final List<AppCatalog.AppEntry> loaded = AppCatalog.loadAll(LauncherActivity.this);
                 final List<AppCatalog.AppEntry> dockApps = AppCatalog.pickDockApps(loaded, 4);
+                final Map<String, String> categories = new HashMap<>(loaded.size());
+                PackageManager pm = getPackageManager();
+                for (AppCatalog.AppEntry app : loaded) {
+                    if (app != null && !categories.containsKey(app.packageName)) {
+                        categories.put(app.packageName, classifyAppCategory(pm, app));
+                    }
+                }
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
                         allApps = loaded;
+                        currentDockApps = dockApps;
                         appsByPackage.clear();
+                        appCategoryCache.clear();
+                        appCategoryCache.putAll(categories);
                         for (AppCatalog.AppEntry app : loaded) {
                             if (!appsByPackage.containsKey(app.packageName)) {
                                 appsByPackage.put(app.packageName, app);
                             }
                         }
-                        appGridAdapter.notifyDataSetChanged();
+                        rebuildDrawerBrowseUi();
                         rebuildPinnedHomeApps();
                         renderDock(dockApps);
                     }
                 });
             }
         });
+    }
+
+    private String classifyAppCategory(PackageManager pm, AppCatalog.AppEntry app) {
+        if (app == null) return CAT_TOOLS;
+        int cat = ApplicationInfo.CATEGORY_UNDEFINED;
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo(app.packageName, 0);
+            if (ai != null) {
+                cat = ai.category;
+            }
+        } catch (Exception ignored) {}
+
+        if (cat == ApplicationInfo.CATEGORY_GAME) return CAT_GAMES;
+        if (cat == ApplicationInfo.CATEGORY_SOCIAL) return CAT_COMMS;
+        if (cat == ApplicationInfo.CATEGORY_AUDIO
+                || cat == ApplicationInfo.CATEGORY_VIDEO
+                || cat == ApplicationInfo.CATEGORY_IMAGE
+                || cat == ApplicationInfo.CATEGORY_NEWS) {
+            return CAT_MEDIA;
+        }
+        if (cat == ApplicationInfo.CATEGORY_PRODUCTIVITY) return CAT_PRODUCTIVITY;
+        if (cat == ApplicationInfo.CATEGORY_MAPS || cat == ApplicationInfo.CATEGORY_ACCESSIBILITY) {
+            return CAT_TOOLS;
+        }
+
+        // Smart package/label fallback when CATEGORY_UNDEFINED
+        String hay = (app.packageName + " " + app.label).toLowerCase(Locale.US);
+        if (hay.contains("signal") || hay.contains("whatsapp") || hay.contains("telegram")
+                || hay.contains("element") || hay.contains("zulip") || hay.contains("slack")
+                || hay.contains("discord") || hay.contains("messag") || hay.contains("mms")
+                || hay.contains("dialer") || hay.contains("phone") || hay.contains("contact")
+                || hay.contains("mail") || hay.contains("chat") || hay.contains("meet")
+                || hay.contains("zoom") || hay.contains("teams") || hay.contains("securesms")) {
+            return CAT_COMMS;
+        }
+        if (hay.contains("game") || hay.contains("chess") || hay.contains("lichess")
+                || hay.contains("retroarch") || hay.contains("steam") || hay.contains("minecraft")
+                || hay.contains("puzzle") || hay.contains("dolphin") || hay.contains("ppsspp")) {
+            return CAT_GAMES;
+        }
+        if (hay.contains("youtube") || hay.contains("spotify") || hay.contains("music")
+                || hay.contains("podcast") || hay.contains("gallery") || hay.contains("photo")
+                || hay.contains("camera") || hay.contains("vlc") || hay.contains("mpv")
+                || hay.contains("plex") || hay.contains("netflix") || hay.contains("twitch")
+                || hay.contains("audible") || hay.contains("reddit") || hay.contains("mastodon")
+                || hay.contains("bluesky") || hay.contains("browser") || hay.contains("vanadium")
+                || hay.contains("chrome") || hay.contains("firefox")) {
+            return CAT_MEDIA;
+        }
+        if (hay.contains("docs") || hay.contains("sheets") || hay.contains("drive")
+                || hay.contains("calendar") || hay.contains("note") || hay.contains("obsidian")
+                || hay.contains("notion") || hay.contains("todo") || hay.contains("tasks")
+                || hay.contains("keep") || hay.contains("office") || hay.contains("pdf")
+                || hay.contains("term") || hay.contains("chompy") || hay.contains("rhubarb")
+                || hay.contains("github") || hay.contains("code") || hay.contains("editor")
+                || hay.contains("calc") || hay.contains("clock") || hay.contains("files")) {
+            return CAT_PRODUCTIVITY;
+        }
+        return CAT_TOOLS;
+    }
+
+    private void buildDrawerCategoryChips() {
+        if (drawerCategoryRow == null) return;
+        drawerCategoryRow.removeAllViews();
+        for (final String cat : DRAWER_CATEGORIES) {
+            boolean selected = cat.equals(selectedDrawerCategory);
+            TextView chip = new TextView(this);
+            chip.setText(cat);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            chip.setBackgroundResource(selected ? R.drawable.bg_m3_chip_active : R.drawable.bg_pill_filter);
+            chip.setTextColor(getColor(selected ? R.color.m3_on_primary_container : R.color.m3_on_surface_variant));
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            chip.setLayoutParams(lp);
+            SpringAnimator.attachPressSpring(chip, 0.94f);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (!cat.equals(selectedDrawerCategory)) {
+                        Haptics.tick(LauncherActivity.this);
+                        selectedDrawerCategory = cat;
+                        buildDrawerCategoryChips();
+                        rebuildFilteredDrawerApps();
+                    }
+                }
+            });
+            drawerCategoryRow.addView(chip);
+        }
+    }
+
+    private void rebuildDrawerBrowseUi() {
+        renderPredictedRow();
+        rebuildFilteredDrawerApps();
+    }
+
+    private void renderPredictedRow() {
+        if (drawerPredictedRow == null) return;
+        drawerPredictedRow.removeAllViews();
+        Set<String> hidden = BridgePrefs.getHiddenPackages(this);
+        List<String> predictedPkgs = BridgePrefs.getTopPredictedPackages(this, 8);
+        List<AppCatalog.AppEntry> shown = new ArrayList<>(5);
+        for (String pkg : predictedPkgs) {
+            if (shown.size() >= 5) break;
+            if (hidden.contains(pkg)) continue;
+            AppCatalog.AppEntry entry = appsByPackage.get(pkg);
+            if (entry != null) {
+                shown.add(entry);
+            }
+        }
+        if (shown.isEmpty()) {
+            drawerPredictedRow.setVisibility(View.GONE);
+            return;
+        }
+        drawerPredictedRow.setVisibility(View.VISIBLE);
+        for (final AppCatalog.AppEntry app : shown) {
+            drawerPredictedRow.addView(makePredictedAppItem(app));
+        }
+        // Keep clean 5-slot symmetry when fewer than 5 predictions exist
+        for (int i = shown.size(); i < 5; i++) {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1.0f));
+            drawerPredictedRow.addView(spacer);
+        }
+    }
+
+    private View makePredictedAppItem(final AppCatalog.AppEntry app) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setBackgroundResource(R.drawable.bg_row_ripple);
+        cell.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        cell.setPadding(dp(2), dp(4), dp(2), dp(4));
+
+        FrameLayout frame = new FrameLayout(this);
+        frame.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        ImageView iv = new ImageView(this);
+        iv.setLayoutParams(new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER));
+        bindAppIcon(iv, app);
+        frame.addView(iv);
+
+        View badge = new View(this);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.END);
+        blp.topMargin = dp(1);
+        blp.rightMargin = dp(1);
+        badge.setLayoutParams(blp);
+        badge.setBackgroundResource(R.drawable.bg_dot_circle);
+        badge.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.m3_primary)));
+        badge.setVisibility(BadgeNotificationListener.getBadgeCount(app.packageName) > 0
+                ? View.VISIBLE : View.GONE);
+        frame.addView(badge);
+
+        cell.addView(frame);
+
+        TextView tv = new TextView(this);
+        tv.setText(app.label);
+        tv.setTextColor(getColor(R.color.m3_on_surface_variant));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setGravity(Gravity.CENTER);
+        tv.setMaxLines(1);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setPadding(dp(2), dp(3), dp(2), 0);
+        cell.addView(tv);
+
+        SpringAnimator.attachPressSpring(cell);
+        cell.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeDrawer();
+                launchAndroidApp(app);
+            }
+        });
+        cell.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                Haptics.tick(LauncherActivity.this);
+                showAppPinSheet(app, false);
+                return true;
+            }
+        });
+        return cell;
+    }
+
+    private void rebuildFilteredDrawerApps() {
+        filteredDrawerApps.clear();
+        Set<String> hidden = BridgePrefs.getHiddenPackages(this);
+        boolean showAll = CAT_ALL.equals(selectedDrawerCategory);
+        for (AppCatalog.AppEntry app : allApps) {
+            if (app == null || hidden.contains(app.packageName)) continue;
+            if (showAll) {
+                filteredDrawerApps.add(app);
+            } else {
+                String cat = appCategoryCache.get(app.packageName);
+                if (selectedDrawerCategory.equals(cat)) {
+                    filteredDrawerApps.add(app);
+                }
+            }
+        }
+        if (appGridAdapter != null) {
+            appGridAdapter.notifyDataSetChanged();
+        }
+    }
+
+    private void showScrubBubble(char letter, float centerY) {
+        if (drawerScrubBubble == null || drawerAppsFrame == null) return;
+        drawerScrubBubble.animate().cancel();
+        drawerScrubBubble.setText(String.valueOf(letter));
+        drawerScrubBubble.setAlpha(1f);
+        drawerScrubBubble.setVisibility(View.VISIBLE);
+        int bubbleH = drawerScrubBubble.getHeight() > 0 ? drawerScrubBubble.getHeight() : dp(54);
+        int maxTop = Math.max(0, drawerAppsFrame.getHeight() - bubbleH);
+        float topY = Math.max(0f, Math.min(maxTop, centerY - (bubbleH * 0.5f)));
+        drawerScrubBubble.setTranslationY(topY);
+    }
+
+    private void hideScrubBubble() {
+        if (drawerScrubBubble == null) return;
+        drawerScrubBubble.animate()
+                .alpha(0f)
+                .setDuration(140L)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        drawerScrubBubble.setVisibility(View.GONE);
+                        drawerScrubBubble.setAlpha(1f);
+                    }
+                })
+                .start();
+    }
+
+    private void scrollDrawerToLetter(char letter) {
+        if (drawerAppsGrid == null || filteredDrawerApps.isEmpty()) return;
+        if (letter == '★') {
+            drawerAppsGrid.setSelection(0);
+            return;
+        }
+        if (letter == '#') {
+            for (int i = 0; i < filteredDrawerApps.size(); i++) {
+                String lbl = filteredDrawerApps.get(i).label;
+                if (lbl != null && !lbl.isEmpty()) {
+                    char first = Character.toUpperCase(lbl.charAt(0));
+                    if (first < 'A' || first > 'Z') {
+                        drawerAppsGrid.setSelection(i);
+                        return;
+                    }
+                }
+            }
+            drawerAppsGrid.setSelection(filteredDrawerApps.size() - 1);
+            return;
+        }
+        char target = Character.toUpperCase(letter);
+        for (int i = 0; i < filteredDrawerApps.size(); i++) {
+            String lbl = filteredDrawerApps.get(i).label;
+            if (lbl != null && !lbl.isEmpty()) {
+                char first = Character.toUpperCase(lbl.charAt(0));
+                if (first >= target && first <= 'Z') {
+                    drawerAppsGrid.setSelection(i);
+                    return;
+                }
+            }
+        }
+        drawerAppsGrid.setSelection(filteredDrawerApps.size() - 1);
     }
 
     private void rebuildPinnedHomeApps() {
@@ -4282,6 +6406,7 @@ public final class LauncherActivity extends Activity {
     private void launchAndroidApp(AppCatalog.AppEntry app) {
         if (app == null) return;
         Haptics.click(this);
+        BridgePrefs.recordAppLaunch(this, app.packageName);
         if (ChompyLauncher.PKG_CHOMPY.equals(app.packageName)
                 || ChompyLauncher.PKG_RHUBARB.equals(app.packageName)) {
             FleetClient.disownAllAsync(LauncherActivity.this);
@@ -4292,10 +6417,17 @@ public final class LauncherActivity extends Activity {
     private void renderDock(List<AppCatalog.AppEntry> dockApps) {
         dockLayout.removeAllViews();
         for (final AppCatalog.AppEntry app : dockApps) {
-            dockLayout.addView(makeDockAppItem(app.label, app.icon, new View.OnClickListener() {
+            dockLayout.addView(makeDockAppItem(app, new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     launchAndroidApp(app);
+                }
+            }, new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    Haptics.tick(LauncherActivity.this);
+                    showAppPinSheet(app, false);
+                    return true;
                 }
             }));
         }
@@ -4308,7 +6440,8 @@ public final class LauncherActivity extends Activity {
         }));
     }
 
-    private View makeDockAppItem(String label, Drawable icon, View.OnClickListener click) {
+    private View makeDockAppItem(AppCatalog.AppEntry app, View.OnClickListener click,
+                                 View.OnLongClickListener longClick) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
@@ -4316,13 +6449,29 @@ public final class LauncherActivity extends Activity {
         item.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
         item.setPadding(dp(4), dp(4), dp(4), dp(2));
 
+        FrameLayout frame = new FrameLayout(this);
+        frame.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
+
         ImageView iv = new ImageView(this);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
-        if (icon != null) iv.setImageDrawable(icon);
-        item.addView(iv);
+        iv.setLayoutParams(new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER));
+        bindAppIcon(iv, app);
+        frame.addView(iv);
+
+        View badge = new View(this);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.END);
+        blp.topMargin = dp(1);
+        blp.rightMargin = dp(1);
+        badge.setLayoutParams(blp);
+        badge.setBackgroundResource(R.drawable.bg_dot_circle);
+        badge.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.m3_primary)));
+        badge.setVisibility(BadgeNotificationListener.getBadgeCount(app.packageName) > 0
+                ? View.VISIBLE : View.GONE);
+        frame.addView(badge);
+
+        item.addView(frame);
 
         TextView tv = new TextView(this);
-        tv.setText(label);
+        tv.setText(app.label);
         tv.setTextColor(getColor(R.color.text_secondary));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -4333,6 +6482,7 @@ public final class LauncherActivity extends Activity {
 
         SpringAnimator.attachPressSpring(item);
         item.setOnClickListener(click);
+        item.setOnLongClickListener(longClick);
         return item;
     }
 
@@ -4583,9 +6733,17 @@ public final class LauncherActivity extends Activity {
                                     LauncherActivity.this, bound.session, baseUrl, holder.cell);
                         } else if (bound.type == HomeGridItem.TYPE_APP && bound.app != null) {
                             launchAndroidApp(bound.app);
+                        } else if (bound.type == HomeGridItem.TYPE_WEB_APP && bound.webApp != null) {
+                            Haptics.click(LauncherActivity.this);
+                            WebAppWindowActivity.launch(
+                                    LauncherActivity.this, bound.webApp.title, bound.webApp.url, holder.cell);
+                        } else if (bound.type == HomeGridItem.TYPE_APP_PAIR && bound.appPair != null) {
+                            Haptics.click(LauncherActivity.this);
+                            AppShortcutsHelper.launchAppPair(
+                                    LauncherActivity.this, bound.appPair.leftPkg, bound.appPair.rightPkg);
                         } else if (bound.type == HomeGridItem.TYPE_NEW) {
                             Haptics.click(LauncherActivity.this);
-                            showSpawnSheet();
+                            showAddMenuSheet();
                         }
                     }
                 });
@@ -4601,7 +6759,7 @@ public final class LauncherActivity extends Activity {
             holder.boundItem = item;
             holder.boundPosition = position;
 
-            // 1. Frosted Material You Folder
+            // 1. Material You Folder
             if (item.type == HomeGridItem.TYPE_FOLDER) {
                 setIconLayoutSize(holder.icon, dp(62), 0);
                 holder.icon.setBackground(null);
@@ -4638,17 +6796,44 @@ public final class LauncherActivity extends Activity {
                 holder.label.setText(clean);
                 holder.label.setTextColor(getColor(R.color.text_primary));
             } else if (item.type == HomeGridItem.TYPE_APP && item.app != null) {
-                // 3. Pinned Favorite Android App
-                setIconLayoutSize(holder.icon, dp(56), 0);
+                // 3. Pinned Favorite Android App (Pure Material You Themed Icon + 9dp Badge Dot)
+                setIconLayoutSize(holder.icon, dp(58), 0);
                 holder.icon.setBackground(null);
                 holder.icon.setImageTintList(null);
                 holder.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                holder.icon.setImageDrawable(item.app.icon);
-                holder.badge.setVisibility(View.GONE);
+                bindAppIcon(holder.icon, item.app);
+                int unread = BadgeNotificationListener.getBadgeCount(item.app.packageName);
+                if (unread > 0) {
+                    holder.badge.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.m3_primary)));
+                    holder.badge.setVisibility(View.VISIBLE);
+                } else {
+                    holder.badge.setVisibility(View.GONE);
+                }
                 holder.label.setText(item.app.label);
                 holder.label.setTextColor(getColor(R.color.text_primary));
+            } else if (item.type == HomeGridItem.TYPE_WEB_APP && item.webApp != null) {
+                // 4. Standalone Web App
+                setIconLayoutSize(holder.icon, dp(58), 0);
+                holder.icon.setBackground(null);
+                holder.icon.setImageTintList(null);
+                holder.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                holder.icon.setImageBitmap(ThemedIconFactory.createWebAppIcon(
+                        LauncherActivity.this, item.webApp.title, item.webApp.url));
+                holder.badge.setVisibility(View.GONE);
+                holder.label.setText(item.webApp.title);
+                holder.label.setTextColor(getColor(R.color.text_primary));
+            } else if (item.type == HomeGridItem.TYPE_APP_PAIR && item.appPair != null) {
+                // 5. 1-Tap Fold App Pair
+                setIconLayoutSize(holder.icon, dp(58), 0);
+                holder.icon.setBackground(null);
+                holder.icon.setImageTintList(null);
+                holder.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                holder.icon.setImageBitmap(resolveAppPairBitmap(item.appPair));
+                holder.badge.setVisibility(View.GONE);
+                holder.label.setText(item.appPair.title);
+                holder.label.setTextColor(getColor(R.color.text_primary));
             } else {
-                // 4. Final icon: Material You circular "+ New" action
+                // 6. Final icon: Material You circular "+ New" action
                 setIconLayoutSize(holder.icon, dp(56), dp(16));
                 holder.icon.setBackgroundResource(R.drawable.bg_icon_circle);
                 holder.icon.setImageResource(R.drawable.ic_plus);
@@ -4703,12 +6888,12 @@ public final class LauncherActivity extends Activity {
     private final class AppGridAdapter extends BaseAdapter {
         @Override
         public int getCount() {
-            return allApps.size();
+            return filteredDrawerApps.size();
         }
 
         @Override
         public Object getItem(int position) {
-            return allApps.get(position);
+            return filteredDrawerApps.get(position);
         }
 
         @Override
@@ -4718,15 +6903,17 @@ public final class LauncherActivity extends Activity {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
-            final AppCatalog.AppEntry app = allApps.get(position);
+            final AppCatalog.AppEntry app = filteredDrawerApps.get(position);
             LinearLayout cell;
             ImageView iv;
+            View badge;
             TextView tv;
             if (convertView instanceof LinearLayout && convertView.getTag() instanceof View[]) {
                 cell = (LinearLayout) convertView;
                 View[] h = (View[]) convertView.getTag();
                 iv = (ImageView) h[0];
-                tv = (TextView) h[1];
+                badge = h[1];
+                tv = (TextView) h[2];
             } else {
                 cell = new LinearLayout(LauncherActivity.this);
                 cell.setOrientation(LinearLayout.VERTICAL);
@@ -4734,9 +6921,24 @@ public final class LauncherActivity extends Activity {
                 cell.setBackgroundResource(R.drawable.bg_row_ripple);
                 cell.setPadding(dp(4), dp(6), dp(4), dp(6));
 
+                FrameLayout iconFrame = new FrameLayout(LauncherActivity.this);
+                iconFrame.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
+
                 iv = new ImageView(LauncherActivity.this);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
-                cell.addView(iv);
+                iv.setLayoutParams(new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+                iconFrame.addView(iv);
+
+                badge = new View(LauncherActivity.this);
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.END);
+                blp.topMargin = dp(1);
+                blp.rightMargin = dp(1);
+                badge.setLayoutParams(blp);
+                badge.setBackgroundResource(R.drawable.bg_dot_circle);
+                badge.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.m3_primary)));
+                badge.setVisibility(View.GONE);
+                iconFrame.addView(badge);
+
+                cell.addView(iconFrame);
 
                 tv = new TextView(LauncherActivity.this);
                 tv.setTextColor(getColor(R.color.text_secondary));
@@ -4749,10 +6951,12 @@ public final class LauncherActivity extends Activity {
                 cell.addView(tv);
 
                 SpringAnimator.attachPressSpring(cell);
-                cell.setTag(new View[] { iv, tv });
+                cell.setTag(new View[] { iv, badge, tv });
             }
 
-            iv.setImageDrawable(app.icon);
+            bindAppIcon(iv, app);
+            badge.setVisibility(BadgeNotificationListener.getBadgeCount(app.packageName) > 0
+                    ? View.VISIBLE : View.GONE);
             tv.setText(app.label);
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override

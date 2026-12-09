@@ -7,8 +7,19 @@ import android.os.Bundle;
 import android.widget.Toast;
 
 import java.util.List;
+import java.util.Locale;
 
 public final class LocalhostInterceptorActivity extends Activity {
+
+    private static final class ResolvedTarget {
+        final String title;
+        final String url;
+
+        ResolvedTarget(String title, String url) {
+            this.title = title;
+            this.url = url;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -20,7 +31,7 @@ public final class LocalhostInterceptorActivity extends Activity {
             return;
         }
 
-        final String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+        final String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.US) : "";
         if ("rex-mesh".equals(scheme)) {
             handleRexMeshUri(uri);
             return;
@@ -42,11 +53,12 @@ public final class LocalhostInterceptorActivity extends Activity {
                 if (snap == null) {
                     snap = FleetClient.getCachedSnapshot(LocalhostInterceptorActivity.this);
                 }
-                final String targetUrl = resolvePortMeshUrl(snap, port, suffix);
+                final ResolvedTarget target = resolvePortMeshTarget(snap, port, suffix);
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        ChompyLauncher.openUrlInBrowser(LocalhostInterceptorActivity.this, targetUrl);
+                        if (isFinishing() || isDestroyed()) return;
+                        openInWebAppOrFallback(target.title, target.url);
                         finish();
                     }
                 });
@@ -56,24 +68,39 @@ public final class LocalhostInterceptorActivity extends Activity {
 
     private void handleRexMeshUri(Uri uri) {
         String baseUrl = BridgePrefs.getActiveUrl(this);
+        while (baseUrl.endsWith("/")) {
+            baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
+        }
         String host = uri.getHost();
         List<String> segs = uri.getPathSegments();
         String rewritten;
+        String title;
 
-        if (host != null && host.matches("\\d+")) {
+        if (host != null && host.matches("\\d{1,5}")) {
             // rex-mesh://3000/foo -> resolve port via fleet
-            final int port = Integer.parseInt(host);
+            final int port;
+            try {
+                port = Integer.parseInt(host);
+            } catch (NumberFormatException e) {
+                finish();
+                return;
+            }
+            if (port < 1 || port > 65535) {
+                finish();
+                return;
+            }
             final String suffix = buildPathAndQuery(uri);
             FleetClient.runAsync(new Runnable() {
                 @Override
                 public void run() {
                     FleetModels.FleetSnapshot snap = FleetClient.fetchStatus(LocalhostInterceptorActivity.this);
                     if (snap == null) snap = FleetClient.getCachedSnapshot(LocalhostInterceptorActivity.this);
-                    final String target = resolvePortMeshUrl(snap, port, suffix);
+                    final ResolvedTarget target = resolvePortMeshTarget(snap, port, suffix);
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            ChompyLauncher.openUrlInBrowser(LocalhostInterceptorActivity.this, target);
+                            if (isFinishing() || isDestroyed()) return;
+                            openInWebAppOrFallback(target.title, target.url);
                             finish();
                         }
                     });
@@ -97,15 +124,26 @@ public final class LocalhostInterceptorActivity extends Activity {
                 pathBuilder.append('#').append(uri.getEncodedFragment());
             }
             rewritten = baseUrl + "/p/" + host + "/" + portStr + pathBuilder;
+            title = host + ":" + portStr;
         } else {
             rewritten = baseUrl + "/";
+            title = "Rex Fleet";
         }
 
-        ChompyLauncher.openUrlInBrowser(this, rewritten);
+        openInWebAppOrFallback(title, rewritten);
         finish();
     }
 
-    private String resolvePortMeshUrl(FleetModels.FleetSnapshot snap, int port, String suffix) {
+    private void openInWebAppOrFallback(String title, String url) {
+        if (url == null || url.trim().isEmpty()) return;
+        try {
+            WebAppWindowActivity.launch(this, title, url, null);
+        } catch (Exception ignored) {
+            ChompyLauncher.openUrlInBrowser(this, url);
+        }
+    }
+
+    private ResolvedTarget resolvePortMeshTarget(FleetModels.FleetSnapshot snap, int port, String suffix) {
         String baseUrl = (snap != null && snap.tailnetUrl != null && snap.tailnetUrl.startsWith("https://"))
                 ? snap.tailnetUrl
                 : (snap != null && snap.activeBaseUrl != null ? snap.activeBaseUrl : BridgePrefs.getActiveUrl(this));
@@ -123,18 +161,21 @@ public final class LocalhostInterceptorActivity extends Activity {
                 }
             }
             if (best != null) {
+                String label = (best.process != null && !best.process.trim().isEmpty())
+                        ? (best.process.trim() + " · :" + port)
+                        : (best.host + ":" + port);
                 if (best.tailnetUrl != null && best.tailnetUrl.startsWith("https://")) {
                     String prefix = best.tailnetUrl;
                     while (prefix.endsWith("/")) {
                         prefix = prefix.substring(0, prefix.length() - 1);
                     }
-                    return prefix + suffix;
+                    return new ResolvedTarget(label, prefix + suffix);
                 }
-                return baseUrl + "/p/" + best.host + "/" + port + suffix;
+                return new ResolvedTarget(label, baseUrl + "/p/" + best.host + "/" + port + suffix);
             }
         }
 
-        return baseUrl + "/p/local/" + port + suffix;
+        return new ResolvedTarget("localhost:" + port, baseUrl + "/p/local/" + port + suffix);
     }
 
     private static String buildPathAndQuery(Uri uri) {

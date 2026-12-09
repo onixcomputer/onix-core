@@ -14,61 +14,157 @@
         android:clipToPadding="false"
         android:orientation="vertical">
 
-        <!-- Material 3 At-a-Glance Header with Tonal Assist Chip -->
+        <!-- Material 3 At-a-Glance Header with Tonal Assist Chip, Media Controls & Secondary Chip -->
         <LinearLayout
             android:id="@+id/launcher_glance"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingStart="24dp"
-            android:paddingTop="24dp"
-            android:paddingEnd="24dp"
-            android:paddingBottom="14dp">
-
-            <TextView
-                android:id="@+id/launcher_date"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-light"
-                android:letterSpacing="-0.02"
-                android:shadowColor="#66000000"
-                android:shadowDx="0"
-                android:shadowDy="2"
-                android:shadowRadius="6"
-                android:text="Tue, Dec 8"
-                android:textColor="@color/m3_on_surface"
-                android:textSize="30sp" />
+            android:paddingTop="20dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="12dp">
 
             <LinearLayout
-                android:id="@+id/launcher_whisper_row"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_m3_assist_chip"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingEnd="14dp">
-
-                <View
-                    android:id="@+id/launcher_live_dot"
-                    android:layout_width="8dp"
-                    android:layout_height="8dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_dot_circle"
-                    android:backgroundTint="@color/m3_primary" />
+                android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/launcher_whisper"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/launcher_date"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:text="Connecting…"
-                    android:textColor="@color/m3_on_secondary_container"
-                    android:textSize="13sp" />
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-light"
+                    android:letterSpacing="-0.02"
+                    android:shadowColor="#66000000"
+                    android:shadowDx="0"
+                    android:shadowDy="2"
+                    android:shadowRadius="6"
+                    android:text="Tue, Dec 8"
+                    android:textColor="@color/m3_on_surface"
+                    android:textSize="30sp" />
+
+                <ImageButton
+                    android:id="@+id/launcher_btn_customize"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/bg_icon_circle"
+                    android:contentDescription="Customize Home"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_tune"
+                    android:tint="@color/m3_on_surface_variant" />
             </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <LinearLayout
+                        android:id="@+id/launcher_whisper_row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_m3_assist_chip"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="14dp">
+
+                        <View
+                            android:id="@+id/launcher_live_dot"
+                            android:layout_width="8dp"
+                            android:layout_height="8dp"
+                            android:layout_marginEnd="8dp"
+                            android:background="@drawable/bg_dot_circle"
+                            android:backgroundTint="@color/m3_primary" />
+
+                        <TextView
+                            android:id="@+id/launcher_whisper"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif-medium"
+                            android:maxLines="1"
+                            android:text="Connecting…"
+                            android:textColor="@color/m3_on_secondary_container"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- Inline Compact Material 3 Media Controls (GONE unless active media session) -->
+                <LinearLayout
+                    android:id="@+id/launcher_media_controls"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_m3_assist_chip"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/launcher_media_prev"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_row_ripple"
+                        android:contentDescription="Previous track"
+                        android:gravity="center"
+                        android:text="⏮"
+                        android:textColor="@color/m3_on_secondary_container"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/launcher_media_play_pause"
+                        android:layout_width="32dp"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_row_ripple"
+                        android:contentDescription="Play or pause"
+                        android:gravity="center"
+                        android:text="▶"
+                        android:textColor="@color/m3_primary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/launcher_media_next"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_row_ripple"
+                        android:contentDescription="Next track"
+                        android:gravity="center"
+                        android:text="⏭"
+                        android:textColor="@color/m3_on_secondary_container"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Secondary Quiet Tonal Pill (Calendar Event / Desktop Clipboard URL / Next Alarm) -->
+            <TextView
+                android:id="@+id/launcher_glance_secondary_chip"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_m3_assist_chip"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:maxLines="1"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:textColor="@color/m3_on_secondary_container"
+                android:textSize="12.5sp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Floating Kiln Decision Pill (Visible ONLY when a vote is needed) -->
@@ -101,39 +197,125 @@
             android:textSize="12.5sp"
             android:visibility="gone" />
 
-        <!-- Expandable Live 2x2 libghostty-vt Mini-Terminal Cards Strip (GONE when empty) -->
+        <!-- Dual-Page Pixel Fold Body (Horizontal when unfolded >= 580dp, Vertical when folded) -->
         <LinearLayout
-            android:id="@+id/launcher_live_cards_row"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="10dp"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:visibility="gone" />
-
-        <!-- First-Class Spatial Rex Session + Frosted Folders + Pinned Favorite Apps Grid -->
-        <GridView
-            android:id="@+id/launcher_sessions_grid"
+            android:id="@+id/launcher_home_body"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
+            android:clipChildren="false"
             android:clipToPadding="false"
-            android:gravity="top"
-            android:horizontalSpacing="8dp"
-            android:listSelector="@android:color/transparent"
-            android:numColumns="4"
-            android:overScrollMode="never"
-            android:paddingStart="16dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="10dp"
-            android:scrollbars="none"
-            android:stretchMode="columnWidth"
-            android:verticalSpacing="20dp" />
+            android:orientation="vertical">
+
+            <!-- Primary Column: Live Terminal Cards + Spatial Home Grid + Folded Widgets Strip -->
+            <LinearLayout
+                android:id="@+id/launcher_primary_column"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="vertical">
+
+                <!-- Expandable Live 2x2 libghostty-vt Mini-Terminal Cards Strip (GONE when empty) -->
+                <LinearLayout
+                    android:id="@+id/launcher_live_cards_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:layout_marginBottom="10dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone" />
+
+                <!-- First-Class Spatial Rex Session + Folders + Pinned Apps + Web Apps + App Pairs Grid -->
+                <GridView
+                    android:id="@+id/launcher_sessions_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:gravity="top"
+                    android:horizontalSpacing="8dp"
+                    android:listSelector="@android:color/transparent"
+                    android:numColumns="4"
+                    android:overScrollMode="never"
+                    android:paddingStart="16dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="10dp"
+                    android:scrollbars="none"
+                    android:stretchMode="columnWidth"
+                    android:verticalSpacing="20dp" />
+
+                <!-- Compact Folded-Mode Widgets Strip (GONE when unfolded or when no widgets pinned) -->
+                <ScrollView
+                    android:id="@+id/launcher_folded_widgets_host"
+                    android:layout_width="match_parent"
+                    android:layout_height="156dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:layout_marginBottom="6dp"
+                    android:overScrollMode="never"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/launcher_folded_widgets_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </ScrollView>
+            </LinearLayout>
+
+            <!-- Right Widgets Column (GONE when folded; VISIBLE with weight=0.85 when unfolded) -->
+            <LinearLayout
+                android:id="@+id/launcher_widgets_column"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.85"
+                android:orientation="vertical"
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="8dp"
+                android:visibility="gone">
+
+                <ScrollView
+                    android:id="@+id/launcher_widgets_scroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:overScrollMode="never"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/launcher_widgets_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="8dp" />
+                </ScrollView>
+
+                <TextView
+                    android:id="@+id/launcher_btn_add_widget"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_m3_assist_chip"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="+ Add Widget"
+                    android:textColor="@color/m3_primary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </LinearLayout>
 
         <!-- Ultra-Quiet 2-Page Indicator (Page 0 Home / Swipe Left -> Page 1 Fleet Space) -->
         <LinearLayout
@@ -208,7 +390,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif"
-                android:text="Search sessions, apps, ports…"
+                android:text="Search apps, math, contacts, sessions…"
                 android:textColor="@color/m3_on_surface_variant"
                 android:textSize="14.5sp" />
 
@@ -537,7 +719,7 @@
                     android:layout_weight="1"
                     android:background="@android:color/transparent"
                     android:fontFamily="sans-serif"
-                    android:hint="Search apps, sessions, ports…"
+                    android:hint="Search apps, math, contacts, sessions…"
                     android:imeOptions="actionGo"
                     android:inputType="text"
                     android:maxLines="1"
@@ -589,7 +771,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:layout_marginBottom="10dp"
+            android:layout_marginBottom="8dp"
             android:overScrollMode="never"
             android:scrollbars="none">
 
@@ -600,6 +782,44 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal" />
         </HorizontalScrollView>
+
+        <!-- Pro Drawer Browse Chrome (Predicted Top-5 + Material 3 Category Chips; hidden while searching) -->
+        <LinearLayout
+            android:id="@+id/drawer_browse_chrome"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/drawer_predicted_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/bg_session_group"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="6dp"
+                android:visibility="gone" />
+
+            <HorizontalScrollView
+                android:id="@+id/drawer_category_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:overScrollMode="never"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/drawer_category_row"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+        </LinearLayout>
 
         <!-- Search Results (Shown while typing) -->
         <ScrollView
@@ -617,23 +837,52 @@
                 android:orientation="vertical" />
         </ScrollView>
 
-        <!-- Clean A-Z Android Apps Grid (Default Drawer view) -->
-        <GridView
-            android:id="@+id/drawer_apps_grid"
+        <!-- Clean A-Z Android Apps Grid + Haptic Scrubber Rail + Matte M3 Letter Bubble -->
+        <FrameLayout
+            android:id="@+id/drawer_apps_frame"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipToPadding="false"
-            android:gravity="top"
-            android:horizontalSpacing="10dp"
-            android:listSelector="@android:color/transparent"
-            android:numColumns="4"
-            android:overScrollMode="never"
-            android:paddingTop="4dp"
-            android:paddingBottom="16dp"
-            android:scrollbars="none"
-            android:stretchMode="columnWidth"
-            android:verticalSpacing="18dp" />
+            android:layout_weight="1">
+
+            <GridView
+                android:id="@+id/drawer_apps_grid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:gravity="top"
+                android:horizontalSpacing="10dp"
+                android:listSelector="@android:color/transparent"
+                android:numColumns="4"
+                android:overScrollMode="never"
+                android:paddingTop="4dp"
+                android:paddingEnd="26dp"
+                android:paddingBottom="16dp"
+                android:scrollbars="none"
+                android:stretchMode="columnWidth"
+                android:verticalSpacing="18dp" />
+
+            <ch.onixresearch.rexbridge.AlphaScrubberView
+                android:id="@+id/drawer_alpha_scrubber"
+                android:layout_width="24dp"
+                android:layout_height="match_parent"
+                android:layout_gravity="end|center_vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp" />
+
+            <TextView
+                android:id="@+id/drawer_scrub_bubble"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:layout_gravity="end|top"
+                android:layout_marginEnd="36dp"
+                android:background="@drawable/bg_icon_circle_accent"
+                android:elevation="6dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:textColor="@color/m3_on_primary_container"
+                android:textSize="24sp"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
 
 </FrameLayout>

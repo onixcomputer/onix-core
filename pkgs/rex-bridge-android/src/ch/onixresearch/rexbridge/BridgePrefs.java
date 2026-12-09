@@ -7,12 +7,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public final class BridgePrefs {
     public static final String DEFAULT_PRIMARY_URL = "https://britton-desktop.bison-tailor.ts.net:7444";
@@ -34,6 +37,52 @@ public final class BridgePrefs {
     private static final String KEY_EXPANDED_SESSIONS = "expanded_session_keys";
     private static final String KEY_SESSION_ORDER = "session_order_json";
     private static final String KEY_FOLDERS_JSON = "home_folders_json";
+    private static final String KEY_THEMED_ICONS_ENABLED = "themed_icons_enabled";
+    private static final String KEY_HIDDEN_PACKAGES = "hidden_packages_json";
+    private static final String KEY_APP_LAUNCH_STATS = "app_launch_stats_json";
+    private static final String KEY_PINNED_WIDGETS = "pinned_widgets_json";
+    private static final String KEY_WEB_APPS = "web_apps_json";
+    private static final String KEY_APP_PAIRS = "app_pairs_json";
+
+    private static final int MAX_LAUNCH_STAT_ENTRIES = 120;
+    private static final int MIN_WIDGET_HEIGHT_DP = 80;
+    private static final int MAX_WIDGET_HEIGHT_DP = 640;
+
+    public static final class PinnedWidget {
+        public final int appWidgetId;
+        public final int heightDp;
+
+        public PinnedWidget(int appWidgetId, int heightDp) {
+            this.appWidgetId = appWidgetId;
+            this.heightDp = heightDp;
+        }
+    }
+
+    public static final class WebAppItem {
+        public final String id;
+        public final String title;
+        public final String url;
+
+        public WebAppItem(String id, String title, String url) {
+            this.id = id != null ? id : "";
+            this.title = title != null ? title : "";
+            this.url = url != null ? url : "";
+        }
+    }
+
+    public static final class AppPairItem {
+        public final String id;
+        public final String title;
+        public final String leftPkg;
+        public final String rightPkg;
+
+        public AppPairItem(String id, String title, String leftPkg, String rightPkg) {
+            this.id = id != null ? id : "";
+            this.title = title != null ? title : "";
+            this.leftPkg = leftPkg != null ? leftPkg : "";
+            this.rightPkg = rightPkg != null ? rightPkg : "";
+        }
+    }
 
     private BridgePrefs() {}
 
@@ -496,5 +545,485 @@ public final class BridgePrefs {
             }
         }
         prefs(ctx).edit().putString(prefKey, arr.toString()).apply();
+    }
+
+    // -------------------------------------------------------------------------
+    // Material You Themed Icons & Hidden App Drawer Packages
+    // -------------------------------------------------------------------------
+
+    public static boolean isThemedIconsEnabled(Context ctx) {
+        if (ctx == null) return true;
+        return prefs(ctx).getBoolean(KEY_THEMED_ICONS_ENABLED, true);
+    }
+
+    public static void setThemedIconsEnabled(Context ctx, boolean enabled) {
+        if (ctx == null) return;
+        prefs(ctx).edit().putBoolean(KEY_THEMED_ICONS_ENABLED, enabled).apply();
+    }
+
+    public static Set<String> getHiddenPackages(Context ctx) {
+        Set<String> out = new LinkedHashSet<>();
+        if (ctx == null) return out;
+        String raw = prefs(ctx).getString(KEY_HIDDEN_PACKAGES, "");
+        if (raw == null || raw.isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String p = arr.optString(i, "").trim();
+                if (!p.isEmpty()) {
+                    out.add(p);
+                }
+            }
+        } catch (Exception ignored) {
+            String[] parts = raw.split("\n");
+            for (String part : parts) {
+                String p = part.trim();
+                if (!p.isEmpty()) {
+                    out.add(p);
+                }
+            }
+        }
+        return out;
+    }
+
+    public static void setPackageHidden(Context ctx, String pkg, boolean hidden) {
+        if (ctx == null || pkg == null) return;
+        String clean = pkg.trim();
+        if (clean.isEmpty()) return;
+        Set<String> current = getHiddenPackages(ctx);
+        boolean changed = hidden ? current.add(clean) : current.remove(clean);
+        if (changed) {
+            saveStringListJson(ctx, KEY_HIDDEN_PACKAGES, new ArrayList<>(current));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // On-Device App Launch Prediction (count + 6h time bucket + recency decay)
+    // -------------------------------------------------------------------------
+
+    public static void recordAppLaunch(Context ctx, String pkg) {
+        if (ctx == null || pkg == null) return;
+        String clean = pkg.trim();
+        if (clean.isEmpty()) return;
+
+        long nowMs = System.currentTimeMillis();
+        int bucket = currentSixHourBucket();
+
+        JSONObject root;
+        String raw = prefs(ctx).getString(KEY_APP_LAUNCH_STATS, "{}");
+        try {
+            root = (raw != null && !raw.trim().isEmpty()) ? new JSONObject(raw) : new JSONObject();
+        } catch (Exception ignored) {
+            root = new JSONObject();
+        }
+
+        try {
+            JSONObject entry = root.optJSONObject(clean);
+            if (entry == null) {
+                entry = new JSONObject();
+            }
+            int count = Math.max(0, entry.optInt("c", 0)) + 1;
+            JSONArray buckets = entry.optJSONArray("b");
+            int[] bucketCounts = new int[4];
+            if (buckets != null) {
+                for (int i = 0; i < 4; i++) {
+                    bucketCounts[i] = Math.max(0, buckets.optInt(i, 0));
+                }
+            }
+            bucketCounts[bucket]++;
+
+            JSONArray nextBuckets = new JSONArray();
+            for (int i = 0; i < 4; i++) {
+                nextBuckets.put(bucketCounts[i]);
+            }
+            entry.put("c", count);
+            entry.put("t", nowMs);
+            entry.put("b", nextBuckets);
+            root.put(clean, entry);
+
+            if (root.length() > MAX_LAUNCH_STAT_ENTRIES) {
+                pruneLaunchStats(root, MAX_LAUNCH_STAT_ENTRIES);
+            }
+            prefs(ctx).edit().putString(KEY_APP_LAUNCH_STATS, root.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static List<String> getTopPredictedPackages(Context ctx, int limit) {
+        if (ctx == null || limit <= 0) return Collections.emptyList();
+        String raw = prefs(ctx).getString(KEY_APP_LAUNCH_STATS, "{}");
+        if (raw == null || raw.trim().isEmpty()) return Collections.emptyList();
+
+        Set<String> hidden = getHiddenPackages(ctx);
+        long nowMs = System.currentTimeMillis();
+        int bucket = currentSixHourBucket();
+
+        final class ScoredPkg {
+            final String pkg;
+            final double score;
+            final long lastMs;
+
+            ScoredPkg(String pkg, double score, long lastMs) {
+                this.pkg = pkg;
+                this.score = score;
+                this.lastMs = lastMs;
+            }
+        }
+
+        List<ScoredPkg> scored = new ArrayList<>();
+        try {
+            JSONObject root = new JSONObject(raw);
+            Iterator<String> keys = root.keys();
+            while (keys.hasNext()) {
+                String pkg = keys.next();
+                if (pkg == null || pkg.trim().isEmpty() || hidden.contains(pkg)) continue;
+                JSONObject entry = root.optJSONObject(pkg);
+                if (entry == null) continue;
+
+                int totalCount = Math.max(0, entry.optInt("c", 0));
+                if (totalCount <= 0) continue;
+                long lastMs = entry.optLong("t", 0L);
+                JSONArray buckets = entry.optJSONArray("b");
+                int bucketCount = (buckets != null) ? Math.max(0, buckets.optInt(bucket, 0)) : 0;
+
+                double ageHours = Math.max(0.0, (nowMs - lastMs) / 3_600_000.0);
+                double recencyDecay = Math.exp(-ageHours / 48.0);
+                double totalComponent = Math.log1p(totalCount) * 2.0;
+                double bucketAffinity = Math.log1p(bucketCount) * 1.5
+                        + ((double) bucketCount / (double) totalCount) * 2.5;
+                double score = totalComponent + bucketAffinity + (recencyDecay * 4.0);
+
+                scored.add(new ScoredPkg(pkg, score, lastMs));
+            }
+        } catch (Exception ignored) {
+            return Collections.emptyList();
+        }
+
+        scored.sort((a, b) -> {
+            int cmp = Double.compare(b.score, a.score);
+            if (cmp != 0) return cmp;
+            return Long.compare(b.lastMs, a.lastMs);
+        });
+
+        int count = Math.min(limit, scored.size());
+        List<String> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            out.add(scored.get(i).pkg);
+        }
+        return out;
+    }
+
+    private static int currentSixHourBucket() {
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        return Math.max(0, Math.min(3, hour / 6));
+    }
+
+    private static void pruneLaunchStats(JSONObject root, int maxEntries) {
+        List<Map.Entry<String, Long>> items = new ArrayList<>();
+        Iterator<String> keys = root.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            JSONObject obj = root.optJSONObject(k);
+            long t = obj != null ? obj.optLong("t", 0L) : 0L;
+            items.add(Map.entry(k, t));
+        }
+        items.sort((a, b) -> Long.compare(a.getValue(), b.getValue()));
+        int toRemove = items.size() - maxEntries;
+        for (int i = 0; i < toRemove; i++) {
+            root.remove(items.get(i).getKey());
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Pinned Android App Widgets
+    // -------------------------------------------------------------------------
+
+    public static List<PinnedWidget> getPinnedWidgets(Context ctx) {
+        List<PinnedWidget> out = new ArrayList<>();
+        if (ctx == null) return out;
+        String raw = prefs(ctx).getString(KEY_PINNED_WIDGETS, "[]");
+        if (raw == null || raw.trim().isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            Set<Integer> seen = new LinkedHashSet<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                int id = obj.optInt("id", -1);
+                if (id <= 0 || !seen.add(id)) continue;
+                int h = clampWidgetHeightDp(obj.optInt("h", 180));
+                out.add(new PinnedWidget(id, h));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public static void addPinnedWidget(Context ctx, int id, int heightDp) {
+        if (ctx == null || id <= 0) return;
+        int clamped = clampWidgetHeightDp(heightDp);
+        List<PinnedWidget> current = getPinnedWidgets(ctx);
+        List<PinnedWidget> updated = new ArrayList<>(current.size() + 1);
+        boolean replaced = false;
+        for (PinnedWidget w : current) {
+            if (w.appWidgetId == id) {
+                updated.add(new PinnedWidget(id, clamped));
+                replaced = true;
+            } else {
+                updated.add(w);
+            }
+        }
+        if (!replaced) {
+            updated.add(new PinnedWidget(id, clamped));
+        }
+        savePinnedWidgets(ctx, updated);
+    }
+
+    public static void updatePinnedWidgetHeight(Context ctx, int id, int heightDp) {
+        if (ctx == null || id <= 0) return;
+        int clamped = clampWidgetHeightDp(heightDp);
+        List<PinnedWidget> current = getPinnedWidgets(ctx);
+        boolean found = false;
+        List<PinnedWidget> updated = new ArrayList<>(current.size());
+        for (PinnedWidget w : current) {
+            if (w.appWidgetId == id) {
+                updated.add(new PinnedWidget(id, clamped));
+                found = true;
+            } else {
+                updated.add(w);
+            }
+        }
+        if (found) {
+            savePinnedWidgets(ctx, updated);
+        }
+    }
+
+    public static void removePinnedWidget(Context ctx, int id) {
+        if (ctx == null || id <= 0) return;
+        List<PinnedWidget> current = getPinnedWidgets(ctx);
+        List<PinnedWidget> updated = new ArrayList<>(current.size());
+        boolean removed = false;
+        for (PinnedWidget w : current) {
+            if (w.appWidgetId == id) {
+                removed = true;
+            } else {
+                updated.add(w);
+            }
+        }
+        if (removed) {
+            savePinnedWidgets(ctx, updated);
+        }
+    }
+
+    private static int clampWidgetHeightDp(int heightDp) {
+        if (heightDp <= 0) return 180;
+        return Math.max(MIN_WIDGET_HEIGHT_DP, Math.min(MAX_WIDGET_HEIGHT_DP, heightDp));
+    }
+
+    private static void savePinnedWidgets(Context ctx, List<PinnedWidget> widgets) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (PinnedWidget w : widgets) {
+                JSONObject obj = new JSONObject();
+                obj.put("id", w.appWidgetId);
+                obj.put("h", clampWidgetHeightDp(w.heightDp));
+                arr.put(obj);
+            }
+        } catch (Exception ignored) {}
+        prefs(ctx).edit().putString(KEY_PINNED_WIDGETS, arr.toString()).apply();
+    }
+
+    // -------------------------------------------------------------------------
+    // Standalone Web Apps
+    // -------------------------------------------------------------------------
+
+    public static List<WebAppItem> getWebApps(Context ctx) {
+        List<WebAppItem> out = new ArrayList<>();
+        if (ctx == null) return out;
+        String raw = prefs(ctx).getString(KEY_WEB_APPS, "[]");
+        if (raw == null || raw.trim().isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            Set<String> seen = new LinkedHashSet<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String id = obj.optString("id", "").trim();
+                String title = obj.optString("title", "").trim();
+                String url = obj.optString("url", "").trim();
+                if (id.isEmpty() || url.isEmpty() || !seen.add(id)) continue;
+                if (title.isEmpty()) title = url;
+                out.add(new WebAppItem(id, title, url));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public static WebAppItem addWebApp(Context ctx, String title, String url) {
+        if (ctx == null || url == null) return null;
+        String cleanUrl = normalizeWebAppUrl(url);
+        if (cleanUrl == null) return null;
+        String cleanTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : cleanUrl;
+
+        List<WebAppItem> current = getWebApps(ctx);
+        List<WebAppItem> updated = new ArrayList<>(current.size() + 1);
+        WebAppItem result = null;
+        for (WebAppItem item : current) {
+            if (cleanUrl.equalsIgnoreCase(item.url)) {
+                result = new WebAppItem(item.id, cleanTitle, cleanUrl);
+                updated.add(result);
+            } else {
+                updated.add(item);
+            }
+        }
+        if (result == null) {
+            String newId = "web_" + UUID.randomUUID().toString().substring(0, 8);
+            result = new WebAppItem(newId, cleanTitle, cleanUrl);
+            updated.add(result);
+        }
+        saveWebApps(ctx, updated);
+        return result;
+    }
+
+    public static boolean removeWebApp(Context ctx, String id) {
+        if (ctx == null || id == null || id.trim().isEmpty()) return false;
+        String cleanId = id.trim();
+        List<WebAppItem> current = getWebApps(ctx);
+        List<WebAppItem> updated = new ArrayList<>(current.size());
+        boolean removed = false;
+        for (WebAppItem item : current) {
+            if (cleanId.equals(item.id)) {
+                removed = true;
+            } else {
+                updated.add(item);
+            }
+        }
+        if (removed) {
+            saveWebApps(ctx, updated);
+        }
+        return removed;
+    }
+
+    private static String normalizeWebAppUrl(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        if (s.startsWith("http://") || s.startsWith("https://")) {
+            return s;
+        }
+        if (!s.contains("://") && !s.contains(" ")) {
+            return "https://" + s;
+        }
+        return null;
+    }
+
+    private static void saveWebApps(Context ctx, List<WebAppItem> items) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (WebAppItem item : items) {
+                JSONObject obj = new JSONObject();
+                obj.put("id", item.id);
+                obj.put("title", item.title);
+                obj.put("url", item.url);
+                arr.put(obj);
+            }
+        } catch (Exception ignored) {}
+        prefs(ctx).edit().putString(KEY_WEB_APPS, arr.toString()).apply();
+    }
+
+    // -------------------------------------------------------------------------
+    // Fold 1-Tap Side-by-Side App Pairs
+    // -------------------------------------------------------------------------
+
+    public static List<AppPairItem> getAppPairs(Context ctx) {
+        List<AppPairItem> out = new ArrayList<>();
+        if (ctx == null) return out;
+        String raw = prefs(ctx).getString(KEY_APP_PAIRS, "[]");
+        if (raw == null || raw.trim().isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            Set<String> seen = new LinkedHashSet<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String id = obj.optString("id", "").trim();
+                String title = obj.optString("title", "").trim();
+                String leftPkg = obj.optString("left", "").trim();
+                String rightPkg = obj.optString("right", "").trim();
+                if (id.isEmpty() || leftPkg.isEmpty() || rightPkg.isEmpty() || !seen.add(id)) {
+                    continue;
+                }
+                if (title.isEmpty()) {
+                    title = leftPkg + " + " + rightPkg;
+                }
+                out.add(new AppPairItem(id, title, leftPkg, rightPkg));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public static AppPairItem addAppPair(
+            Context ctx,
+            String title,
+            String leftPkg,
+            String rightPkg) {
+        if (ctx == null || leftPkg == null || rightPkg == null) return null;
+        String cleanLeft = leftPkg.trim();
+        String cleanRight = rightPkg.trim();
+        if (cleanLeft.isEmpty() || cleanRight.isEmpty()) return null;
+        String cleanTitle = (title != null && !title.trim().isEmpty())
+                ? title.trim()
+                : (cleanLeft + " + " + cleanRight);
+
+        List<AppPairItem> current = getAppPairs(ctx);
+        List<AppPairItem> updated = new ArrayList<>(current.size() + 1);
+        AppPairItem result = null;
+        for (AppPairItem item : current) {
+            if (cleanLeft.equals(item.leftPkg) && cleanRight.equals(item.rightPkg)) {
+                result = new AppPairItem(item.id, cleanTitle, cleanLeft, cleanRight);
+                updated.add(result);
+            } else {
+                updated.add(item);
+            }
+        }
+        if (result == null) {
+            String newId = "pair_" + UUID.randomUUID().toString().substring(0, 8);
+            result = new AppPairItem(newId, cleanTitle, cleanLeft, cleanRight);
+            updated.add(result);
+        }
+        saveAppPairs(ctx, updated);
+        return result;
+    }
+
+    public static boolean removeAppPair(Context ctx, String id) {
+        if (ctx == null || id == null || id.trim().isEmpty()) return false;
+        String cleanId = id.trim();
+        List<AppPairItem> current = getAppPairs(ctx);
+        List<AppPairItem> updated = new ArrayList<>(current.size());
+        boolean removed = false;
+        for (AppPairItem item : current) {
+            if (cleanId.equals(item.id)) {
+                removed = true;
+            } else {
+                updated.add(item);
+            }
+        }
+        if (removed) {
+            saveAppPairs(ctx, updated);
+        }
+        return removed;
+    }
+
+    private static void saveAppPairs(Context ctx, List<AppPairItem> items) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (AppPairItem item : items) {
+                JSONObject obj = new JSONObject();
+                obj.put("id", item.id);
+                obj.put("title", item.title);
+                obj.put("left", item.leftPkg);
+                obj.put("right", item.rightPkg);
+                arr.put(obj);
+            }
+        } catch (Exception ignored) {}
+        prefs(ctx).edit().putString(KEY_APP_PAIRS, arr.toString()).apply();
     }
 }

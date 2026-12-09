@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
@@ -36,6 +39,9 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
         </intent>
     </queries>
 
@@ -73,6 +79,17 @@
             android:documentLaunchMode="intoExisting"
             android:exported="false"
             android:maxRecents="24"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RexBridge.Oled"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <activity
+            android:name=".WebAppWindowActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:maxRecents="16"
             android:resizeableActivity="true"
             android:taskAffinity=""
             android:theme="@style/Theme.RexBridge.Oled"
@@ -169,6 +186,16 @@
             <meta-data
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="false" />
+        </service>
+
+        <service
+            android:name=".BadgeNotificationListener"
+            android:exported="true"
+            android:label="Rex Launcher Badges &amp; Media"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <receiver
