@@ -63,7 +63,52 @@ type QuickTarget = {
   previewPort: number?,
 }
 
+type ContinuityDevice = {
+  device_id: string?,
+  device_name: string?,
+  platform: string?,
+  active: boolean?,
+  kind: string?,
+  title: string?,
+  subtitle: string?,
+  url: string?,
+  host: string?,
+  session_id: string?,
+  package_name: string?,
+  updated_ms: number?,
+}
+
+type ContinuityClipboardItem = {
+  id: string?,
+  source: string?,
+  mime: string?,
+  text: string?,
+  preview: string?,
+  is_otp: boolean?,
+  ts_ms: number?,
+}
+
+type ContinuityNotification = {
+  key: string?,
+  device_id: string?,
+  package_name: string?,
+  app_label: string?,
+  title: string?,
+  text: string?,
+  otp_code: string?,
+  can_reply: boolean?,
+  ts_ms: number?,
+}
+
+type ContinuityState = {
+  updated_ms: number?,
+  devices: { ContinuityDevice }?,
+  clipboard_history: { ContinuityClipboardItem }?,
+  notifications: { ContinuityNotification }?,
+}
+
 local commandTimeoutMs = 4000
+local continuityTimeoutMs = 1500
 local actionTimeoutMs = 8000
 local maxTransientFailures = 3
 local maxPortsPerSession = 3
@@ -76,9 +121,12 @@ local tailnetPortMeshUrl = "https://aspen3-1.bison-tailor.ts.net:7444/"
 local desktopPourTarget = "britton-desktop"
 
 local report: StatusReport? = nil
+local continuityState: ContinuityState? = nil
 local errorText = ""
 local consecutiveErrors = 0
+local continuityConsecutiveErrors = 0
 local running = false
+local continuityRunning = false
 local actionRunning = false
 local nextPoll = 0
 
@@ -540,6 +588,231 @@ local function collectBarWindowPills(r: StatusReport?): ({ BarWindowPill }, numb
   return shown, hiddenCount
 end
 
+local function nonEmptyString(v: string?): string?
+  if type(v) == "string" then
+    local trimmed = noctalia.string.trim(v)
+    if trimmed ~= "" then
+      return trimmed
+    end
+  end
+  return nil
+end
+
+local function continuityStateUrl(baseUrl: string): string
+  local trimmed = string.gsub(baseUrl, "/+$", "")
+  return `{trimmed}/api/continuity/state`
+end
+
+local function parsePortNumber(v: unknown): number?
+  local n: number? = nil
+  if type(v) == "number" then
+    n = v
+  elseif type(v) == "string" then
+    local trimmed = noctalia.string.trim(v)
+    if string.match(trimmed, "^%d+$") ~= nil then
+      n = tonumber(trimmed)
+    end
+  end
+  if n ~= nil and n >= 1 and n <= 65535 and math.floor(n) == n then
+    return n
+  end
+  return nil
+end
+
+local function readDaemonMeshPort(): number?
+  local runtimeDir = noctalia.getenv("XDG_RUNTIME_DIR")
+  if type(runtimeDir) ~= "string" or runtimeDir == "" then
+    return nil
+  end
+  local cachePath = `{runtimeDir}/rex-fleet/daemon-status.json`
+  if not noctalia.fileExists(cachePath) then
+    return nil
+  end
+  local raw = noctalia.readFile(cachePath)
+  if type(raw) ~= "string" or raw == "" then
+    return nil
+  end
+  local decoded, _ = noctalia.json.decode(raw)
+  if type(decoded) ~= "table" then
+    return nil
+  end
+  return parsePortNumber(decoded.mesh_port)
+end
+
+local function resolveContinuityUrls(): { string }
+  local urls: { string } = {}
+  local seen: { [string]: boolean } = {}
+  local function addUrl(url: string)
+    if not seen[url] then
+      seen[url] = true
+      table.insert(urls, url)
+    end
+  end
+
+  local envPort = parsePortNumber(noctalia.getenv("REX_NIRI_PORT_MESH_PORT"))
+  if envPort ~= nil then
+    addUrl(`http://127.0.0.1:{envPort}/api/continuity/state`)
+  end
+
+  local daemonPort = readDaemonMeshPort()
+  if daemonPort ~= nil then
+    addUrl(`http://127.0.0.1:{daemonPort}/api/continuity/state`)
+  end
+
+  addUrl("http://127.0.0.1:18080/api/continuity/state")
+
+  local envBase = nonEmptyString(noctalia.getenv("REX_NIRI_PORT_MESH_BASE_URL"))
+  if envBase ~= nil and isSafeHttpUrl(envBase) then
+    addUrl(continuityStateUrl(envBase))
+  end
+
+  addUrl(continuityStateUrl(tailnetPortMeshUrl))
+  return urls
+end
+
+local function isCometDevice(dev: ContinuityDevice): boolean
+  local id = nonEmptyString(dev.device_id)
+  if id == "comet" or id == "pixel" then
+    return true
+  end
+  local platform = nonEmptyString(dev.platform)
+  return platform == "android"
+end
+
+local function hasHandoffPayload(dev: ContinuityDevice): boolean
+  return nonEmptyString(dev.title) ~= nil
+    or nonEmptyString(dev.url) ~= nil
+    or nonEmptyString(dev.session_id) ~= nil
+    or nonEmptyString(dev.package_name) ~= nil
+end
+
+local function findCometHandoff(c: ContinuityState?): ContinuityDevice?
+  if c == nil or type(c.devices) ~= "table" then
+    return nil
+  end
+  local best: ContinuityDevice? = nil
+  local bestTs = -1
+  for _, dev in c.devices do
+    if type(dev) == "table" and dev.active ~= false and isCometDevice(dev) and hasHandoffPayload(dev) then
+      local ts = if type(dev.updated_ms) == "number" then dev.updated_ms else 0
+      if best == nil or ts >= bestTs then
+        best = dev
+        bestTs = ts
+      end
+    end
+  end
+  return best
+end
+
+local function findAnyRemoteHandoff(c: ContinuityState?): ContinuityDevice?
+  local comet = findCometHandoff(c)
+  if comet ~= nil then
+    return comet
+  end
+  if c == nil or type(c.devices) ~= "table" then
+    return nil
+  end
+  local best: ContinuityDevice? = nil
+  local bestTs = -1
+  for _, dev in c.devices do
+    if type(dev) == "table" and dev.active ~= false and hasHandoffPayload(dev) then
+      local ts = if type(dev.updated_ms) == "number" then dev.updated_ms else 0
+      if best == nil or ts >= bestTs then
+        best = dev
+        bestTs = ts
+      end
+    end
+  end
+  return best
+end
+
+local function handoffSummary(dev: ContinuityDevice): string
+  local title = nonEmptyString(dev.title)
+    or nonEmptyString(dev.package_name)
+    or nonEmptyString(dev.url)
+    or nonEmptyString(dev.session_id)
+    or "Active item"
+  local kind = nonEmptyString(dev.kind)
+  local devName = nonEmptyString(dev.device_name) or nonEmptyString(dev.device_id)
+  local label = truncateText(title, 34)
+  if kind ~= nil and devName ~= nil then
+    return `{label} [{kind} · {devName}]`
+  elseif kind ~= nil then
+    return `{label} [{kind}]`
+  elseif devName ~= nil then
+    return `{label} ({devName})`
+  end
+  return label
+end
+
+local function collectCometNotifications(c: ContinuityState?): ({ ContinuityNotification }, number, string?)
+  local notifs: { ContinuityNotification } = {}
+  local replyable = 0
+  local latestOtp: string? = nil
+  if c == nil or type(c.notifications) ~= "table" then
+    return notifs, replyable, latestOtp
+  end
+  for _, n in c.notifications do
+    if type(n) == "table" then
+      local devId = nonEmptyString(n.device_id)
+      if devId == nil or devId == "comet" or devId == "pixel" then
+        table.insert(notifs, n)
+        if n.can_reply == true then
+          replyable += 1
+        end
+        local otp = nonEmptyString(n.otp_code)
+        if otp ~= nil and latestOtp == nil then
+          latestOtp = otp
+        end
+      end
+    end
+  end
+  return notifs, replyable, latestOtp
+end
+
+local function appendContinuityTooltipRows(rows: { TooltipRow }, c: ContinuityState?)
+  if c == nil then
+    return
+  end
+  local cometHandoff = findCometHandoff(c)
+  if cometHandoff ~= nil then
+    table.insert(rows, {
+      key = "📱 Pixel Handoff",
+      value = handoffSummary(cometHandoff),
+    })
+  else
+    local remoteHandoff = findAnyRemoteHandoff(c)
+    if remoteHandoff ~= nil then
+      table.insert(rows, {
+        key = "📱 Handoff",
+        value = handoffSummary(remoteHandoff),
+      })
+    end
+  end
+
+  local cometNotifs, replyableCount, latestOtp = collectCometNotifications(c)
+  if #cometNotifs > 0 then
+    local first = cometNotifs[1]
+    local appLabel = nonEmptyString(first.app_label) or nonEmptyString(first.package_name) or "Pixel"
+    local title = nonEmptyString(first.title) or nonEmptyString(first.text) or "notification"
+    local otpTag = if latestOtp ~= nil then " · 🔑 OTP ready" else ""
+    table.insert(rows, {
+      key = "📱 Pixel Notifs",
+      value = `{#cometNotifs} unread ({replyableCount} replyable) — {appLabel}: {truncateText(title, 28)}{otpTag}`,
+    })
+  end
+
+  if type(c.clipboard_history) == "table" and #c.clipboard_history > 0 then
+    local latest = c.clipboard_history[1]
+    local src = if type(latest) == "table" then (nonEmptyString(latest.source) or "device") else "device"
+    local otpSuffix = if type(latest) == "table" and latest.is_otp == true then " · 2FA" else ""
+    table.insert(rows, {
+      key = "📋 Clip Ring",
+      value = `{#c.clipboard_history} item(s) · latest from {src}{otpSuffix}`,
+    })
+  end
+end
+
 local function tooltipRows(r: StatusReport): { TooltipRow }
   local rows: { TooltipRow } = {}
 
@@ -588,6 +861,8 @@ local function tooltipRows(r: StatusReport): { TooltipRow }
       value = meshSummary,
     })
   end
+
+  appendContinuityTooltipRows(rows, continuityState)
 
   local shownSessions = 0
   local omittedSessions = 0
@@ -738,8 +1013,57 @@ local function onQuickPourPickerOrPreview()
   noctalia.runAsync({ command, "pour", "--picker" })
 end
 
+local function onHandoff()
+  local command = rexNiriCommand()
+  if command == "" then
+    return
+  end
+  noctalia.runAsync({ command, "handoff" })
+end
+
+local function onMirrorPixelApp()
+  if not noctalia.commandExists("rex-pixel-app") then
+    noctalia.notifyError("Pixel Mirror", "rex-pixel-app is not available on PATH")
+    return
+  end
+  noctalia.runAsync({ "rex-pixel-app", "--pick" })
+end
+
+local function onMirrorPixelScreen()
+  if not noctalia.commandExists("rex-pixel-app") then
+    noctalia.notifyError("Pixel Mirror", "rex-pixel-app is not available on PATH")
+    return
+  end
+  noctalia.runAsync({ "rex-pixel-app" })
+end
+
+local function onPixelCamera()
+  if not noctalia.commandExists("rex-pixel-camera") then
+    noctalia.notifyError("Pixel Camera", "rex-pixel-camera is not available on PATH")
+    return
+  end
+  noctalia.runAsync({ "rex-pixel-camera" })
+end
+
+local function onReplyNotif()
+  local command = rexNiriCommand()
+  if command == "" then
+    return
+  end
+  noctalia.runAsync({ command, "reply-notif" })
+end
+
+local function onClipHistory()
+  local command = rexNiriCommand()
+  if command == "" then
+    return
+  end
+  noctalia.runAsync({ command, "clip-history" })
+end
+
 local function render()
   local r = report
+  local c = continuityState
   local hasCommand = rexNiriCommand() ~= ""
   local glyphName = "terminal"
   local statusColor: string? = nil
@@ -749,7 +1073,21 @@ local function render()
     if errorText ~= "" then
       glyphName = "alert-octagon"
       statusColor = "error"
-      barWidget.setTooltip(errorText)
+      if c ~= nil then
+        local fallbackRows: { TooltipRow } = {
+          { key = "Status", value = errorText },
+        }
+        appendContinuityTooltipRows(fallbackRows, c)
+        barWidget.setTooltip(fallbackRows)
+      else
+        barWidget.setTooltip(errorText)
+      end
+    elseif c ~= nil then
+      local fallbackRows: { TooltipRow } = {
+        { key = "Fleet", value = "waiting for status" },
+      }
+      appendContinuityTooltipRows(fallbackRows, c)
+      barWidget.setTooltip(fallbackRows)
     else
       barWidget.setTooltip("Rex fleet: waiting for status")
     end
@@ -797,11 +1135,61 @@ local function render()
     end
   end
 
+  local cometHandoff = findCometHandoff(c)
+  local anyHandoff = findAnyRemoteHandoff(c)
+  local cometNotifs, replyableCount, latestOtp = collectCometNotifications(c)
+  local clipCount = if c ~= nil and type(c.clipboard_history) == "table" then #c.clipboard_history else 0
+
   local isVertical = barWidget.isVertical()
   local container = if isVertical then ui.column else ui.row
   local rootChildren: { UiNode } = {
     ui.row({ key = "status-chip", gap = 4, align = "center" }, statusChildren),
   }
+
+  if cometHandoff ~= nil or #cometNotifs > 0 then
+    local badgeLabel = "📱"
+    local badgeColor: string? = "primary"
+    local badgeTipParts: { string } = {}
+    if latestOtp ~= nil then
+      badgeLabel = if #cometNotifs > 0 then `📱 {#cometNotifs} 🔑` else "📱 🔑"
+      badgeColor = "tertiary"
+      table.insert(badgeTipParts, "2FA OTP ready")
+    elseif #cometNotifs > 0 and cometHandoff ~= nil then
+      local shortTitle = truncateText(nonEmptyString(cometHandoff.title) or nonEmptyString(cometHandoff.package_name) or "Pixel", 12)
+      badgeLabel = `📱 {#cometNotifs} · {shortTitle}`
+      if replyableCount > 0 then
+        badgeColor = "tertiary"
+      end
+    elseif #cometNotifs > 0 then
+      badgeLabel = `📱 {#cometNotifs}`
+      if replyableCount > 0 then
+        badgeColor = "tertiary"
+      end
+    elseif cometHandoff ~= nil then
+      local shortTitle = truncateText(nonEmptyString(cometHandoff.title) or nonEmptyString(cometHandoff.package_name) or "Handoff", 14)
+      badgeLabel = `📱 {shortTitle}`
+    end
+    if cometHandoff ~= nil then
+      table.insert(badgeTipParts, `Handoff: {handoffSummary(cometHandoff)}`)
+    end
+    if #cometNotifs > 0 then
+      table.insert(badgeTipParts, `{#cometNotifs} Pixel notif(s) ({replyableCount} replyable)`)
+    end
+    local preferReply = cometHandoff == nil and replyableCount > 0
+    table.insert(badgeTipParts, if preferReply then "(L: reply | R: mirror app)" else "(L: pull handoff | R: mirror app)")
+    table.insert(
+      rootChildren,
+      ui.button({
+        key = "continuity-pixel-badge",
+        label = badgeLabel,
+        color = badgeColor,
+        variant = "ghost",
+        tooltip = table.concat(badgeTipParts, " · "),
+        onClick = if preferReply then onReplyNotif else onHandoff,
+        onRightClick = onMirrorPixelApp,
+      })
+    )
+  end
 
   if not isVertical and hasCommand then
     local command = rexNiriCommand()
@@ -901,11 +1289,139 @@ local function render()
       onRightClick = onQuickPourPickerOrPreview,
     })
   )
+  table.insert(
+    rootChildren,
+    ui.button({
+      key = "act-continuity-handoff",
+      glyph = "arrows-exchange",
+      glyphSize = 13,
+      color = if anyHandoff ~= nil then "primary" else nil,
+      variant = "ghost",
+      enabled = hasCommand,
+      tooltip = if anyHandoff ~= nil
+        then `Pull Handoff: {handoffSummary(anyHandoff)} (rex-niri handoff)`
+        else "Pull Handoff (rex-niri handoff)",
+      onClick = onHandoff,
+    })
+  )
+  table.insert(
+    rootChildren,
+    ui.button({
+      key = "act-pixel-app",
+      glyph = "device-mobile",
+      glyphSize = 13,
+      variant = "ghost",
+      tooltip = "Mirror Pixel App (left: rex-pixel-app --pick | right: full screen)",
+      onClick = onMirrorPixelApp,
+      onRightClick = onMirrorPixelScreen,
+    })
+  )
+  table.insert(
+    rootChildren,
+    ui.button({
+      key = "act-pixel-camera",
+      glyph = "camera",
+      glyphSize = 13,
+      variant = "ghost",
+      tooltip = "Pixel Camera (rex-pixel-camera)",
+      onClick = onPixelCamera,
+    })
+  )
+  table.insert(
+    rootChildren,
+    ui.button({
+      key = "act-pixel-reply",
+      glyph = "bell",
+      glyphSize = 13,
+      color = if replyableCount > 0 then "primary" else nil,
+      variant = "ghost",
+      enabled = hasCommand,
+      tooltip = if replyableCount > 0
+        then `Reply to Pixel Notification ({replyableCount} replyable · rex-niri reply-notif)`
+        else "Reply to Pixel Notification (rex-niri reply-notif)",
+      onClick = onReplyNotif,
+    })
+  )
+  table.insert(
+    rootChildren,
+    ui.button({
+      key = "act-clip-ring",
+      glyph = "clipboard",
+      glyphSize = 13,
+      variant = "ghost",
+      enabled = hasCommand,
+      tooltip = if clipCount > 0
+        then `Clipboard Ring ({clipCount} item(s) · rex-niri clip-history)`
+        else "Clipboard Ring (rex-niri clip-history)",
+      onClick = onClipHistory,
+    })
+  )
 
   barWidget.render(container({ key = "rex-fleet-root", gap = 4, align = "center" }, rootChildren))
 end
 
+local function isValidContinuityPayload(decoded: unknown): boolean
+  if type(decoded) ~= "table" then
+    return false
+  end
+  local tbl = decoded :: { [string]: unknown }
+  return type(tbl.devices) == "table"
+    or type(tbl.notifications) == "table"
+    or type(tbl.clipboard_history) == "table"
+    or type(tbl.updated_ms) == "number"
+end
+
+local function fetchContinuityFromUrls(urls: { string }, idx: number)
+  if idx > #urls then
+    continuityRunning = false
+    continuityConsecutiveErrors += 1
+    if continuityConsecutiveErrors >= maxTransientFailures then
+      if continuityState ~= nil then
+        continuityState = nil
+        render()
+      end
+    end
+    return
+  end
+
+  local url = urls[idx]
+  local accepted = noctalia.runAsync({ "curl", "-sf", "--max-time", "1", url }, function(res: CommandResult)
+    if not res.timedOut and res.exitCode == 0 and res.stdout ~= "" then
+      local decoded, _ = noctalia.json.decode(res.stdout)
+      if isValidContinuityPayload(decoded) then
+        continuityRunning = false
+        continuityConsecutiveErrors = 0
+        continuityState = decoded :: ContinuityState
+        render()
+        return
+      end
+    end
+
+    fetchContinuityFromUrls(urls, idx + 1)
+  end, continuityTimeoutMs)
+
+  if not accepted then
+    fetchContinuityFromUrls(urls, idx + 1)
+  end
+end
+
+local function refreshContinuity()
+  if continuityRunning then
+    return
+  end
+  if not noctalia.commandExists("curl") then
+    return
+  end
+  local urls = resolveContinuityUrls()
+  if #urls == 0 then
+    return
+  end
+  continuityRunning = true
+  fetchContinuityFromUrls(urls, 1)
+end
+
 local function refresh()
+  refreshContinuity()
   if running then
     return
   end
@@ -987,6 +1503,16 @@ function onIpc(event: string, _payload: string?)
     onOpenCockpit()
   elseif event == "pour-desktop" then
     onQuickPourOrOpen()
+  elseif event == "handoff" then
+    onHandoff()
+  elseif event == "pixel-app" then
+    onMirrorPixelApp()
+  elseif event == "pixel-camera" then
+    onPixelCamera()
+  elseif event == "reply-notif" then
+    onReplyNotif()
+  elseif event == "clip-history" then
+    onClipHistory()
   end
 end
 

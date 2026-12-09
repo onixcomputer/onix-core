@@ -22,7 +22,7 @@ let
   effectiveTouchpad = resolveTouchpadForHost config.input.touchpad hostName;
 
   # Import niri keybindings from separate file
-  niriBinds = import ./lib/niri-keybinds.nix {
+  niriBindsRaw = import ./lib/niri-keybinds.nix {
     inherit
       inputs
       config
@@ -35,6 +35,27 @@ let
       else
         null;
   };
+
+  # Continuity keybindings (Pixel/Mac Handoff, Virtual-Display Apps,
+  # Mirrored Notification Reply, Universal Clipboard Ring, Continuity Camera).
+  # Uses Mod+Alt+* chords (zero collisions with vim/monitor/Rex/Herdr binds).
+  continuityBinds = ''
+      // Continuity (Pixel / Mac Handoff, virtual-display apps, camera, clipboard ring)
+      Mod+Alt+H { spawn "rex-niri" "handoff"; }
+      Mod+Alt+P { spawn "rex-pixel-app" "--pick"; }
+      Mod+Alt+N { spawn "rex-niri" "reply-notif"; }
+      Mod+Alt+V { spawn "rex-niri" "clip-history"; }
+      Mod+Alt+C { spawn "rex-pixel-camera"; }
+  '';
+
+  # Niri permits only a single top-level `binds { ... }` block; merge the
+  # Continuity bindings right before the closing brace of niriBindsRaw.
+  niriBindsParts = builtins.match "(.*)\n([ \t]*)}[ \t\n]*" niriBindsRaw;
+  niriBinds =
+    assert lib.assertMsg (
+      niriBindsParts != null
+    ) "niri.nix: expected niri-keybinds.nix output to end with a closing brace";
+    "${builtins.elemAt niriBindsParts 0}\n\n${continuityBinds}${builtins.elemAt niriBindsParts 1}}\n";
 
   niriPackage = inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri;
 
