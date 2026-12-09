@@ -23,6 +23,27 @@ let
     "#8E8E93" # instantfill / VM (Matte Neutral Slate)
   ];
 
+  rioOpxyAnsiEntries = [
+    ''black = "#141414"''
+    ''red = "#D9534F"''
+    ''green = "#4CAF78"''
+    ''yellow = "#E0A84B"''
+    ''blue = "#6F8FA8"''
+    ''magenta = "#B08498"''
+    ''cyan = "#6CA39E"''
+    ''white = "#D8D6D0"''
+    ''light-black = "#555553"''
+    ''light-red = "#FF4500"''
+    ''light-green = "#2EBD6E"''
+    ''light-yellow = "#E5A93C"''
+    ''light-blue = "#8BA9C2"''
+    ''light-magenta = "#C49BB0"''
+    ''light-cyan = "#88BCB6"''
+    ''light-white = "#F2F1ED"''
+  ];
+
+  aspen3UiAuditScript = ../tests/desktop-ui/aspen3-ui-audit.sh;
+
   mkHostCheck =
     hostName:
     let
@@ -113,6 +134,7 @@ in
       pkgs.runCommand "desktop-opxy-generated-checks"
         {
           nativeBuildInputs = [
+            pkgs.bash
             pkgs.gnugrep
             pkgs.gnused
             pkgs.python3
@@ -120,6 +142,9 @@ in
         }
         ''
           set -euo pipefail
+
+          # 0. Verify aspen3 desktop UI audit script passes bash syntax check
+          bash -n ${lib.escapeShellArg aspen3UiAuditScript}
 
           ${lib.optionalString (failedAssertions != [ ]) ''
             echo "Desktop OP-XY configuration checks failed:" >&2
@@ -172,13 +197,19 @@ in
               exit 1
             fi
 
-            # 2. Rio config exists and contains OP-XY palette
+            # 2. Rio config exists and contains OP-XY palette + all 16 ANSI hex tones
             rio_config=${lib.escapeShellArg host.rioConfigFile}
             test -f "$rio_config"
             grep -Fq 'background = "#000000"' "$rio_config"
             grep -Fq 'foreground = "#F2F1ED"' "$rio_config"
             grep -Fq 'cursor = "#FF4500"' "$rio_config"
             grep -Fq 'selection-background = "#242424"' "$rio_config"
+            for ansi_entry in ${lib.escapeShellArgs rioOpxyAnsiEntries}; do
+              grep -Fq "$ansi_entry" "$rio_config" || {
+                echo "${host.hostName}: rio/config.toml missing OP-XY ANSI entry: $ansi_entry" >&2
+                exit 1
+              }
+            done
 
             # 3. Noctalia rex-fleet/widget.luau contains OP-XY host accents
             widget_luau="${host.brittonrPluginDir}/rex-fleet/widget.luau"
