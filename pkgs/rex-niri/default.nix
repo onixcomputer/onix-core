@@ -3,6 +3,7 @@
   stdenv,
   rustPlatform,
   makeWrapper,
+  git,
   openssh,
   fuzzel,
   libnotify,
@@ -32,6 +33,7 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ./Cargo.lock;
 
   nativeBuildInputs = [ makeWrapper ];
+  nativeCheckInputs = [ git ];
 
   postInstall = ''
     for bin in rex-niri rex-attach; do

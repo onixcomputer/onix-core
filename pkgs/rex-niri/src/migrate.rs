@@ -2085,7 +2085,7 @@ mod tests {
         let dst = tmp.path().join("dst");
         std::fs::create_dir_all(&origin).unwrap();
 
-        git_ok(&origin, &["init", "--bare"]);
+        git_ok(&origin, &["init", "--bare", "-b", "main"]);
         let clone_src = std::process::Command::new("git")
             .args(["clone", origin.to_str().unwrap(), src.to_str().unwrap()])
             .output()
