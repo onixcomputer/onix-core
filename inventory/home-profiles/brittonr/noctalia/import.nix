@@ -35,5 +35,6 @@
     ./gestures.nix
     ./sticky-windows.nix
     ./kitty.nix
+    ./rio.nix
   ];
 }

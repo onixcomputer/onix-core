@@ -183,9 +183,21 @@ in
       # Clear scrollback (rebind from ctrl+shift+k to free k for window nav)
       "${tm}+backspace" = "clear_terminal scrollback active";
 
-      # Prompt/codeblock navigation (helix: C-u / C-d at block granularity)
+      # Prompt/codeblock navigation (helix: C-u / C-d at block granularity + z/x aliases)
       "${tm}+${ta.promptPrev}" = "scroll_to_prompt -1";
       "${tm}+${ta.promptNext}" = "scroll_to_prompt 1";
+      "${tm}+z" = "scroll_to_prompt -1";
+      "${tm}+x" = "scroll_to_prompt 1";
+
+      # Fleet-aware custom regex hints (UUIDs, localhost Port Mesh URLs, git SHAs / Kiln fences, file:line)
+      "${tm}+p>u" =
+        "kitten hints --alphabet=${k.hintChars} --hints-offset=0 --type=regex --regex='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' --program=@";
+      "${tm}+p>m" =
+        "kitten hints --alphabet=${k.hintChars} --hints-offset=0 --type=regex --regex='https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):[0-9]+[^\\s<>)]*' --program=rex-open-mesh";
+      "${tm}+p>g" =
+        "kitten hints --alphabet=${k.hintChars} --hints-offset=0 --type=regex --regex='(?:(?:kiln\\s+)?fence\\s+#?[0-9]{1,7}|#[0-9]{3,7}|\\b[0-9a-f]{7,40}\\b)' --program=@";
+      "${tm}+p>e" =
+        "kitten hints --alphabet=${k.hintChars} --hints-offset=0 --type=regex --regex='(?:(?:\\.\\.?/|~/|/)?[A-Za-z0-9_.\\-]+(?:/[A-Za-z0-9_.\\-]+)*\\.[A-Za-z0-9_+\\-]+:[0-9]+(?::[0-9]+)?)' --program=@";
 
       # Vim-style tab navigation (hjkl)
       "${tm}+${k.nav.right}" = "next_tab";

@@ -378,6 +378,38 @@ let fleet_hosts = std.string.join " " (std.record.fields (import "./fleet.ncl").
         complete -c onix-doctor -s h -l help -d 'Show usage'
       "%,
 
+      osc133_prompt_markers = m%"
+        # OSC 133 semantic prompt markers for Kitty/Rio prompt jumping.
+        # Fish 4.0+ emits 133;A/B/C/D natively when `mark-prompt` is enabled;
+        # only attach fallback hooks on interactive shells where `mark-prompt`
+        # is unavailable or disabled so prompt markers are never duplicated.
+        if status is-interactive; and not status test-feature mark-prompt 2>/dev/null
+          set -g _osc133_cmd_executed 0
+
+          function _osc133_prompt --on-event fish_prompt
+            set -l last_status $status
+            if test "$_osc133_cmd_executed" -eq 1
+              printf '\e]133;D;%s\a' "$last_status"
+              set -g _osc133_cmd_executed 0
+            end
+            printf '\e]133;A\a'
+          end
+
+          function _osc133_preexec --on-event fish_preexec
+            set -g _osc133_cmd_executed 1
+            printf '\e]133;B\a\e]133;C\a'
+          end
+
+          function _osc133_postexec --on-event fish_postexec
+            set -l last_status $status
+            if test "$_osc133_cmd_executed" -eq 1
+              printf '\e]133;D;%s\a' "$last_status"
+              set -g _osc133_cmd_executed 0
+            end
+          end
+        end
+      "%,
+
       rex_osc7501 = m%"
         function _rex_osc7501_tty_ok
           if not set -q REX_SESSION; or test -z "$REX_SESSION"
