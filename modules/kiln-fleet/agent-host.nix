@@ -157,24 +157,32 @@ in
   ];
 
   # Hourly garbage collection of stale scratch Cargo targets so agent hosts
-  # (especially aspen1 and aspen3 /tmp) never hit 0B free. `onix-worktree-gc`
-  # queries `http://127.0.0.1:8095/v1/claims` without an override flag, so keep
-  # `runWorktreeGc` scoped to the coordinator host where 127.0.0.1:8095 serves
-  # Kiln Fleet (not music-assistant on aspen1 or closed port on aspen3).
-  services.kiln.diskGc = {
-    enable = true;
-    package = kilnPackages.default;
-    user = fleet.user;
-    calendar = "hourly";
-    minFreeGiB = 20;
-    tmpRoots = [ "/tmp" ];
-    cargoTargetRoots = [ "${account.home}/.cargo-target" ];
-    runWorktreeGc = hostName == fleet.coordinator;
-    worktreeWritablePaths = lib.optionals (hostName == fleet.coordinator) [
-      "${account.home}/.local/state/worktrees"
-      "${account.home}/git"
-    ];
-  };
+  # (especially aspen1 and aspen3 /tmp and /var/tmp) never hit 0B free.
+  # `onix-worktree-gc` queries `http://127.0.0.1:8095/v1/claims` without an
+  # override flag, so enable `runWorktreeGc` on hosts where 127.0.0.1:8095
+  # serves Kiln Fleet (the coordinator and aspen3's local Raft follower;
+  # aspen1 keeps port 8095 for music-assistant).
+  services.kiln.diskGc =
+    let
+      hasLocalKiln8095 = hostName == fleet.coordinator || hostName == "aspen3";
+    in
+    {
+      enable = true;
+      package = kilnPackages.default;
+      inherit (fleet) user;
+      calendar = "hourly";
+      minFreeGiB = 20;
+      tmpRoots = [
+        "/tmp"
+        "/var/tmp"
+      ];
+      cargoTargetRoots = [ "${account.home}/.cargo-target" ];
+      runWorktreeGc = hasLocalKiln8095;
+      worktreeWritablePaths = lib.optionals hasLocalKiln8095 [
+        "${account.home}/.local/state/worktrees"
+        "${account.home}/git"
+      ];
+    };
 
   users.users.${fleet.user}.openssh.authorizedKeys.keys = lib.optional (
     fleet.sshPublicKey != null
