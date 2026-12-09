@@ -153,7 +153,7 @@ let
       state_home="''${XDG_STATE_HOME:-''${HOME}/.local/state}"
       snapshot_file="''${state_home}/rex-niri/snapshots/local.json"
       if [ -s "$snapshot_file" ]; then
-        exec rex-niri resurrect local
+        exec rex-niri resurrect local --resume-programs
       fi
     '';
   };

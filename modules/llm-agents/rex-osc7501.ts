@@ -1,5 +1,7 @@
-// Rex OSC 7501 + OSC 9;4 telemetry for interactive OMP sessions running inside Rex.
+// Rex OSC 7501 + OSC 9;4 telemetry and OSC 7577 Program Resume for interactive
+// OMP sessions running inside Rex.
 // Compatible with both OMP 18.3.x and 18.12+/18.22+ ExtensionAPI surfaces.
+import { createHash } from "node:crypto";
 import { closeSync, openSync, writeSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
@@ -8,6 +10,8 @@ type Osc7501Kind = "permission" | "question" | "auth";
 
 const MAX_TITLE_LEN = 48;
 const MAX_MSG_LEN = 64;
+const UUID_RE =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 function isRexSession(): boolean {
   return Boolean(process.env.REX_SESSION || process.env.REX_BLOCK);
@@ -66,6 +70,41 @@ function emitOsc7501(
   writeTty(`\x1b]7501;${parts.join(":")}\x07`);
 }
 
+function emitOsc7577(ctx: ExtensionContext): void {
+  const token = process.env.OSC7577_TOKEN;
+  if (!token) return;
+
+  const sessionManager = (
+    ctx as {
+      sessionManager?: {
+        getSessionId?: () => unknown;
+        getCwd?: () => unknown;
+      };
+    }
+  ).sessionManager;
+  const sessionId = sessionManager?.getSessionId?.();
+  if (typeof sessionId !== "string" || !UUID_RE.test(sessionId)) return;
+
+  const rawCwd =
+    sessionManager?.getCwd?.() ??
+    (ctx as { cwd?: unknown }).cwd ??
+    process.cwd();
+  const cwd = typeof rawCwd === "string" ? rawCwd : "";
+
+  const now = Math.floor(Date.now() / 1000);
+  const argv = ["omp", "--resume", sessionId]
+    .map((arg) => Buffer.from(arg, "utf8").toString("base64"))
+    .join(",");
+  let body = `pid=${process.pid}:time=${now}:argv=${argv}`;
+  if (cwd) {
+    body += `:cwd=${Buffer.from(cwd, "utf8").toString("base64")}`;
+  }
+  const mac = createHash("sha256")
+    .update(`${body}:${token}`, "utf8")
+    .digest("hex");
+  writeTty(`\x1b]7577;${body}:mac=${mac}\x1b\\`);
+}
+
 function lastAssistantOutcome(
   messages: unknown[],
 ): { stopReason?: string; errorMessage?: string } {
@@ -97,6 +136,16 @@ export default function rexOsc7501(pi: ExtensionAPI) {
 
   let currentTitle = "omp";
 
+  pi.on("session_start", (_event, ctx) => {
+    if (!isMainAgent(ctx)) return;
+    emitOsc7577(ctx);
+  });
+
+  pi.on("session_switch", (_event, ctx) => {
+    if (!isMainAgent(ctx)) return;
+    emitOsc7577(ctx);
+  });
+
   pi.on("before_agent_start", (event, ctx) => {
     if (!isMainAgent(ctx)) return;
     currentTitle = sanitizeField(event.prompt, MAX_TITLE_LEN) || "omp";
@@ -104,6 +153,7 @@ export default function rexOsc7501(pi: ExtensionAPI) {
 
   pi.on("agent_start", (_event, ctx) => {
     if (!isMainAgent(ctx)) return;
+    emitOsc7577(ctx);
     emitOsc94(3);
     emitOsc7501("working", { title: currentTitle });
   });
@@ -168,6 +218,7 @@ export default function rexOsc7501(pi: ExtensionAPI) {
 
   pi.on("agent_end", (event, ctx) => {
     if (!isMainAgent(ctx) || event.willContinue) return;
+    emitOsc7577(ctx);
     emitOsc94(0);
     const { stopReason, errorMessage } = lastAssistantOutcome(event.messages);
     if (stopReason === "error") {

@@ -31,12 +31,16 @@ noop_exit() {
   exit 0
 }
 
-if [ -z "${REX_SESSION:-}${REX_BLOCK:-}" ]; then
-  noop_exit "${1:-}"
-fi
+has_rex_tty() {
+  [ -n "${REX_SESSION:-}${REX_BLOCK:-}" ] \
+    && [ -w /dev/tty ] \
+    && { : >/dev/tty; } 2>/dev/null
+}
 
-if [ ! -w /dev/tty ] || ! { : >/dev/tty; } 2>/dev/null; then
-  noop_exit "${1:-}"
+if ! has_rex_tty; then
+  if [ "${1:-}" != "--antigravity" ] || [ "${2:-}" != "SessionStart" ]; then
+    noop_exit "${1:-}"
+  fi
 fi
 
 sanitize_field() {
@@ -181,6 +185,67 @@ emit_agy_resume() {
   { printf '\033]7577;%s:mac=%s\033\134' "$body" "$mac" >/dev/tty; } 2>/dev/null || true
 }
 
+agy_recovery_response() {
+  local transcript_path="${1:-}"
+  local cwd="${2:-}"
+  if [ -z "$transcript_path" ] || [ ! -r "$transcript_path" ] || [ ! -s "$transcript_path" ]; then
+    printf '{}\n'
+    return 0
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    printf '{}\n'
+    return 0
+  fi
+
+  local last_line
+  last_line="$(tail -n 20 "$transcript_path" 2>/dev/null | sed '/^[[:space:]]*$/d' | tail -n 1 || true)"
+  if [ -z "$last_line" ]; then
+    printf '{}\n'
+    return 0
+  fi
+
+  local response
+  response="$(
+    printf '%s' "$last_line" | jq -c --arg cwd "$cwd" '
+      if type != "object" then
+        {}
+      else
+        (.status // "" | tostring) as $status
+        | (.type // "" | tostring) as $stype
+        | (if .step_index != null then (.step_index | tostring) else "unknown" end) as $idx
+        | (if (.tool_calls | type) == "array" then (.tool_calls | length) else 0 end) as $tc
+        | (($status != "DONE") or ($stype == "PLANNER_RESPONSE" and $tc > 0) or ($stype == "USER_INPUT")) as $interrupted
+        | if $interrupted then
+            {
+              injectSteps: [
+                {
+                  systemMessage: {
+                    systemMessage: (
+                      "Recovered after mid-turn interruption at step " + $idx
+                      + " (type=" + (if $stype != "" then $stype else "unknown" end)
+                      + ", status=" + (if $status != "" then $status else "unknown" end)
+                      + (if $tc > 0 then ", pending_tool_calls=" + ($tc | tostring) else "" end)
+                      + (if $cwd != "" then "; cwd=" + $cwd else "" end)
+                      + "). Inspect workspace state before continuing."
+                    )
+                  }
+                }
+              ]
+            }
+          else
+            {}
+          end
+      end
+    ' 2>/dev/null || true
+  )"
+
+  if [ -n "$response" ]; then
+    printf '%s\n' "$response"
+  else
+    printf '{}\n'
+  fi
+}
+
 payload=""
 
 jq_str() {
@@ -202,8 +267,13 @@ if [ "${1:-}" = "--antigravity" ]; then
 
   case "$event" in
     SessionStart)
-      emit_agy_resume "$conv_id" "$agy_cwd"
-      emit_status "idle" "agy" "" "" "agy"
+      if has_rex_tty; then
+        emit_agy_resume "$conv_id" "$agy_cwd"
+        emit_status "idle" "agy" "" "" "agy"
+      fi
+      transcript_path="$(jq_str '.transcriptPath // .transcript_path // ""')"
+      agy_recovery_response "$transcript_path" "$agy_cwd"
+      exit 0
       ;;
     PreInvocation)
       emit_agy_resume "$conv_id" "$agy_cwd"

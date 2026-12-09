@@ -791,7 +791,29 @@ let
     && lib.hasInfix "Niks3UploadQueueCritical" storageMonitoringRules
     && lib.hasInfix "StorageCoordinationProbeFailed" storageMonitoringRules
     && lib.hasInfix "StorageCoordinationProbeSlow" storageMonitoringRules
-    && lib.hasInfix "BuildStorageLowCapacity" storageMonitoringRules;
+    && lib.hasInfix "BuildStorageLowCapacity" storageMonitoringRules
+    && lib.hasInfix "SystemdUnitCrashLoop" storageMonitoringRules
+    && lib.hasInfix "CoreFleetServiceInactive" storageMonitoringRules;
+
+  qwenDesktopService = storageMonitoringConfig.systemd.services.qwen38-p150x2;
+  qwenDesktopUnitText = storageMonitoringConfig.systemd.units."qwen38-p150x2.service".text or "";
+  qwenDesktopResilienceValid =
+    (qwenDesktopService.serviceConfig.LimitCORE or null) == "0"
+    && (qwenDesktopService.startLimitBurst or null) == 3
+    && (qwenDesktopService.startLimitIntervalSec or null) == 300
+    && (qwenDesktopService.serviceConfig.RestartSec or null) == "15s"
+    && lib.hasInfix "LimitCORE=0" qwenDesktopUnitText
+    && lib.hasInfix "StartLimitBurst=3" qwenDesktopUnitText
+    && lib.hasInfix "StartLimitIntervalSec=300" qwenDesktopUnitText
+    && lib.hasInfix "RestartSec=15s" qwenDesktopUnitText;
+  fleetResilienceAlertRulesValid =
+    lib.hasInfix "SystemdUnitCrashLoop" storageMonitoringRules
+    && lib.hasInfix "CoreFleetServiceInactive" storageMonitoringRules
+    && lib.hasInfix "kiln-fleet" storageMonitoringRules
+    && lib.hasInfix "kiln-web-service" storageMonitoringRules
+    && lib.hasInfix "kiln-tailnet-proxy" storageMonitoringRules
+    && lib.hasInfix "kiln-web-proxy-auth" storageMonitoringRules
+    && lib.hasInfix "rex-tailscale-serve" storageMonitoringRules;
 
   rexSwitchSafeMachines = [
     "aspen1"
@@ -809,6 +831,10 @@ let
     || (rexService.stopIfChanged or true) != false
     || !(lib.hasInfix "X-RestartIfChanged=false" rexUnitText)
     || !(lib.hasInfix "X-StopIfChanged=false" rexUnitText)
+  ) rexSwitchSafeMachines;
+  rexAutoResurrectExecStarts = map (
+    machine:
+    self.nixosConfigurations.${machine}.config.systemd.user.services.rex-auto-resurrect.serviceConfig.ExecStart
   ) rexSwitchSafeMachines;
 in
 {
@@ -1365,8 +1391,36 @@ in
         printf '%s\n' ${lib.escapeShellArg (lib.concatStringsSep "\n" rexSwitchSafetyViolations)}
         exit 1
       ''}
+      ${lib.concatMapStringsSep "\n" (execStart: ''
+        grep -Fq 'exec rex-niri resurrect local --resume-programs' ${execStart}
+      '') rexAutoResurrectExecStarts}
       touch $out
     '';
+
+    desktop-resilience-generated =
+      let
+        desktopPrometheusRuleFiles = lib.imap0 (
+          idx: ruleText: pkgs.writeText "britton-desktop-prom-rule-${toString idx}.yml" ruleText
+        ) storageMonitoringConfig.services.prometheus.rules;
+      in
+      pkgs.runCommand "desktop-resilience-generated"
+        {
+          nativeBuildInputs = [ pkgs.prometheus.cli ];
+        }
+        ''
+          ${lib.optionalString (!qwenDesktopResilienceValid) ''
+            echo "britton-desktop qwen38-p150x2.service must disable coredumps (LimitCORE=0) and bound restarts (StartLimitIntervalSec=300, StartLimitBurst=3, RestartSec=15s)"
+            exit 1
+          ''}
+          ${lib.optionalString (!fleetResilienceAlertRulesValid) ''
+            echo "britton-desktop Prometheus rules must include SystemdUnitCrashLoop and CoreFleetServiceInactive for core fleet services"
+            exit 1
+          ''}
+          ${lib.concatMapStringsSep "\n" (ruleFile: ''
+            promtool check rules ${ruleFile}
+          '') desktopPrometheusRuleFiles}
+          touch $out
+        '';
 
     rex-agy-osc7577-resume =
       let
@@ -1383,19 +1437,21 @@ in
           nativeBuildInputs = [
             pkgs.python3
             pkgs.jq
+            pkgs.nodejs
           ];
         }
         ''
           export HOME="$TMPDIR/home"
           mkdir -p "$HOME"
 
-          # 1. Verify modules/rex/init.lua passes `rex config check` and defines resume.trust.agy
+          # 1. Verify modules/rex/init.lua passes `rex config check` and defines both resume.trust.agy and resume.trust.omp
           REX_CONFIG=${../modules/rex/init.lua} ${lib.getExe rexPkg} config check --json > "$TMPDIR/rex-config.json"
           python3 - "$TMPDIR/rex-config.json" <<'PY'
           import json, sys
 
           with open(sys.argv[1], "r", encoding="utf-8") as fh:
               data = json.load(fh)
+          assert data.get("diagnostics") == [], data.get("diagnostics")
           rules = {r["name"]: r for r in data.get("resume_rules", [])}
           assert "agy" in rules, f"missing agy resume rule in {list(rules)}"
           agy = rules["agy"]
@@ -1408,6 +1464,21 @@ in
           for forbidden in ("-p", "--print", "--prompt"):
               assert forbidden not in flags, f"print flag {forbidden} must not be trusted"
           assert "ANTIGRAVITY_CLI_CONFIG_DIR" in agy.get("kept_env", []), agy
+
+          assert "omp" in rules, f"missing omp resume rule in {list(rules)}"
+          omp = rules["omp"]
+          omp_rule = omp["rule"]
+          assert omp_rule["command"] == ["omp", "--resume", {"match": "uuid"}], omp_rule["command"]
+          omp_flags = omp_rule["flags"]
+          assert omp_flags["-c"] == "drop", omp_flags
+          assert omp_flags["--continue"] == "drop", omp_flags
+          assert omp_flags["-r"] == {"1": "drop", "values": "optional"}, omp_flags["-r"]
+          assert omp_flags["--resume"] == {"1": "drop", "values": "optional"}, omp_flags["--resume"]
+          assert omp_flags["--restore"] == {"1": "drop", "values": "optional"}, omp_flags["--restore"]
+          for forbidden in ("-p", "--print", "--mode", "--no-session", "--export"):
+              assert forbidden not in omp_flags, f"non-interactive flag {forbidden} must not be trusted"
+          assert "OMP_PROFILE" in omp.get("kept_env", []), omp
+          assert "PI_CODING_AGENT_DIR" in omp.get("kept_env", []), omp
           PY
 
           # 2. Verify agy-rex-osc7501-setup writes SessionStart/PreInvocation/PostToolUse/Stop idempotently
@@ -1421,10 +1492,13 @@ in
           ' "$HOME/.gemini/config/hooks.json" >/dev/null
 
           # 3. Verify rex-osc7501-hook emits cryptographically valid OSC 7577 on a real PTY
-          python3 - ${lib.getExe rexOsc7501HookPkg} <<'PY'
+          #    and injects interrupted-turn recovery context on SessionStart when needed
+          python3 - ${lib.getExe rexOsc7501HookPkg} "$TMPDIR" <<'PY'
           import base64, hashlib, json, os, pty, re, select, subprocess, sys
+          from pathlib import Path
 
           hook = sys.argv[1]
+          tmpdir = Path(sys.argv[2])
           conv_id = "11111111-2222-3333-4444-555555555555"
           cwd = "/home/brittonr/git/onix-core"
           token = "test-secret-osc7577-token"
@@ -1468,10 +1542,9 @@ in
                   tty_chunks.append(chunk)
               os.close(master_fd)
               assert proc.returncode == 0, (proc.returncode, err)
-              assert json.loads(out.decode()) == {}, out
-              return b"".join(tty_chunks).decode("utf-8", "replace")
+              return json.loads(out.decode()), b"".join(tty_chunks).decode("utf-8", "replace")
 
-          tty_out = run_in_pty(
+          res, tty_out = run_in_pty(
               {"conversationId": conv_id, "cwd": cwd},
               {
                   "REX_BLOCK": "block:test",
@@ -1479,6 +1552,7 @@ in
                   "REX_OSC7577_OWNER_PID": "42424",
               },
           )
+          assert res == {}, res
           assert "\x1b]7501;state=idle:app=agy:" in tty_out, repr(tty_out)
           m = re.search(r"\x1b\]7577;([^:\x1b]+(?::[^:\x1b]+)*):mac=([0-9a-f]{64})\x1b\\", tty_out)
           assert m, f"missing OSC 7577 in {tty_out!r}"
@@ -1493,7 +1567,7 @@ in
           assert base64.b64decode(fields["cwd"]).decode() == cwd, fields
 
           # Negative: non-UUID conversationId must not emit OSC 7577
-          tty_bad = run_in_pty(
+          res_bad, tty_bad = run_in_pty(
               {"conversationId": "not-a-uuid;rm -rf /", "cwd": cwd},
               {
                   "REX_BLOCK": "block:test",
@@ -1501,21 +1575,180 @@ in
                   "REX_OSC7577_OWNER_PID": "42424",
               },
           )
+          assert res_bad == {}, res_bad
           assert "\x1b]7577;" not in tty_bad, repr(tty_bad)
 
           # Negative: missing OSC7577_TOKEN must not emit OSC 7577
-          tty_notok = run_in_pty(
+          res_notok, tty_notok = run_in_pty(
               {"conversationId": conv_id, "cwd": cwd},
               {"REX_BLOCK": "block:test", "REX_OSC7577_OWNER_PID": "42424"},
           )
+          assert res_notok == {}, res_notok
           assert "\x1b]7577;" not in tty_notok, repr(tty_notok)
 
           # Negative: outside Rex must emit nothing on TTY and still return {}
-          tty_norex = run_in_pty(
+          res_norex, tty_norex = run_in_pty(
               {"conversationId": conv_id, "cwd": cwd},
               {"OSC7577_TOKEN": token, "REX_OSC7577_OWNER_PID": "42424"},
           )
+          assert res_norex == {}, res_norex
           assert tty_norex == "", repr(tty_norex)
+
+          # Recovery context: interrupted non-DONE step returns injectSteps
+          tr_running = tmpdir / "running.jsonl"
+          tr_running.write_text(
+              json.dumps({"step_index": 12, "type": "RUN_COMMAND", "status": "RUNNING"}) + "\n",
+              encoding="utf-8",
+          )
+          res_running, _ = run_in_pty(
+              {"conversationId": conv_id, "cwd": cwd, "transcriptPath": str(tr_running)},
+              {"REX_BLOCK": "block:test", "OSC7577_TOKEN": token, "REX_OSC7577_OWNER_PID": "42424"},
+          )
+          msg_running = res_running["injectSteps"][0]["systemMessage"]["systemMessage"]
+          assert "12" in msg_running and "RUN_COMMAND" in msg_running and cwd in msg_running, res_running
+
+          # Recovery context: PLANNER_RESPONSE with pending tool_calls returns injectSteps
+          tr_pending = tmpdir / "pending_tools.jsonl"
+          tr_pending.write_text(
+              json.dumps({
+                  "step_index": 7,
+                  "type": "PLANNER_RESPONSE",
+                  "status": "DONE",
+                  "tool_calls": [{"name": "run_command"}],
+              }) + "\n",
+              encoding="utf-8",
+          )
+          res_pending, _ = run_in_pty(
+              {"conversationId": conv_id, "cwd": cwd, "transcriptPath": str(tr_pending)},
+              {"REX_BLOCK": "block:test", "OSC7577_TOKEN": token, "REX_OSC7577_OWNER_PID": "42424"},
+          )
+          msg_pending = res_pending["injectSteps"][0]["systemMessage"]["systemMessage"]
+          assert "7" in msg_pending and "PLANNER_RESPONSE" in msg_pending and cwd in msg_pending, res_pending
+
+          # Recovery context: USER_INPUT with no model reply returns injectSteps
+          tr_user = tmpdir / "user_input.jsonl"
+          tr_user.write_text(
+              json.dumps({"step_index": 3, "type": "USER_INPUT", "status": "DONE"}) + "\n",
+              encoding="utf-8",
+          )
+          res_user, _ = run_in_pty(
+              {"conversationId": conv_id, "cwd": cwd, "transcriptPath": str(tr_user)},
+              {"REX_BLOCK": "block:test", "OSC7577_TOKEN": token, "REX_OSC7577_OWNER_PID": "42424"},
+          )
+          msg_user = res_user["injectSteps"][0]["systemMessage"]["systemMessage"]
+          assert "3" in msg_user and "USER_INPUT" in msg_user and cwd in msg_user, res_user
+
+          # Clean transcript: final PLANNER_RESPONSE with status DONE and no tool_calls returns {}
+          tr_clean = tmpdir / "clean.jsonl"
+          tr_clean.write_text(
+              json.dumps({"step_index": 15, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "All done."}) + "\n",
+              encoding="utf-8",
+          )
+          res_clean, _ = run_in_pty(
+              {"conversationId": conv_id, "cwd": cwd, "transcriptPath": str(tr_clean)},
+              {"REX_BLOCK": "block:test", "OSC7577_TOKEN": token, "REX_OSC7577_OWNER_PID": "42424"},
+          )
+          assert res_clean == {}, res_clean
+          PY
+
+          # 4. Verify modules/llm-agents/rex-osc7501.ts emits cryptographically valid OSC 7577 for omp on a real PTY
+          python3 - ${../modules/llm-agents/rex-osc7501.ts} <<'PY'
+          import base64, hashlib, os, pty, re, select, subprocess, sys
+
+          ext_path = sys.argv[1]
+          session_id = "01a2534b-9c86-73a0-a460-fcec93a1fea6"
+          cwd = "/home/brittonr/git/onix-core"
+          token = "test-secret-omp-osc7577-token"
+
+          js_driver = r"""
+          import { pathToFileURL } from "node:url";
+          const { default: rexOsc7501 } = await import(pathToFileURL(process.argv[1]).href);
+          const handlers = new Map();
+          const pi = { on(ev, fn) { handlers.set(ev, fn); } };
+          rexOsc7501(pi);
+          const ctx = {
+            sessionManager: {
+              getSessionId: () => process.env.TEST_SESSION_ID,
+              getCwd: () => process.env.TEST_CWD,
+            },
+          };
+          const fn = handlers.get("session_start");
+          if (fn) fn({}, ctx);
+          """
+
+          def run_omp_ext(extra_env):
+              master_fd, slave_fd = pty.openpty()
+              env = os.environ.copy()
+              env.pop("REX_SESSION", None)
+              env.pop("REX_BLOCK", None)
+              env.pop("OSC7577_TOKEN", None)
+              env.update(extra_env)
+
+              def attach_ctty():
+                  os.setsid()
+                  import fcntl, termios
+                  fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+
+              proc = subprocess.Popen(
+                  ["node", "--input-type=module", "-e", js_driver, "--", ext_path],
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  env=env,
+                  preexec_fn=attach_ctty,
+                  close_fds=True,
+              )
+              os.close(slave_fd)
+              out, err = proc.communicate()
+              tty_chunks = []
+              while True:
+                  r, _, _ = select.select([master_fd], [], [], 0.05)
+                  if not r:
+                      break
+                  try:
+                      chunk = os.read(master_fd, 65536)
+                  except OSError:
+                      break
+                  if not chunk:
+                      break
+                  tty_chunks.append(chunk)
+              os.close(master_fd)
+              assert proc.returncode == 0, (proc.returncode, out, err)
+              return proc.pid, b"".join(tty_chunks).decode("utf-8", "replace")
+
+          pid, tty_out = run_omp_ext({
+              "REX_BLOCK": "block:test",
+              "OSC7577_TOKEN": token,
+              "TEST_SESSION_ID": session_id,
+              "TEST_CWD": cwd,
+          })
+          m = re.search(r"\x1b\]7577;([^:\x1b]+(?::[^:\x1b]+)*):mac=([0-9a-f]{64})\x1b\\", tty_out)
+          assert m, f"missing omp OSC 7577 in {tty_out!r}"
+          body, mac = m.group(1), m.group(2)
+          expected_mac = hashlib.sha256(f"{body}:{token}".encode()).hexdigest()
+          assert mac == expected_mac, (mac, expected_mac)
+          fields = dict(part.split("=", 1) for part in body.split(":"))
+          assert fields["pid"] == str(pid), (fields, pid)
+          assert fields["time"].isdigit(), fields
+          argv = [base64.b64decode(a).decode() for a in fields["argv"].split(",")]
+          assert argv == ["omp", "--resume", session_id], argv
+          assert base64.b64decode(fields["cwd"]).decode() == cwd, fields
+
+          # Negative: missing OSC7577_TOKEN emits no OSC 7577
+          _, tty_notok = run_omp_ext({
+              "REX_BLOCK": "block:test",
+              "TEST_SESSION_ID": session_id,
+              "TEST_CWD": cwd,
+          })
+          assert "\x1b]7577;" not in tty_notok, repr(tty_notok)
+
+          # Negative: non-UUID session ID emits no OSC 7577
+          _, tty_bad = run_omp_ext({
+              "REX_BLOCK": "block:test",
+              "OSC7577_TOKEN": token,
+              "TEST_SESSION_ID": "not-a-uuid",
+              "TEST_CWD": cwd,
+          })
+          assert "\x1b]7577;" not in tty_bad, repr(tty_bad)
           PY
           touch $out
         '';

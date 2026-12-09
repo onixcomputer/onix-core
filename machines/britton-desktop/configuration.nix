@@ -589,6 +589,39 @@ in
         ];
       };
     };
+
+    prometheus.rules = lib.mkIf config.services.prometheus.enable [
+      (builtins.toJSON {
+        groups = [
+          {
+            name = "fleet_resilience_alerts";
+            interval = "30s";
+            rules = [
+              {
+                alert = "SystemdUnitCrashLoop";
+                expr = ''(changes(systemd_unit_state{state=~"activating|failed",type="service"}[5m]) >= 4 and on (instance, name) systemd_unit_info{service_type!="oneshot"}) or changes(systemd_unit_state{state="failed",type="service"}[5m]) >= 2'';
+                for = "1m";
+                labels.severity = "critical";
+                annotations = {
+                  summary = "Systemd unit crash-looping on {{ $labels.instance }}";
+                  description = "Service {{ $labels.name }} activated or failed repeatedly within 5 minutes on {{ $labels.instance }}";
+                };
+              }
+              {
+                alert = "CoreFleetServiceInactive";
+                expr = ''systemd_unit_state{name=~"kiln-fleet\\.service|kiln-web-service\\.service|kiln-tailnet-proxy\\.service|kiln-web-proxy-auth\\.service|rex-tailscale-serve\\.service",state="active"} != 1'';
+                for = "2m";
+                labels.severity = "critical";
+                annotations = {
+                  summary = "Core fleet service inactive on {{ $labels.instance }}";
+                  description = "Critical service {{ $labels.name }} is not active on {{ $labels.instance }}";
+                };
+              }
+            ];
+          }
+        ];
+      })
+    ];
   };
 
   security = {
@@ -860,6 +893,17 @@ in
       kiln-fleet.serviceConfig = {
         MemoryLow = "1G";
         CPUWeight = 200;
+      };
+
+      # Bound crash-looping Tenstorrent model restarts and disable ~4.5 GiB
+      # coredumps that saturate disk I/O and storage if the daemon crashes.
+      ${qwenServiceName} = {
+        startLimitIntervalSec = 300;
+        startLimitBurst = 3;
+        serviceConfig = {
+          LimitCORE = "0";
+          RestartSec = lib.mkForce "15s";
+        };
       };
     };
 
