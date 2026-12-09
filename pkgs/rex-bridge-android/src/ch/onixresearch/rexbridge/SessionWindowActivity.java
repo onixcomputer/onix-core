@@ -449,7 +449,6 @@ public final class SessionWindowActivity extends Activity {
 
         bindViews();
         styleDynamicIsland(false);
-        LiquidGlass.applyRefractiveGlassEffect(islandCapsule, 26f, 0.32f);
         applyEdgeToEdgeInsets();
         buildKeybar();
         buildTabletopKeycaps();
@@ -724,16 +723,14 @@ public final class SessionWindowActivity extends Activity {
 
     private void styleDynamicIsland(boolean expanded) {
         if (islandCapsule == null) return;
-        int base = getColor(R.color.m3_surface_container_high);
-        int fill = (base & 0x00FFFFFF) | 0xE6000000;
-        islandCapsule.setBackground(LiquidGlass.createGlassDrawable(this, fill, 26f, true));
+        int surfaceHigh = getColor(R.color.m3_surface_container_high);
+        int surfaceHighest = getColor(R.color.m3_surface_container_highest);
+        islandCapsule.setBackground(LiquidGlass.createGlassDrawable(this, surfaceHigh, 26f, false));
         if (islandExpandRow != null) {
-            int alertFill = (base & 0x00FFFFFF) | 0xF0000000;
-            islandExpandRow.setBackground(LiquidGlass.createGlassDrawable(this, alertFill, 20f, true));
+            islandExpandRow.setBackground(LiquidGlass.createGlassDrawable(this, surfaceHighest, 20f, false));
         }
         if (trackpadOverlay != null) {
-            int padFill = (getColor(R.color.m3_surface_container_highest) & 0x00FFFFFF) | 0xEB000000;
-            trackpadOverlay.setBackground(LiquidGlass.createGlassDrawable(this, padFill, 18f, true));
+            trackpadOverlay.setBackground(LiquidGlass.createGlassDrawable(this, surfaceHigh, 20f, true));
         }
     }
 

@@ -563,11 +563,6 @@ public final class LauncherActivity extends Activity {
         dropRemoveTarget = findViewById(R.id.launcher_drop_remove);
         dragGhost = findViewById(R.id.launcher_drag_ghost);
 
-        // AGSL Refractive Liquid Glass Polish (API 33+ RuntimeShader, graceful fallback below)
-        LiquidGlass.applyRefractiveGlassEffect(pixelSearchPill, 28f, 0.30f);
-        LiquidGlass.applyRefractiveGlassEffect(dockLayout, 30f, 0.28f);
-        LiquidGlass.applyRefractiveGlassEffect(dragDropBar, 26f, 0.28f);
-
         fleetPage = findViewById(R.id.launcher_fleet_page);
         fleetPageSubtitle = findViewById(R.id.fleet_page_subtitle);
         fleetPageScroll = findViewById(R.id.fleet_page_scroll);
@@ -2929,10 +2924,8 @@ public final class LauncherActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(20), dp(18), dp(20), dp(20));
         int surface = getColor(R.color.m3_surface_container_high);
-        int glassFill = (surface & 0x00FFFFFF) | 0xDF000000;
-        card.setBackground(LiquidGlass.createGlassDrawable(this, glassFill, 28f, true));
-        LiquidGlass.applyRefractiveGlassEffect(card, 28f, 0.32f);
-        card.setElevation(dp(12));
+        card.setBackground(LiquidGlass.createGlassDrawable(this, surface, 28f, false));
+        card.setElevation(dp(8));
         card.setClickable(true);
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                 cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
@@ -3282,10 +3275,8 @@ public final class LauncherActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(20), dp(18), dp(20), dp(18));
         int surface = getColor(R.color.m3_surface_container_high);
-        int glassFill = (surface & 0x00FFFFFF) | 0xE6000000;
-        card.setBackground(LiquidGlass.createGlassDrawable(this, glassFill, 26f, true));
-        LiquidGlass.applyRefractiveGlassEffect(card, 28f, 0.32f);
-        card.setElevation(dp(12));
+        card.setBackground(LiquidGlass.createGlassDrawable(this, surface, 26f, false));
+        card.setElevation(dp(8));
         card.setClickable(true);
         card.setLayoutParams(new FrameLayout.LayoutParams(
                 cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));

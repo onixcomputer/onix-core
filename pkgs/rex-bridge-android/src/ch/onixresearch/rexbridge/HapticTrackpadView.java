@@ -2,7 +2,6 @@ package ch.onixresearch.rexbridge;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -124,16 +123,19 @@ public final class HapticTrackpadView extends View {
         haloRadiusPx = 68f * density;
 
         int surfaceColor = ctx.getColor(R.color.m3_surface_container_high);
+        int outlineColor = ctx.getColor(R.color.m3_outline_variant);
         primaryColor = ctx.getColor(R.color.m3_primary);
         onSurfaceVariantColor = ctx.getColor(R.color.m3_on_surface_variant);
 
         surfacePaint.setStyle(Paint.Style.FILL);
-        surfacePaint.setColor(withAlpha(surfaceColor, 0xDD));
+        surfacePaint.setColor(surfaceColor | 0xFF000000);
 
         sheenPaint.setStyle(Paint.Style.FILL);
+        sheenPaint.setColor(0);
 
         rimPaint.setStyle(Paint.Style.STROKE);
         rimPaint.setStrokeWidth(rimStrokePx);
+        rimPaint.setColor(withAlpha(outlineColor, 0x66));
 
         dotPaint.setStyle(Paint.Style.FILL);
 
@@ -175,18 +177,6 @@ public final class HapticTrackpadView extends View {
         clipPath.addRoundRect(surfaceRect, r, r, Path.Direction.CW);
         float inset = rimStrokePx * 0.5f;
         rimRect.set(inset, inset, w - inset, h - inset);
-
-        sheenPaint.setShader(new LinearGradient(
-                0f, 0f, 0f, h,
-                new int[] { 0x1EFFFFFF, 0x06FFFFFF, 0x00FFFFFF },
-                new float[] { 0f, 0.42f, 1f },
-                Shader.TileMode.CLAMP));
-
-        rimPaint.setShader(new LinearGradient(
-                0f, 0f, 0f, h,
-                new int[] { 0x3EFFFFFF, 0x16FFFFFF, 0x0AFFFFFF },
-                new float[] { 0f, 0.48f, 1f },
-                Shader.TileMode.CLAMP));
     }
 
     @Override
@@ -438,9 +428,8 @@ public final class HapticTrackpadView extends View {
             glowAlpha = targetGlow;
         }
 
-        // Frosted glass backdrop
+        // Matte Material 3 tonal surface backdrop
         canvas.drawRoundRect(surfaceRect, r, r, surfacePaint);
-        canvas.drawRoundRect(surfaceRect, r, r, sheenPaint);
 
         // Subtle dot-matrix precision grid (with gentle proximity lift around the active finger)
         float marginX = 14f * density;
