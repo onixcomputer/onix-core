@@ -87,7 +87,7 @@
     "logrotate": "/nix/store/zbpb9a4q54ry7xpls4drz5bnlmvfmsa6-logrotate-3.22.0",
     "loki": "/nix/store/rwmy8bax4jcf91xj5rb7rpsjp676dnzg-grafana-loki-3.7.8",
     "lsof": "/nix/store/v993z4xq0z6zqdddyavbhwk0swll9bla-lsof-4.99.7",
-    "mantle-bin": "/nix/store/r1hfiw3csanzjsx1r9ypm5jrwjiychlm-mantle-0.1.0",
+    "mantle-bin": "/nix/store/pjybs0vk76qnxhbql66dnlrwf5slmk6a-mantle-0.1.0",
     "mesh-llm": "/nix/store/an15lipfjrvw2z9i26aw6lx63vnm7aa7-mesh-llm-0.72.2",
     "mesh-research": "/nix/store/in41f9s3nbcr5pb1qqgjk3v1043d51yw-onix-mesh-research-0.1.0",
     "microcode-amd": "/nix/store/8zilih1lhzg011h2v6107654d3rrfbk1-amd-ucode-20261019",
@@ -142,7 +142,7 @@
     "zram-generator": "/nix/store/5k9x9nvcnfhcz4gp9y2m8686bqywzjwj-zram-generator-1.2.1",
     "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin",
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",
-    "onix": "/nix/store/zaahdp8ian8hxc6ikklynxbfjigacy38-onix-0.1.0-alpha.1-8a70bb2e"
+    "onix": "/nix/store/xnxva2h9vphn1w7ky1rnqx90jp6yxc5q-onix-0.1.0-alpha.1-d001e166"
   },
   "schema": "onixos-host-package-index-v1"
 }
