@@ -263,6 +263,16 @@ fun onix =>
           | doc "Interface used when open_firewall is true."
           | onix.NonEmptyString
           | optional,
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -358,17 +368,36 @@ fun onix =>
         m%"
           #!%{p.nushell}/bin/nu
           # Render /etc/searxng/settings.yml into /run/searx/settings.yml with
-          # runtime secret placeholders substituted from EnvironmentFile.
+          # runtime secret placeholders substituted from EnvironmentFile or
+          # systemd LoadCredential= ($CREDENTIALS_DIRECTORY/{searx-env,kagi-env,tidal-env}).
           let run_dir = "/run/searx"
           let tmpl = (open --raw "/etc/searxng/settings.yml")
-          let secret_key = ($env.SEARX_SECRET_KEY? | default "")
+          mut cred_vars = {}
+          let cred_dir = ($env.CREDENTIALS_DIRECTORY? | default "")
+          if ($cred_dir | is-not-empty) {
+            for cred_name in ["searx-env", "kagi-env", "tidal-env"] {
+              let cred_path = ($cred_dir | path join $cred_name)
+              if ($cred_path | path exists) {
+                for raw_line in (open --raw $cred_path | lines) {
+                  let line = ($raw_line | str trim)
+                  if ($line | is-not-empty) and (not ($line | str starts-with "#")) and ($line | str contains "=") {
+                    let parts = ($line | split row --number 2 "=")
+                    let k = ($parts | get 0 | str trim)
+                    let v = ($parts | get 1 | str trim | str trim --char '"' | str trim --char "'")
+                    $cred_vars = ($cred_vars | upsert $k $v)
+                  }
+                }
+              }
+            }
+          }
+          let secret_key = ($cred_vars | get -o SEARX_SECRET_KEY | default ($env.SEARX_SECRET_KEY? | default ""))
           if ($secret_key | is-empty) {
-            print -e "searxng: SEARX_SECRET_KEY is empty or missing from EnvironmentFile"
+            print -e "searxng: SEARX_SECRET_KEY is empty or missing from EnvironmentFile or CREDENTIALS_DIRECTORY"
             exit 1
           }
           mut rendered = ($tmpl | str replace --all "$SEARX_SECRET_KEY" $secret_key)
           for var_name in ["KAGI_SESSION_TOKEN", "KAGI_ENGINE_TOKEN", "TIDAL_SESSION_TOKEN", "TIDAL_ENGINE_TOKEN"] {
-            let val = ($env | get -o $var_name | default "")
+            let val = ($cred_vars | get -o $var_name | default ($env | get -o $var_name | default ""))
             if ($val | is-not-empty) {
               $rendered = ($rendered | str replace --all $"$($var_name)" $val)
             }
@@ -379,6 +408,21 @@ fun onix =>
           ^%{p.coreutils}/bin/chmod 0600 $out_settings
           ^%{p.coreutils}/bin/ln -sfn "/etc/searxng/limiter.toml" ($run_dir | path join "limiter.toml")
         "%
+      in
+      let env_bindings =
+        [credentials.bind_env_credential cfg.credentials_mode cfg.credentials_socket "searx-env" cfg.secret_env_file]
+        @ (
+          if cfg.enable_kagi && std.record.has_field "kagi_env_file" cfg then
+            [credentials.bind_env_credential cfg.credentials_mode cfg.credentials_socket "kagi-env" cfg.kagi_env_file]
+          else
+            []
+        )
+        @ (
+          if cfg.enable_tidal && std.record.has_field "tidal_env_file" cfg then
+            [credentials.bind_env_credential cfg.credentials_mode cfg.credentials_socket "tidal-env" cfg.tidal_env_file]
+          else
+            []
+        )
       in
       let env_files =
         [cfg.secret_env_file]
@@ -395,6 +439,20 @@ fun onix =>
             []
         )
       in
+      let effective_env_files =
+        env_bindings
+        |> std.array.filter (fun b => b.kind == 'env_file)
+        |> std.array.map (fun b => b.directive)
+      in
+      let socket_load_credentials =
+        env_bindings
+        |> std.array.filter (fun b => b.kind == 'load_credential)
+        |> std.array.map (fun b => b.directive)
+      in
+      let secret_service_opts =
+        (if std.array.length effective_env_files > 0 then { EnvironmentFile = effective_env_files } else {})
+        & (if std.array.length socket_load_credentials > 0 then { LoadCredential = socket_load_credentials } else {})
+      in
       let searx_env =
         ["SEARXNG_SETTINGS_PATH=/run/searx"]
         @ (
@@ -407,46 +465,47 @@ fun onix =>
       let searxng_unit = {
         "searxng.service" = {
           sections = {
-            Unit = {
-              Description = "SearXNG loopback metasearch server (%{cfg.instance_name})",
-              After = ["network-online.target"],
-              Wants = ["network-online.target"],
-            },
-            Service = {
-              Type = "simple",
-              User = cfg.user,
-              Group = cfg.group,
-              RuntimeDirectory = "searx",
-              RuntimeDirectoryMode = "0750",
-              CacheDirectory = "searx",
-              CacheDirectoryMode = "0700",
-              EnvironmentFile = env_files,
-              Environment = searx_env,
-              ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/searxng/searxng-init.nu",
-              ExecStart = "%{p.searxng}/bin/searxng-run",
-              Restart = "on-failure",
-              RestartSec = "5",
-              UMask = "0077",
-              CapabilityBoundingSet = "",
-              NoNewPrivileges = "true",
-              PrivateDevices = "true",
-              PrivateTmp = "true",
-              ProtectClock = "true",
-              ProtectControlGroups = "true",
-              ProtectHome = "true",
-              ProtectHostname = "true",
-              ProtectKernelLogs = "true",
-              ProtectKernelModules = "true",
-              ProtectKernelTunables = "true",
-              ProtectSystem = "strict",
-              LockPersonality = "true",
-              RemoveIPC = "true",
-              RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
-              RestrictNamespaces = "true",
-              RestrictRealtime = "true",
-              RestrictSUIDSGID = "true",
-              SystemCallArchitectures = "native",
-            },
+            Unit =
+              {
+                Description = "SearXNG loopback metasearch server (%{cfg.instance_name})",
+              }
+              & credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"],
+            Service =
+              {
+                Type = "simple",
+                User = cfg.user,
+                Group = cfg.group,
+                RuntimeDirectory = "searx",
+                RuntimeDirectoryMode = "0750",
+                CacheDirectory = "searx",
+                CacheDirectoryMode = "0700",
+                Environment = searx_env,
+                ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/searxng/searxng-init.nu",
+                ExecStart = "%{p.searxng}/bin/searxng-run",
+                Restart = "on-failure",
+                RestartSec = "5",
+                UMask = "0077",
+                CapabilityBoundingSet = "",
+                NoNewPrivileges = "true",
+                PrivateDevices = "true",
+                PrivateTmp = "true",
+                ProtectClock = "true",
+                ProtectControlGroups = "true",
+                ProtectHome = "true",
+                ProtectHostname = "true",
+                ProtectKernelLogs = "true",
+                ProtectKernelModules = "true",
+                ProtectKernelTunables = "true",
+                ProtectSystem = "strict",
+                LockPersonality = "true",
+                RemoveIPC = "true",
+                RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                RestrictNamespaces = "true",
+                RestrictRealtime = "true",
+                RestrictSUIDSGID = "true",
+                SystemCallArchitectures = "native",
+              }
+              & secret_service_opts,
           },
           wanted_by = ["multi-user.target"],
         },
@@ -516,7 +575,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

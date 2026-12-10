@@ -175,6 +175,41 @@ fun onix =>
       else
         {}
     in
+    let creds_mode =
+      if std.record.has_field "credentials_mode" cfg then cfg.credentials_mode else 'artifact
+    in
+    let creds_socket =
+      if std.record.has_field "credentials_socket" cfg then cfg.credentials_socket else credentials.default_socket_path
+    in
+    let is_socket_mode = creds_mode == 'socket in
+    let unit_ordering =
+      credentials.socket_unit_ordering creds_mode device_unit "network.target"
+    in
+    let unit_condition =
+      if is_socket_mode then
+        {}
+      else
+        { ConditionPathExists = cfg.config_path }
+    in
+    let effective_config_arg =
+      if is_socket_mode then
+        "%d/wpa-supplicant-conf"
+      else
+        cfg.config_path
+    in
+    let svc_secret_opts =
+      if is_socket_mode then
+        {
+          LoadCredential = [
+            (credentials.bind_credential creds_mode creds_socket "wpa-supplicant-conf" cfg.config_path).directive,
+          ],
+        }
+      else
+        {
+          ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/%{script_rel}",
+          ReadOnlyPaths = [cfg.config_path],
+        }
+    in
     {
       output =
         {
@@ -188,50 +223,50 @@ fun onix =>
             udev_rules = emitted_udev_rules,
             units."%{unit_name}" = {
               sections = {
-                Unit = {
-                  Description = "WPA Supplicant (%{iface})",
-                  BindsTo = device_unit,
-                  After = device_unit,
-                  Before = "network.target",
-                  Wants = "network.target",
-                  ConditionPathExists = cfg.config_path,
-                },
-                Service = {
-                  Type = "simple",
-                  ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/%{script_rel}",
-                  ExecStart = "%{p.wpa_supplicant}/bin/wpa_supplicant -s -D%{driver_str} -i%{iface} -c%{cfg.config_path}%{extra_str}",
-                  Restart = "on-failure",
-                  RestartSec = "5s",
-                  RuntimeDirectory = "wpa_supplicant-%{iface}",
-                  RuntimeDirectoryMode = "0750",
-                  CapabilityBoundingSet = ["CAP_NET_ADMIN", "CAP_NET_RAW"],
-                  AmbientCapabilities = ["CAP_NET_ADMIN", "CAP_NET_RAW"],
-                  NoNewPrivileges = "true",
-                  PrivateTmp = "true",
-                  ProtectSystem = "strict",
-                  ProtectHome = "true",
-                  ProtectClock = "true",
-                  ProtectHostname = "true",
-                  ProtectKernelLogs = "true",
-                  ProtectKernelModules = "true",
-                  ProtectKernelTunables = "true",
-                  ProtectControlGroups = "true",
-                  LockPersonality = "true",
-                  MemoryDenyWriteExecute = "true",
-                  RestrictNamespaces = "true",
-                  RestrictRealtime = "true",
-                  RestrictSUIDSGID = "true",
-                  RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_NETLINK", "AF_PACKET", "AF_UNIX"],
-                  SystemCallArchitectures = "native",
-                  ReadOnlyPaths = [cfg.config_path],
-                  UMask = "0077",
-                },
+                Unit =
+                  {
+                    Description = "WPA Supplicant (%{iface})",
+                    BindsTo = device_unit,
+                    Before = "network.target",
+                  }
+                  & unit_ordering
+                  & unit_condition,
+                Service =
+                  {
+                    Type = "simple",
+                    ExecStart = "%{p.wpa_supplicant}/bin/wpa_supplicant -s -D%{driver_str} -i%{iface} -c%{effective_config_arg}%{extra_str}",
+                    Restart = "on-failure",
+                    RestartSec = "5s",
+                    RuntimeDirectory = "wpa_supplicant-%{iface}",
+                    RuntimeDirectoryMode = "0750",
+                    CapabilityBoundingSet = ["CAP_NET_ADMIN", "CAP_NET_RAW"],
+                    AmbientCapabilities = ["CAP_NET_ADMIN", "CAP_NET_RAW"],
+                    NoNewPrivileges = "true",
+                    PrivateTmp = "true",
+                    ProtectSystem = "strict",
+                    ProtectHome = "true",
+                    ProtectClock = "true",
+                    ProtectHostname = "true",
+                    ProtectKernelLogs = "true",
+                    ProtectKernelModules = "true",
+                    ProtectKernelTunables = "true",
+                    ProtectControlGroups = "true",
+                    LockPersonality = "true",
+                    MemoryDenyWriteExecute = "true",
+                    RestrictNamespaces = "true",
+                    RestrictRealtime = "true",
+                    RestrictSUIDSGID = "true",
+                    RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_NETLINK", "AF_PACKET", "AF_UNIX"],
+                    SystemCallArchitectures = "native",
+                    UMask = "0077",
+                  }
+                  & svc_secret_opts,
               },
               wanted_by = ["multi-user.target", device_unit],
             },
           },
         }
-        & credentials.from_paths onix [{ path = cfg.config_path, secret = true }],
+        & credentials.output_artifacts_for_mode creds_mode onix [{ path = cfg.config_path, secret = true }],
     }
   in
   ({
@@ -292,6 +327,16 @@ fun onix =>
           | Bool
           | default
           = true,
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 

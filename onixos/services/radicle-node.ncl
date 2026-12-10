@@ -327,6 +327,16 @@ fun onix =>
           | onix.NonEmptyString
           | default
           = "info",
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -409,6 +419,14 @@ fun onix =>
           }
         "%
       in
+      let is_socket_mode = cfg.credentials_mode == 'socket in
+      let pubkey_from_socket =
+        is_socket_mode && !(std.record.has_field "public_key" cfg) && credentials.is_artifact_path cfg.public_key_path
+      in
+      let bind_ro_paths =
+        ["%{config_etc_path}:%{cfg.state_dir}/config.json"]
+        @ (if pubkey_from_socket then [] else ["%{effective_public_key_path}:%{cfg.state_dir}/keys/radicle.pub"])
+      in
       let common_hardening = {
         User = cfg.user,
         Group = cfg.group,
@@ -436,10 +454,7 @@ fun onix =>
         RestrictRealtime = "true",
         RestrictSUIDSGID = "true",
         SystemCallArchitectures = "native",
-        BindReadOnlyPaths = [
-          "%{config_etc_path}:%{cfg.state_dir}/config.json",
-          "%{effective_public_key_path}:%{cfg.state_dir}/keys/radicle.pub",
-        ],
+        BindReadOnlyPaths = bind_ro_paths,
       }
       in
       let node_exec_args =
@@ -465,21 +480,30 @@ fun onix =>
         @ httpd_alias_args
         @ (cfg.extra_httpd_args |> std.array.map shell_arg)
       in
+      let node_load_credentials =
+        [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "dev.radicle.node.secret" cfg.private_key_path).directive]
+        @ (
+          if pubkey_from_socket then
+            [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "dev.radicle.node.public" cfg.public_key_path).directive]
+          else
+            []
+        )
+      in
       let node_unit = {
         "radicle-node.service" = {
           sections = {
-            Unit = {
-              Description = "Radicle selective seed node (%{cfg.alias})",
-              Documentation = "man:radicle-node(1)",
-              After = ["network.target", "network-online.target"],
-              Wants = ["network-online.target"],
-            },
+            Unit =
+              {
+                Description = "Radicle selective seed node (%{cfg.alias})",
+                Documentation = "man:radicle-node(1)",
+              }
+              & credentials.socket_unit_ordering cfg.credentials_mode ["network.target", "network-online.target"] ["network-online.target"],
             Service =
               common_hardening
               & {
                 Type = "simple",
                 KillMode = "process",
-                LoadCredential = ["dev.radicle.node.secret:%{cfg.private_key_path}"],
+                LoadCredential = node_load_credentials,
                 Environment = [
                   "HOME=%{cfg.state_dir}",
                   "RAD_HOME=%{cfg.state_dir}",
@@ -644,7 +668,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

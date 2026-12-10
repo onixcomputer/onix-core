@@ -149,6 +149,16 @@ fun onix =>
           | doc "Optional enable_compression setting written to settings.toml."
           | Bool
           | optional,
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -183,7 +193,12 @@ fun onix =>
       in
       let load_credentials =
         indexed_keys
-        |> std.array.map (fun k => "%{k.id}:%{k.path}")
+        |> std.array.map (fun k =>
+          (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket k.id k.path).directive
+        )
+      in
+      let unit_ordering =
+        credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"]
       in
       let sign_key_env_value =
         indexed_keys
@@ -224,11 +239,11 @@ fun onix =>
               },
               units."harmonia.service" = {
                 sections = {
-                  Unit = {
-                    Description = "Harmonia Nix binary cache server (%{cfg.bind})",
-                    After = ["network-online.target"],
-                    Wants = ["network-online.target"],
-                  },
+                  Unit =
+                    {
+                      Description = "Harmonia Nix binary cache server (%{cfg.bind})",
+                    }
+                    & unit_ordering,
                   Service = {
                     Type = "notify",
                     WatchdogSec = "15",
@@ -273,7 +288,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

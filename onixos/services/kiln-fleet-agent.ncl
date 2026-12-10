@@ -138,6 +138,16 @@ fun onix =>
           | std.number.Nat
           | default
           = 20,
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -312,143 +322,170 @@ fun onix =>
         ]
         |> std.string.join " "
       in
+      let is_socket_mode = cfg.credentials_mode == 'socket in
+      let iroh_cred_directive =
+        (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "iroh-key" cfg.iroh_key_file).directive
+      in
+      let status_reporter_ordering =
+        credentials.socket_unit_ordering
+          cfg.credentials_mode
+          [
+            "network-online.target",
+            "herdr-%{cfg.herdr_session}.service",
+            "mantle-rust-cache.service",
+            "mantle-cas-http.service",
+          ]
+          "network-online.target"
+      in
+      let status_reporter_env =
+        if is_socket_mode then
+          "KILN_FLEET_IROH_KEY_FILE=%d/iroh-key"
+        else
+          "KILN_FLEET_IROH_KEY_FILE=%{cfg.iroh_key_file}"
+      in
+      let herdr_env =
+        [
+          "HOME=%{cfg.home}",
+          "SHELL=%{cfg.login_shell}",
+          "XDG_RUNTIME_DIR=/run/user/%{std.to_string cfg.uid}",
+          "PATH=/etc/profiles/per-user/%{cfg.user}/bin:/run/current-system/sw/bin",
+          "KILN_FLEET_SERVER=%{cfg.coordinator_url}",
+        ]
+        @ (
+          if is_socket_mode && credentials.is_artifact_path cfg.iroh_key_file then
+            []
+          else
+            ["KILN_FLEET_IROH_KEY_FILE=%{cfg.iroh_key_file}"]
+        )
+      in
       {
-        output.host = {
-          packages = [p."kiln-fleet", p."kiln-branchfs-fuse", p.omp, p.nushell],
-          environment = {
-            KILN_FLEET_SERVER = cfg.coordinator_url,
-            KILN_FLEET_IROH_KEY_FILE = cfg.iroh_key_file,
-          },
-          tmpfiles =
-            (if cfg.manage_state_dir then ["d /var/lib/kiln-fleet 0755 root root -"] else [])
-            @ [
-              "d %{worktree_parent} 0700 %{cfg.user} %{cfg.group} -",
-              "d %{cfg.worktree_root} 0700 %{cfg.user} %{cfg.group} -",
-            ],
-          files = {
-            "kiln/status-reporter.nu" = {
-              text = status_reporter_script,
-              mode = "0755",
-            },
-            "kiln/upload-pack.nu" = {
-              text = upload_pack_script,
-              mode = "0755",
-            },
-            "fish/conf.d/onixos-kiln-fleet.fish".text = m%"
-              # Fish does not read /etc/profile; export Kiln Fleet coordinator endpoint.
-              set -gx KILN_FLEET_SERVER %{shell_arg cfg.coordinator_url}
-              set -gx KILN_FLEET_IROH_KEY_FILE %{shell_arg cfg.iroh_key_file}
-            "%,
-          },
-          units = {
-            "herdr-%{cfg.herdr_session}.service" = {
-              sections = {
-                Unit = {
-                  Description = "Headless herdr session for Kiln-dispatched agents",
-                  After = "network-online.target",
-                  Wants = "network-online.target",
+        output =
+          {
+            host = {
+              packages = [p."kiln-fleet", p."kiln-branchfs-fuse", p.omp, p.nushell],
+              environment = {
+                KILN_FLEET_SERVER = cfg.coordinator_url,
+                KILN_FLEET_IROH_KEY_FILE = cfg.iroh_key_file,
+              },
+              tmpfiles =
+                (if cfg.manage_state_dir then ["d /var/lib/kiln-fleet 0755 root root -"] else [])
+                @ [
+                  "d %{worktree_parent} 0700 %{cfg.user} %{cfg.group} -",
+                  "d %{cfg.worktree_root} 0700 %{cfg.user} %{cfg.group} -",
+                ],
+              files = {
+                "kiln/status-reporter.nu" = {
+                  text = status_reporter_script,
+                  mode = "0755",
                 },
-                Service = {
-                  User = cfg.user,
-                  Group = cfg.group,
-                  # A restart stops every pane, so switching generations must not kill
-                  # dispatched agents; restart manually after a herdr upgrade.
-                  X-RestartIfChanged = "false",
-                  Environment = [
-                    "HOME=%{cfg.home}",
-                    "SHELL=%{cfg.login_shell}",
-                    "XDG_RUNTIME_DIR=/run/user/%{std.to_string cfg.uid}",
-                    "PATH=/etc/profiles/per-user/%{cfg.user}/bin:/run/current-system/sw/bin",
-                    "KILN_FLEET_SERVER=%{cfg.coordinator_url}",
-                    "KILN_FLEET_IROH_KEY_FILE=%{cfg.iroh_key_file}",
-                  ],
-                  ExecStart = "%{p.herdr}/bin/herdr --session %{shell_arg cfg.herdr_session} server",
-                  ExecStop = "%{p.herdr}/bin/herdr --session %{shell_arg cfg.herdr_session} server stop",
-                  Restart = "on-failure",
-                  RestartSec = "5",
+                "kiln/upload-pack.nu" = {
+                  text = upload_pack_script,
+                  mode = "0755",
+                },
+                "fish/conf.d/onixos-kiln-fleet.fish".text = m%"
+                  # Fish does not read /etc/profile; export Kiln Fleet coordinator endpoint.
+                  set -gx KILN_FLEET_SERVER %{shell_arg cfg.coordinator_url}
+                  set -gx KILN_FLEET_IROH_KEY_FILE %{shell_arg cfg.iroh_key_file}
+                "%,
+              },
+              units = {
+                "herdr-%{cfg.herdr_session}.service" = {
+                  sections = {
+                    Unit = {
+                      Description = "Headless herdr session for Kiln-dispatched agents",
+                      After = "network-online.target",
+                      Wants = "network-online.target",
+                    },
+                    Service = {
+                      User = cfg.user,
+                      Group = cfg.group,
+                      # A restart stops every pane, so switching generations must not kill
+                      # dispatched agents; restart manually after a herdr upgrade.
+                      X-RestartIfChanged = "false",
+                      Environment = herdr_env,
+                      ExecStart = "%{p.herdr}/bin/herdr --session %{shell_arg cfg.herdr_session} server",
+                      ExecStop = "%{p.herdr}/bin/herdr --session %{shell_arg cfg.herdr_session} server stop",
+                      Restart = "on-failure",
+                      RestartSec = "5",
+                    },
+                  },
+                  wanted_by = ["multi-user.target"],
+                },
+                "kiln-fleet-status-reporter.service" = {
+                  sections = {
+                    Unit =
+                      {
+                        Description = "Report observed host generation and health to Kiln Fleet",
+                      }
+                      & status_reporter_ordering,
+                    Service = {
+                      Type = "oneshot",
+                      User = cfg.user,
+                      Group = cfg.group,
+                      LoadCredential = [iroh_cred_directive],
+                      Environment = status_reporter_env,
+                      ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/kiln/status-reporter.nu",
+                    },
+                  },
+                },
+                "kiln-fleet-status-reporter.timer" = {
+                  sections = {
+                    Unit = {
+                      Description = "Periodic host status heartbeat to Kiln Fleet",
+                    },
+                    Timer = {
+                      OnBootSec = "30s",
+                      OnUnitActiveSec = "60s",
+                      AccuracySec = "5s",
+                    },
+                  },
+                  wanted_by = ["timers.target"],
+                },
+                "kiln-disk-gc.service" = {
+                  sections = {
+                    Unit = {
+                      Description = "Kiln stale scratch Cargo target garbage collector",
+                    },
+                    Service = {
+                      Type = "oneshot",
+                      User = cfg.user,
+                      Group = cfg.group,
+                      Environment = "PATH=%{p.kiln}/bin:%{p.git}/bin",
+                      ExecStart = disk_gc_exec,
+                      Nice = "19",
+                      IOSchedulingClass = "idle",
+                      CPUSchedulingPolicy = "idle",
+                      PrivateTmp = "false",
+                      NoNewPrivileges = "true",
+                      ProtectSystem = "strict",
+                      ProtectHome = "false",
+                      ReadWritePaths = ["-/tmp", "-%{cargo_target_root}"],
+                      ProtectKernelTunables = "true",
+                      ProtectKernelModules = "true",
+                      ProtectControlGroups = "true",
+                      RestrictSUIDSGID = "true",
+                      LockPersonality = "true",
+                      TimeoutStartSec = "30min",
+                    },
+                  },
+                },
+                "kiln-disk-gc.timer" = {
+                  sections = {
+                    Unit = {
+                      Description = "Run the Kiln disk garbage collector",
+                    },
+                    Timer = {
+                      OnCalendar = cfg.disk_gc_calendar,
+                      Persistent = "true",
+                      RandomizedDelaySec = "5min",
+                    },
+                  },
+                  wanted_by = ["timers.target"],
                 },
               },
-              wanted_by = ["multi-user.target"],
             },
-            "kiln-fleet-status-reporter.service" = {
-              sections = {
-                Unit = {
-                  Description = "Report observed host generation and health to Kiln Fleet",
-                  After = [
-                    "network-online.target",
-                    "herdr-%{cfg.herdr_session}.service",
-                    "mantle-rust-cache.service",
-                    "mantle-cas-http.service",
-                  ],
-                  Wants = "network-online.target",
-                },
-                Service = {
-                  Type = "oneshot",
-                  User = cfg.user,
-                  Group = cfg.group,
-                  LoadCredential = ["iroh-key:%{cfg.iroh_key_file}"],
-                  Environment = "KILN_FLEET_IROH_KEY_FILE=%{cfg.iroh_key_file}",
-                  ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/kiln/status-reporter.nu",
-                },
-              },
-            },
-            "kiln-fleet-status-reporter.timer" = {
-              sections = {
-                Unit = {
-                  Description = "Periodic host status heartbeat to Kiln Fleet",
-                },
-                Timer = {
-                  OnBootSec = "30s",
-                  OnUnitActiveSec = "60s",
-                  AccuracySec = "5s",
-                },
-              },
-              wanted_by = ["timers.target"],
-            },
-            "kiln-disk-gc.service" = {
-              sections = {
-                Unit = {
-                  Description = "Kiln stale scratch Cargo target garbage collector",
-                },
-                Service = {
-                  Type = "oneshot",
-                  User = cfg.user,
-                  Group = cfg.group,
-                  Environment = "PATH=%{p.kiln}/bin:%{p.git}/bin",
-                  ExecStart = disk_gc_exec,
-                  Nice = "19",
-                  IOSchedulingClass = "idle",
-                  CPUSchedulingPolicy = "idle",
-                  PrivateTmp = "false",
-                  NoNewPrivileges = "true",
-                  ProtectSystem = "strict",
-                  ProtectHome = "false",
-                  ReadWritePaths = ["-/tmp", "-%{cargo_target_root}"],
-                  ProtectKernelTunables = "true",
-                  ProtectKernelModules = "true",
-                  ProtectControlGroups = "true",
-                  RestrictSUIDSGID = "true",
-                  LockPersonality = "true",
-                  TimeoutStartSec = "30min",
-                },
-              },
-            },
-            "kiln-disk-gc.timer" = {
-              sections = {
-                Unit = {
-                  Description = "Run the Kiln disk garbage collector",
-                },
-                Timer = {
-                  OnCalendar = cfg.disk_gc_calendar,
-                  Persistent = "true",
-                  RandomizedDelaySec = "5min",
-                },
-              },
-              wanted_by = ["timers.target"],
-            },
-          },
-        }
-        & credentials.from_paths onix [{ path = cfg.iroh_key_file, secret = true }],
+          }
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix [{ path = cfg.iroh_key_file, secret = true }],
       },
 
     tests | not_exported =

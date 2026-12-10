@@ -215,6 +215,16 @@ fun onix =>
           | doc "Absolute non-store path to Cloudflare API token loaded via LoadCredential=api_token when setup_enable = true."
           | SecretFilePath
           | optional,
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -301,11 +311,16 @@ fun onix =>
       let load_credentials =
         (
           if use_token then
-            ["tunnel-token:%{cfg.token_file}"]
+            [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "tunnel-token" cfg.token_file).directive]
           else
-            ["credentials.json:%{creds_source_path}"]
+            [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "credentials.json" creds_source_path).directive]
         )
-        @ (if has_cert then ["cert.pem:%{cfg.certificate_file}"] else [])
+        @ (
+          if has_cert then
+            [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "cert.pem" cfg.certificate_file).directive]
+          else
+            []
+        )
       in
       let env_list =
         [
@@ -482,8 +497,8 @@ fun onix =>
               sections = {
                 Unit = {
                   Description = "Setup Cloudflare tunnel %{tunnel_name}",
-                  After = ["network-online.target"],
-                  Wants = ["network-online.target"],
+                  After = credentials.append_unit_dep cfg.credentials_mode ["network-online.target"],
+                  Wants = credentials.append_unit_dep cfg.credentials_mode ["network-online.target"],
                   Before = [service_unit_name],
                 },
                 Service = {
@@ -491,7 +506,7 @@ fun onix =>
                   RemainAfterExit = "true",
                   StateDirectory = "cloudflared",
                   StateDirectoryMode = "0700",
-                  LoadCredential = ["api_token:%{cfg.api_token_file}"],
+                  LoadCredential = [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "api_token" cfg.api_token_file).directive],
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file %{setup_abs_path}",
                   Restart = "on-failure",
                   RestartSec = "30s",
@@ -511,12 +526,20 @@ fun onix =>
           {}
       in
       let service_after =
-        ["network.target", "network-online.target"]
-        @ (if cfg.setup_enable then [setup_unit_name] else [])
+        credentials.append_unit_dep
+          cfg.credentials_mode
+          (
+            ["network.target", "network-online.target"]
+            @ (if cfg.setup_enable then [setup_unit_name] else [])
+          )
       in
       let service_wants =
-        ["network.target", "network-online.target"]
-        @ (if cfg.setup_enable then [setup_unit_name] else [])
+        credentials.append_unit_dep
+          cfg.credentials_mode
+          (
+            ["network.target", "network-online.target"]
+            @ (if cfg.setup_enable then [setup_unit_name] else [])
+          )
       in
       let aliases =
         if cfg.alias_default_unit then
@@ -614,7 +637,7 @@ fun onix =>
               },
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

@@ -412,6 +412,327 @@ fun onix =>
       onix.testing.assert_error_contains (credentials.validate_secret_ref { artifact = "ok", file = "" }) "SecretRef.file",
       onix.testing.assert_error_contains (credentials.validate_secret_path "test" "/run/artifacts/foo/../bar") "path traversal '..'",
       onix.testing.assert_error_contains (credentials.audit_credentials traversal_output) "path traversal",
+
+      # Positive: Wave 19 mode-aware helpers ('artifact vs 'socket) + zero-clan-vars guard
+      (credentials.bind_credential 'artifact credentials.default_socket_path "admin_token" valid_ref).directive
+      == "admin_token:/run/artifacts/vaultwarden-brittonr-vault/admin_token",
+      (credentials.bind_credential 'socket credentials.default_socket_path "admin_token" valid_ref).directive
+      == "admin_token:/run/onix-creds/socket",
+      !(std.record.has_field "artifact_entry" (credentials.bind_credential 'socket credentials.default_socket_path "admin_token" valid_ref)),
+      (credentials.bind_env_credential 'artifact credentials.default_socket_path "searx-env" shared_env_ref).kind == 'env_file,
+      (credentials.bind_env_credential 'artifact credentials.default_socket_path "searx-env" shared_env_ref).directive
+      == "/run/artifacts/searxng-shared/env-file",
+      (credentials.bind_env_credential 'socket credentials.default_socket_path "searx-env" shared_env_ref).kind == 'load_credential,
+      (credentials.bind_env_credential 'socket credentials.default_socket_path "searx-env" shared_env_ref).directive
+      == "searx-env:/run/onix-creds/socket",
+      (credentials.socket_unit_ordering 'artifact ["network-online.target"] ["network-online.target"]).After == ["network-online.target"],
+      (credentials.socket_unit_ordering 'socket ["network-online.target"] ["network-online.target"]).After
+      == ["network-online.target", "onix-creds-agent.socket"],
+      (credentials.socket_unit_ordering 'socket ["network-online.target"] ["network-online.target"]).Wants
+      == ["network-online.target", "onix-creds-agent.socket"],
+      credentials.collect_artifacts_for_mode 'socket onix [lc_binding, ef_binding] == {},
+      credentials.output_artifacts_for_mode 'socket onix [{ path = "/run/artifacts/harmonia-key/key", secret = true }] == {},
+      credentials.assert_zero_clan_vars {
+        host.units."clean-socket.service".sections = {
+          Unit = {
+            After = ["network-online.target", "onix-creds-agent.socket"],
+            Wants = ["network-online.target", "onix-creds-agent.socket"],
+          },
+          Service = {
+            LoadCredential = ["admin_token:/run/onix-creds/socket"],
+            InaccessiblePaths = ["/run/secrets"],
+          },
+        },
+      },
+
+      # Negative: assert_zero_clan_vars rejects non-empty artifacts and /run/artifacts/ or /run/secrets/ unit refs
+      onix.testing.assert_error_contains (credentials.audit_zero_clan_vars valid_host_output) "output.artifacts must be empty",
+      onix.testing.assert_error_contains
+        (
+          credentials.audit_zero_clan_vars {
+            host.units."leaky-bind.service".sections.Service = {
+              BindReadOnlyPaths = ["/run/artifacts/radicle/pub:/var/lib/radicle/keys/radicle.pub"],
+            },
+          }
+        )
+        "forbidden Clan vars/artifact path",
+      onix.testing.assert_error_contains
+        (
+          credentials.audit_zero_clan_vars {
+            host.units."leaky-secret.service".sections.Service = {
+              Environment = ["KEY_FILE=/run/secrets/vars/foo/key"],
+            },
+          }
+        )
+        "forbidden Clan vars/artifact path",
+    ]
+    |> std.test.assert_all
+  in
+  let eval_service = fun svc_name r_tag target_machine inst_name overrides =>
+    let mod = std.record.get svc_name service_catalog in
+    let pkg_names =
+      if std.record.has_field "packages" mod.interface then
+        mod.interface.packages
+      else
+        []
+    in
+    let mock_pkgs =
+      pkg_names
+      |> std.array.map (fun pkg => {
+        field = pkg,
+        value = "/nix/store/00000000000000000000000000000000-%{pkg}",
+      })
+      |> std.record.from_array
+    in
+    let role_defaults = std.record.get (std.to_string r_tag) mod.interface.roles in
+    (
+      mod.impl (
+        onix.testing.mock_args {
+          service = svc_name,
+          role_name = r_tag,
+          instance_name = inst_name,
+          machine_name = target_machine,
+          settings = role_defaults & overrides,
+          packages = mock_pkgs,
+        }
+      )
+    ).output
+  in
+  let check_socket_unit = fun out unit_name expected_cred =>
+    let unit = std.record.get unit_name out.host.units in
+    let after_list =
+      if std.is_array unit.sections.Unit.After then
+        unit.sections.Unit.After
+      else
+        [unit.sections.Unit.After]
+    in
+    let wants_list =
+      if std.is_array unit.sections.Unit.Wants then
+        unit.sections.Unit.Wants
+      else
+        [unit.sections.Unit.Wants]
+    in
+    let has_artifacts =
+      std.record.has_field "artifacts" out
+      && std.array.length (std.record.fields out.artifacts) > 0
+    in
+    std.array.elem expected_cred unit.sections.Service.LoadCredential
+    && std.array.elem "onix-creds-agent.socket" after_list
+    && std.array.elem "onix-creds-agent.socket" wants_list
+    && !has_artifacts
+    && credentials.assert_no_dangling_credentials out
+    && credentials.assert_zero_clan_vars out
+  in
+  let socket_mode_tests =
+    let vaultwarden_sock =
+      eval_service
+        "vaultwarden"
+        'host
+        "aspen1"
+        "brittonr-vault"
+        {
+          credentials_mode | force = 'socket,
+          extra_environment_files | force = ["/run/artifacts/vaultwarden-smtp/smtp.env"],
+        }
+    in
+    let harmonia_sock =
+      eval_service
+        "harmonia"
+        'host
+        "aspen1"
+        "harmonia"
+        {
+          credentials_mode | force = 'socket,
+          lan_interface = "enp191s0",
+        }
+    in
+    let harmonia_custom_sock =
+      eval_service
+        "harmonia"
+        'host
+        "aspen1"
+        "harmonia"
+        {
+          credentials_mode | force = 'socket,
+          credentials_socket | force = "/run/custom-creds/agent.sock",
+        }
+    in
+    let swarm_news_sock =
+      eval_service
+        "swarm-news"
+        'host
+        "aspen1"
+        "swarm-news"
+        {
+          credentials_mode | force = 'socket,
+        }
+    in
+    let kiln_cluster_sock =
+      eval_service
+        "kiln-fleet-cluster"
+        'host
+        "aspen1"
+        "kiln-fleet-cluster"
+        {
+          credentials_mode | force = 'socket,
+          secrets_kek_file = "/run/artifacts/kiln-fleet-secrets-kek/secrets.kek",
+        }
+    in
+    let kiln_agent_sock =
+      eval_service
+        "kiln-fleet-agent"
+        'host
+        "aspen2"
+        "kiln-fleet-agent"
+        {
+          credentials_mode | force = 'socket,
+          iroh_key_file | force = "/run/artifacts/kiln-fleet/iroh-secret.key",
+        }
+    in
+    let cloudflare_sock =
+      eval_service
+        "cloudflare-tunnel"
+        'host
+        "aspen1"
+        "cloudflare-tunnel"
+        {
+          credentials_mode | force = 'socket,
+          tunnel_name = "aspen1-services",
+          setup_enable | force = true,
+          api_token_file = "/run/artifacts/cloudflare-cloudflare-brittonr/api_token",
+        }
+    in
+    let radicle_sock =
+      eval_service
+        "radicle-node"
+        'host
+        "aspen1"
+        "radicle-node"
+        {
+          credentials_mode | force = 'socket,
+        }
+    in
+    let renews_sock =
+      eval_service
+        "renews-iroh"
+        'host
+        "aspen1"
+        "renews-iroh"
+        {
+          credentials_mode | force = 'socket,
+          secret_key_file = "/run/artifacts/renews-iroh/iroh-key",
+        }
+    in
+    let matrix_sock =
+      eval_service
+        "matrix-synapse"
+        'host
+        "aspen1"
+        "matrix-synapse"
+        {
+          credentials_mode | force = 'socket,
+          extra_config_files | force = ["/run/artifacts/matrix-synapse/extra-secrets.yaml"],
+        }
+    in
+    let searxng_sock =
+      eval_service
+        "searxng"
+        'host
+        "aspen1"
+        "searxng-aspen1"
+        {
+          credentials_mode | force = 'socket,
+          enable_kagi | force = true,
+          kagi_env_file = "/run/artifacts/searxng-searxng-aspen1-kagi/env-file",
+          enable_tidal | force = true,
+          tidal_env_file = "/run/artifacts/searxng-searxng-aspen1-tidal/env-file",
+        }
+    in
+    let gdrive_sock =
+      eval_service
+        "gdrive-vault"
+        'host
+        "aspen1"
+        "gdrive-vault"
+        {
+          credentials_mode | force = 'socket,
+          s3_enable | force = true,
+          backup_jobs | force = {
+            "gdrive-backup-primary" = {
+              remote_name = "google-drive",
+              repo_prefix = "Onix-Restic-Fleet",
+              rclone_conf_path = "/run/artifacts/gdrive-backup-primary/rclone-conf",
+              restic_password_path = "/run/artifacts/gdrive-backup-primary/restic-password",
+              paths = ["/var/lib/vaultwarden"],
+            },
+          },
+        }
+    in
+    let slurm_sock =
+      eval_service
+        "slurm"
+        'worker
+        "aspen1"
+        "slurm"
+        {
+          credentials_mode | force = 'socket,
+          munge_key_credential_path = "/run/artifacts/slurm-munge-key/munge.key",
+        }
+    in
+    let mlx_sock =
+      eval_service
+        "mac-pro-mlx-serve"
+        'host
+        "britton-mac-pro"
+        "mac-pro-mlx-serve"
+        {
+          credentials_mode | force = 'socket,
+          environment_file | force = "/run/artifacts/mlx-serve/override.env",
+        }
+    in
+    let wpa_sock =
+      eval_service
+        "wpa-supplicant"
+        'host
+        "britton-mac-pro"
+        "wpa-supplicant-wld0"
+        {
+          credentials_mode | force = 'socket,
+          config_path | force = "/run/artifacts/backup-wifi/wpa_supplicant.conf",
+        }
+    in
+    [
+      # All 14 migrated services in 'socket mode: LoadCredential=<name>:/run/onix-creds/socket,
+      # After/Wants=onix-creds-agent.socket, ZERO output.artifacts, and BOTH audits pass!
+      check_socket_unit vaultwarden_sock "vaultwarden.service" "admin_token:/run/onix-creds/socket",
+      check_socket_unit vaultwarden_sock "vaultwarden.service" "extra-env-0:/run/onix-creds/socket",
+      check_socket_unit harmonia_sock "harmonia.service" "sign-key-0:/run/onix-creds/socket",
+      check_socket_unit harmonia_custom_sock "harmonia.service" "sign-key-0:/run/custom-creds/agent.sock",
+      check_socket_unit swarm_news_sock "swarm-news.service" "iroh-key:/run/onix-creds/socket",
+      check_socket_unit swarm_news_sock "swarm-news.service" "bot-aspen1:/run/onix-creds/socket",
+      check_socket_unit swarm_news_sock "swarm-news-dns.service" "api_token:/run/onix-creds/socket",
+      check_socket_unit kiln_cluster_sock "kiln-fleet.service" "cluster-key:/run/onix-creds/socket",
+      check_socket_unit kiln_cluster_sock "kiln-fleet.service" "secrets-kek:/run/onix-creds/socket",
+      check_socket_unit kiln_agent_sock "kiln-fleet-status-reporter.service" "iroh-key:/run/onix-creds/socket",
+      check_socket_unit cloudflare_sock "cloudflared-tunnel-aspen1-services.service" "credentials.json:/run/onix-creds/socket",
+      check_socket_unit cloudflare_sock "cloudflare-tunnel-setup-aspen1-services.service" "api_token:/run/onix-creds/socket",
+      check_socket_unit radicle_sock "radicle-node.service" "dev.radicle.node.secret:/run/onix-creds/socket",
+      check_socket_unit radicle_sock "radicle-node.service" "dev.radicle.node.public:/run/onix-creds/socket",
+      check_socket_unit renews_sock "renews-iroh.service" "bot-ada-grok:/run/onix-creds/socket",
+      check_socket_unit renews_sock "renews-iroh.service" "iroh-key:/run/onix-creds/socket",
+      check_socket_unit matrix_sock "matrix-synapse.service" "registration-shared-secret:/run/onix-creds/socket",
+      check_socket_unit matrix_sock "matrix-synapse.service" "extra-config-0:/run/onix-creds/socket",
+      check_socket_unit searxng_sock "searxng.service" "searx-env:/run/onix-creds/socket",
+      check_socket_unit searxng_sock "searxng.service" "kagi-env:/run/onix-creds/socket",
+      check_socket_unit searxng_sock "searxng.service" "tidal-env:/run/onix-creds/socket",
+      !(std.record.has_field "EnvironmentFile" searxng_sock.host.units."searxng.service".sections.Service),
+      check_socket_unit gdrive_sock "gdrive-vault-mount.service" "crypt-password:/run/onix-creds/socket",
+      check_socket_unit gdrive_sock "gdrive-vault-s3.service" "s3-secret-key:/run/onix-creds/socket",
+      check_socket_unit gdrive_sock "gdrive-backup-primary.service" "restic-password:/run/onix-creds/socket",
+      check_socket_unit slurm_sock "munged.service" "munge.key:/run/onix-creds/socket",
+      check_socket_unit mlx_sock "mac-pro-mlx-serve.service" "override-env:/run/onix-creds/socket",
+      !(std.record.has_field "EnvironmentFile" mlx_sock.host.units."mac-pro-mlx-serve.service".sections.Service),
+      check_socket_unit wpa_sock "supplicant-wld0.service" "wpa-supplicant-conf:/run/onix-creds/socket",
     ]
     |> std.test.assert_all
   in
@@ -424,6 +745,7 @@ fun onix =>
   let britton_mac_pro_host_inventory = ((import "host/britton-mac-pro-inventory.ncl") onix) | onix.Inventory in
   {
     credentials = credentials_tests,
+    socket_mode = socket_mode_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = std.record.fields host_inventory.instances,

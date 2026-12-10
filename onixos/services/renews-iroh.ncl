@@ -326,6 +326,16 @@ fun onix =>
           | String
           | default
           = "",
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -468,10 +478,15 @@ fun onix =>
           sorted_bot_names
           |> std.array.map (fun user =>
             let bot = std.record.get user cfg.bots in
-            "bot-%{user}:%{bot.password_file}"
+            (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "bot-%{user}" bot.password_file).directive
           )
         )
-        @ (if has_secret_key then ["iroh-key:%{cfg.secret_key_file}"] else [])
+        @ (
+          if has_secret_key then
+            [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "iroh-key" cfg.secret_key_file).directive]
+          else
+            []
+        )
       in
       let cred_opts =
         if std.array.length load_credentials > 0 then
@@ -533,11 +548,11 @@ fun onix =>
               },
               units."renews-iroh.service" = {
                 sections = {
-                  Unit = {
-                    Description = "Renews NNTP server (iroh, renews-iroh)",
-                    Wants = ["network-online.target"],
-                    After = ["network-online.target"],
-                  },
+                  Unit =
+                    {
+                      Description = "Renews NNTP server (iroh, renews-iroh)",
+                    }
+                    & credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"],
                   Service =
                     {
                       Type = "simple",
@@ -589,7 +604,7 @@ fun onix =>
               },
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

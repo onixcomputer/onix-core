@@ -304,6 +304,16 @@ fun onix =>
           | Array onix.NonEmptyString
           | default
           = ["operator", "brittonr"],
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -439,8 +449,16 @@ fun onix =>
       in
       let has_secrets_kek = std.record.has_field "secrets_kek_file" cfg in
       let load_credentials =
-        ["cluster-key:%{cfg.cluster_key_secret_path}"]
-        @ (if has_secrets_kek then ["secrets-kek:%{cfg.secrets_kek_file}"] else [])
+        [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "cluster-key" cfg.cluster_key_secret_path).directive]
+        @ (
+          if has_secrets_kek then
+            [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "secrets-kek" cfg.secrets_kek_file).directive]
+          else
+            []
+        )
+      in
+      let unit_ordering =
+        credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"]
       in
       let artifact_specs =
         [{ path = cfg.cluster_key_secret_path, shared = true, secret = true }]
@@ -519,12 +537,12 @@ fun onix =>
               },
               units."kiln-fleet.service" = {
                 sections = {
-                  Unit = {
-                    Description = "Kiln fleet HA Molten Raft standby voter (%{node_id})",
-                    After = ["network-online.target"],
-                    Wants = ["network-online.target"],
-                    StartLimitIntervalSec = "0",
-                  },
+                  Unit =
+                    {
+                      Description = "Kiln fleet HA Molten Raft standby voter (%{node_id})",
+                      StartLimitIntervalSec = "0",
+                    }
+                    & unit_ordering,
                   Service = {
                     Type = "simple",
                     User = cfg.service_user,
@@ -554,7 +572,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

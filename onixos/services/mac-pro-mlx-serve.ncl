@@ -159,18 +159,37 @@ fun onix =>
       else
         " " ++ (std.string.join " " cfg.extra_args)
     in
+    let creds_mode =
+      if std.record.has_field "credentials_mode" cfg then cfg.credentials_mode else 'artifact
+    in
+    let creds_socket =
+      if std.record.has_field "credentials_socket" cfg then cfg.credentials_socket else credentials.default_socket_path
+    in
+    let is_socket_mode = creds_mode == 'socket in
     let env_file_section =
       if cfg.environment_file == null then
         {}
+      else if is_socket_mode then
+        {
+          LoadCredential = [
+            (credentials.bind_credential creds_mode creds_socket "override-env" cfg.environment_file).directive,
+          ],
+        }
       else
         let prefix = if cfg.environment_file_optional then "-" else "" in
         { EnvironmentFile = "%{prefix}%{cfg.environment_file}" }
+    in
+    let unit_wants_section =
+      if is_socket_mode then
+        { Wants = [credentials.socket_unit_name] }
+      else
+        {}
     in
     let credential_decls =
       if cfg.environment_file == null then
         {}
       else
-        credentials.from_paths onix [{ path = cfg.environment_file, secret = true }]
+        credentials.output_artifacts_for_mode creds_mode onix [{ path = cfg.environment_file, secret = true }]
     in
     let state_dir_name =
       let parts = std.string.split "/" cfg.state_dir in
@@ -207,10 +226,12 @@ fun onix =>
             },
             units."mac-pro-mlx-serve.service" = {
               sections = {
-                Unit = {
-                  Description = "Mac Pro MLX-Vulkan OpenAI-compatible inference server",
-                  After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
-                },
+                Unit =
+                  {
+                    Description = "Mac Pro MLX-Vulkan OpenAI-compatible inference server",
+                    After = credentials.append_unit_dep creds_mode ["local-fs.target", "systemd-tmpfiles-setup.service"],
+                  }
+                  & unit_wants_section,
                 Service =
                   {
                     Type = "simple",
@@ -344,6 +365,16 @@ fun onix =>
           | Array SafeArg
           | default
           = [],
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 

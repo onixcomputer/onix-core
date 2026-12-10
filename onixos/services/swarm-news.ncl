@@ -443,6 +443,16 @@ fun onix =>
           | String
           | default
           = "",
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -727,22 +737,30 @@ fun onix =>
         "%%
       in
       let load_credentials =
-        ["iroh-key:%{cfg.secret_key_file}"]
+        [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "iroh-key" cfg.secret_key_file).directive]
         @ (
           sorted_bot_names
           |> std.array.map (fun user =>
             let bot = std.record.get user cfg.bots in
-            "bot-%{user}:%{bot.password_file}"
+            (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "bot-%{user}" bot.password_file).directive
           )
         )
       in
       let unit_after =
-        ["network-online.target"]
-        @ (if needs_tailscale then ["tailscaled.service"] else [])
+        credentials.append_unit_dep
+          cfg.credentials_mode
+          (
+            ["network-online.target"]
+            @ (if needs_tailscale then ["tailscaled.service"] else [])
+          )
       in
       let unit_wants =
-        ["network-online.target"]
-        @ (if needs_tailscale then ["tailscaled.service"] else [])
+        credentials.append_unit_dep
+          cfg.credentials_mode
+          (
+            ["network-online.target"]
+            @ (if needs_tailscale then ["tailscaled.service"] else [])
+          )
       in
       let state_dir_opts =
         if state_dir_name != "" then
@@ -798,15 +816,15 @@ fun onix =>
           {
             "swarm-news-dns.service" = {
               sections = {
-                Unit = {
-                  Description = "Publish %{cfg.server_name} DNS records for swarm-news",
-                  Wants = ["network-online.target"],
-                  After = ["network-online.target", "swarm-news.service"],
-                },
+                Unit =
+                  {
+                    Description = "Publish %{cfg.server_name} DNS records for swarm-news",
+                  }
+                  & credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target", "swarm-news.service"] ["network-online.target"],
                 Service = {
                   Type = "oneshot",
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file %{dns_script_path}",
-                  LoadCredential = ["api_token:%{cfg.dns_api_token_file}"],
+                  LoadCredential = [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "api_token" cfg.dns_api_token_file).directive],
                   Restart = "on-failure",
                   RestartSec = "1min",
                   PrivateTmp = "true",
@@ -1033,7 +1051,7 @@ fun onix =>
                 firewall = firewall_out,
               },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

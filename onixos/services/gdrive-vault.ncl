@@ -355,6 +355,16 @@ fun onix =>
           | JobNames
           | default
           = {},
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -507,11 +517,11 @@ fun onix =>
             ],
             units."gdrive-vault-mount.service" = {
               sections = {
-                Unit = {
-                  Description = "Unified encrypted Google Drive FUSE mount (%{cfg.mount_point})",
-                  After = ["network-online.target"],
-                  Wants = ["network-online.target"],
-                },
+                Unit =
+                  {
+                    Description = "Unified encrypted Google Drive FUSE mount (%{cfg.mount_point})",
+                  }
+                  & credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"],
                 Service = {
                   Type = "notify",
                   NotifyAccess = "all",
@@ -519,10 +529,10 @@ fun onix =>
                     "PATH=/run/wrappers/bin:%{p.fuse3}/bin:%{p.rclone}/bin:%{p.coreutils}/bin",
                   ],
                   LoadCredential = [
-                    "primary-rclone-conf:%{cfg.primary_rclone_conf_path}",
-                    "personal-rclone-conf:%{cfg.personal_rclone_conf_path}",
-                    "crypt-password:%{cfg.crypt_password_path}",
-                    "crypt-salt:%{cfg.crypt_salt_path}",
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "primary-rclone-conf" cfg.primary_rclone_conf_path).directive,
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "personal-rclone-conf" cfg.personal_rclone_conf_path).directive,
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "crypt-password" cfg.crypt_password_path).directive,
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "crypt-salt" cfg.crypt_salt_path).directive,
                   ],
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/gdrive-vault/mount.nu",
                   ExecStop = "/run/wrappers/bin/fusermount3 -uz %{cfg.mount_point}",
@@ -550,19 +560,19 @@ fun onix =>
             },
             units."gdrive-vault-s3.service" = {
               sections = {
-                Unit = {
-                  Description = "Cold S3 gateway over unified encrypted Google Drive vault",
-                  After = ["network-online.target"],
-                  Wants = ["network-online.target"],
-                },
+                Unit =
+                  {
+                    Description = "Cold S3 gateway over unified encrypted Google Drive vault",
+                  }
+                  & credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"],
                 Service = {
                   Type = "simple",
                   LoadCredential = [
-                    "primary-rclone-conf:%{cfg.primary_rclone_conf_path}",
-                    "personal-rclone-conf:%{cfg.personal_rclone_conf_path}",
-                    "crypt-password:%{cfg.crypt_password_path}",
-                    "crypt-salt:%{cfg.crypt_salt_path}",
-                    "s3-secret-key:%{cfg.s3_secret_key_path}",
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "primary-rclone-conf" cfg.primary_rclone_conf_path).directive,
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "personal-rclone-conf" cfg.personal_rclone_conf_path).directive,
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "crypt-password" cfg.crypt_password_path).directive,
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "crypt-salt" cfg.crypt_salt_path).directive,
+                    (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "s3-secret-key" cfg.s3_secret_key_path).directive,
                   ],
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/gdrive-vault/s3.nu",
                   RuntimeDirectory = "gdrive-vault-s3",
@@ -748,16 +758,16 @@ fun onix =>
               {
                 "%{job_name}.service" = {
                   sections = {
-                    Unit = {
-                      Description = "Encrypted Google Drive Restic backup (%{job_name} -> %{job.remote_name})",
-                      After = ["network-online.target"],
-                      Wants = ["network-online.target"],
-                    },
+                    Unit =
+                      {
+                        Description = "Encrypted Google Drive Restic backup (%{job_name} -> %{job.remote_name})",
+                      }
+                      & credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"],
                     Service = {
                       Type = "oneshot",
                       LoadCredential = [
-                        "rclone-conf:%{job.rclone_conf_path}",
-                        "restic-password:%{job.restic_password_path}",
+                        (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "rclone-conf" job.rclone_conf_path).directive,
+                        (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "restic-password" job.restic_password_path).directive,
                       ],
                       ExecStart = "%{p.nushell}/bin/nu --no-config-file %{backup_script_path}",
                       CacheDirectory = job_name,
@@ -887,7 +897,7 @@ fun onix =>
               firewall = s3_firewall,
             },
           }
-          & credentials.from_paths onix vault_artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix vault_artifact_specs,
       },
 
     tests | not_exported =

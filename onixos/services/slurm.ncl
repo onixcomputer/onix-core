@@ -258,6 +258,16 @@ fun onix =>
       | Bool
       | default
       = true,
+    credentials_mode
+      | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+      | credentials.CredentialsMode
+      | default
+      = 'artifact,
+    credentials_socket
+      | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+      | credentials.NonStoreSecretPath
+      | default
+      = "/run/onix-creds/socket",
   }
   in
   let _validate_settings_impl = fun cfg machine_name =>
@@ -431,13 +441,24 @@ fun onix =>
         else
           {}
       in
-      let use_munge_cred = std.record.has_field "munge_key_credential_path" cfg in
+      let is_socket_mode = cfg.credentials_mode == 'socket in
+      let use_munge_cred = is_socket_mode || std.record.has_field "munge_key_credential_path" cfg in
       let effective_munge_key =
         if use_munge_cred then "%d/munge.key" else cfg.munge_key_path
       in
+      let munge_cred_source =
+        if std.record.has_field "munge_key_credential_path" cfg then
+          cfg.munge_key_credential_path
+        else
+          cfg.munge_key_path
+      in
       let munge_cred_opt =
         if use_munge_cred then
-          { LoadCredential = ["munge.key:%{cfg.munge_key_credential_path}"] }
+          {
+            LoadCredential = [
+              (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "munge.key" munge_cred_source).directive,
+            ],
+          }
         else
           {}
       in
@@ -462,12 +483,12 @@ fun onix =>
       let munged_unit = {
         "munged.service" = {
           sections = {
-            Unit = {
-              Description = "MUNGE authentication daemon",
-              Documentation = ["man:munged(8)", "man:mungekey(8)"],
-              After = ["network-online.target", "time-sync.target"],
-              Wants = ["network-online.target", "time-sync.target"],
-            },
+            Unit =
+              {
+                Description = "MUNGE authentication daemon",
+                Documentation = ["man:munged(8)", "man:mungekey(8)"],
+              }
+              & credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target", "time-sync.target"] ["network-online.target", "time-sync.target"],
             Service =
               {
                 Type = "simple",
@@ -592,7 +613,7 @@ fun onix =>
           }
       in
       let artifact_specs =
-        if use_munge_cred then
+        if std.record.has_field "munge_key_credential_path" cfg then
           [{ path = cfg.munge_key_credential_path, shared = true, secret = true }]
         else
           []
@@ -653,7 +674,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

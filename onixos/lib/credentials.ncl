@@ -16,6 +16,8 @@
 #    and `EnvironmentFile` directives against `output.artifacts`
 #    (`audit_credentials` / `assert_no_dangling_credentials`).
 let _default_socket_path = "/run/onix-creds/socket" in
+let _socket_unit_name = "onix-creds-agent.socket" in
+let _CredentialsMode = [| 'artifact, 'socket |] in
 
 let _is_artifact_segment = fun v =>
   std.is_string v
@@ -415,6 +417,163 @@ let _to_string_array = fun v =>
     []
 in
 
+let _dedup_strings = fun xs =>
+  xs
+  |> std.array.fold_left
+    (fun acc item => if std.array.elem item acc then acc else acc @ [item])
+    []
+in
+
+let _is_socket_mode = fun mode =>
+  (mode | _CredentialsMode) == 'socket
+in
+
+let _artifact_entry_from_path = fun path =>
+  let checked = path | _SecretPath in
+  if _is_artifact_path checked then
+    let parsed = _parse_artifact_path checked in
+    {
+      artifact = parsed.artifact,
+      file = parsed.file,
+      path = checked,
+      secret = true,
+      shared = false,
+    }
+  else
+    null
+in
+
+# Mode-aware systemd LoadCredential= builder.
+# Accepts either a typed `SecretRef` record or a runtime `SecretPath` string.
+# - 'artifact: emits `LoadCredential=<name>:<path>` + optional `artifact_entry`
+# - 'socket:   emits `LoadCredential=<name>:<socket_path>` with ZERO artifact_entry
+let _bind_credential = fun mode socket_path name raw_ref_or_path =>
+  let id = name | _CredentialName in
+  if _is_socket_mode mode then
+    {
+      directive = _load_socket id socket_path,
+    }
+  else if std.is_record raw_ref_or_path then
+    _load_credential id raw_ref_or_path
+  else
+    let checked = raw_ref_or_path | _SecretPath in
+    let maybe_entry = _artifact_entry_from_path checked in
+    {
+      directive = "%{id}:%{checked}",
+    }
+    & (if maybe_entry != null then { artifact_entry = maybe_entry } else {})
+in
+
+# Mode-aware environment secret builder.
+# - 'artifact: emits `EnvironmentFile=` binding (`kind = 'env_file`, `directive = <path>`)
+# - 'socket:   emits `LoadCredential=` socket binding (`kind = 'load_credential`, `directive = <name>:<socket_path>`)
+#              with ZERO `artifact_entry` and ZERO `/run/artifacts/...` dependency
+let _bind_env_credential = fun mode socket_path name raw_ref_or_path =>
+  let id = name | _CredentialName in
+  if _is_socket_mode mode then
+    {
+      kind = 'load_credential,
+      directive = _load_socket id socket_path,
+    }
+  else if std.is_record raw_ref_or_path then
+    (_env_file raw_ref_or_path) & { kind = 'env_file }
+  else
+    let checked = raw_ref_or_path | _SecretPath in
+    let maybe_entry = _artifact_entry_from_path checked in
+    {
+      kind = 'env_file,
+      directive = checked,
+    }
+    & (if maybe_entry != null then { artifact_entry = maybe_entry } else {})
+in
+
+# Append `onix-creds-agent.socket` to a unit's `After` or `Wants` value in `'socket` mode;
+# preserve the existing value verbatim in `'artifact` mode for 100% backwards compatibility.
+let _append_unit_dep = fun mode existing =>
+  if _is_socket_mode mode then
+    _dedup_strings ((_to_string_array existing) @ [_socket_unit_name])
+  else
+    existing
+in
+
+# Return `{ After, Wants }` updated with `onix-creds-agent.socket` when `mode == 'socket`.
+let _socket_unit_ordering = fun mode base_after base_wants =>
+  {
+    After = _append_unit_dep mode base_after,
+    Wants = _append_unit_dep mode base_wants,
+  }
+in
+
+# Mode-aware artifact collector: returns `{}` in `'socket` mode (ZERO Clan `vars/` artifacts).
+let _collect_artifacts_for_mode = fun mode onix bindings =>
+  if _is_socket_mode mode then
+    {}
+  else
+    _collect_artifacts onix bindings
+in
+
+# Mode-aware `output.artifacts` builder supporting both `from_paths` specs (`{ path, ... }`)
+# and typed `CredentialBinding` / `SecretRef` arrays. Emits `{}` (no `artifacts` field) in `'socket` mode.
+let _output_artifacts_for_mode = fun mode onix items =>
+  if _is_socket_mode mode then
+    {}
+  else
+    let path_specs =
+      items
+      |> std.array.filter (fun item =>
+        std.is_record item
+        && std.record.has_field "path" item
+        && !(std.record.has_field "artifact" item)
+        && !(std.record.has_field "artifact_entry" item)
+      )
+    in
+    let binding_items =
+      items
+      |> std.array.filter (fun item =>
+        std.is_record item
+        && (
+          std.record.has_field "artifact_entry" item
+          || (std.record.has_field "artifact" item && std.record.has_field "file" item)
+        )
+      )
+    in
+    let from_paths_out = _from_paths onix path_specs in
+    let from_paths_decls =
+      if std.record.has_field "artifacts" from_paths_out then from_paths_out.artifacts else {}
+    in
+    let binding_decls = _collect_artifacts onix binding_items in
+    let merged =
+      binding_decls
+      |> std.record.fields
+      |> std.array.fold_left
+        (fun acc art =>
+          let b_decl = std.record.get art binding_decls in
+          if std.record.has_field art acc then
+            let a_decl = std.record.get art acc in
+            let merged_files =
+              b_decl.files
+              |> std.record.fields
+              |> std.array.fold_left
+                (fun f_acc fname =>
+                  if std.record.has_field fname f_acc then
+                    f_acc
+                  else
+                    f_acc & std.record.from_array [{ field = fname, value = std.record.get fname b_decl.files }]
+                )
+                a_decl.files
+            in
+            std.record.update art (std.record.update "files" merged_files a_decl) acc
+          else
+            acc & std.record.from_array [{ field = art, value = b_decl }]
+        )
+        from_paths_decls
+    in
+    if merged == {} then
+      {}
+    else
+      { artifacts = merged }
+in
+
 let _extract_load_credential_path = fun raw_entry =>
   let trimmed = std.string.trim raw_entry in
   if trimmed == "" then
@@ -605,8 +764,123 @@ let _assert_no_dangling_credentials = fun host_output =>
   }
 in
 
+let _contains_clan_vars_path = fun s =>
+  std.is_string s
+  && (
+    s == "/run/artifacts"
+    || std.string.contains "/run/artifacts/" s
+    || s == "/run/secrets"
+    || std.string.contains "/run/secrets/" s
+  )
+in
+
+let _extract_clan_vars_unit_violations = fun unit_name unit =>
+  let section_violations =
+    if std.record.has_field "sections" unit && std.is_record unit.sections then
+      unit.sections
+      |> std.record.fields
+      |> std.array.sort std.string.compare
+      |> std.array.flat_map (fun sec_name =>
+        let sec = std.record.get sec_name unit.sections in
+        if !(std.is_record sec) then
+          []
+        else
+          sec
+          |> std.record.fields
+          |> std.array.sort std.string.compare
+          |> std.array.flat_map (fun key =>
+            # `InaccessiblePaths = ["/run/secrets"]` is a systemd hardening deny-list, not a secret reference.
+            if key == "InaccessiblePaths" then
+              []
+            else
+              let vals = _to_string_array (std.record.get key sec) in
+              vals
+              |> std.array.flat_map (fun val =>
+                if _contains_clan_vars_path val then
+                  ["%{unit_name} [%{sec_name}].%{key} references forbidden Clan vars/artifact path in '%{val}'"]
+                else
+                  []
+              )
+          )
+      )
+    else
+      []
+  in
+  let text_violations =
+    if std.record.has_field "text" unit && std.is_string unit.text then
+      std.string.split "\n" unit.text
+      |> std.array.flat_map (fun raw_line =>
+        let line = std.string.trim raw_line in
+        let is_inaccessible = std.string.is_match "^InaccessiblePaths\\s*=" line in
+        if !is_inaccessible && _contains_clan_vars_path line then
+          ["%{unit_name} unit text references forbidden Clan vars/artifact path in '%{line}'"]
+        else
+          []
+      )
+    else
+      []
+  in
+  section_violations @ text_violations
+in
+
+let _audit_zero_clan_vars = fun host_output =>
+  let base_audit = _audit_credentials host_output in
+  let base_violations =
+    base_audit
+    |> match {
+      'Ok => [],
+      'Error e => e.violations,
+    }
+  in
+  let artifact_violations =
+    if std.record.has_field "artifacts" host_output && std.is_record host_output.artifacts then
+      let art_names = std.record.fields host_output.artifacts |> std.array.sort std.string.compare in
+      if std.array.length art_names > 0 then
+        [
+          "output.artifacts must be empty in socket/zero-clan-vars mode, found: %{std.string.join ", " art_names}",
+        ]
+      else
+        []
+    else
+      []
+  in
+  let units =
+    if std.record.has_field "host" host_output && std.record.has_field "units" host_output.host then
+      host_output.host.units
+    else if std.record.has_field "units" host_output then
+      host_output.units
+    else
+      {}
+  in
+  let unit_violations =
+    units
+    |> std.record.fields
+    |> std.array.sort std.string.compare
+    |> std.array.flat_map (fun unit_name =>
+      _extract_clan_vars_unit_violations unit_name (std.record.get unit_name units)
+    )
+  in
+  let all_violations = base_violations @ artifact_violations @ unit_violations in
+  if std.array.length all_violations == 0 then
+    'Ok
+  else
+    'Error {
+      message = "zero-clan-vars audit failed:\n  - %{std.string.join "\n  - " all_violations}",
+      violations = all_violations,
+    }
+in
+
+let _assert_zero_clan_vars = fun host_output =>
+  _audit_zero_clan_vars host_output
+  |> match {
+    'Ok => true,
+    'Error e => std.fail_with e.message,
+  }
+in
+
 {
   # Contracts
+  CredentialsMode = _CredentialsMode,
   SecretFormat = _SecretFormat,
   SecretScope = _SecretScope,
   ArtifactSegment = _ArtifactSegment,
@@ -620,6 +894,7 @@ in
 
   # Constants
   default_socket_path = _default_socket_path,
+  socket_unit_name = _socket_unit_name,
 
   # Predicates & raw validators (for service `_validate_settings_impl` hooks)
   is_artifact_segment = _is_artifact_segment,
@@ -641,10 +916,20 @@ in
   collect_artifacts = _collect_artifacts,
   output_artifacts = _output_artifacts,
 
+  # Mode-aware ('artifact | 'socket) builders
+  bind_credential = _bind_credential,
+  bind_env_credential = _bind_env_credential,
+  append_unit_dep = _append_unit_dep,
+  socket_unit_ordering = _socket_unit_ordering,
+  collect_artifacts_for_mode = _collect_artifacts_for_mode,
+  output_artifacts_for_mode = _output_artifacts_for_mode,
+
   # Backward-compatible path bridge (enforces SecretPath contract, rejects /run/secrets/...)
   from_paths = _from_paths,
 
-  # Compile-time host credential audit
+  # Compile-time host credential audits
   audit_credentials = _audit_credentials,
   assert_no_dangling_credentials = _assert_no_dangling_credentials,
+  audit_zero_clan_vars = _audit_zero_clan_vars,
+  assert_zero_clan_vars = _assert_zero_clan_vars,
 }

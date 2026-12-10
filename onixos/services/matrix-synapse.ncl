@@ -250,6 +250,16 @@ fun onix =>
           | { _ : Dyn }
           | default
           = {},
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -420,8 +430,30 @@ fun onix =>
           }
         "%
       in
+      let is_socket_mode = cfg.credentials_mode == 'socket in
+      let indexed_extra_configs =
+        cfg.extra_config_files
+        |> std.array.map_with_index (fun idx cfg_path => {
+          cred_name = "extra-config-%{std.to_string idx}",
+          path = cfg_path,
+          use_socket = is_socket_mode && credentials.is_artifact_path cfg_path,
+        })
+      in
+      let effective_extra_config_paths =
+        indexed_extra_configs
+        |> std.array.map (fun item =>
+          if item.use_socket then "%d/%{item.cred_name}" else item.path
+        )
+      in
+      let extra_config_load_credentials =
+        indexed_extra_configs
+        |> std.array.filter (fun item => item.use_socket)
+        |> std.array.map (fun item =>
+          (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket item.cred_name item.path).directive
+        )
+      in
       let config_path_args =
-        ([homeserver_yaml_path] @ cfg.extra_config_files)
+        ([homeserver_yaml_path] @ effective_extra_config_paths)
         |> std.array.flat_map (fun path => ["--config-path", shell_arg path])
       in
       let exec_start =
@@ -430,10 +462,21 @@ fun onix =>
       in
       let has_postgres = cfg.database_backend == 'psycopg2 in
       let unit_after =
-        ["network-online.target"] @ (if has_postgres then ["postgresql.target"] else [])
+        credentials.append_unit_dep
+          cfg.credentials_mode
+          (["network-online.target"] @ (if has_postgres then ["postgresql.target"] else []))
+      in
+      let unit_wants =
+        credentials.append_unit_dep cfg.credentials_mode ["network-online.target"]
       in
       let unit_requires_opt =
         if has_postgres then { Requires = ["postgresql.target"] } else {}
+      in
+      let load_credentials =
+        [
+          (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "registration-shared-secret" cfg.registration_shared_secret_path).directive,
+        ]
+        @ extra_config_load_credentials
       in
       let state_dir_opts =
         if cfg.data_dir == "/var/lib/matrix-synapse" then
@@ -491,7 +534,7 @@ fun onix =>
                     {
                       Description = "Matrix Synapse homeserver (%{cfg.server_name})",
                       After = unit_after,
-                      Wants = ["network-online.target"],
+                      Wants = unit_wants,
                       X-Restart-Triggers = std.hash 'Sha256 (homeserver_yaml ++ log_yaml),
                     }
                     & unit_requires_opt,
@@ -504,9 +547,7 @@ fun onix =>
                       RuntimeDirectory = "matrix-synapse",
                       RuntimeDirectoryMode = "0750",
                       RuntimeDirectoryPreserve = "true",
-                      LoadCredential = [
-                        "registration-shared-secret:%{cfg.registration_shared_secret_path}",
-                      ],
+                      LoadCredential = load_credentials,
                       ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/matrix-synapse/prepare.nu",
                       ExecStart = exec_start,
                       ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
@@ -544,7 +585,7 @@ fun onix =>
               },
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =

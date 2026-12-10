@@ -199,6 +199,16 @@ fun onix =>
           | { _ : String }
           | default
           = {},
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
@@ -258,19 +268,51 @@ fun onix =>
         else
           {}
       in
-      let credential_opts =
+      let is_socket_mode = cfg.credentials_mode == 'socket in
+      let extra_env_bindings =
+        cfg.extra_environment_files
+        |> std.array.map_with_index (fun idx env_path =>
+          if is_socket_mode && credentials.is_artifact_path env_path then
+            credentials.bind_env_credential cfg.credentials_mode cfg.credentials_socket "extra-env-%{std.to_string idx}" env_path
+          else
+            { kind = 'env_file, directive = env_path }
+        )
+      in
+      let extra_env_files_effective =
+        extra_env_bindings
+        |> std.array.filter (fun b => b.kind == 'env_file)
+        |> std.array.map (fun b => b.directive)
+      in
+      let extra_env_creds =
+        extra_env_bindings
+        |> std.array.filter (fun b => b.kind == 'load_credential)
+        |> std.array.map (fun b => b.directive)
+      in
+      let admin_cred_list =
         if cfg.enable_admin_token then
-          {
-            LoadCredential = ["admin_token:%{admin_token_path}"],
-            Environment = [
-              "PATH=%{p.openssl}/bin:/run/current-system/sw/bin",
-              "ADMIN_TOKEN_FILE=%d/admin_token",
-            ],
-          }
+          [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "admin_token" admin_token_path).directive]
         else
-          {
-            Environment = ["PATH=%{p.openssl}/bin:/run/current-system/sw/bin"],
-          }
+          []
+      in
+      let all_load_credentials = admin_cred_list @ extra_env_creds in
+      let credential_opts =
+        (if std.array.length all_load_credentials > 0 then { LoadCredential = all_load_credentials } else {})
+        & (
+          if cfg.enable_admin_token then
+            {
+              Environment = [
+                "PATH=%{p.openssl}/bin:/run/current-system/sw/bin",
+                "ADMIN_TOKEN_FILE=%d/admin_token",
+              ],
+            }
+          else
+            {
+              Environment = ["PATH=%{p.openssl}/bin:/run/current-system/sw/bin"],
+            }
+        )
+      in
+      let unit_ordering =
+        credentials.socket_unit_ordering cfg.credentials_mode ["network-online.target"] ["network-online.target"]
       in
       let artifact_specs =
         (if cfg.enable_admin_token then [{ path = admin_token_path, secret = true }] else [])
@@ -298,19 +340,19 @@ fun onix =>
               },
               units."vaultwarden.service" = {
                 sections = {
-                  Unit = {
-                    Description = "Vaultwarden password manager server",
-                    After = ["network-online.target"],
-                    Wants = ["network-online.target"],
-                    X-Restart-Triggers = std.hash 'Sha256 env_file_text,
-                  },
+                  Unit =
+                    {
+                      Description = "Vaultwarden password manager server",
+                      X-Restart-Triggers = std.hash 'Sha256 env_file_text,
+                    }
+                    & unit_ordering,
                   Service =
                     {
                       Type = "simple",
                       User = cfg.user,
                       Group = cfg.group,
                       WorkingDirectory = cfg.data_dir,
-                      EnvironmentFile = ["/etc/vaultwarden/vaultwarden.env"] @ cfg.extra_environment_files,
+                      EnvironmentFile = ["/etc/vaultwarden/vaultwarden.env"] @ extra_env_files_effective,
                       ExecStart = "%{p.vaultwarden}/bin/vaultwarden",
                       LimitNOFILE = "1048576",
                       CapabilityBoundingSet = "",
@@ -351,7 +393,7 @@ fun onix =>
               },
             },
           }
-          & credentials.from_paths onix artifact_specs,
+          & credentials.output_artifacts_for_mode cfg.credentials_mode onix artifact_specs,
       },
 
     tests | not_exported =
