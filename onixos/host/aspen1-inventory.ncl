@@ -259,6 +259,110 @@ fun onix =>
         },
       },
     },
+
+    # Full aspen1 production stateful & compute services (Wave 13 OnixOS port).
+    swarm-news = {
+      service = "swarm-news",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          dns_enable = true,
+          backup_enable = true,
+        },
+      },
+    },
+
+    renews-iroh = {
+      service = "renews-iroh",
+      roles.host = {
+        machines = ["aspen1"],
+      },
+    },
+
+    cloudflare-tunnel = {
+      service = "cloudflare-tunnel",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          tunnel_name = "aspen1-services",
+        },
+      },
+    },
+
+    vaultwarden = {
+      service = "vaultwarden",
+      roles.host = {
+        machines = ["aspen1"],
+      },
+    },
+
+    borgbackup-server = {
+      service = "borgbackup",
+      roles.server = {
+        machines = ["aspen1"],
+        settings = {
+          address = "192.168.1.239",
+          directory = "/var/lib/borg",
+        },
+      },
+    },
+
+    gdrive-vault = {
+      service = "gdrive-vault",
+      roles.host = {
+        machines = ["aspen1"],
+      },
+    },
+
+    matrix-synapse = {
+      service = "matrix-synapse",
+      roles.host = {
+        machines = ["aspen1"],
+      },
+    },
+
+    radicle-node = {
+      service = "radicle-node",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          httpd_enabled = true,
+          reconcile_policy = true,
+        },
+      },
+    },
+
+    slurm = {
+      service = "slurm",
+      roles.worker = {
+        machines = ["aspen1"],
+      },
+    },
+
+    searxng = {
+      service = "searxng",
+      roles.host = {
+        machines = ["aspen1"],
+      },
+    },
+
+    diffusion-gemma = {
+      service = "diffusion-gemma",
+      roles.host = {
+        machines = ["aspen1"],
+      },
+    },
+
+    harmonia = {
+      service = "harmonia",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          bind = "192.168.1.239:5000",
+          lan_interface = "enp191s0",
+        },
+      },
+    },
   }
   in
   {

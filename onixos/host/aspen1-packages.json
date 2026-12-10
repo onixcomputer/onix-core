@@ -145,7 +145,23 @@
     "nix": "/nix/store/23zk8sgzamrbmj1fday15szf7f2279s8-nix-2.34.7",
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",
     "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin",
-    "onix": "/nix/store/xnxva2h9vphn1w7ky1rnqx90jp6yxc5q-onix-0.1.0-alpha.1-d001e166"
+    "onix": "/nix/store/xnxva2h9vphn1w7ky1rnqx90jp6yxc5q-onix-0.1.0-alpha.1-d001e166",
+    "renews": "/nix/store/s95z3k03kl3k8zqsyvh9l33jqxhniczq-renews-1.0.0",
+    "iroh-news": "/nix/store/w4rkw5w4vh3yxqbj22c91vsbqhh54c0p-iroh-news-1.0.0",
+    "sqlite": "/nix/store/24gq3bi2yzf7g386p5j32mn78hhanf49-sqlite-3.53.3-bin",
+    "cloudflared": "/nix/store/jnxm3a3s20p2wlsq536haj6dis2ckjn3-cloudflared-2026.10.7",
+    "openssl": "/nix/store/1p8kvf8pyqb8h85f81vhahyj04wjzv5d-openssl-3.6.0-bin",
+    "vaultwarden": "/nix/store/b8z1x27m9mqmg0pm3bpq2fqbcaqdp3c5-vaultwarden-1.37.5",
+    "vaultwarden-webvault": "/nix/store/gq94hfdjz197gmfxil95ymq9d6kfqqyd-vaultwarden-webvault-2026.10.1+0",
+    "rclone": "/nix/store/j3qh4a3zai6lx9fjdk4c7l4n0cn8ak98-rclone-1.75.2",
+    "restic": "/nix/store/iwcy1z9qc9yafk4cpzlkhjkkkp9qzvdl-restic-0.19.1",
+    "matrix-synapse": "/nix/store/31zny2vakydpislz2wpmdav5vfi9n973-matrix-synapse-1.164.2",
+    "radicle-node": "/nix/store/s2v6mkcgb2phqpmb5xq04hpwjf27v7zh-radicle-node-1.10.3",
+    "radicle-httpd": "/nix/store/b9bf8akqmgdcsz7w93lqnmmfkjh1flg0-radicle-httpd-0.30.0",
+    "munge": "/nix/store/jjhi83w6h39cbfkw66d1sq1k0g825vri-munge-0.5.18",
+    "slurm": "/nix/store/cr891p659wx8zv1mdyqj8qwsg0j88vq9-wrappedSlurm",
+    "searxng": "/nix/store/0dvxn44nm30aqvkjnrkwwi7w5hzx13ln-python3-3.14.8-env",
+    "harmonia": "/nix/store/xr5gs4vlcvjlnickfwr198fw7x2c86c3-harmonia-3.3.0"
   },
   "schema": "onixos-host-package-index-v1"
 }
