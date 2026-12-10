@@ -169,8 +169,11 @@ in
     # inputs.kiln-fleet.nixosModules.disk-gc is imported at top-level
     # inventory/tags/nixos.nix so OnixOS machines (like aspen2) avoid infinite
     # recursion during `imports` resolution.
+    ./iroh-discovery.nix
     ../mantle-fleet/default.nix
   ];
+
+  onix.kilnFleet.irohDiscovery.enable = lib.mkDefault true;
 
   # Hourly garbage collection of stale scratch Cargo targets so agent hosts
   # (especially aspen1 and aspen3 /tmp and /var/tmp) never hit 0B free.

@@ -27,6 +27,12 @@ let
       fleet.coordinatorIrohUrl;
 in
 {
+  imports = [
+    ./iroh-discovery.nix
+  ];
+
+  onix.kilnFleet.irohDiscovery.enable = lib.mkDefault true;
+
   environment.systemPackages = [ kilnFleet ] ++ lib.optionals pkgs.stdenv.isLinux [ kilnPackages.kiln-branchfs-fuse ];
   environment.variables.KILN_FLEET_SERVER = clientServerUrl;
 

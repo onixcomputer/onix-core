@@ -285,4 +285,76 @@ rec {
     lib.mapAttrs (
       name: node: "iroh://${irohEndpointIds.${name}}@${node.lanAddress}:${toString irohRpcPort}"
     ) (lib.filterAttrs (name: _: name != host) clusterNodes);
+
+  # Fixed LAN hosts stay strictly pinned to direct RFC1918 IPv4 + Ed25519
+  # EndpointIds (sub-2ms underlay, zero public DHT, zero WAN relay dependency).
+  fixedLanHosts = [
+    "britton-desktop"
+    "aspen1"
+    "aspen3"
+    "aspen2"
+  ];
+
+  # Roaming laptops travel off-LAN and use local mDNS + the self-hosted Onix
+  # iroh-relay (zero Tailscale, zero third-party `n0.computer` relays, zero
+  # public Mainline BitTorrent DHT).
+  roamingHosts = [
+    "britton-fw"
+    "bonsai"
+    "britton-mac-pro"
+  ];
+
+  selfHostedRelayUrl = "https://relay.onix.computer";
+
+  # Canonical fixed-LAN peer records for `/etc/kiln/iroh-discovery.json`.
+  fixedLanPeers = map (host: {
+    inherit host;
+    lan_address = lanAddresses.${host};
+    iroh_rpc_port = irohRpcPort;
+    endpoint_id = irohEndpointIds.${host};
+    iroh_url = "iroh://${irohEndpointIds.${host}}@${lanAddresses.${host}}:${toString irohRpcPort}";
+    raft_voter = builtins.hasAttr host clusterNodes;
+  }) fixedLanHosts;
+
+  # Roaming vs fixed-LAN Iroh discovery topology metadata consumed by
+  # `modules/kiln-fleet/iroh-discovery.nix` and fleet clients.
+  roamingDiscovery = {
+    schema = "kiln.iroh-discovery.v1";
+    defaultRelayUrl = selfHostedRelayUrl;
+    inherit fixedLanHosts roamingHosts fixedLanPeers;
+    fixedLanVoters = lib.attrNames clusterNodes;
+    isFixedLanHost = host: builtins.elem host fixedLanHosts;
+    isFixedLanVoter = host: builtins.hasAttr host clusterNodes;
+    isRoamingHost = host: builtins.elem host roamingHosts;
+    defaultModeFor =
+      host:
+      if builtins.elem host roamingHosts then
+        "roaming_mdns_plus_self_relay"
+      else
+        "lan_direct_only";
+    configFor =
+      {
+        host,
+        mode ? roamingDiscovery.defaultModeFor host,
+        selfHostedRelayUrl ? roamingDiscovery.defaultRelayUrl,
+        mdnsEnabled ? (mode == "roaming_mdns_plus_self_relay"),
+        publicDhtEnabled ? false,
+        extraRelayUrls ? [ ],
+      }:
+      let
+        relayUrls =
+          if mode == "roaming_mdns_plus_self_relay" then
+            lib.unique ([ selfHostedRelayUrl ] ++ extraRelayUrls)
+          else
+            extraRelayUrls;
+      in
+      {
+        schema = "kiln.iroh-discovery.v1";
+        inherit host mode;
+        mdns_enabled = mdnsEnabled;
+        public_dht_enabled = publicDhtEnabled;
+        relay_urls = relayUrls;
+        fixed_lan_peers = fixedLanPeers;
+      };
+  };
 }
