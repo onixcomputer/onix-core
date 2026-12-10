@@ -46,7 +46,7 @@ let
   casPeers = [
     {
       host = "britton-desktop";
-      address = "100.110.43.11";
+      address = "192.168.1.252";
       transport = "iroh-only";
       cache_endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398";
       iroh_port = 7781;
@@ -60,7 +60,7 @@ let
     }
     {
       host = "aspen3";
-      address = "100.108.13.4";
+      address = "192.168.1.132";
       transport = "iroh-only";
       cache_endpoint = "iroh://0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71";
       iroh_port = 7781;
@@ -73,7 +73,7 @@ let
     }
     {
       host = "aspen1";
-      address = "100.100.103.95";
+      address = "192.168.1.239";
       transport = "iroh-only";
       cache_endpoint = "iroh://9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4";
       iroh_port = 7781;
@@ -86,7 +86,7 @@ let
     }
     {
       host = "aspen2";
-      address = "100.82.25.30";
+      address = "192.168.1.130";
       transport = "iroh-only";
       cache_endpoint = "iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17";
       iroh_port = 7781;
@@ -111,22 +111,22 @@ let
     builders = [
       {
         host = "britton-desktop";
-        address = "100.110.43.11";
+        address = "192.168.1.252";
         role = "coordinator+builder";
       }
       {
         host = "aspen3";
-        address = "100.108.13.4";
+        address = "192.168.1.132";
         role = "builder";
       }
       {
         host = "aspen1";
-        address = "100.100.103.95";
+        address = "192.168.1.239";
         role = "builder";
       }
       {
         host = "aspen2";
-        address = "100.82.25.30";
+        address = "192.168.1.130";
         role = "builder";
       }
     ];
@@ -324,6 +324,20 @@ in
           );
         message = "modules/mantle-fleet: onix.mantleFleet.casHttp.bindAddress must start with \"100.\" or equal \"127.0.0.1\" when casHttp.enable is true (never \"0.0.0.0\").";
       }
+      {
+        assertion =
+          !casHttpCfg.enable
+          || (
+            (
+              lib.hasPrefix "192.168." casHttpCfg.irohBindAddress
+              || lib.hasPrefix "10." casHttpCfg.irohBindAddress
+              || lib.hasPrefix "100." casHttpCfg.irohBindAddress
+              || casHttpCfg.irohBindAddress == "127.0.0.1"
+            )
+            && casHttpCfg.irohBindAddress != "0.0.0.0"
+          );
+        message = "modules/mantle-fleet: onix.mantleFleet.casHttp.irohBindAddress must be an RFC1918 LAN, Tailscale CGNAT, or loopback IPv4 address (never \"0.0.0.0\").";
+      }
     ];
 
     environment.systemPackages = [
@@ -351,7 +365,9 @@ in
       "kiln/mantle-rust-cache-policy.json".source = rustCachePolicy;
     };
 
-    networking.firewall.interfaces.tailscale0.allowedUDPPorts = lib.mkIf casHttpCfg.enable [
+    networking.firewall.interfaces.${
+      fleet.lanInterfaces.${config.networking.hostName} or "tailscale0"
+    }.allowedUDPPorts = lib.mkIf casHttpCfg.enable [
       casHttpCfg.irohPort
     ];
 
@@ -408,11 +424,10 @@ in
     };
 
     systemd.services.mantle-cas-http = lib.mkIf casHttpCfg.enable {
-      description = "Mantle Tailscale-only HTTP CAS service";
+      description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service";
       after = [
         "local-fs.target"
         "network-online.target"
-        "tailscaled.service"
       ];
       wants = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];

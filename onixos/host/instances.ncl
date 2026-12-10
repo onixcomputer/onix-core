@@ -163,6 +163,17 @@ in
     roles.host.machines = ["aspen2"],
   },
 
+  iroh-fleet = {
+    service = "iroh-fleet",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        lan_interface = "enp191s0",
+        open_firewall = true,
+      },
+    },
+  },
+
   kiln-fleet-agent = {
     service = "kiln-fleet-agent",
     roles.host = {
@@ -173,7 +184,7 @@ in
         uid = 1555,
         home = "/home/brittonr",
         herdr_session = "kiln",
-        coordinator_url = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@100.110.43.11:9421",
+        coordinator_url = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
         iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
         worktree_root = "/home/brittonr/.local/state/kiln-fleet/worktrees",
         required_units = [
@@ -196,7 +207,8 @@ in
         home = "/home/brittonr",
         cas_http_enable = true,
         cas_bind_address = "127.0.0.1",
-        cas_iroh_bind_address = "100.82.25.30",
+        cas_iroh_bind_address = "192.168.1.130",
+        cas_iroh_interface = "enp191s0",
         cas_port = 7780,
         cas_iroh_port = 7781,
       },

@@ -217,15 +217,32 @@ rec {
     "${irohEndpointIds.aspen2}" = "aspen2";
   };
 
-  coordinatorIrohUrl = "iroh://${irohEndpointIds.${coordinator}}@${coordinatorAddress}:${toString irohRpcPort}";
+  # Direct RFC1918 LAN addresses & physical interfaces for zero-Tailscale
+  # Iroh QUIC RPC (:9421) and Molten Raft (:9420) underlay.
+  lanAddresses = {
+    britton-desktop = "192.168.1.252";
+    aspen1 = "192.168.1.239";
+    aspen3 = "192.168.1.132";
+    aspen2 = "192.168.1.130";
+  };
+
+  lanInterfaces = {
+    britton-desktop = "enp13s0";
+    aspen1 = "enp191s0";
+    aspen3 = "eth0";
+    aspen2 = "enp191s0";
+  };
+
+  coordinatorLanAddress = lanAddresses.${coordinator};
+  coordinatorIrohUrl = "iroh://${irohEndpointIds.${coordinator}}@${coordinatorLanAddress}:${toString irohRpcPort}";
 
   allEnrolledRepositories = lib.unique (
     lib.attrNames repositories ++ lib.attrNames observedRepositories
   );
 
-  # 3-node static Molten Raft HA voter topology (QUIC :9420 Raft, Iroh QUIC
-  # :9421 RPC, loopback-only local HTTP API on :8095 / :8096 on aspen1 to avoid
-  # music-assistant:8095).
+  # 3-node static Molten Raft HA voter topology over direct LAN (QUIC :9420
+  # Raft, Iroh QUIC :9421 RPC, loopback-only local HTTP API on :8095 / :8096 on
+  # aspen1 to avoid music-assistant:8095). Zero Tailscale dependency.
   raftPort = 9420;
   irohRpcPort = 9421;
   clusterKeyGenerator = "kiln-fleet-cluster-key";
@@ -236,16 +253,22 @@ rec {
   clusterNodes = {
     britton-desktop = {
       tailnetAddress = coordinatorAddress; # 100.110.43.11
+      lanAddress = lanAddresses.britton-desktop; # 192.168.1.252
+      lanIface = lanInterfaces.britton-desktop; # enp13s0
       raftPort = raftPort;
       apiPort = port; # 8095
     };
     aspen1 = {
       tailnetAddress = "100.100.103.95";
+      lanAddress = lanAddresses.aspen1; # 192.168.1.239
+      lanIface = lanInterfaces.aspen1; # enp191s0
       raftPort = raftPort;
       apiPort = 8096;
     };
     aspen3 = {
       tailnetAddress = "100.108.13.4";
+      lanAddress = lanAddresses.aspen3; # 192.168.1.132
+      lanIface = lanInterfaces.aspen3; # eth0
       raftPort = raftPort;
       apiPort = port; # 8095
     };
@@ -253,13 +276,13 @@ rec {
 
   clusterPeersFor =
     host:
-    lib.mapAttrs (_: node: "${node.tailnetAddress}:${toString node.raftPort}") (
+    lib.mapAttrs (_: node: "${node.lanAddress}:${toString node.raftPort}") (
       lib.filterAttrs (name: _: name != host) clusterNodes
     );
 
   clusterPeerApiUrlsFor =
     host:
     lib.mapAttrs (
-      name: node: "iroh://${irohEndpointIds.${name}}@${node.tailnetAddress}:${toString irohRpcPort}"
+      name: node: "iroh://${irohEndpointIds.${name}}@${node.lanAddress}:${toString irohRpcPort}"
     ) (lib.filterAttrs (name: _: name != host) clusterNodes);
 }

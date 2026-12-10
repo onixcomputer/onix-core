@@ -10,6 +10,9 @@ fun onix =>
   let is_private_bind_address = fun address =>
     address == "127.0.0.1"
     || std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
+    || std.string.is_match "^192\\.168\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
+    || std.string.is_match "^10\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
+    || std.string.is_match "^172\\.(1[6-9]|2[0-9]|3[01])\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
   in
   let PrivateBindAddress =
     std.contract.from_predicate (fun v =>
@@ -119,17 +122,22 @@ fun onix =>
           | default
           = "127.0.0.1",
         cas_iroh_bind_address
-          | doc "Tailscale CGNAT (100.64.0.0/10) or loopback bind address for Ed25519-pinned Iroh QUIC CAS listener."
+          | doc "Direct RFC1918 LAN or loopback bind address for Ed25519-pinned Iroh QUIC CAS listener."
           | PrivateBindAddress
           | default
-          = "100.82.25.30",
+          = "192.168.1.130",
+        cas_iroh_interface
+          | doc "Physical LAN interface opening UDP cas_iroh_port (zero Tailscale dependency)."
+          | onix.NonEmptyString
+          | default
+          = "enp191s0",
         cas_port
           | doc "Loopback TCP port for local mantle-cas-http.service health/metrics/CLI."
           | onix.Port
           | default
           = 7780,
         cas_iroh_port
-          | doc "UDP port for mantle-cas-http.service Iroh QUIC /onix/mantle-cas/1 listener (opened on tailscale0)."
+          | doc "UDP port for mantle-cas-http.service Iroh QUIC /onix/mantle-cas/1 listener (opened on cas_iroh_interface)."
           | onix.Port
           | default
           = 7781,
@@ -144,14 +152,14 @@ fun onix =>
           | default
           = "4ec483e1a4b12376f4bae64f4d28099bf931c05d41865e5cda9ea5c49aa37757",
         cas_peers
-          | doc "Declarative Iroh-only CAS peers written to /etc/kiln/mantle-cas-peers.json."
+          | doc "Declarative Iroh-only direct LAN CAS peers written to /etc/kiln/mantle-cas-peers.json."
           | Array CasPeer
           | std.contract.from_predicate (fun xs => std.array.length xs > 0)
           | default
           = [
             {
               host = "britton-desktop",
-              address = "100.110.43.11",
+              address = "192.168.1.252",
               transport = "iroh-only",
               cache_endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
               iroh_port = 7781,
@@ -160,7 +168,7 @@ fun onix =>
             },
             {
               host = "aspen3",
-              address = "100.108.13.4",
+              address = "192.168.1.132",
               transport = "iroh-only",
               cache_endpoint = "iroh://0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71",
               iroh_port = 7781,
@@ -169,7 +177,7 @@ fun onix =>
             },
             {
               host = "aspen1",
-              address = "100.100.103.95",
+              address = "192.168.1.239",
               transport = "iroh-only",
               cache_endpoint = "iroh://9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4",
               iroh_port = 7781,
@@ -178,7 +186,7 @@ fun onix =>
             },
             {
               host = "aspen2",
-              address = "100.82.25.30",
+              address = "192.168.1.130",
               transport = "iroh-only",
               cache_endpoint = "iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17",
               iroh_port = 7781,
@@ -193,22 +201,22 @@ fun onix =>
           = [
             {
               host = "britton-desktop",
-              address = "100.110.43.11",
+              address = "192.168.1.252",
               role = "coordinator+builder",
             },
             {
               host = "aspen3",
-              address = "100.108.13.4",
+              address = "192.168.1.132",
               role = "builder",
             },
             {
               host = "aspen1",
-              address = "100.100.103.95",
+              address = "192.168.1.239",
               role = "builder",
             },
             {
               host = "aspen2",
-              address = "100.82.25.30",
+              address = "192.168.1.130",
               role = "builder",
             },
           ],
@@ -371,8 +379,8 @@ fun onix =>
             "mantle-cas-http.service" = {
               sections = {
                 Unit = {
-                  Description = "Mantle Tailscale-only HTTP CAS service",
-                  After = ["local-fs.target", "network-online.target", "tailscaled.service"],
+                  Description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service",
+                  After = ["local-fs.target", "network-online.target"],
                   Wants = "network-online.target",
                 },
                 Service = {
@@ -471,7 +479,7 @@ fun onix =>
               },
             }
             & cas_unit,
-          firewall.interfaces.tailscale0 = {
+          firewall.interfaces."%{cfg.cas_iroh_interface}" = {
             allowed_tcp_ports =
               if cfg.cas_http_enable && cfg.cas_bind_address != "127.0.0.1" then
                 [cfg.cas_port]
@@ -524,20 +532,21 @@ fun onix =>
         std.string.contains "\"kiln.mantle-projects.v1\"" sample.files."kiln/mantle-projects.json".text,
         std.string.contains "\"mantle-rustc-wrapper-policy-v1\"" sample.files."kiln/mantle-rust-cache-policy.json".text,
         std.string.contains "/nix/store/00000000000000000000000000000000-bubblewrap/bin/bwrap" sample.files."kiln/mantle-rust-cache-policy.json".text,
-        std.string.contains "--bind 127.0.0.1:7780 --store /var/lib/kiln-mantle/cas --iroh-bind 100.82.25.30:7781" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
+        std.string.contains "--bind 127.0.0.1:7780 --store /var/lib/kiln-mantle/cas --iroh-bind 192.168.1.130:7781" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
         sample.units."mantle-cas-http.service".wanted_by == ["multi-user.target"],
         std.string.contains "rust-cache serve --policy /run/current-system/etc/kiln/mantle-rust-cache-policy.json" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
         sample.units."mantle-rust-cache.service".wanted_by == ["multi-user.target"],
-        sample.firewall.interfaces.tailscale0.allowed_tcp_ports == [],
-        sample.firewall.interfaces.tailscale0.allowed_udp_ports == [7781],
-        loopback.firewall.interfaces.tailscale0.allowed_tcp_ports == [],
+        sample.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
+        sample.firewall.interfaces.enp191s0.allowed_udp_ports == [7781],
+        loopback.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
         !(std.record.has_field "mantle-cas-http.service" disabled.units),
-        disabled.firewall.interfaces.tailscale0.allowed_tcp_ports == [],
-        disabled.firewall.interfaces.tailscale0.allowed_udp_ports == [],
+        disabled.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
+        disabled.firewall.interfaces.enp191s0.allowed_udp_ports == [],
         is_private_bind_address "100.82.25.30",
         is_private_bind_address "127.0.0.1",
+        is_private_bind_address "192.168.1.130",
         !(is_private_bind_address "0.0.0.0"),
-        !(is_private_bind_address "192.168.1.130"),
+        !(is_private_bind_address "8.8.8.8"),
       ]
       |> std.test.assert_all,
   }

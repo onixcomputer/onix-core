@@ -243,7 +243,6 @@ in
     description = "Report observed host generation and health to Kiln Fleet";
     after = [
       "network-online.target"
-      "tailscaled.service"
       "herdr-kiln.service"
       "kiln-fleet.service"
     ];

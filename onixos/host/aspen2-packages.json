@@ -7,8 +7,10 @@
       "url": "https://cache.nixos.org"
     },
     {
-      "public_keys": ["aspen1-1:hdbOqMbh1N/jLuqHVErDlrI7Wh9Cd/htzF7HUWYjQRc="],
-      "url": "http://100.100.103.95:5000"
+      "public_keys": [
+        "aspen1-1:hdbOqMbh1N/jLuqHVErDlrI7Wh9Cd/htzF7HUWYjQRc="
+      ],
+      "url": "http://192.168.1.239:5000"
     }
   ],
   "packages": {
@@ -68,9 +70,9 @@
     "jq": "/nix/store/9l0j15jg8634hkb6d4c9y95mpxl0nhrd-jq-1.8.2-bin",
     "kernel": "/nix/store/sby4x25d1wl7nn915c62jps8nr65sncj-linux-7.3",
     "kernel-modules": "/nix/store/45qn2fl65npgnlmhcgzaps9hspgxbdq7-linux-7.3-modules",
-    "kiln": "/nix/store/981c6c21vgd9h731szh85q1vsxpa3h64-kiln-0.1.0",
-    "kiln-branchfs-fuse": "/nix/store/vzipsfd91rjqgj6bfgf5k16i4jq6qbyp-kiln-branchfs-fuse-0.1.0",
-    "kiln-fleet": "/nix/store/489p1yrhpgnb6z9z6k1gbzpwrpp6pg3z-kiln-fleet",
+    "kiln": "/nix/store/qmilfaxfwbl4s6kljw6mg3lyvmfycj4k-kiln",
+    "kiln-branchfs-fuse": "/nix/store/h1d7wp75x1zbw6ssxxcp038s0r04rz1l-kiln-branchfs-fuse-0.1.0",
+    "kiln-fleet": "/nix/store/p2pnv8wbsa71zjcr79y98j26108d7k9p-kiln-fleet-0.1.0",
     "kitty-terminfo": "/nix/store/sdjclw01mny6kv3zp2yjxgy00494i71i-kitty-0.49.2-terminfo",
     "kmod": "/nix/store/d03jsfz5lq08cc8s9f4bdnnxs91bb40r-kmod-31",
     "kmod-blacklist-ubuntu": "/nix/store/glxrcx23z0nvwz1bhynh3m3i6z9ssxai-kmod-blacklist-31+20240202-2ubuntu8",
@@ -85,7 +87,7 @@
     "logrotate": "/nix/store/zbpb9a4q54ry7xpls4drz5bnlmvfmsa6-logrotate-3.22.0",
     "loki": "/nix/store/rwmy8bax4jcf91xj5rb7rpsjp676dnzg-grafana-loki-3.7.8",
     "lsof": "/nix/store/v993z4xq0z6zqdddyavbhwk0swll9bla-lsof-4.99.7",
-    "mantle-bin": "/nix/store/m76ff4w1cxf9gbpx528gw2zvrv2wk154-mantle-0.1.0",
+    "mantle-bin": "/nix/store/2hfabsh69fl941lrxzvjy6daqyk8gzhz-mantle-0.1.0",
     "mesh-llm": "/nix/store/an15lipfjrvw2z9i26aw6lx63vnm7aa7-mesh-llm-0.72.2",
     "mesh-research": "/nix/store/in41f9s3nbcr5pb1qqgjk3v1043d51yw-onix-mesh-research-0.1.0",
     "microcode-amd": "/nix/store/8zilih1lhzg011h2v6107654d3rrfbk1-amd-ucode-20261019",

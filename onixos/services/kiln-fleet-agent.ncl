@@ -92,7 +92,7 @@ fun onix =>
           | doc "Kiln Fleet coordinator endpoint URL (iroh://<hex>@<ip:port> or http://127.0.0.1:8095)."
           | CoordinatorUrl
           | default
-          = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@100.110.43.11:9421",
+          = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
         iroh_key_file
           | doc "Path to the host's persisted Ed25519 Iroh secret key for authenticated kiln-fleet QUIC RPC."
           | AbsolutePath
@@ -360,7 +360,6 @@ fun onix =>
                   Description = "Report observed host generation and health to Kiln Fleet",
                   After = [
                     "network-online.target",
-                    "tailscaled.service",
                     "herdr-%{cfg.herdr_session}.service",
                     "mantle-rust-cache.service",
                     "mantle-cas-http.service",
@@ -469,7 +468,7 @@ fun onix =>
           "/nix/store/00000000000000000000000000000000-omp",
           "/nix/store/00000000000000000000000000000000-nushell",
         ],
-        sample.environment.KILN_FLEET_SERVER == "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@100.110.43.11:9421",
+        sample.environment.KILN_FLEET_SERVER == "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
         sample.environment.KILN_FLEET_IROH_KEY_FILE == "/var/lib/kiln-fleet/iroh-secret.key",
         sample.tmpfiles
         == [

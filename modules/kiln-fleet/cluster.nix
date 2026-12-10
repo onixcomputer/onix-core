@@ -34,6 +34,8 @@ let
   node =
     fleet.clusterNodes.${hostName} or {
       tailnetAddress = "";
+      lanAddress = "";
+      lanIface = "";
       raftPort = fleet.raftPort;
       apiPort = fleet.port;
     };
@@ -135,7 +137,7 @@ let
     ];
     transport_policy = "iroh_only";
     iroh_listen = true;
-    iroh_bind_addr = "${node.tailnetAddress}:${toString fleet.irohRpcPort}";
+    iroh_bind_addr = "${node.lanAddress}:${toString fleet.irohRpcPort}";
     iroh_secret_key_path = "${stateDir}/iroh-secret.key";
     iroh_peers = fleet.irohPeers;
     inherit (fleet) peers;
@@ -180,8 +182,8 @@ in
 
     listen = lib.mkOption {
       type = lib.types.str;
-      default = "${node.tailnetAddress}:${toString node.raftPort}";
-      description = "Tailscale IPv4 `host:port` bind address for Raft peer RPC.";
+      default = "${node.lanAddress}:${toString node.raftPort}";
+      description = "Direct RFC1918 LAN IPv4 `host:port` bind address for Molten Raft peer RPC.";
     };
 
     peers = lib.mkOption {
@@ -280,8 +282,13 @@ in
         message = "modules/kiln-fleet/cluster.nix: nodeId '${cfg.nodeId}' must be non-empty and absent from peers";
       }
       {
-        assertion = lib.all (addr: lib.hasPrefix "100." addr) allClusterAddresses;
-        message = "modules/kiln-fleet/cluster.nix: every Raft listen/peer address must be a Tailscale CGNAT (100.*) address";
+        assertion = lib.all (
+          addr:
+          lib.hasPrefix "192.168." addr
+          || lib.hasPrefix "10." addr
+          || lib.hasPrefix "100." addr
+        ) allClusterAddresses;
+        message = "modules/kiln-fleet/cluster.nix: every Raft listen/peer address must be a private LAN (192.168.*/10.*) or Tailscale (100.*) IPv4 address";
       }
       {
         assertion = builtins.length (lib.unique allClusterAddresses) == builtins.length allClusterAddresses;
@@ -355,14 +362,13 @@ in
     };
 
     # Expose Raft peer RPC (TCP + Iroh QUIC UDP 9420) and Iroh RPC (UDP 9421)
-    # strictly on tailscale0 when Raft cluster mode is enabled; HTTP API stays
-    # loopback-only (127.0.0.1).
-    networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf (
-      cfg.enable && cfg.openFirewall
-    ) [ node.raftPort ];
-    networking.firewall.interfaces.tailscale0.allowedUDPPorts = lib.mkIf (
-      cfg.enable && cfg.openFirewall
-    ) ([ node.raftPort ] ++ lib.optional (!isCoordinator) fleet.irohRpcPort);
+    # on direct LAN (zero Tailscale dependency); HTTP API stays loopback-only.
+    networking.firewall.interfaces.${node.lanIface} = {
+      allowedTCPPorts = lib.mkIf (cfg.enable && cfg.openFirewall) [ node.raftPort ];
+      allowedUDPPorts = lib.mkIf (cfg.enable && cfg.openFirewall) (
+        [ node.raftPort ] ++ lib.optional (!isCoordinator) fleet.irohRpcPort
+      );
+    };
 
     # Standby Raft voter service on aspen1 and aspen3 (britton-desktop owns its
     # full coordinator service in modules/kiln-fleet/coordinator.nix, which also
@@ -373,11 +379,9 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [
         "network-online.target"
-        "tailscaled.service"
       ];
       wants = [
         "network-online.target"
-        "tailscaled.service"
       ];
       unitConfig.StartLimitIntervalSec = 0;
       restartTriggers = [
@@ -411,7 +415,7 @@ in
           ''}
           ${lib.getExe kilnFleet} check-config --config ${standbyFleetConfig}
           for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
-            ${pkgs.iproute2}/bin/ip -4 addr show | ${pkgs.gnugrep}/bin/grep -Fq '${node.tailnetAddress}/' && break
+            ${pkgs.iproute2}/bin/ip -4 addr show | ${pkgs.gnugrep}/bin/grep -Fq '${node.lanAddress}/' && break
             ${pkgs.coreutils}/bin/sleep 1
           done
         '';

@@ -1,0 +1,290 @@
+# OnixOS systemd-host inventory for aspen1: proves self-hosting OnixOS
+# generation builds (e.g. built directly on native OnixOS aspen2 with zero
+# nix-daemon) carrying the full Wave 10 zero-Tailscale direct-LAN fleet stack:
+#   - iroh-fleet (4-host Ed25519 + 6 canonical ALPNs on enp191s0)
+#   - kiln-fleet-cluster (3-node Molten Raft standby voter on 192.168.1.239:9420/:9421)
+#   - kiln-fleet-agent (herdr-kiln + status-reporter + disk-gc)
+#   - mantle-fleet (Ed25519-pinned Iroh QUIC CAS on 192.168.1.239:7781)
+#   - molten-node (bounded host Molten daemon with BLAKE3 source-gate trust)
+#
+#   onix build aspen1 --inventory onixos/host/aspen1-inventory.ncl \
+#     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
+fun onix =>
+  let core = (import "../../inventory/core/machines.ncl").machines.aspen1 in
+  let dropped_tags = ["boot-partition-gc", "minimal-docs", "remote-builders", "initrd-ssh"] in
+  let on_aspen1 = fun instances =>
+    instances
+    |> std.record.map (fun _instance definition =>
+      std.record.update
+        "roles"
+        (
+          definition.roles
+          |> std.record.map (fun _role placement =>
+            (std.record.remove "tags" placement) & { machines = ["aspen1"] }
+          )
+        )
+        definition
+    )
+  in
+  let host_root_keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
+  ]
+  in
+  let brittonr = {
+    uid = 1555,
+    group = "brittonr",
+    shell = "/run/current-system/sw/bin/fish",
+    openssh.authorized_keys.keys = [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
+      "restrict,command=\"/run/current-system/sw/bin/nu --no-config-file /etc/kiln/upload-pack.nu\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKbntFxdADITtJJE+s8s+u8gj+to6eDVee4UK/YtD4FG kiln-fleet@britton-desktop",
+    ],
+  }
+  in
+  let aspen1_instances = {
+    host-base = {
+      service = "onixos-host-base",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          hostname = "aspen1",
+          domain = "clan",
+          timezone = "America/New_York",
+          # machines/aspen1/disko.nix live GPT PARTLABELs on nvme0n1.
+          root_device = "/dev/disk/by-partlabel/2b9da525b4caa0fb65abfd9526c297436f95",
+          root_fs_type = "ext4",
+          filesystems = [
+            {
+              device = "/dev/disk/by-partlabel/48006d3282d40fec2123cc439c3248e94f9b",
+              mount_point = "/boot",
+              fs_type = "vfat",
+              options = "umask=0077",
+            },
+          ],
+          boot_loader = {
+            kind = 'grub,
+            esp = "/boot",
+            timeout = 5,
+            generations = 2,
+            commit = { enable = true, remote_ack = true, timeout = 300, interval = 5 },
+          },
+          kernel_version = "7.3.0",
+          firmware = 'amd,
+          console = ["ttyS0,115200", "tty0"],
+          kernel_params = [
+            "zswap.enabled=1",
+            "amdgpu.gttsize=102400",
+            "ttm.pages_limit=26214400",
+            "amd_pstate=active",
+            "lsm=landlock,yama,apparmor,bpf",
+            "apparmor=1",
+            "loglevel=4",
+          ],
+          initrd_modules = ["nvme", "ahci", "sd_mod", "virtio_pci", "virtio_blk", "ext4", "realtek"],
+          kernel_modules = ["amdgpu", "atkbd", "br_netfilter", "bridge", "ctr", "kvm-amd", "loop", "lz4", "lz4_compress", "overlay", "tun", "veth", "xt_nat"],
+          dhcp_match = ["enp191s0"],
+          nss_hosts = ["mymachines", "mdns4_minimal", "[NOTFOUND=return]", "resolve", "[!UNAVAIL=return]", "files", "myhostname", "dns"],
+          root_authorized_keys = host_root_keys,
+        },
+      },
+    },
+
+    host-common = {
+      service = "host-common",
+      roles.host.machines = ["aspen1"],
+    },
+
+    host-extra = {
+      service = "host-extra",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          scx_scheduler = "scx_bpfland",
+          static_addresses = [{ interface = "enp191s0", addresses = ["192.168.1.239/24"], gateway = "192.168.1.1" }],
+        },
+      },
+    },
+
+    docker = {
+      service = "docker",
+      roles.host.machines = ["aspen1"],
+    },
+
+    zram = {
+      service = "zram",
+      roles.host.machines = ["aspen1"],
+    },
+
+    thunderbolt-link = {
+      service = "thunderbolt-link",
+      roles.host.machines = ["aspen1"],
+    },
+
+    amd-gpu-exporter = {
+      service = "amd-gpu-exporter",
+      roles.host.machines = ["aspen1"],
+    },
+
+    amd-gpu-runtime = {
+      service = "amd-gpu-runtime",
+      roles.host.machines = ["aspen1"],
+    },
+
+    host-policy = {
+      service = "host-policy",
+      roles.host = {
+        machines = ["aspen1"],
+        settings.ram_gb = 128,
+      },
+    },
+
+    host-tools = {
+      service = "host-tools",
+      roles.host.machines = ["aspen1"],
+    },
+
+    initrd-ssh = {
+      service = "initrd-ssh",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          port = 2222,
+          interface = "enp191s0",
+          driver_module = "r8169",
+          authorized_keys = host_root_keys,
+        },
+      },
+    },
+
+    fhs-compat = {
+      service = "fhs-compat",
+      roles.host.machines = ["aspen1"],
+    },
+
+    rex = {
+      service = "rex",
+      roles.host.machines = ["aspen1"],
+    },
+
+    iroh-fleet = {
+      service = "iroh-fleet",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          lan_interface = "enp191s0",
+          open_firewall = true,
+        },
+      },
+    },
+
+    kiln-fleet-cluster = {
+      service = "kiln-fleet-cluster",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          node_id = "aspen1",
+          preferred_leader = "britton-desktop",
+          bootstrap = false,
+          lan_interface = "enp191s0",
+          # Firewall UDP 9420/9421 is opened by iroh-fleet on enp191s0.
+          open_firewall = false,
+        },
+      },
+    },
+
+    kiln-fleet-agent = {
+      service = "kiln-fleet-agent",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          uid = 1555,
+          home = "/home/brittonr",
+          herdr_session = "kiln",
+          coordinator_url = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
+          iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+          worktree_root = "/home/brittonr/.local/state/kiln-fleet/worktrees",
+          required_units = [
+            "herdr-kiln.service",
+            "kiln-fleet.service",
+            "mantle-rust-cache.service",
+            "mantle-cas-http.service",
+            "molten-node.service",
+          ],
+        },
+      },
+    },
+
+    mantle-fleet = {
+      service = "mantle-fleet",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          uid = 1555,
+          home = "/home/brittonr",
+          cas_http_enable = true,
+          cas_bind_address = "127.0.0.1",
+          cas_iroh_bind_address = "192.168.1.239",
+          cas_iroh_interface = "enp191s0",
+          cas_port = 7780,
+          cas_iroh_port = 7781,
+        },
+      },
+    },
+
+    molten-node = {
+      service = "molten-node",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          node_id = "node:aspen1",
+          state_dir = "/var/lib/molten",
+          source_trust_public_key = "molten-source-signer-1:elsd9Ov4F0QziSXJt/I4k9r8p2IcfZddTS1Nmll8Sws=",
+          source_trust_selection = {
+            binding_ref = "blake3:007703c2007e3706de26d2f77ef5721ac3db1f3e6bd39f364badf363ff3ae9fa",
+            policy_ref = "blake3:e045c1f58ded52d1d1454096b8fc7618cebab06fd4b7b250c1be93a88bce394c",
+            profile_ref = "blake3:72bfa625443fa916e93cd47bb0d011e937adf0d5ff87a8e06ac2505bfd8ef87f",
+          },
+        },
+      },
+    },
+  }
+  in
+  {
+    machines
+      | { _ : onix.Machine }
+      | onix.NameMatchesKey
+      = {
+        aspen1 = {
+          name = "aspen1",
+          system = core.system,
+          class = 'onixos,
+          tags = core.tags |> std.array.filter (fun tag => !(std.array.elem tag dropped_tags)),
+          addresses.lan = "192.168.1.239",
+          deploy.targetHost = core.deploy.targetHost,
+          age_public_key = (std.array.first (import "../../sops/machines/aspen1/key.json")).publickey,
+          onixos = {
+            runtime = 'systemd_host,
+            host = {
+              package_index = "aspen1-packages.json",
+              secrets_dir = "../secrets",
+            },
+          },
+        },
+      },
+
+    instances
+      | { _ : onix.Instance }
+      =
+        on_aspen1 (
+          (import "../instances/users.ncl")
+          & (import "../instances/sshd.ncl")
+          & (import "../instances/tailscale.ncl")
+        )
+        & { user-brittonr.roles.default.settings = brittonr }
+        & aspen1_instances,
+  }

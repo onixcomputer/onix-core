@@ -386,7 +386,7 @@ let
     ];
     transport_policy = "iroh_only";
     iroh_listen = true;
-    iroh_bind_addr = "${fleet.coordinatorAddress}:${toString fleet.irohRpcPort}";
+    iroh_bind_addr = "${fleet.coordinatorLanAddress}:${toString fleet.irohRpcPort}";
     iroh_secret_key_path = "${stateDir}/iroh-secret.key";
     iroh_peers = fleet.irohPeers;
     inherit (fleet) peers;
@@ -629,16 +629,17 @@ in
     };
   };
 
-  # Peer RPC answers exclusively over authenticated Iroh Ed25519 QUIC (UDP 9421);
-  # HTTP (:8095) is bound strictly to 127.0.0.1 for local operator/Prometheus access.
-  networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ fleet.irohRpcPort ];
+  # Peer RPC answers exclusively over authenticated Iroh Ed25519 QUIC (UDP 9421)
+  # on direct LAN (zero Tailscale dependency); HTTP (:8095) stays 127.0.0.1-only.
+  networking.firewall.interfaces.${fleet.lanInterfaces.${fleet.coordinator}}.allowedUDPPorts = [
+    fleet.irohRpcPort
+  ];
 
   systemd.services.kiln-fleet = {
     description = "Kiln fleet orchestration: claim authority and herdr dispatcher";
     wantedBy = [ "multi-user.target" ];
     after = [
       "network-online.target"
-      "tailscaled.service"
       "herdr-kiln.service"
       "munged.service"
       "slurmctld.service"
@@ -697,9 +698,9 @@ in
           ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg clusterCfg.stateDir}
         ''}
         ${kilnFleetExecBin} check-config --config ${fleetConfig}
-        # Wait up to 30s for Tailscale to assign the tailnet bind address.
+        # Wait up to 30s for the direct LAN bind address to come up.
         for _ in $(seq 1 30); do
-          ${pkgs.iproute2}/bin/ip -4 addr show | ${pkgs.gnugrep}/bin/grep -Fq '${fleet.coordinatorAddress}/' && break
+          ${pkgs.iproute2}/bin/ip -4 addr show | ${pkgs.gnugrep}/bin/grep -Fq '${fleet.coordinatorLanAddress}/' && break
           sleep 1
         done
       '';
