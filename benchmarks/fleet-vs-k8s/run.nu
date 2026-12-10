@@ -431,7 +431,7 @@ def probe-chaoscontrol-gate [repo_root: string, contract_ref: string, receipt_re
   }
 }
 
-def probe-aspen-molten [molten_units: list<string>, required_health: string]: nothing -> record {
+def probe-aspen-molten [molten_units: list<string>, required_health: string, kiln_base: string]: nothing -> record {
   let active = (
     $molten_units
     | where {|u| (probe-systemd-unit $u).active_state == "active" }
@@ -439,26 +439,58 @@ def probe-aspen-molten [molten_units: list<string>, required_health: string]: no
   let has_native_molten = ($active | any {|u| $u == "molten-node.service" })
   let has_vm = ($active | any {|u| $u | str starts-with "cloud-hypervisor-molten-vm-" })
 
-  let status = if $has_native_molten {
+  let metrics_resp = (http-get-safe $"($kiln_base)/metrics")
+  let metrics_text = if $metrics_resp.ok { ($metrics_resp.body | into string) } else { "" }
+  let has_quorum = (probe-prom-metric $metrics_text "kiln_fleet_cluster_has_quorum ")
+  let voters = (probe-prom-metric $metrics_text "kiln_fleet_cluster_voters ")
+  let term = (probe-prom-metric $metrics_text "kiln_fleet_cluster_term ")
+  let commit_index = (probe-prom-metric $metrics_text "kiln_fleet_cluster_commit_index ")
+
+  let quorum_healthy = (
+    $has_quorum != null
+    and $has_quorum >= 1.0
+    and $voters != null
+    and $voters >= 3.0
+    and $term != null
+    and $term >= 1.0
+    and $commit_index != null
+    and $commit_index >= 1.0
+  )
+
+  let status = if $has_vm {
     "pending_migration"
-  } else if $has_vm {
-    "pending_migration"
+  } else if $has_native_molten and $quorum_healthy {
+    "pass"
+  } else if $has_native_molten {
+    if $has_quorum != null and $has_quorum < 1.0 {
+      "fail"
+    } else {
+      "pending_migration"
+    }
   } else {
     "unavailable"
   }
 
-  let observed_health = if $has_native_molten {
-    "native_unit_active_unverified_quorum"
-  } else if $has_vm {
+  let observed_health = if $has_vm {
     "legacy_vm_active_pending_onixos_iroh_cutover"
+  } else if $has_native_molten and $quorum_healthy {
+    $required_health
+  } else if $has_native_molten {
+    if $has_quorum != null and $has_quorum < 1.0 {
+      "quorum_lost"
+    } else {
+      "native_unit_active_unverified_quorum"
+    }
   } else {
     "no_molten_unit_active"
   }
 
   let detail = if $has_vm {
     $"Legacy Cloud Hypervisor Molten VM active [($active | str join ', ')]; awaiting unified OnixOS molten-node over Iroh + 3-node quorum probe"
+  } else if $has_native_molten and $quorum_healthy {
+    $"Native molten-node.service active with healthy ($voters | into int)-voter Aspen Molten Raft quorum [term=($term | into int), commit_index=($commit_index | into int), has_quorum=1]"
   } else if $has_native_molten {
-    "molten-node.service active; awaiting 3-node Iroh Raft quorum telemetry probe"
+    $"molten-node.service active; Aspen Molten Raft quorum probe incomplete [has_quorum=($has_quorum), voters=($voters), term=($term), commit_index=($commit_index)]"
   } else {
     "No Molten node or VM systemd unit is active on this host"
   }
@@ -497,7 +529,7 @@ def main [
   let cas_axis = (probe-mantle-cas $cohort_json.endpoints.mantle_cas_base $cohort_json.thresholds.min_cas_peer_hit_rate_pct)
   let dataplane_axis = (probe-dataplane $cohort_json.iroh_units $cohort_json.thresholds.required_dataplane $cohort_json.endpoints.kiln_fleet_base $cohort_json.endpoints.mantle_cas_base)
   let chaos_axis = (probe-chaoscontrol-gate $repo_root $cohort_json.upstream_contracts.chaoscontrol_cohort_profile $cohort_json.endpoints.chaoscontrol_receipt_path)
-  let molten_axis = (probe-aspen-molten $cohort_json.molten_units $cohort_json.thresholds.required_molten_health)
+  let molten_axis = (probe-aspen-molten $cohort_json.molten_units $cohort_json.thresholds.required_molten_health $cohort_json.endpoints.kiln_fleet_base)
 
   let axes = {
     control_plane_rss: $rss_axis,

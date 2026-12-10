@@ -132,8 +132,8 @@ let
     console_url = fleet.consoleUrl;
     listen = [
       "127.0.0.1:${toString node.apiPort}"
-      "${node.tailnetAddress}:${toString node.apiPort}"
     ];
+    transport_policy = "iroh_only";
     iroh_listen = true;
     iroh_bind_addr = "${node.tailnetAddress}:${toString fleet.irohRpcPort}";
     iroh_secret_key_path = "${stateDir}/iroh-secret.key";
@@ -308,8 +308,10 @@ in
         message = "modules/kiln-fleet/cluster.nix: every peerApiUrls key must correspond to a declared Raft peer";
       }
       {
-        assertion = lib.all (url: lib.hasPrefix "http://100." url) (lib.attrValues cfg.peerApiUrls);
-        message = "modules/kiln-fleet/cluster.nix: every peerApiUrls value must be a Tailscale CGNAT (http://100.*) HTTP URL";
+        assertion = lib.all (
+          url: lib.hasPrefix "iroh://" url || lib.hasPrefix "http://100." url
+        ) (lib.attrValues cfg.peerApiUrls);
+        message = "modules/kiln-fleet/cluster.nix: every peerApiUrls value must be an iroh:// or Tailscale CGNAT (http://100.*) URL";
       }
       {
         assertion =
@@ -352,12 +354,12 @@ in
       '';
     };
 
-    # Expose Raft peer RPC (TCP + Iroh QUIC UDP 9420; Redb Raft storage) — and
-    # standby API port on non-coordinator voters — strictly on tailscale0 and
-    # only when Raft cluster mode is enabled.
+    # Expose Raft peer RPC (TCP + Iroh QUIC UDP 9420) and Iroh RPC (UDP 9421)
+    # strictly on tailscale0 when Raft cluster mode is enabled; HTTP API stays
+    # loopback-only (127.0.0.1).
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf (
       cfg.enable && cfg.openFirewall
-    ) ([ node.raftPort ] ++ lib.optional (!isCoordinator) node.apiPort);
+    ) [ node.raftPort ];
     networking.firewall.interfaces.tailscale0.allowedUDPPorts = lib.mkIf (
       cfg.enable && cfg.openFirewall
     ) ([ node.raftPort ] ++ lib.optional (!isCoordinator) fleet.irohRpcPort);

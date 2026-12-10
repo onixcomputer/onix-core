@@ -26,10 +26,12 @@ let
   worktreeRoot = fleet.worktreeRoot hostName;
   fleetApiUrl =
     if hostName == fleet.coordinator then
-      "http://127.0.0.1:${toString fleet.port}"
+      fleet.loopbackServerUrl
     else
-      fleet.serverUrl;
+      fleet.coordinatorIrohUrl;
+  useIrohReporter = hostName != fleet.coordinator;
   clusterActive = config.onix.kilnFleet.cluster.enable or false;
+  moltenActive = config.services.molten.enable or false;
   slurmActive = config.services.slurm.client.enable or false;
   requiredUnits = [
     "herdr-kiln.service"
@@ -42,18 +44,25 @@ let
   ]
   ++ lib.optionals (hostName == fleet.coordinator || clusterActive) [
     "kiln-fleet.service"
+  ]
+  ++ lib.optionals moltenActive [
+    "molten-node.service"
   ];
 
   statusReporter = pkgs.writeShellScript "kiln-fleet-status-reporter" ''
     set -euo pipefail
     host=${lib.escapeShellArg hostName}
     api=${lib.escapeShellArg fleetApiUrl}
+    kiln_fleet=${lib.escapeShellArg (lib.getExe kilnPackages.kiln-fleet)}
+    ${lib.optionalString useIrohReporter ''
+      export KILN_FLEET_IROH_KEY_FILE="$CREDENTIALS_DIRECTORY/iroh-key"
+    ''}
     system_path="$(${pkgs.coreutils}/bin/readlink -f /run/current-system)"
     raw_rev="$(/run/current-system/sw/bin/nixos-version --json 2>/dev/null | ${pkgs.jq}/bin/jq -r '.configurationRevision // empty' || true)"
     observed_rev="''${raw_rev%-dirty}"
     now_ms="$(${pkgs.coreutils}/bin/date +%s%3N)"
 
-    drift_json="$(${pkgs.curl}/bin/curl -fsS --max-time 5 "$api/v1/machines/drift" 2>/dev/null || echo '{}')"
+    drift_json="$("$kiln_fleet" drift --server "$api" 2>/dev/null || echo '{}')"
     target_rev="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.target_rev // empty' <<<"$drift_json" 2>/dev/null || true)"
     spec_gen="$(${pkgs.jq}/bin/jq -r --arg h "$host" '.machines[$h].spec.spec_generation // 0' <<<"$drift_json" 2>/dev/null || echo 0)"
     observed_gen=0
@@ -115,11 +124,18 @@ let
         )
       }')"
 
-    ${pkgs.curl}/bin/curl -fsS --max-time 5 \
-      --retry 3 --retry-connrefused --retry-delay 1 \
-      -X POST "$api/v1/machines/$host/status" \
-      -H "content-type: application/json" \
-      --data-binary "$payload" >/dev/null
+    reported=0
+    for _ in 1 2 3; do
+      if printf '%s' "$payload" | "$kiln_fleet" report-status --machine "$host" --server "$api" >/dev/null; then
+        reported=1
+        break
+      fi
+      ${pkgs.coreutils}/bin/sleep 1
+    done
+    if [ "$reported" -ne 1 ]; then
+      echo "kiln-fleet-status-reporter: failed to report status for $host via $api" >&2
+      exit 1
+    fi
   '';
 
   uploadPackOnly = pkgs.writeShellScript "kiln-fleet-upload-pack" ''
@@ -236,6 +252,9 @@ in
       Type = "oneshot";
       DynamicUser = true;
       ExecStart = "${statusReporter}";
+    }
+    // lib.optionalAttrs useIrohReporter {
+      LoadCredential = [ "iroh-key:/var/lib/kiln-fleet/iroh-secret.key" ];
     };
   };
 

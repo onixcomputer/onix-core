@@ -38,6 +38,7 @@ fun onix =>
     address | onix.NonEmptyString,
     transport | onix.NonEmptyString,
     cache_endpoint | onix.NonEmptyString,
+    iroh_port | onix.Port | optional,
     role | onix.NonEmptyString,
     capabilities | Array onix.NonEmptyString,
   }
@@ -113,15 +114,25 @@ fun onix =>
           | default
           = true,
         cas_bind_address
-          | doc "Tailscale CGNAT (100.64.0.0/10) or loopback (127.0.0.1) bind address for mantle-cas-http.service."
+          | doc "Loopback (127.0.0.1) bind address for local mantle-cas-http.service health/metrics/CLI."
+          | PrivateBindAddress
+          | default
+          = "127.0.0.1",
+        cas_iroh_bind_address
+          | doc "Tailscale CGNAT (100.64.0.0/10) or loopback bind address for Ed25519-pinned Iroh QUIC CAS listener."
           | PrivateBindAddress
           | default
           = "100.82.25.30",
         cas_port
-          | doc "TCP port for mantle-cas-http.service (opened strictly on tailscale0)."
+          | doc "Loopback TCP port for local mantle-cas-http.service health/metrics/CLI."
           | onix.Port
           | default
           = 7780,
+        cas_iroh_port
+          | doc "UDP port for mantle-cas-http.service Iroh QUIC /onix/mantle-cas/1 listener (opened on tailscale0)."
+          | onix.Port
+          | default
+          = 7781,
         max_concurrency
           | doc "Maximum concurrent rustc invocations served by mantle-rust-cache."
           | onix.PositiveInteger
@@ -133,7 +144,7 @@ fun onix =>
           | default
           = "4ec483e1a4b12376f4bae64f4d28099bf931c05d41865e5cda9ea5c49aa37757",
         cas_peers
-          | doc "Declarative Tailscale CAS peers written to /etc/kiln/mantle-cas-peers.json."
+          | doc "Declarative Iroh-only CAS peers written to /etc/kiln/mantle-cas-peers.json."
           | Array CasPeer
           | std.contract.from_predicate (fun xs => std.array.length xs > 0)
           | default
@@ -141,32 +152,36 @@ fun onix =>
             {
               host = "britton-desktop",
               address = "100.110.43.11",
-              transport = "tailscale-only",
-              cache_endpoint = "http://100.110.43.11:7780",
+              transport = "iroh-only",
+              cache_endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
+              iroh_port = 7781,
               role = "coordinator+builder",
               capabilities = ["x86_64-linux", "mantle-cas", "rust-cache", "kvm"],
             },
             {
               host = "aspen3",
               address = "100.108.13.4",
-              transport = "tailscale-only",
-              cache_endpoint = "http://100.108.13.4:7780",
+              transport = "iroh-only",
+              cache_endpoint = "iroh://0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71",
+              iroh_port = 7781,
               role = "builder",
               capabilities = ["x86_64-linux", "mantle-cas", "rust-cache"],
             },
             {
               host = "aspen1",
               address = "100.100.103.95",
-              transport = "tailscale-only",
-              cache_endpoint = "http://100.100.103.95:7780",
+              transport = "iroh-only",
+              cache_endpoint = "iroh://9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4",
+              iroh_port = 7781,
               role = "builder",
               capabilities = ["x86_64-linux", "mantle-cas", "rust-cache"],
             },
             {
               host = "aspen2",
               address = "100.82.25.30",
-              transport = "tailscale-only",
-              cache_endpoint = "http://100.82.25.30:7780",
+              transport = "iroh-only",
+              cache_endpoint = "iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17",
+              iroh_port = 7781,
               role = "builder",
               capabilities = ["x86_64-linux", "mantle-cas", "rust-cache"],
             },
@@ -214,6 +229,8 @@ fun onix =>
       let p = args.package_paths in
       let cfg = args.settings in
       let port_str = std.to_string cfg.cas_port in
+      let iroh_port_str = std.to_string cfg.cas_iroh_port in
+      let host_name = args.machine_name in
       let store_dir = "%{cfg.state_root}/store" in
       let cas_dir = "%{cfg.state_root}/cas" in
       let bundles_dir = "%{cfg.state_root}/bundles" in
@@ -233,7 +250,7 @@ fun onix =>
       let cas_peers_json =
         std.serialize 'Json {
           schema = "kiln.mantle-cas-peers.v1",
-          transport = "tailscale-only",
+          transport = "iroh-only",
           store_prefix = cfg.store_prefix,
           peers = cfg.cas_peers,
         }
@@ -362,7 +379,7 @@ fun onix =>
                   Type = "simple",
                   User = cfg.user,
                   Group = cfg.group,
-                  ExecStart = "%{p."mantle-bin"}/bin/mantle rust-cache cas-serve --bind %{cfg.cas_bind_address}:%{port_str} --store %{cas_dir}",
+                  ExecStart = "%{p."mantle-bin"}/bin/mantle rust-cache cas-serve --bind %{cfg.cas_bind_address}:%{port_str} --store %{cas_dir} --iroh-bind %{cfg.cas_iroh_bind_address}:%{iroh_port_str} --iroh-secret-key %{cas_dir}/iroh-secret.key --peers %{cas_peers_file} --host %{host_name}",
                   Restart = "on-failure",
                   RestartSec = "5",
                   TimeoutStopSec = "30",
@@ -454,11 +471,18 @@ fun onix =>
               },
             }
             & cas_unit,
-          firewall.interfaces.tailscale0.allowed_tcp_ports =
-            if cfg.cas_http_enable && cfg.cas_bind_address != "127.0.0.1" then
-              [cfg.cas_port]
-            else
-              [],
+          firewall.interfaces.tailscale0 = {
+            allowed_tcp_ports =
+              if cfg.cas_http_enable && cfg.cas_bind_address != "127.0.0.1" then
+                [cfg.cas_port]
+              else
+                [],
+            allowed_udp_ports =
+              if cfg.cas_http_enable then
+                [cfg.cas_iroh_port]
+              else
+                [],
+          },
         },
       },
 
@@ -495,19 +519,21 @@ fun onix =>
         sample.environment.KILN_MANTLE_STORE_PREFIX == "/mantle/store",
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
         std.string.contains "\"kiln.mantle-cas-peers.v1\"" sample.files."kiln/mantle-cas-peers.json".text,
-        std.string.contains "\"http://100.82.25.30:7780\"" sample.files."kiln/mantle-cas-peers.json".text,
+        std.string.contains "\"iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17\"" sample.files."kiln/mantle-cas-peers.json".text,
         std.string.contains "\"kiln.mantle-builders.v1\"" sample.files."kiln/mantle-builders.json".text,
         std.string.contains "\"kiln.mantle-projects.v1\"" sample.files."kiln/mantle-projects.json".text,
         std.string.contains "\"mantle-rustc-wrapper-policy-v1\"" sample.files."kiln/mantle-rust-cache-policy.json".text,
         std.string.contains "/nix/store/00000000000000000000000000000000-bubblewrap/bin/bwrap" sample.files."kiln/mantle-rust-cache-policy.json".text,
-        std.string.contains "--bind 100.82.25.30:7780 --store /var/lib/kiln-mantle/cas" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
+        std.string.contains "--bind 127.0.0.1:7780 --store /var/lib/kiln-mantle/cas --iroh-bind 100.82.25.30:7781" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
         sample.units."mantle-cas-http.service".wanted_by == ["multi-user.target"],
         std.string.contains "rust-cache serve --policy /run/current-system/etc/kiln/mantle-rust-cache-policy.json" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
         sample.units."mantle-rust-cache.service".wanted_by == ["multi-user.target"],
-        sample.firewall.interfaces.tailscale0.allowed_tcp_ports == [7780],
+        sample.firewall.interfaces.tailscale0.allowed_tcp_ports == [],
+        sample.firewall.interfaces.tailscale0.allowed_udp_ports == [7781],
         loopback.firewall.interfaces.tailscale0.allowed_tcp_ports == [],
         !(std.record.has_field "mantle-cas-http.service" disabled.units),
         disabled.firewall.interfaces.tailscale0.allowed_tcp_ports == [],
+        disabled.firewall.interfaces.tailscale0.allowed_udp_ports == [],
         is_private_bind_address "100.82.25.30",
         is_private_bind_address "127.0.0.1",
         !(is_private_bind_address "0.0.0.0"),

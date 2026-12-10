@@ -47,8 +47,9 @@ let
     {
       host = "britton-desktop";
       address = "100.110.43.11";
-      transport = "tailscale-only";
-      cache_endpoint = "http://100.110.43.11:7780";
+      transport = "iroh-only";
+      cache_endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398";
+      iroh_port = 7781;
       role = "coordinator+builder";
       capabilities = [
         "x86_64-linux"
@@ -60,8 +61,9 @@ let
     {
       host = "aspen3";
       address = "100.108.13.4";
-      transport = "tailscale-only";
-      cache_endpoint = "http://100.108.13.4:7780";
+      transport = "iroh-only";
+      cache_endpoint = "iroh://0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71";
+      iroh_port = 7781;
       role = "builder";
       capabilities = [
         "x86_64-linux"
@@ -72,8 +74,9 @@ let
     {
       host = "aspen1";
       address = "100.100.103.95";
-      transport = "tailscale-only";
-      cache_endpoint = "http://100.100.103.95:7780";
+      transport = "iroh-only";
+      cache_endpoint = "iroh://9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4";
+      iroh_port = 7781;
       role = "builder";
       capabilities = [
         "x86_64-linux"
@@ -84,8 +87,9 @@ let
     {
       host = "aspen2";
       address = "100.82.25.30";
-      transport = "tailscale-only";
-      cache_endpoint = "http://100.82.25.30:7780";
+      transport = "iroh-only";
+      cache_endpoint = "iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17";
+      iroh_port = 7781;
       role = "builder";
       capabilities = [
         "x86_64-linux"
@@ -97,7 +101,7 @@ let
 
   casPeersConfig = json.generate "kiln-mantle-cas-peers.json" {
     schema = "kiln.mantle-cas-peers.v1";
-    transport = "tailscale-only";
+    transport = "iroh-only";
     store_prefix = storePrefix;
     peers = casPeers;
   };
@@ -221,7 +225,7 @@ let
       value = peer.address;
     }) casPeers
   );
-  defaultCasBindAddress = casPeersByHost.${config.networking.hostName} or "127.0.0.1";
+  defaultCasIrohBindAddress = casPeersByHost.${config.networking.hostName} or "127.0.0.1";
   casHttpCfg = config.onix.mantleFleet.casHttp;
 
   kilnShipSmoke = pkgs.writeShellApplication {
@@ -265,18 +269,27 @@ in
 
     bindAddress = lib.mkOption {
       type = lib.types.str;
-      default = defaultCasBindAddress;
+      default = "127.0.0.1";
+      description = ''
+        Loopback (`127.0.0.1`) IPv4 address for local `mantle-cas-http.service`
+        HTTP health/metrics/CLI access. Remote peer traffic uses Ed25519-pinned
+        Iroh QUIC on `irohBindAddress:irohPort`.
+      '';
+    };
+
+    irohBindAddress = lib.mkOption {
+      type = lib.types.str;
+      default = defaultCasIrohBindAddress;
       description = ''
         Tailscale CGNAT (`100.*`) or loopback (`127.0.0.1`) IPv4 address for
-        `mantle-cas-http.service`. Wildcard addresses (`0.0.0.0`) are rejected
-        by a NixOS assertion.
+        the Ed25519-pinned Iroh QUIC `/onix/mantle-cas/1` listener.
       '';
     };
 
     port = lib.mkOption {
       type = lib.types.port;
       default = 7780;
-      description = "TCP port for `mantle-cas-http.service` (opened only on `tailscale0`).";
+      description = "Loopback TCP port for local `mantle-cas-http.service` health/metrics/CLI.";
     };
 
     irohPort = lib.mkOption {
@@ -338,9 +351,6 @@ in
       "kiln/mantle-rust-cache-policy.json".source = rustCachePolicy;
     };
 
-    networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf casHttpCfg.enable [
-      casHttpCfg.port
-    ];
     networking.firewall.interfaces.tailscale0.allowedUDPPorts = lib.mkIf casHttpCfg.enable [
       casHttpCfg.irohPort
     ];
@@ -415,7 +425,7 @@ in
           "rust-cache cas-serve"
           "--bind ${casHttpCfg.bindAddress}:${toString casHttpCfg.port}"
           "--store ${mantleCasDir}"
-          "--iroh-bind ${casHttpCfg.bindAddress}:${toString casHttpCfg.irohPort}"
+          "--iroh-bind ${casHttpCfg.irohBindAddress}:${toString casHttpCfg.irohPort}"
           "--iroh-secret-key ${mantleCasDir}/iroh-secret.key"
           "--peers ${casPeersConfig}"
           "--host ${config.networking.hostName}"

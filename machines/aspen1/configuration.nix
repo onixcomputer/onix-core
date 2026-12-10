@@ -25,6 +25,7 @@ in
     ../../modules/swarm-news/server.nix
     ../../modules/kiln-fleet/agent-host.nix
     ../../modules/kiln-fleet/cluster.nix
+    ../../modules/molten-node/default.nix
     ../../modules/slurm
   ];
 

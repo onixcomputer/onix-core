@@ -77,8 +77,8 @@ in
     "molten-node.service",
   ],
   endpoints = {
-    kiln_fleet_base = "http://100.110.43.11:8095",
-    mantle_cas_base = "http://100.110.43.11:7780",
+    kiln_fleet_base = "http://127.0.0.1:8095",
+    mantle_cas_base = "http://127.0.0.1:7780",
     chaoscontrol_receipt_path = "evidence/chaoscontrol-cohort-report.json",
   },
   hosts = [

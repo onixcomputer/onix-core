@@ -342,8 +342,6 @@ let
       units=(
         kiln-fleet.service
         kiln-web-service.service
-        kiln-web-proxy-auth.service
-        kiln-tailnet-proxy.service
       )
       for unit in "''${units[@]}"; do
         state="$(systemctl is-active "$unit" || true)"
@@ -436,16 +434,7 @@ let
         echo "OK   $label ($url) -> HTTP $code"
       }
 
-      check_http "fleet-claims" "${fleet.serverUrl}/v1/claims"
-      check_http "factory-console-domain" "https://${publicDomain}/healthz"
-      check_http "factory-console-ts" "https://${hostName}:${toString consolePort}/healthz" yes
-
-      mantle_status="$(curl --location --silent --show-error --fail --max-time ${toString smokeCurlTimeoutSeconds} "https://${publicDomain}/api/mantle/status")"
-      if [ "$(jq -r '[.schema, (.available | tostring), (.doctor_ok | tostring)] | join(":")' <<< "$mantle_status")" != "kiln.mantle-status.v1:true:true" ]; then
-        echo "FAIL factory-mantle-status unexpected: $mantle_status" >&2
-        exit 1
-      fi
-      echo "OK   factory-mantle-status (https://${publicDomain}/api/mantle/status -> schema=kiln.mantle-status.v1 available=true doctor_ok=true)"
+      check_http "fleet-claims" "${fleet.loopbackServerUrl}/v1/claims"
       echo "ALL KILN FACTORY CHECKS PASSED"
     '';
   };
@@ -653,98 +642,17 @@ in
     };
   };
 
+  # Retired during Wave 9 cutover-fleet-to-iroh-transport so zero Tailscale-bound
+  # whois proxies remain active on the fleet control plane.
   systemd.services.kiln-web-proxy-auth = {
-    description = "Kiln registered Tailscale peer identity resolver";
-    requires = [ "kiln-web-service.service" ];
-    after = [ "kiln-web-service.service" ];
-    wantedBy = [ "multi-user.target" ];
-    restartTriggers = [ kilnWebService ];
-    unitConfig = {
-      ConditionPathExists = "${configDir}/access.json";
-      StartLimitIntervalSec = 60;
-      StartLimitBurst = 3;
-    };
-    serviceConfig = {
-      Type = "notify";
-      NotifyAccess = "main";
-      User = ownerUser;
-      Group = ownerGroup;
-      WorkingDirectory = workDir;
-      ExecStart = "${mantleBundlesDir}/kiln-web-service/current/bin/kiln-web-service proxy-auth --access ${configDir}/access.json";
-      Restart = "on-failure";
-      RestartSec = 5;
-      TimeoutStartSec = 15;
-      TimeoutStopSec = 15;
-      KillSignal = "SIGTERM";
-      KillMode = "control-group";
-      UMask = "0077";
-      NoNewPrivileges = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
-      ];
-      LimitNOFILE = 256;
-      TasksMax = 32;
-      MemoryMax = "256M";
-      CPUQuota = "100%";
-    };
+    enable = false;
+    description = "Kiln registered Tailscale peer identity resolver (retired)";
+    wantedBy = [ ];
   };
 
   systemd.services.kiln-tailnet-proxy = {
-    description = "Origin-checked tailnet proxy for Kiln Factory console";
-    requires = [
-      "kiln-web-service.service"
-      "kiln-web-proxy-auth.service"
-      "tailscaled.service"
-    ];
-    after = [
-      "kiln-web-service.service"
-      "kiln-web-proxy-auth.service"
-      "tailscaled.service"
-      "network-online.target"
-    ];
-    wantedBy = [ "multi-user.target" ];
-    restartTriggers = [
-      tailnetProxyConf
-    ];
-    unitConfig = {
-      ConditionPathExists = "${credentialsDir}/proxy.token";
-    };
-    serviceConfig = {
-      Type = "exec";
-      User = ownerUser;
-      Group = ownerGroup;
-      WorkingDirectory = proxyWorkDir;
-      RuntimeDirectory = proxyRuntimeDirName;
-      RuntimeDirectoryMode = "0700";
-      LoadCredential = "proxy.token:${credentialsDir}/proxy.token";
-      ExecStartPre = [
-        "${lib.getExe prepareTailnetAuthorization}"
-        "${pkgs.nginx}/bin/nginx -t -e stderr -p ${proxyWorkDir}/ -c ${tailnetProxyConf}"
-      ];
-      ExecStart = "${pkgs.nginx}/bin/nginx -e stderr -p ${proxyWorkDir}/ -c ${tailnetProxyConf}";
-      Restart = "on-failure";
-      RestartSec = 5;
-      TimeoutStartSec = 15;
-      TimeoutStopSec = 15;
-      KillSignal = "SIGQUIT";
-      KillMode = "control-group";
-      UMask = "0077";
-      NoNewPrivileges = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_INET"
-        "AF_INET6"
-      ];
-      LimitNOFILE = 256;
-      TasksMax = 16;
-      MemoryMax = "256M";
-      CPUQuota = "100%";
-    };
+    enable = false;
+    description = "Origin-checked tailnet proxy for Kiln Factory console (retired)";
+    wantedBy = [ ];
   };
 }

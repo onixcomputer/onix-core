@@ -383,8 +383,8 @@ let
     console_url = fleet.consoleUrl;
     listen = [
       "127.0.0.1:${toString fleet.port}"
-      "${fleet.coordinatorAddress}:${toString fleet.port}"
     ];
+    transport_policy = "iroh_only";
     iroh_listen = true;
     iroh_bind_addr = "${fleet.coordinatorAddress}:${toString fleet.irohRpcPort}";
     iroh_secret_key_path = "${stateDir}/iroh-secret.key";
@@ -629,9 +629,8 @@ in
     };
   };
 
-  # The API answers on the tailnet; peers authenticate via Iroh Ed25519 QUIC
-  # (UDP 9421) or Tailscale whois (TCP 8095).
-  networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ fleet.port ];
+  # Peer RPC answers exclusively over authenticated Iroh Ed25519 QUIC (UDP 9421);
+  # HTTP (:8095) is bound strictly to 127.0.0.1 for local operator/Prometheus access.
   networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ fleet.irohRpcPort ];
 
   systemd.services.kiln-fleet = {

@@ -19,6 +19,7 @@ rec {
   coordinator = swarm.siteMachine;
   coordinatorAddress = swarm.siteTailnetAddress;
   port = 8095;
+  loopbackServerUrl = "http://127.0.0.1:${toString port}";
   serverUrl = "http://${coordinatorAddress}:${toString port}";
   consoleUrl = "https://${coordinator}.bison-tailor.ts.net:9443";
   inherit (swarm) user;
@@ -198,22 +199,33 @@ rec {
     "aspen2-1.bison-tailor.ts.net." = "aspen2";
   };
 
-  # Cryptographic Ed25519 Iroh EndpointIds the fleet API accepts over
-  # /onix/kiln-rpc/1 and /onix/kiln-raft/1, mapped to machine labels
-  # (persisted at /var/lib/kiln-fleet/iroh-secret.key on each Raft voter).
-  irohPeers = {
-    "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5" = "britton-desktop";
-    "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94" = "aspen1";
-    "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b" = "aspen3";
+  # Cryptographic Ed25519 Iroh EndpointIds per fleet machine (persisted at
+  # /var/lib/kiln-fleet/iroh-secret.key on each host).
+  irohEndpointIds = {
+    britton-desktop = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5";
+    aspen1 = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94";
+    aspen3 = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b";
+    aspen2 = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa";
   };
+
+  # Cryptographic Ed25519 Iroh EndpointIds the fleet API accepts over
+  # /onix/kiln-rpc/1 and /onix/kiln-raft/1, mapped to machine labels.
+  irohPeers = {
+    "${irohEndpointIds.britton-desktop}" = "britton-desktop";
+    "${irohEndpointIds.aspen1}" = "aspen1";
+    "${irohEndpointIds.aspen3}" = "aspen3";
+    "${irohEndpointIds.aspen2}" = "aspen2";
+  };
+
+  coordinatorIrohUrl = "iroh://${irohEndpointIds.${coordinator}}@${coordinatorAddress}:${toString irohRpcPort}";
 
   allEnrolledRepositories = lib.unique (
     lib.attrNames repositories ++ lib.attrNames observedRepositories
   );
 
-  # 3-node static Molten Raft HA voter topology over Tailscale (`tailscale0`).
-  # aspen1 serves its standby HTTP API on port 8096 because music-assistant
-  # binds 0.0.0.0:8095 on aspen1; Raft peer RPC uses port 9420 on all 3 nodes.
+  # 3-node static Molten Raft HA voter topology (QUIC :9420 Raft, Iroh QUIC
+  # :9421 RPC, loopback-only local HTTP API on :8095 / :8096 on aspen1 to avoid
+  # music-assistant:8095).
   raftPort = 9420;
   irohRpcPort = 9421;
   clusterKeyGenerator = "kiln-fleet-cluster-key";
@@ -247,7 +259,7 @@ rec {
 
   clusterPeerApiUrlsFor =
     host:
-    lib.mapAttrs (_: node: "http://${node.tailnetAddress}:${toString node.apiPort}") (
-      lib.filterAttrs (name: _: name != host) clusterNodes
-    );
+    lib.mapAttrs (
+      name: node: "iroh://${irohEndpointIds.${name}}@${node.tailnetAddress}:${toString irohRpcPort}"
+    ) (lib.filterAttrs (name: _: name != host) clusterNodes);
 }

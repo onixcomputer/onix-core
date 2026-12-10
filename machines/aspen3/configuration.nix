@@ -97,6 +97,7 @@ in
     ../../inventory/tags/common/herdr-iroh.nix
     ../../modules/kiln-fleet/agent-host.nix
     ../../modules/kiln-fleet/cluster.nix
+    ../../modules/molten-node/default.nix
     # aspen3 stays a Slurm compute node: modules/slurm/lib.nix lists it in
     # the cluster's node set and `compute` partition, so dropping the worker
     # here would leave the controller with a permanently DOWN node.

@@ -23,9 +23,9 @@ fun onix =>
       std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
     )
   in
-  let HttpUrl =
+  let CoordinatorUrl =
     std.contract.from_predicate (fun v =>
-      std.is_string v && std.string.is_match "^https?://[^\\s]+$" v
+      std.is_string v && std.string.is_match "^(https?|iroh)://[^\\s]+$" v
     )
   in
   ({
@@ -89,10 +89,15 @@ fun onix =>
           | default
           = "kiln",
         coordinator_url
-          | doc "Kiln Fleet coordinator HTTP base URL over the tailnet."
-          | HttpUrl
+          | doc "Kiln Fleet coordinator endpoint URL (iroh://<hex>@<ip:port> or http://127.0.0.1:8095)."
+          | CoordinatorUrl
           | default
-          = "http://100.110.43.11:8095",
+          = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@100.110.43.11:9421",
+        iroh_key_file
+          | doc "Path to the host's persisted Ed25519 Iroh secret key for authenticated kiln-fleet QUIC RPC."
+          | AbsolutePath
+          | default
+          = "/var/lib/kiln-fleet/iroh-secret.key",
         worktree_root
           | doc "Absolute directory under which Kiln agent worktrees live and git-upload-pack is permitted."
           | AbsolutePath
@@ -176,7 +181,9 @@ fun onix =>
 
           let drift_raw = (
             try {
-              ^%{p.curl}/bin/curl -fsS --max-time 5 $"($api)/v1/machines/drift"
+              with-env { KILN_FLEET_IROH_KEY_FILE: %{nu_quote cfg.iroh_key_file} } {
+                ^%{p."kiln-fleet"}/bin/kiln-fleet drift --server $api
+              }
             } catch {
               "{}"
             }
@@ -243,7 +250,9 @@ fun onix =>
             conditions: $conditions,
           } | to json -r)
 
-          $payload | ^%{p.curl}/bin/curl -fsS --max-time 5 --retry 3 --retry-connrefused --retry-delay 1 -X POST $"($api)/v1/machines/($host)/status" -H "content-type: application/json" --data-binary "@-" | ignore
+          with-env { KILN_FLEET_IROH_KEY_FILE: %{nu_quote cfg.iroh_key_file} } {
+            $payload | ^%{p."kiln-fleet"}/bin/kiln-fleet report-status --machine $host --server $api | ignore
+          }
         "%
       in
       let upload_pack_script =
@@ -293,6 +302,7 @@ fun onix =>
           packages = [p."kiln-fleet", p."kiln-branchfs-fuse", p.omp, p.nushell],
           environment = {
             KILN_FLEET_SERVER = cfg.coordinator_url,
+            KILN_FLEET_IROH_KEY_FILE = cfg.iroh_key_file,
           },
           tmpfiles = [
             "d /var/lib/kiln-fleet 0755 root root -",
@@ -311,6 +321,7 @@ fun onix =>
             "fish/conf.d/onixos-kiln-fleet.fish".text = m%"
               # Fish does not read /etc/profile; export Kiln Fleet coordinator endpoint.
               set -gx KILN_FLEET_SERVER %{shell_arg cfg.coordinator_url}
+              set -gx KILN_FLEET_IROH_KEY_FILE %{shell_arg cfg.iroh_key_file}
             "%,
           },
           units = {
@@ -333,6 +344,7 @@ fun onix =>
                     "XDG_RUNTIME_DIR=/run/user/%{std.to_string cfg.uid}",
                     "PATH=/etc/profiles/per-user/%{cfg.user}/bin:/run/current-system/sw/bin",
                     "KILN_FLEET_SERVER=%{cfg.coordinator_url}",
+                    "KILN_FLEET_IROH_KEY_FILE=%{cfg.iroh_key_file}",
                   ],
                   ExecStart = "%{p.herdr}/bin/herdr --session %{shell_arg cfg.herdr_session} server",
                   ExecStop = "%{p.herdr}/bin/herdr --session %{shell_arg cfg.herdr_session} server stop",
@@ -357,7 +369,9 @@ fun onix =>
                 },
                 Service = {
                   Type = "oneshot",
-                  DynamicUser = "true",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  Environment = "KILN_FLEET_IROH_KEY_FILE=%{cfg.iroh_key_file}",
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/kiln/status-reporter.nu",
                 },
               },
@@ -455,9 +469,11 @@ fun onix =>
           "/nix/store/00000000000000000000000000000000-omp",
           "/nix/store/00000000000000000000000000000000-nushell",
         ],
-        sample.environment.KILN_FLEET_SERVER == "http://100.110.43.11:8095",
+        sample.environment.KILN_FLEET_SERVER == "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@100.110.43.11:9421",
+        sample.environment.KILN_FLEET_IROH_KEY_FILE == "/var/lib/kiln-fleet/iroh-secret.key",
         sample.tmpfiles
         == [
+          "d /var/lib/kiln-fleet 0755 root root -",
           "d /home/brittonr/.local/state/kiln-fleet 0700 brittonr brittonr -",
           "d /home/brittonr/.local/state/kiln-fleet/worktrees 0700 brittonr brittonr -",
         ],
@@ -468,7 +484,7 @@ fun onix =>
         std.string.contains "/nix/var/onixos/profiles/system" sample.files."kiln/status-reporter.nu".text,
         std.string.contains "let host = \"aspen2\"" sample.files."kiln/status-reporter.nu".text,
         std.string.contains "mantle-cas-http.service" sample.files."kiln/status-reporter.nu".text,
-        sample.units."kiln-fleet-status-reporter.service".sections.Service.DynamicUser == "true",
+        sample.units."kiln-fleet-status-reporter.service".sections.Service.User == "brittonr",
         sample.units."kiln-fleet-status-reporter.timer".wanted_by == ["timers.target"],
         sample.units."kiln-fleet-status-reporter.timer".sections.Timer.OnUnitActiveSec == "60s",
         std.string.contains "/home/brittonr/.local/state/kiln-fleet/worktrees/" sample.files."kiln/upload-pack.nu".text,

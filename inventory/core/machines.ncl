@@ -120,7 +120,6 @@ let { Machines, .. } = import "contracts.ncl" in
         "swarm-news",
         "aspen-direct-stream",
         "cloud-hypervisor-host",
-        "molten-raft-cohort-host",
       ],
       deploy.targetHost = "root@aspen1.local",
       # Build on the desktop instead of the target: the target's root cannot
@@ -197,11 +196,7 @@ let { Machines, .. } = import "contracts.ncl" in
         "amd-gpu",
         "gaming",
         "swarm-news",
-        # aspen3 hosts molten-vm-a3-1, one of the three voters of the
-        # production Raft cohort (inventory/tags/molten-raft-cohort.json);
-        # dropping these tags would break the cohort's quorum.
         "cloud-hypervisor-host",
-        "molten-raft-cohort-host",
       ],
       # aspen3's tailscale device registers as `aspen3-1`; the bare `aspen3`
       # name does not resolve to this host on the deploy LAN. Pin the deploy
@@ -252,7 +247,6 @@ let { Machines, .. } = import "contracts.ncl" in
         "aspen-direct-stream",
         "airplay",
         "cloud-hypervisor-host",
-        "molten-raft-cohort-host",
       ],
       deploy.targetHost = "root@britton-desktop.clan",
     },

@@ -307,6 +307,7 @@ in
     ../../modules/kiln-fleet/cluster.nix
     ../../modules/kiln-fleet/worker-daemon.nix
     ../../modules/kiln-factory/default.nix
+    ../../modules/molten-node/default.nix
     ../../modules/slurm
     ../../modules/pi-branchfs/nixos.nix
     ../../modules/drift-rustfs/nixos.nix
@@ -610,7 +611,7 @@ in
                 }
                 {
                   alert = "CoreFleetServiceInactive";
-                  expr = ''systemd_unit_state{name=~"kiln-fleet\\.service|kiln-web-service\\.service|kiln-tailnet-proxy\\.service|kiln-web-proxy-auth\\.service|rex-tailscale-serve\\.service",state="active"} != 1'';
+                  expr = ''systemd_unit_state{name=~"kiln-fleet\\.service|kiln-web-service\\.service|molten\\.service|rex-tailscale-serve\\.service",state="active"} != 1'';
                   for = "2m";
                   labels.severity = "critical";
                   annotations = {
