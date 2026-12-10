@@ -161,7 +161,17 @@ fun onix =>
           let host_meta = (
             try { open /run/current-system/onixos-host.json } catch { {} }
           )
-          let raw_rev = ($host_meta | get -o configuration_revision | default "" | str trim)
+          let meta_rev = ($host_meta | get -o configuration_revision | default "" | str trim)
+          let receipt = (
+            try { open /var/lib/kiln-fleet/deployed-rev.json } catch { {} }
+          )
+          let receipt_sys = ($receipt | get -o system_path | default "" | str trim)
+          let receipt_rev = if ($receipt_sys == $system_path) {
+            $receipt | get -o configuration_revision | default "" | str trim
+          } else {
+            ""
+          }
+          let raw_rev = if ($meta_rev | is-not-empty) { $meta_rev } else { $receipt_rev }
           let observed_rev = ($raw_rev | str replace --regex "-dirty$" "")
 
           let drift_raw = (
@@ -285,6 +295,7 @@ fun onix =>
             KILN_FLEET_SERVER = cfg.coordinator_url,
           },
           tmpfiles = [
+            "d /var/lib/kiln-fleet 0755 root root -",
             "d %{worktree_parent} 0700 %{cfg.user} %{cfg.group} -",
             "d %{cfg.worktree_root} 0700 %{cfg.user} %{cfg.group} -",
           ],
