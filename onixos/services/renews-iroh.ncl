@@ -13,7 +13,7 @@
 # static `renews:renews` override) + renews upstream `nix/renews-iroh.nix`
 # (upgraded to pure Nushell init script, zero bash/Python).
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -32,9 +32,7 @@ fun onix =>
   let is_absolute_path = fun v =>
     std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
   in
-  let is_secret_file_path = fun v =>
-    is_absolute_path v && !(std.string.is_match "^/nix/store/" v)
-  in
+  let is_secret_file_path = credentials.is_valid_non_store_secret_path in
   let is_hex64 = fun v =>
     std.is_string v && std.string.is_match "^[0-9a-fA-F]{64}$" v
   in
@@ -65,7 +63,7 @@ fun onix =>
     && extract_port v > 0
   in
   let AbsolutePath = std.contract.from_predicate is_absolute_path in
-  let SecretFilePath = std.contract.from_predicate is_secret_file_path in
+  let SecretFilePath = credentials.NonStoreSecretPath in
   let Hex64 = std.contract.from_predicate is_hex64 in
   let LoopbackAddrPort = std.contract.from_predicate is_loopback_addr_port in
   let AddrPort = std.contract.from_predicate is_addr_port in
@@ -111,6 +109,11 @@ fun onix =>
       |> std.record.fields
       |> std.array.filter (fun name => !(is_bot_name name))
     in
+    let forbidden_bot_files =
+      cfg.bots
+      |> std.record.values
+      |> std.array.filter (fun b => std.record.has_field "password_file" b && credentials.is_forbidden_secret_path b.password_file)
+    in
     let bad_bot_files =
       cfg.bots
       |> std.record.values
@@ -133,6 +136,8 @@ fun onix =>
       'Error { message = "renews-iroh iroh_bind_address must be a non-wildcard <address>:<port> with port 1..65535" }
     else if !(cfg.relays) && std.array.length cfg.relay_urls > 0 then
       'Error { message = "renews-iroh relay_urls requires relays = true" }
+    else if std.record.has_field "secret_key_file" cfg && credentials.is_forbidden_secret_path cfg.secret_key_file then
+      'Error { message = "renews-iroh secret_key_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.record.has_field "secret_key_file" cfg && !(is_secret_file_path cfg.secret_key_file) then
       'Error { message = "renews-iroh secret_key_file must be an absolute non-store path" }
     else if std.array.length bad_allowed_peers > 0 then
@@ -141,6 +146,8 @@ fun onix =>
       'Error { message = "renews-iroh admin_peers values must be 64-hex Ed25519 endpoint ids" }
     else if std.array.length bad_bot_names > 0 then
       'Error { message = "renews-iroh bots names must match [A-Za-z0-9._-]+ (systemd credential names)" }
+    else if std.array.length forbidden_bot_files > 0 then
+      'Error { message = "renews-iroh bots.<name>.password_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.array.length bad_bot_files > 0 then
       'Error { message = "renews-iroh bots.<name>.password_file must be an absolute non-store path" }
     else if cfg.retention_days <= 0 then
@@ -456,7 +463,7 @@ fun onix =>
         ++ (if bot_init_lines != "" then "\n%{bot_init_lines}" else "")
         ++ "\n"
       in
-      let credentials =
+      let load_credentials =
         (
           sorted_bot_names
           |> std.array.map (fun user =>
@@ -467,8 +474,8 @@ fun onix =>
         @ (if has_secret_key then ["iroh-key:%{cfg.secret_key_file}"] else [])
       in
       let cred_opts =
-        if std.array.length credentials > 0 then
-          { LoadCredential = credentials }
+        if std.array.length load_credentials > 0 then
+          { LoadCredential = load_credentials }
         else
           {}
       in
@@ -582,7 +589,7 @@ fun onix =>
               },
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -680,6 +687,7 @@ fun onix =>
         ],
         aspen1_out.artifacts."renews-bot-passwords".files."ada-grok".secret,
         aspen1_out.artifacts."renews-bot-passwords".files."britton-grok".secret,
+        credentials.assert_no_dangling_credentials aspen1_out,
 
         # Positive: TOML config parity with machines/aspen1/configuration.nix
         std.string.contains "addr = \"127.0.0.1:119\"" toml,
@@ -735,6 +743,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { relays | force = false, relay_urls | force = ["https://relay.example.com"] }))
           "requires relays = true",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { secret_key_file = "/run/secrets/vars/renews-iroh/iroh-key" }))
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

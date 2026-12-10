@@ -12,7 +12,7 @@
 # Parity target: modules/matrix-synapse-cf/default.nix +
 # clan-core clanServices/matrix-synapse + inventory/services/services.ncl.
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -57,9 +57,13 @@ fun onix =>
       cfg.bind_addresses
       |> std.array.filter (fun addr => !(is_loopback_address addr))
     in
+    let forbidden_extra_configs =
+      cfg.extra_config_files
+      |> std.array.filter credentials.is_forbidden_secret_path
+    in
     let bad_extra_configs =
       cfg.extra_config_files
-      |> std.array.filter (fun p => !(is_absolute_path p))
+      |> std.array.filter (fun p => !(credentials.is_valid_secret_path p))
     in
     let leaked_keys =
       std.record.fields cfg.extra_settings
@@ -79,10 +83,14 @@ fun onix =>
       'Error { message = "matrix-synapse media_store_path must be an absolute path" }
     else if std.record.has_field "signing_key_path" cfg && !(is_absolute_path cfg.signing_key_path) then
       'Error { message = "matrix-synapse signing_key_path must be an absolute path" }
-    else if !(is_absolute_path cfg.registration_shared_secret_path) then
-      'Error { message = "matrix-synapse registration_shared_secret_path must be an absolute path" }
+    else if credentials.is_forbidden_secret_path cfg.registration_shared_secret_path then
+      'Error { message = "matrix-synapse registration_shared_secret_path rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if !(credentials.is_valid_secret_path cfg.registration_shared_secret_path) then
+      'Error { message = "matrix-synapse registration_shared_secret_path must be a valid absolute secret path" }
+    else if std.array.length forbidden_extra_configs > 0 then
+      'Error { message = "matrix-synapse extra_config_files rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.array.length bad_extra_configs > 0 then
-      'Error { message = "matrix-synapse extra_config_files entries must be absolute paths" }
+      'Error { message = "matrix-synapse extra_config_files entries must be valid absolute secret paths" }
     else if std.array.length leaked_keys > 0 then
       'Error { message = "matrix-synapse rejects inline secret keys in extra_settings (use extra_config_files or LoadCredential): %{std.string.join ", " leaked_keys}" }
     else
@@ -193,8 +201,8 @@ fun onix =>
           | AbsolutePath
           | optional,
         registration_shared_secret_path
-          | doc "Path to the sops-decrypted registration_shared_secret passed via LoadCredential=registration-shared-secret."
-          | AbsolutePath
+          | doc "Path to the sops-decrypted registration_shared_secret passed via LoadCredential=registration-shared-secret (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/matrix-synapse/synapse-registration_shared_secret",
         database_backend
@@ -233,8 +241,8 @@ fun onix =>
           | default
           = true,
         extra_config_files
-          | doc "Additional secret or override YAML files passed via --config-path (e.g. /run/artifacts/matrix-synapse/secrets.yaml)."
-          | Array AbsolutePath
+          | doc "Additional secret or override YAML files passed via --config-path (e.g. /run/artifacts/matrix-synapse/secrets.yaml; rejects raw /run/secrets/...)."
+          | Array credentials.SecretPath
           | default
           = [],
         extra_settings
@@ -536,7 +544,7 @@ fun onix =>
               },
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -624,6 +632,7 @@ fun onix =>
         unit.sections.Service.StateDirectory == "matrix-synapse",
         unit.sections.Service.LoadCredential == ["registration-shared-secret:/run/artifacts/matrix-synapse/synapse-registration_shared_secret"],
         aspen1_out.artifacts."matrix-synapse".files."synapse-registration_shared_secret".secret,
+        credentials.assert_no_dangling_credentials aspen1_out,
         unit.sections.Service.ExecStartPre == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/matrix-synapse/prepare.nu",
         unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-matrix-synapse/bin/synapse_homeserver --config-path /etc/matrix-synapse/homeserver.yaml --keys-directory /var/lib/matrix-synapse",
         unit.sections.Service.ProtectSystem == "strict",
@@ -680,6 +689,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { data_dir | force = "relative/synapse" }))
           "absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { registration_shared_secret_path | force = "/run/secrets/vars/matrix-synapse/synapse-registration_shared_secret" }))
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

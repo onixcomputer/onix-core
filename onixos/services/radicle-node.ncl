@@ -15,7 +15,7 @@
 #
 # Parity target: modules/radicle-node/ + inventory/services/services.ncl.
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -135,10 +135,14 @@ fun onix =>
       'Error { message = "radicle-node external_address must be host%{port_suffix} without a URL scheme" }
     else if !(is_absolute_path cfg.state_dir) then
       'Error { message = "radicle-node state_dir must be an absolute path" }
-    else if !(is_absolute_path cfg.private_key_path) then
-      'Error { message = "radicle-node private_key_path must be an absolute path" }
-    else if !(std.record.has_field "public_key" cfg) && !(is_absolute_path cfg.public_key_path) then
-      'Error { message = "radicle-node public_key_path must be an absolute path" }
+    else if credentials.is_forbidden_secret_path cfg.private_key_path then
+      'Error { message = "radicle-node private_key_path rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if !(credentials.is_valid_secret_path cfg.private_key_path) then
+      'Error { message = "radicle-node private_key_path must be a valid absolute secret path" }
+    else if !(std.record.has_field "public_key" cfg) && credentials.is_forbidden_secret_path cfg.public_key_path then
+      'Error { message = "radicle-node public_key_path rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if !(std.record.has_field "public_key" cfg) && !(credentials.is_valid_secret_path cfg.public_key_path) then
+      'Error { message = "radicle-node public_key_path must be a valid absolute secret path" }
     else if std.array.length bad_seed_rids > 0 then
       'Error { message = "radicle-node seed_repositories must contain only canonical rad:z repository IDs" }
     else if has_duplicates cfg.seed_repositories then
@@ -210,13 +214,13 @@ fun onix =>
           | default
           = "SHA256:zwNJTV2uBfWYcFXeFJs+eAfatqahgK8KKe+4gdGkOSE",
         private_key_path
-          | doc "Runtime path to the sops-decrypted Ed25519 node secret key passed into LoadCredential=dev.radicle.node.secret."
-          | AbsolutePath
+          | doc "Runtime path to the sops-decrypted Ed25519 node secret key passed into LoadCredential=dev.radicle.node.secret (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/radicle-node-radicle-forge-bootstrap/node-private-key",
         public_key_path
-          | doc "Runtime path to the Ed25519 node public key mounted read-only at RAD_HOME/keys/radicle.pub (ignored if public_key is set)."
-          | AbsolutePath
+          | doc "Runtime path to the Ed25519 node public key mounted read-only at RAD_HOME/keys/radicle.pub (ignored if public_key is set; rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/radicle-node-radicle-forge-bootstrap/node-public-key",
         public_key
@@ -640,7 +644,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -723,6 +727,7 @@ fun onix =>
         == ["dev.radicle.node.secret:/run/artifacts/radicle-node-radicle-forge-bootstrap/node-private-key"],
         aspen1_out.artifacts."radicle-node-radicle-forge-bootstrap".files."node-private-key".secret,
         !(aspen1_out.artifacts."radicle-node-radicle-forge-bootstrap".files."node-public-key".secret),
+        credentials.assert_no_dangling_credentials aspen1_out,
         std.array.elem "RAD_HOME=/var/lib/radicle" node_unit.sections.Service.Environment,
         std.string.contains "/bin/radicle-node --force --listen 192.168.1.239:8776" node_unit.sections.Service.ExecStart,
         aspen1.firewall.interfaces.enp191s0.allowed_tcp_ports == [8776],
@@ -764,6 +769,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { node_firewall_interface = "lo" }) "aspen1")
           "non-loopback interface",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { private_key_path | force = "/run/secrets/vars/radicle-node/node-private-key" }) "aspen1")
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

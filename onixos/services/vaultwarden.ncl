@@ -10,7 +10,7 @@
 # Parity target: modules/vaultwarden/default.nix + schema.ncl +
 # inventory/services/services.ncl (`brittonr-vault` on aspen1).
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let is_loopback_address = fun addr =>
     std.is_string addr && (addr == "127.0.0.1" || addr == "::1")
   in
@@ -56,9 +56,13 @@ fun onix =>
       |> std.record.values
       |> std.array.filter (fun v => !(is_single_line v))
     in
+    let forbidden_extra_env_files =
+      cfg.extra_environment_files
+      |> std.array.filter credentials.is_forbidden_secret_path
+    in
     let bad_extra_env_files =
       cfg.extra_environment_files
-      |> std.array.filter (fun p => !(is_absolute_path p))
+      |> std.array.filter (fun p => !(credentials.is_valid_secret_path p))
     in
     if !(is_loopback_address cfg.rocket_address) then
       'Error { message = "vaultwarden requires loopback-only rocket_address (127.0.0.1 or ::1), got '%{cfg.rocket_address}'" }
@@ -66,10 +70,14 @@ fun onix =>
       'Error { message = "vaultwarden domain must be an http(s) URL, got '%{cfg.domain}'" }
     else if !(is_absolute_path cfg.data_dir) then
       'Error { message = "vaultwarden data_dir must be an absolute path" }
-    else if std.record.has_field "admin_token_file" cfg && !(is_absolute_path cfg.admin_token_file) then
-      'Error { message = "vaultwarden admin_token_file must be an absolute path" }
+    else if std.record.has_field "admin_token_file" cfg && credentials.is_forbidden_secret_path cfg.admin_token_file then
+      'Error { message = "vaultwarden admin_token_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if std.record.has_field "admin_token_file" cfg && !(credentials.is_valid_secret_path cfg.admin_token_file) then
+      'Error { message = "vaultwarden admin_token_file must be a valid absolute secret path" }
+    else if std.array.length forbidden_extra_env_files > 0 then
+      'Error { message = "vaultwarden extra_environment_files rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.array.length bad_extra_env_files > 0 then
-      'Error { message = "vaultwarden extra_environment_files entries must be absolute paths" }
+      'Error { message = "vaultwarden extra_environment_files entries must be valid absolute secret paths" }
     else if std.array.length secret_extra_keys > 0 then
       'Error { message = "vaultwarden rejects inline secret keys in extra_env (use LoadCredential or extra_environment_files): %{std.string.join ", " secret_extra_keys}" }
     else if std.array.length bad_extra_keys > 0 then
@@ -178,12 +186,12 @@ fun onix =>
           | default
           = true,
         admin_token_file
-          | doc "Path to the sops-decrypted admin_token secret on disk (defaults to /run/artifacts/vaultwarden-<instance>/admin_token)."
-          | AbsolutePath
+          | doc "Path to the sops-decrypted admin_token secret on disk (defaults to /run/artifacts/vaultwarden-<instance>/admin_token; rejects /run/secrets/...)."
+          | credentials.SecretPath
           | optional,
         extra_environment_files
-          | doc "Additional systemd EnvironmentFile paths (e.g., sops-decrypted SMTP env file) never stored in /etc."
-          | Array AbsolutePath
+          | doc "Additional systemd EnvironmentFile paths (e.g., sops-decrypted SMTP env file under /run/artifacts/...) never stored in /etc."
+          | Array credentials.SecretPath
           | default
           = [],
         extra_env
@@ -343,7 +351,7 @@ fun onix =>
               },
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -368,24 +376,25 @@ fun onix =>
           )
         ).output
       in
-      let run = fun instance overrides => (run_output instance overrides).host | onix.host.HostOutput in
       let aspen1_out = run_output "brittonr-vault" {} in
       let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let unit = aspen1.units."vaultwarden.service" in
       let env_text = aspen1.files."vaultwarden/vaultwarden.env".text in
-      let custom =
-        run
+      let custom_out =
+        run_output
           "custom-vault"
           {
             domain | force = "https://vault.example.com",
             signups_allowed | force = true,
             web_vault_enabled | force = false,
-            admin_token_file = "/run/secrets/vaultwarden/admin_token",
+            admin_token_file = "/run/artifacts/vaultwarden-custom/admin_token",
             extra_environment_files = ["/run/artifacts/vaultwarden-smtp/smtp.env"],
             extra_env = { LOG_LEVEL = "info" },
           }
       in
-      let no_admin = run "brittonr-vault" { enable_admin_token | force = false } in
+      let custom = custom_out.host | onix.host.HostOutput in
+      let no_admin_out = run_output "brittonr-vault" { enable_admin_token | force = false } in
+      let no_admin = no_admin_out.host | onix.host.HostOutput in
       let plain_cfg = {
         user = "vaultwarden",
         group = "vaultwarden",
@@ -439,7 +448,10 @@ fun onix =>
         aspen1.firewall.allowed_udp_ports == [],
 
         # Positive: custom overrides & disabled admin token
-        custom.units."vaultwarden.service".sections.Service.LoadCredential == ["admin_token:/run/secrets/vaultwarden/admin_token"],
+        credentials.assert_no_dangling_credentials aspen1_out,
+        credentials.assert_no_dangling_credentials custom_out,
+        credentials.assert_no_dangling_credentials no_admin_out,
+        custom.units."vaultwarden.service".sections.Service.LoadCredential == ["admin_token:/run/artifacts/vaultwarden-custom/admin_token"],
         custom.units."vaultwarden.service".sections.Service.EnvironmentFile == ["/etc/vaultwarden/vaultwarden.env", "/run/artifacts/vaultwarden-smtp/smtp.env"],
         std.string.contains "SIGNUPS_ALLOWED=true\n" custom.files."vaultwarden/vaultwarden.env".text,
         std.string.contains "LOG_LEVEL=info\n" custom.files."vaultwarden/vaultwarden.env".text,
@@ -448,6 +460,12 @@ fun onix =>
 
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { admin_token_file = "/run/secrets/vars/vaultwarden/admin_token" }))
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { extra_environment_files | force = ["/run/secrets/vaultwarden/smtp.env"] }))
+          "/run/secrets",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { rocket_address | force = "0.0.0.0" }))
           "loopback-only",

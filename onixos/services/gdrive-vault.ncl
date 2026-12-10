@@ -16,7 +16,7 @@
 # inventory/services/services.ncl (`gdrive-vault`, `gdrive-backup-primary`,
 # `gdrive-backup-personal` on aspen1).
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -75,11 +75,11 @@ fun onix =>
       | default
       = "Onix-Restic-Fleet",
     rclone_conf_path
-      | doc "Path to the sops-decrypted rclone.conf passed via LoadCredential=rclone-conf."
-      | AbsolutePath,
+      | doc "Path to the sops-decrypted rclone.conf passed via LoadCredential=rclone-conf (rejects raw /run/secrets/...)."
+      | credentials.SecretPath,
     restic_password_path
-      | doc "Path to the sops-decrypted Restic password passed via LoadCredential=restic-password."
-      | AbsolutePath,
+      | doc "Path to the sops-decrypted Restic password passed via LoadCredential=restic-password (rejects raw /run/secrets/...)."
+      | credentials.SecretPath,
     paths
       | doc "Filesystem paths to back up (missing paths are skipped cleanly)."
       | Array AbsolutePath
@@ -157,12 +157,20 @@ fun onix =>
     in
     let job_names = sorted_fields cfg.backup_jobs in
     let bad_job_names = job_names |> std.array.filter (fun n => !(is_job_name n)) in
+    let forbidden_job_paths =
+      job_names
+      |> std.array.filter (fun n =>
+        let j = cfg.backup_jobs."%{n}" in
+        credentials.is_forbidden_secret_path j.rclone_conf_path
+        || credentials.is_forbidden_secret_path j.restic_password_path
+      )
+    in
     let bad_job_paths =
       job_names
       |> std.array.filter (fun n =>
         let j = cfg.backup_jobs."%{n}" in
-        !(is_absolute_path j.rclone_conf_path)
-        || !(is_absolute_path j.restic_password_path)
+        !(credentials.is_valid_secret_path j.rclone_conf_path)
+        || !(credentials.is_valid_secret_path j.restic_password_path)
         || (j.paths |> std.array.any (fun p => !(is_absolute_path p)))
       )
     in
@@ -172,20 +180,28 @@ fun onix =>
       'Error { message = "gdrive-vault state_dir must be an absolute path" }
     else if !(is_absolute_path cfg.mount_point) then
       'Error { message = "gdrive-vault mount_point must be an absolute path" }
-    else if !(is_absolute_path cfg.primary_rclone_conf_path)
-      || !(is_absolute_path cfg.personal_rclone_conf_path)
-      || !(is_absolute_path cfg.crypt_password_path)
-      || !(is_absolute_path cfg.crypt_salt_path)
-      || !(is_absolute_path cfg.s3_secret_key_path) then
-      'Error { message = "gdrive-vault credential paths must be absolute paths" }
+    else if credentials.is_forbidden_secret_path cfg.primary_rclone_conf_path
+      || credentials.is_forbidden_secret_path cfg.personal_rclone_conf_path
+      || credentials.is_forbidden_secret_path cfg.crypt_password_path
+      || credentials.is_forbidden_secret_path cfg.crypt_salt_path
+      || credentials.is_forbidden_secret_path cfg.s3_secret_key_path then
+      'Error { message = "gdrive-vault credential paths reject raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if !(credentials.is_valid_secret_path cfg.primary_rclone_conf_path)
+      || !(credentials.is_valid_secret_path cfg.personal_rclone_conf_path)
+      || !(credentials.is_valid_secret_path cfg.crypt_password_path)
+      || !(credentials.is_valid_secret_path cfg.crypt_salt_path)
+      || !(credentials.is_valid_secret_path cfg.s3_secret_key_path) then
+      'Error { message = "gdrive-vault credential paths must be valid absolute secret paths" }
     else if !(is_private_bind_address cfg.s3_listen_address) then
       'Error { message = "gdrive-vault s3_listen_address must be loopback or private LAN/tailnet IP (never 0.0.0.0), got '%{cfg.s3_listen_address}'" }
     else if cfg.tps_limit <= 0 then
       'Error { message = "gdrive-vault tps_limit must be positive" }
     else if std.array.length bad_job_names > 0 then
       'Error { message = "gdrive-vault backup_jobs keys must be alphanumeric/hyphen/underscore names: %{std.string.join ", " bad_job_names}" }
+    else if std.array.length forbidden_job_paths > 0 then
+      'Error { message = "gdrive-vault backup_jobs credential files reject raw /run/secrets paths: %{std.string.join ", " forbidden_job_paths}" }
     else if std.array.length bad_job_paths > 0 then
-      'Error { message = "gdrive-vault backup_jobs paths and credential files must be absolute: %{std.string.join ", " bad_job_paths}" }
+      'Error { message = "gdrive-vault backup_jobs paths and credential files must be valid absolute paths: %{std.string.join ", " bad_job_paths}" }
     else
       'Ok
   in
@@ -245,23 +261,23 @@ fun onix =>
           | default
           = "Onix-Vault",
         primary_rclone_conf_path
-          | doc "Path to the sops-decrypted primary Google Drive rclone.conf passed via LoadCredential."
-          | AbsolutePath
+          | doc "Path to the sops-decrypted primary Google Drive rclone.conf passed via LoadCredential (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/gdrive-backup-primary/rclone-conf",
         personal_rclone_conf_path
-          | doc "Path to the sops-decrypted personal Google Drive rclone.conf passed via LoadCredential."
-          | AbsolutePath
+          | doc "Path to the sops-decrypted personal Google Drive rclone.conf passed via LoadCredential (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/gdrive-backup-personal/rclone-conf",
         crypt_password_path
-          | doc "Path to the sops-decrypted rclone crypt password passed via LoadCredential."
-          | AbsolutePath
+          | doc "Path to the sops-decrypted rclone crypt password passed via LoadCredential (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/gdrive-vault/crypt-password",
         crypt_salt_path
-          | doc "Path to the sops-decrypted rclone crypt salt passed via LoadCredential."
-          | AbsolutePath
+          | doc "Path to the sops-decrypted rclone crypt salt passed via LoadCredential (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/gdrive-vault/crypt-salt",
         mount_enable
@@ -315,8 +331,8 @@ fun onix =>
           | default
           = "onix-gdrive-vault",
         s3_secret_key_path
-          | doc "Path to the sops-decrypted S3 secret key passed via LoadCredential."
-          | AbsolutePath
+          | doc "Path to the sops-decrypted S3 secret key passed via LoadCredential (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/gdrive-vault/s3-secret-key",
         s3_open_firewall
@@ -871,7 +887,7 @@ fun onix =>
               firewall = s3_firewall,
             },
           }
-          & host_artifacts.from_paths onix vault_artifact_specs,
+          & credentials.from_paths onix vault_artifact_specs,
       },
 
     tests | not_exported =
@@ -990,6 +1006,7 @@ fun onix =>
         aspen1_out.artifacts."gdrive-backup-personal".shared,
         aspen1_out.artifacts."gdrive-backup-personal".files."rclone-conf".secret,
         aspen1_out.artifacts."gdrive-backup-personal".files."restic-password".secret,
+        credentials.assert_no_dangling_credentials aspen1_out,
 
         # Positive: optional gdrive-vault-s3.service + firewall
         s3_unit.wanted_by == ["multi-user.target"],
@@ -1041,6 +1058,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { state_dir | force = "relative/var" }))
           "absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { crypt_password_path | force = "/run/secrets/vars/gdrive-vault/crypt-password" }))
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

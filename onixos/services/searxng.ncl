@@ -14,7 +14,7 @@
 #
 # Parity target: modules/searxng/ + machines/aspen1/searxng-serve.nix.
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -111,12 +111,18 @@ fun onix =>
       'Error { message = "searxng base_url must be an http:// or https:// URL" }
     else if cfg.open_firewall && (!(std.record.has_field "firewall_interface" cfg) || cfg.firewall_interface == "" || cfg.firewall_interface == "lo") then
       'Error { message = "searxng requires a non-loopback firewall_interface when open_firewall is true" }
-    else if !(is_absolute_path cfg.secret_env_file) then
-      'Error { message = "searxng secret_env_file must be an absolute path" }
-    else if std.record.has_field "kagi_env_file" cfg && !(is_absolute_path cfg.kagi_env_file) then
-      'Error { message = "searxng kagi_env_file must be an absolute path" }
-    else if std.record.has_field "tidal_env_file" cfg && !(is_absolute_path cfg.tidal_env_file) then
-      'Error { message = "searxng tidal_env_file must be an absolute path" }
+    else if credentials.is_forbidden_secret_path cfg.secret_env_file then
+      'Error { message = "searxng secret_env_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if !(credentials.is_valid_secret_path cfg.secret_env_file) then
+      'Error { message = "searxng secret_env_file must be a valid absolute secret path" }
+    else if std.record.has_field "kagi_env_file" cfg && credentials.is_forbidden_secret_path cfg.kagi_env_file then
+      'Error { message = "searxng kagi_env_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if std.record.has_field "kagi_env_file" cfg && !(credentials.is_valid_secret_path cfg.kagi_env_file) then
+      'Error { message = "searxng kagi_env_file must be a valid absolute secret path" }
+    else if std.record.has_field "tidal_env_file" cfg && credentials.is_forbidden_secret_path cfg.tidal_env_file then
+      'Error { message = "searxng tidal_env_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if std.record.has_field "tidal_env_file" cfg && !(credentials.is_valid_secret_path cfg.tidal_env_file) then
+      'Error { message = "searxng tidal_env_file must be a valid absolute secret path" }
     else
       'Ok
   in
@@ -191,8 +197,8 @@ fun onix =>
           | default
           = ["127.0.0.1/32", "::1/128"],
         secret_env_file
-          | doc "Runtime EnvironmentFile providing SEARX_SECRET_KEY (sops-decrypted path)."
-          | AbsolutePath
+          | doc "Runtime EnvironmentFile providing SEARX_SECRET_KEY (sops-decrypted path; rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/searxng-searxng-aspen1/env-file",
         enable_developer_engines
@@ -221,8 +227,8 @@ fun onix =>
           | default
           = [],
         kagi_env_file
-          | doc "Optional runtime EnvironmentFile providing KAGI_SESSION_TOKEN and KAGI_ENGINE_TOKEN."
-          | AbsolutePath
+          | doc "Optional runtime EnvironmentFile providing KAGI_SESSION_TOKEN and KAGI_ENGINE_TOKEN (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | optional,
         enable_tidal
           | doc "Enable private Tidal catalog + YouTube engines (requires tidal_env_file at runtime)."
@@ -230,8 +236,8 @@ fun onix =>
           | default
           = false,
         tidal_env_file
-          | doc "Optional runtime EnvironmentFile providing TIDAL_SESSION_TOKEN and TIDAL_ENGINE_TOKEN."
-          | AbsolutePath
+          | doc "Optional runtime EnvironmentFile providing TIDAL_SESSION_TOKEN and TIDAL_ENGINE_TOKEN (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | optional,
         serve_enable
           | doc "Emit searxng-serve.service to publish the loopback listener via Tailscale Serve HTTPS."
@@ -510,7 +516,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -591,6 +597,7 @@ fun onix =>
         aspen1_out.artifacts."searxng-searxng-aspen1".files."env-file".secret,
         aspen1_out.artifacts."searxng-searxng-aspen1-kagi".files."env-file".secret,
         aspen1_out.artifacts."searxng-searxng-aspen1-tidal".files."env-file".secret,
+        credentials.assert_no_dangling_credentials aspen1_out,
         std.array.elem "SEARXNG_SETTINGS_PATH=/run/searx" unit.sections.Service.Environment,
         std.array.elem "KAGI_TAILSCALE_LOGINS=brittonrobitzsch@gmail.com" unit.sections.Service.Environment,
         std.string.contains "bind_address: 127.0.0.1" settings_yml,
@@ -630,6 +637,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { base_url = "ftp://bad.example" }) "aspen1")
           "http:// or https://",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { secret_env_file | force = "/run/secrets/vars/searxng/env-file" }) "aspen1")
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

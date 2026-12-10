@@ -13,7 +13,7 @@
 # Parity target: modules/kiln-fleet/cluster.nix (upgraded to zero-Tailscale
 # direct LAN Iroh).
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -109,6 +109,10 @@ fun onix =>
       'Error { message = "kiln-fleet-cluster forbids tailscale0 as lan_interface (zero-Tailscale direct LAN)" }
     else if !(is_key_file_path cfg.key_file) then
       'Error { message = "kiln-fleet-cluster key_file must be an absolute path or systemd credential path (%d/...)" }
+    else if credentials.is_forbidden_secret_path cfg.cluster_key_secret_path then
+      'Error { message = "kiln-fleet-cluster cluster_key_secret_path rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if !(credentials.is_valid_secret_path cfg.cluster_key_secret_path) then
+      'Error { message = "kiln-fleet-cluster cluster_key_secret_path must be a valid absolute secret path" }
     else
       'Ok
   in
@@ -249,8 +253,8 @@ fun onix =>
           | default
           = "/var/lib/kiln-fleet/iroh-secret.key",
         cluster_key_secret_path
-          | doc "Decrypted shared 32-byte cluster authentication secret passed into LoadCredential=cluster-key."
-          | AbsolutePath
+          | doc "Decrypted shared 32-byte cluster authentication secret passed into LoadCredential=cluster-key (rejects raw /run/secrets/...)."
+          | credentials.SecretPath
           | default
           = "/run/artifacts/kiln-fleet-cluster-key/cluster.key",
         key_file
@@ -530,7 +534,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & host_artifacts.from_paths onix [{ path = cfg.cluster_key_secret_path, shared = true, secret = true }],
+          & credentials.from_paths onix [{ path = cfg.cluster_key_secret_path, shared = true, secret = true }],
       },
 
     tests | not_exported =
@@ -631,6 +635,7 @@ fun onix =>
         std.string.contains "--cluster-key-file %d/cluster-key" exec_a1,
         aspen1_out.artifacts."kiln-fleet-cluster-key".shared,
         aspen1_out.artifacts."kiln-fleet-cluster-key".files."cluster.key".secret,
+        credentials.assert_no_dangling_credentials aspen1_out,
         std.string.contains "--cluster-preferred-leader britton-desktop" exec_a1,
         !(std.string.contains "--cluster-bootstrap" exec_a1),
         !(std.string.contains "100." exec_a1),
@@ -665,6 +670,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { cluster_nodes | force = ts_cluster }) "aspen1")
           "RFC1918 direct LAN IPv4",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { cluster_key_secret_path | force = "/run/secrets/vars/kiln-fleet-cluster-key/cluster.key" }) "aspen1")
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

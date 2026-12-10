@@ -6,14 +6,14 @@
 #   `priority`, optional `virtual_nix_store` and `enable_compression`)
 # - `harmonia.service` running `harmonia-cache` with `CONFIG_FILE=/etc/harmonia/settings.toml`,
 #   `SIGN_KEY_PATHS=%d/sign-key-0 ...` backed by systemd `LoadCredential` referencing
-#   sops-decrypted `/run/artifacts/nix-signing-key/key` or `/run/secrets/...` paths
-#   (zero inline private keys!)
+#   sops-decrypted `/run/artifacts/nix-signing-key/key` paths
+#   (zero inline private keys; raw `/run/secrets/...` paths rejected at eval time!)
 # - Direct LAN TCP `port` (default 5000) firewall opening on `lan_interface`
 #
 # Parity target: modules/harmonia/ + inventory/services/services.ncl +
 # upstream nixpkgs services/networking/harmonia.nix.
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let is_absolute_path = fun v =>
     std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
   in
@@ -40,9 +40,13 @@ fun onix =>
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
     let port_str = std.to_string cfg.port in
+    let forbidden_keys =
+      cfg.sign_key_paths
+      |> std.array.filter credentials.is_forbidden_secret_path
+    in
     let bad_keys =
       cfg.sign_key_paths
-      |> std.array.filter (fun k => !(is_absolute_path k))
+      |> std.array.filter (fun k => !(credentials.is_valid_secret_path k))
     in
     if std.array.length present_forbidden > 0 then
       'Error { message = "harmonia rejects inline secret fields: %{std.string.join ", " present_forbidden}" }
@@ -52,8 +56,10 @@ fun onix =>
       'Error { message = "harmonia bind '%{cfg.bind}' must match configured port %{port_str}" }
     else if std.array.length cfg.sign_key_paths == 0 then
       'Error { message = "harmonia sign_key_paths must reference at least one sops-decrypted signing key path" }
+    else if std.array.length forbidden_keys > 0 then
+      'Error { message = "harmonia sign_key_paths rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.array.length bad_keys > 0 then
-      'Error { message = "harmonia sign_key_paths entries must be absolute paths (e.g. /run/artifacts/nix-signing-key/key)" }
+      'Error { message = "harmonia sign_key_paths entries must be valid absolute secret paths (e.g. /run/artifacts/nix-signing-key/key)" }
     else if cfg.workers <= 0 then
       'Error { message = "harmonia workers must be positive" }
     else if cfg.max_connection_rate <= 0 then
@@ -122,8 +128,8 @@ fun onix =>
           | default
           = 30,
         sign_key_paths
-          | doc "Runtime paths to sops-decrypted Nix signing private keys loaded via systemd LoadCredential (never inline keys)."
-          | Array AbsolutePath
+          | doc "Runtime paths to sops-decrypted Nix signing private keys loaded via systemd LoadCredential (never inline keys or raw /run/secrets paths)."
+          | Array credentials.SecretPath
           | default
           = ["/run/artifacts/nix-signing-key/key"],
         lan_interface
@@ -267,7 +273,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -290,14 +296,14 @@ fun onix =>
           )
         ).output
       in
-      let run = fun overrides => (run_output overrides).host | onix.host.HostOutput in
       let aspen1_out = run_output { lan_interface = "enp191s0" } in
       let aspen1 = aspen1_out.host | onix.host.HostOutput in
-      let ipv6_any = run {
+      let ipv6_any_out = run_output {
         bind | force = "[::]:5000",
-        sign_key_paths | force = ["/run/secrets/vars/nix-signing-key/key"],
+        sign_key_paths | force = ["/run/artifacts/nix-signing-key-alt/key"],
       }
       in
+      let ipv6_any = ipv6_any_out.host | onix.host.HostOutput in
       let unit = aspen1.units."harmonia.service" in
       let toml = aspen1.files."harmonia/settings.toml".text in
       let plain_cfg = {
@@ -321,6 +327,7 @@ fun onix =>
         unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-harmonia/bin/harmonia-cache",
         unit.sections.Service.LoadCredential == ["sign-key-0:/run/artifacts/nix-signing-key/key"],
         aspen1_out.artifacts."nix-signing-key".files.key.secret,
+        credentials.assert_no_dangling_credentials aspen1_out,
         std.array.elem "CONFIG_FILE=/etc/harmonia/settings.toml" unit.sections.Service.Environment,
         std.array.elem "SIGN_KEY_PATHS=%d/sign-key-0" unit.sections.Service.Environment,
         std.array.elem "HOME=/run/harmonia" unit.sections.Service.Environment,
@@ -330,10 +337,12 @@ fun onix =>
         std.string.contains "priority = 30" toml,
         aspen1.firewall.interfaces.enp191s0.allowed_tcp_ports == [5000],
 
-        # Positive: [::]:5000 + /run/secrets/... signing key path
+        # Positive: [::]:5000 + alternate /run/artifacts/... signing key path
         std.string.contains "bind = \"[::]:5000\"" ipv6_any.files."harmonia/settings.toml".text,
         ipv6_any.units."harmonia.service".sections.Service.LoadCredential
-        == ["sign-key-0:/run/secrets/vars/nix-signing-key/key"],
+        == ["sign-key-0:/run/artifacts/nix-signing-key-alt/key"],
+        ipv6_any_out.artifacts."nix-signing-key-alt".files.key.secret,
+        credentials.assert_no_dangling_credentials ipv6_any_out,
         ipv6_any.firewall.allowed_tcp_ports == [5000],
 
         # Negative contract tests
@@ -348,8 +357,11 @@ fun onix =>
           (_validate_settings_impl (plain_cfg & { sign_key_paths | force = [] }) "aspen1")
           "at least one sops-decrypted signing key path",
         onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { sign_key_paths | force = ["/run/secrets/vars/nix-signing-key/key"] }) "aspen1")
+          "/run/secrets",
+        onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { sign_key_paths | force = ["relative/key"] }) "aspen1")
-          "absolute paths",
+          "absolute secret paths",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { lan_interface = "lo" }) "aspen1")
           "non-loopback interface",

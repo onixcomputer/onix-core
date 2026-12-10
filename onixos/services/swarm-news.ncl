@@ -14,7 +14,7 @@
 # Parity target: modules/swarm-news/server.nix + modules/swarm-news/lib.nix +
 # renews nix/renews-iroh.nix (upgraded to pure Nushell, zero bash/Python).
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -33,9 +33,7 @@ fun onix =>
   let is_absolute_path = fun v =>
     std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
   in
-  let is_secret_file_path = fun v =>
-    is_absolute_path v && !(std.string.is_match "^/nix/store/" v)
-  in
+  let is_secret_file_path = credentials.is_valid_non_store_secret_path in
   let is_hex64 = fun v =>
     std.is_string v && std.string.is_match "^[0-9a-fA-F]{64}$" v
   in
@@ -70,7 +68,7 @@ fun onix =>
     && std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}:[1-9][0-9]{0,4}$" v
   in
   let AbsolutePath = std.contract.from_predicate is_absolute_path in
-  let SecretFilePath = std.contract.from_predicate is_secret_file_path in
+  let SecretFilePath = credentials.NonStoreSecretPath in
   let Hex64 = std.contract.from_predicate is_hex64 in
   let LoopbackAddrPort = std.contract.from_predicate is_loopback_addr_port in
   let AddrPort = std.contract.from_predicate is_addr_port in
@@ -116,6 +114,11 @@ fun onix =>
       |> std.record.fields
       |> std.array.filter (fun name => !(is_bot_name name))
     in
+    let forbidden_bot_files =
+      cfg.bots
+      |> std.record.values
+      |> std.array.filter (fun b => std.record.has_field "password_file" b && credentials.is_forbidden_secret_path b.password_file)
+    in
     let bad_bot_files =
       cfg.bots
       |> std.record.values
@@ -138,6 +141,8 @@ fun onix =>
       'Error { message = "swarm-news iroh_bind_address must be a non-wildcard <address>:<port> with port 1..65535" }
     else if !(cfg.relays) && std.array.length cfg.relay_urls > 0 then
       'Error { message = "swarm-news relay_urls requires relays = true" }
+    else if std.record.has_field "secret_key_file" cfg && credentials.is_forbidden_secret_path cfg.secret_key_file then
+      'Error { message = "swarm-news secret_key_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.record.has_field "secret_key_file" cfg && !(is_secret_file_path cfg.secret_key_file) then
       'Error { message = "swarm-news secret_key_file must be an absolute non-store path" }
     else if std.array.length bad_allowed_peers > 0 then
@@ -146,10 +151,14 @@ fun onix =>
       'Error { message = "swarm-news admin_peers values must be 64-hex Ed25519 endpoint ids" }
     else if std.array.length bad_bot_names > 0 then
       'Error { message = "swarm-news bots names must match [A-Za-z0-9._-]+ (systemd credential names)" }
+    else if std.array.length forbidden_bot_files > 0 then
+      'Error { message = "swarm-news bots.<name>.password_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.array.length bad_bot_files > 0 then
       'Error { message = "swarm-news bots.<name>.password_file must be an absolute non-store path" }
     else if cfg.retention_days <= 0 then
       'Error { message = "swarm-news retention_days must be positive" }
+    else if cfg.dns_enable && credentials.is_forbidden_secret_path cfg.dns_api_token_file then
+      'Error { message = "swarm-news dns_api_token_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if cfg.dns_enable && !(is_secret_file_path cfg.dns_api_token_file) then
       'Error { message = "swarm-news dns_api_token_file must be an absolute non-store path when dns_enable = true" }
     else if cfg.dns_enable && !(is_hex64 cfg.server_endpoint_id) then
@@ -717,7 +726,7 @@ fun onix =>
           }
         "%%
       in
-      let credentials =
+      let load_credentials =
         ["iroh-key:%{cfg.secret_key_file}"]
         @ (
           sorted_bot_names
@@ -978,7 +987,7 @@ fun onix =>
                           {
                             Type = "simple",
                             UMask = "0077",
-                            LoadCredential = credentials,
+                            LoadCredential = load_credentials,
                             ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{init_script_path}",
                             ExecStart = "%{p.renews}/bin/renews --config %{config_path}",
                             ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
@@ -1024,7 +1033,7 @@ fun onix =>
                 firewall = firewall_out,
               },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -1141,6 +1150,7 @@ fun onix =>
         sample_out.artifacts."swarm-news-server".files."secret-key".secret,
         sample_out.artifacts."swarm-news-password-aspen1".shared,
         sample_out.artifacts."cloudflare-cloudflare-brittonr".shared,
+        credentials.assert_no_dangling_credentials sample_out,
         dynamic_sample.units."swarm-news.service".sections.Service.DynamicUser == "true",
         dynamic_sample.units."swarm-news.service".sections.Service.StateDirectory == "renews-swarm",
         std.array.elem "/var/lib/private/renews-swarm" dynamic_sample.units."swarm-news-dns.service".sections.Service.ReadOnlyPaths,
@@ -1217,6 +1227,12 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { relay_urls | force = ["https://relay.example.com"] }))
           "requires relays = true",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { secret_key_file | force = "/run/secrets/vars/swarm-news-server/secret-key" }))
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { dns_api_token_file | force = "/run/secrets/vars/cloudflare/api_token" }))
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

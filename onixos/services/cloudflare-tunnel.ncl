@@ -16,17 +16,12 @@
 # Parity target: modules/cloudflare-tunnel/default.nix +
 # inventory/services/services.ncl (`aspen1-services`) + nixpkgs cloudflared.nix.
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
   in
-  let is_absolute_path = fun v =>
-    std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
-  in
-  let is_secret_file_path = fun v =>
-    is_absolute_path v && !(std.string.is_match "^/nix/store/" v)
-  in
+  let is_secret_file_path = credentials.is_valid_non_store_secret_path in
   let is_tunnel_name = fun v =>
     std.is_string v && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" v
   in
@@ -49,7 +44,7 @@ fun onix =>
   let is_protocol = fun v =>
     std.is_string v && (v == "auto" || v == "http2" || v == "quic")
   in
-  let SecretFilePath = std.contract.from_predicate is_secret_file_path in
+  let SecretFilePath = credentials.NonStoreSecretPath in
   let TunnelName = std.contract.from_predicate is_tunnel_name in
   let IngressTarget = std.contract.from_predicate is_valid_ingress_target in
   let EdgeIpVersion = std.contract.from_predicate is_edge_ip_version in
@@ -89,16 +84,24 @@ fun onix =>
       'Error { message = "cloudflare-tunnel tunnel_name '%{tunnel_name}' must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}" }
     else if has_creds && has_token then
       'Error { message = "cloudflare-tunnel credentials_file and token_file are mutually exclusive" }
+    else if has_creds && credentials.is_forbidden_secret_path cfg.credentials_file then
+      'Error { message = "cloudflare-tunnel credentials_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if has_creds && !(is_secret_file_path cfg.credentials_file) then
       'Error { message = "cloudflare-tunnel credentials_file must be an absolute non-store path" }
+    else if has_token && credentials.is_forbidden_secret_path cfg.token_file then
+      'Error { message = "cloudflare-tunnel token_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if has_token && !(is_secret_file_path cfg.token_file) then
       'Error { message = "cloudflare-tunnel token_file must be an absolute non-store path" }
+    else if std.record.has_field "certificate_file" cfg && credentials.is_forbidden_secret_path cfg.certificate_file then
+      'Error { message = "cloudflare-tunnel certificate_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.record.has_field "certificate_file" cfg && !(is_secret_file_path cfg.certificate_file) then
       'Error { message = "cloudflare-tunnel certificate_file must be an absolute non-store path" }
     else if cfg.setup_enable && has_token then
       'Error { message = "cloudflare-tunnel setup_enable cannot be combined with token_file (setup manages local credentials JSON)" }
     else if cfg.setup_enable && !(std.record.has_field "api_token_file" cfg) then
       'Error { message = "cloudflare-tunnel setup_enable = true requires api_token_file" }
+    else if std.record.has_field "api_token_file" cfg && credentials.is_forbidden_secret_path cfg.api_token_file then
+      'Error { message = "cloudflare-tunnel api_token_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if std.record.has_field "api_token_file" cfg && !(is_secret_file_path cfg.api_token_file) then
       'Error { message = "cloudflare-tunnel api_token_file must be an absolute non-store path" }
     else if !(has_token) && std.array.length hostnames == 0 then
@@ -295,7 +298,7 @@ fun onix =>
       in
       let config_yaml = std.serialize 'Yaml base_yaml_config in
       let has_cert = std.record.has_field "certificate_file" cfg in
-      let credentials =
+      let load_credentials =
         (
           if use_token then
             ["tunnel-token:%{cfg.token_file}"]
@@ -562,7 +565,7 @@ fun onix =>
                         DynamicUser = "true",
                         RuntimeDirectory = "cloudflared-tunnel-%{tunnel_name}",
                         RuntimeDirectoryMode = "0400",
-                        LoadCredential = credentials,
+                        LoadCredential = load_credentials,
                         Environment = env_list,
                         ExecStart = exec_start,
                         Restart = "on-failure",
@@ -611,7 +614,7 @@ fun onix =>
               },
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -624,7 +627,7 @@ fun onix =>
         openssl = "/nix/store/00000000000000000000000000000000-openssl",
       }
       in
-      let run = fun machine overrides =>
+      let run_output = fun machine overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -636,12 +639,12 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-          | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run "aspen1" { tunnel_name = "aspen1-services" } in
-      let with_setup =
-        run
+      let aspen1_out = run_output "aspen1" { tunnel_name = "aspen1-services" } in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
+      let with_setup_out =
+        run_output
           "aspen1"
           {
             tunnel_name = "aspen1-services",
@@ -649,8 +652,9 @@ fun onix =>
             api_token_file = "/run/artifacts/cloudflare-cloudflare-brittonr/api_token",
           }
       in
-      let token_mode =
-        run
+      let with_setup = with_setup_out.host | onix.host.HostOutput in
+      let token_mode_out =
+        run_output
           "aspen1"
           {
             tunnel_name = "aspen1-token",
@@ -664,6 +668,7 @@ fun onix =>
             },
           }
       in
+      let token_mode = token_mode_out.host | onix.host.HostOutput in
       let unit = aspen1.units."cloudflared-tunnel-aspen1-services.service" in
       let svc = unit.sections.Service in
       let cfg_parsed = std.deserialize 'Yaml aspen1.files."cloudflared/aspen1-services.yaml".text in
@@ -713,6 +718,9 @@ fun onix =>
         std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "buildbot.blr.dev" && r.service == "http://127.0.0.1:8010") cfg_parsed.ingress,
 
         # Positive: token_file mode with structured originRequest rule
+        credentials.assert_no_dangling_credentials aspen1_out,
+        credentials.assert_no_dangling_credentials with_setup_out,
+        credentials.assert_no_dangling_credentials token_mode_out,
         token_svc.LoadCredential == ["tunnel-token:/run/artifacts/cloudflared/tunnel.token"],
         std.string.contains "--token-file %d/tunnel-token" token_svc.ExecStart,
         std.string.contains "vault.onix.computer" token_mode.files."cloudflared/aspen1-token.yaml".text,
@@ -759,6 +767,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { protocol | force = "ftp" }) "aspen1")
           "auto, http2, quic",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { token_file = "/run/secrets/vars/cloudflared/tunnel.token" }) "aspen1")
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }

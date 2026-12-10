@@ -7,6 +7,7 @@
 # Parity target: modules/kiln-fleet/agent-host.nix + modules/kiln-fleet/client.nix
 # + inventory/services/services.ncl (`omp-agents`).
 fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -94,8 +95,8 @@ fun onix =>
           | default
           = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
         iroh_key_file
-          | doc "Path to the host's persisted Ed25519 Iroh secret key for authenticated kiln-fleet QUIC RPC."
-          | AbsolutePath
+          | doc "Path to the host's persisted Ed25519 Iroh secret key for authenticated kiln-fleet QUIC RPC (rejects raw /run/secrets/...)."
+          | credentials.NonStoreSecretPath
           | default
           = "/var/lib/kiln-fleet/iroh-secret.key",
         manage_state_dir
@@ -446,12 +447,13 @@ fun onix =>
               wanted_by = ["timers.target"],
             },
           },
-        },
+        }
+        & credentials.from_paths onix [{ path = cfg.iroh_key_file, secret = true }],
       },
 
     tests | not_exported =
       let defaults = interface.roles.host in
-      let sample =
+      let sample_out =
         (
           impl (
             onix.testing.mock_args {
@@ -474,9 +476,11 @@ fun onix =>
               },
             }
           )
-        ).output.host
+        ).output
       in
+      let sample = sample_out.host in
       [
+        credentials.assert_no_dangling_credentials sample_out,
         sample.packages
         == [
           "/nix/store/00000000000000000000000000000000-kiln-fleet",

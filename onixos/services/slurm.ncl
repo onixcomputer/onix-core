@@ -15,7 +15,7 @@
 #
 # Parity target: modules/slurm/default.nix + modules/slurm/lib.nix.
 fun onix =>
-  let host_artifacts = import "../lib/host-artifacts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -186,8 +186,8 @@ fun onix =>
       | default
       = "/etc/munge/munge.key",
     munge_key_credential_path
-      | doc "Optional decrypted secret path passed via systemd LoadCredential=munge.key:<path>; overrides munge_key_path when set."
-      | AbsolutePath
+      | doc "Optional decrypted secret path passed via systemd LoadCredential=munge.key:<path>; overrides munge_key_path when set (rejects raw /run/secrets/...)."
+      | credentials.SecretPath
       | optional,
     state_save_location
       | doc "Directory where slurmctld persists cluster state."
@@ -290,8 +290,10 @@ fun onix =>
       'Error { message = "slurm lan_interface must name a non-loopback interface" }
     else if !(is_absolute_path cfg.munge_key_path) then
       'Error { message = "slurm munge_key_path must be an absolute path" }
-    else if std.record.has_field "munge_key_credential_path" cfg && !(is_absolute_path cfg.munge_key_credential_path) then
-      'Error { message = "slurm munge_key_credential_path must be an absolute path" }
+    else if std.record.has_field "munge_key_credential_path" cfg && credentials.is_forbidden_secret_path cfg.munge_key_credential_path then
+      'Error { message = "slurm munge_key_credential_path rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if std.record.has_field "munge_key_credential_path" cfg && !(credentials.is_valid_secret_path cfg.munge_key_credential_path) then
+      'Error { message = "slurm munge_key_credential_path must be a valid absolute secret path" }
     else
       'Ok
   in
@@ -651,7 +653,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & host_artifacts.from_paths onix artifact_specs,
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -752,6 +754,7 @@ fun onix =>
         == ["munge.key:/run/artifacts/slurm-munge-key/munge.key"],
         aspen1_cred_out.artifacts."slurm-munge-key".shared,
         aspen1_cred_out.artifacts."slurm-munge-key".files."munge.key".secret,
+        credentials.assert_no_dangling_credentials aspen1_cred_out,
         std.string.contains "--key-file %d/munge.key" aspen1_cred.units."munged.service".sections.Service.ExecStart,
 
         # Positive: controller role emits slurmctld + slurmd and opens 6817 + 6818
@@ -776,6 +779,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { lan_interface = "lo" }) "aspen1")
           "non-loopback interface",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { munge_key_credential_path = "/run/secrets/vars/slurm-munge-key/munge.key" }) "aspen1")
+          "/run/secrets",
       ]
       |> std.test.assert_all,
   }
