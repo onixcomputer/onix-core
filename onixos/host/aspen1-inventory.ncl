@@ -121,11 +121,6 @@ fun onix =>
       roles.host.machines = ["aspen1"],
     },
 
-    amd-gpu-exporter = {
-      service = "amd-gpu-exporter",
-      roles.host.machines = ["aspen1"],
-    },
-
     amd-gpu-runtime = {
       service = "amd-gpu-runtime",
       roles.host.machines = ["aspen1"],

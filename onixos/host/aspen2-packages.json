@@ -139,7 +139,8 @@
     "wireless-regdb": "/nix/store/jssn6r8n5zcic856d10hmcjnxgm7wsw3-wireless-regdb-2026.09.03",
     "wpa_supplicant": "/nix/store/r2773hca7riz9xdpfm0hknj1sn5hk70d-wpa_supplicant-2.12",
     "xz": "/nix/store/nflpm51il93hxh2rba6dvz59kaff0i7v-xz-5.8.4-bin",
-    "zram-generator": "/nix/store/5k9x9nvcnfhcz4gp9y2m8686bqywzjwj-zram-generator-1.2.1"
+    "zram-generator": "/nix/store/5k9x9nvcnfhcz4gp9y2m8686bqywzjwj-zram-generator-1.2.1",
+    "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin"
   },
   "schema": "onixos-host-package-index-v1"
 }

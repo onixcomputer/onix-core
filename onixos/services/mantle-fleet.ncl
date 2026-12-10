@@ -77,6 +77,7 @@ fun onix =>
       packages = [
         "bubblewrap",
         "curl",
+        "fuse3",
         "mantle-bin",
         "nushell",
       ],
@@ -409,7 +410,13 @@ fun onix =>
       in
       {
         output.host = {
-          packages = [p."mantle-bin", p.bubblewrap],
+          packages = [p."mantle-bin", p.bubblewrap, p.fuse3],
+          wrappers.fusermount3 = {
+            source = "%{p.fuse3}/bin/fusermount3",
+            setuid = true,
+            group = "root",
+            permissions = "u+rwx,g+rx,o+rx",
+          },
           environment = env_vars,
           tmpfiles = [
             "d %{cfg.state_root} 0755 %{cfg.user} %{cfg.group} -",
@@ -508,6 +515,7 @@ fun onix =>
               packages = {
                 bubblewrap = "/nix/store/00000000000000000000000000000000-bubblewrap",
                 curl = "/nix/store/00000000000000000000000000000000-curl",
+                fuse3 = "/nix/store/00000000000000000000000000000000-fuse3",
                 "mantle-bin" = "/nix/store/00000000000000000000000000000000-mantle-bin",
                 nushell = "/nix/store/00000000000000000000000000000000-nushell",
               },
@@ -523,7 +531,10 @@ fun onix =>
         == [
           "/nix/store/00000000000000000000000000000000-mantle-bin",
           "/nix/store/00000000000000000000000000000000-bubblewrap",
+          "/nix/store/00000000000000000000000000000000-fuse3",
         ],
+        sample.wrappers.fusermount3.setuid
+        && sample.wrappers.fusermount3.source == "/nix/store/00000000000000000000000000000000-fuse3/bin/fusermount3",
         sample.environment.KILN_MANTLE_STORE_PREFIX == "/mantle/store",
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
         std.string.contains "\"kiln.mantle-cas-peers.v1\"" sample.files."kiln/mantle-cas-peers.json".text,
