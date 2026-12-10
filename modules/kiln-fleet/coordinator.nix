@@ -386,6 +386,7 @@ let
       "${fleet.coordinatorAddress}:${toString fleet.port}"
     ];
     iroh_listen = true;
+    iroh_bind_addr = "${fleet.coordinatorAddress}:${toString fleet.irohRpcPort}";
     iroh_secret_key_path = "${stateDir}/iroh-secret.key";
     iroh_peers = fleet.irohPeers;
     inherit (fleet) peers;
@@ -628,8 +629,10 @@ in
     };
   };
 
-  # The API answers on the tailnet; peers are named by `tailscale whois`.
+  # The API answers on the tailnet; peers authenticate via Iroh Ed25519 QUIC
+  # (UDP 9421) or Tailscale whois (TCP 8095).
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ fleet.port ];
+  networking.firewall.interfaces.tailscale0.allowedUDPPorts = [ fleet.irohRpcPort ];
 
   systemd.services.kiln-fleet = {
     description = "Kiln fleet orchestration: claim authority and herdr dispatcher";
@@ -657,8 +660,9 @@ in
     ];
     environment = {
       KILN_FLEET_PRESSURE_HELPER = "${pressureProbeWrapper}";
-      MALLOC_ARENA_MAX = "2";
-      MALLOC_MMAP_THRESHOLD_ = "131072";
+      MALLOC_ARENA_MAX = "1";
+      MALLOC_MMAP_THRESHOLD_ = "65536";
+      MALLOC_TRIM_THRESHOLD_ = "131072";
       SLURM_CONF = "${config.services.slurm.etcSlurm}/slurm.conf";
     };
     serviceConfig = {

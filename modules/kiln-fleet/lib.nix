@@ -215,6 +215,7 @@ rec {
   # aspen1 serves its standby HTTP API on port 8096 because music-assistant
   # binds 0.0.0.0:8095 on aspen1; Raft peer RPC uses port 9420 on all 3 nodes.
   raftPort = 9420;
+  irohRpcPort = 9421;
   clusterKeyGenerator = "kiln-fleet-cluster-key";
   # 32 random bytes rendered as 64 ASCII hex bytes (>= MIN_CLUSTER_SECRET_BYTES = 32, <= 4096).
   clusterKeyRawBytes = 32;

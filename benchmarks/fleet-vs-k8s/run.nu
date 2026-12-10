@@ -264,19 +264,19 @@ def probe-mantle-cas [mantle_base: string, target_min_pct: number]: nothing -> r
   let resp = (http-get-safe $metrics_url)
   if $resp.ok {
     let text = ($resp.body | into string)
-    let hits = (probe-prom-metric $text "mantle_cas_hits_total ")
+    let peer_hits = (probe-prom-metric $text "mantle_cas_peer_hits_total ")
     let misses = (probe-prom-metric $text "mantle_cas_misses_total ")
     let permille = (probe-prom-metric $text "mantle_cas_peer_hit_rate_permille ")
     if $permille != null {
-      let total_lookups = (($hits | default 0) + ($misses | default 0))
-      if $total_lookups == 0 {
+      let peer_lookups = (($peer_hits | default 0) + ($misses | default 0))
+      if $peer_lookups == 0 {
         return {
           status: "pending_migration",
           target_min_pct: $target_min_pct,
           observed_hit_rate_pct: null,
           endpoint_reachable: true,
           endpoint: $metrics_url,
-          detail: "Mantle CAS metrics endpoint reachable, but 0 CAS lookups observed since restart (awaiting peer traffic)",
+          detail: "Mantle CAS metrics endpoint reachable, but 0 peer-eligible CAS lookups observed since restart (awaiting peer read-through traffic)",
         }
       }
       let pct = (($permille / 10.0) | math round --precision 2)
@@ -287,7 +287,7 @@ def probe-mantle-cas [mantle_base: string, target_min_pct: number]: nothing -> r
         observed_hit_rate_pct: $pct,
         endpoint_reachable: true,
         endpoint: $metrics_url,
-        detail: $"Mantle CAS peer hit rate=($pct)% across ($total_lookups | into int) lookups [target >= ($target_min_pct)%]",
+        detail: $"Mantle CAS peer hit rate=($pct)% across ($peer_lookups | into int) peer-eligible lookups [target >= ($target_min_pct)%]",
       }
     }
     let hit_lines = (

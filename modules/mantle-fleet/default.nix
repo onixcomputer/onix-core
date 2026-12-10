@@ -278,6 +278,12 @@ in
       default = 7780;
       description = "TCP port for `mantle-cas-http.service` (opened only on `tailscale0`).";
     };
+
+    irohPort = lib.mkOption {
+      type = lib.types.port;
+      default = 7781;
+      description = "UDP port for `mantle-cas-http.service` Iroh QUIC `/onix/mantle-cas/1` listener (opened only on `tailscale0`).";
+    };
   };
 
   config = {
@@ -334,6 +340,9 @@ in
 
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf casHttpCfg.enable [
       casHttpCfg.port
+    ];
+    networking.firewall.interfaces.tailscale0.allowedUDPPorts = lib.mkIf casHttpCfg.enable [
+      casHttpCfg.irohPort
     ];
 
     systemd.tmpfiles.rules = [
@@ -406,6 +415,10 @@ in
           "rust-cache cas-serve"
           "--bind ${casHttpCfg.bindAddress}:${toString casHttpCfg.port}"
           "--store ${mantleCasDir}"
+          "--iroh-bind ${casHttpCfg.bindAddress}:${toString casHttpCfg.irohPort}"
+          "--iroh-secret-key ${mantleCasDir}/iroh-secret.key"
+          "--peers ${casPeersConfig}"
+          "--host ${config.networking.hostName}"
         ];
         Restart = "on-failure";
         RestartSec = 5;

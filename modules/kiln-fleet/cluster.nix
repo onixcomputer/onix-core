@@ -135,6 +135,7 @@ let
       "${node.tailnetAddress}:${toString node.apiPort}"
     ];
     iroh_listen = true;
+    iroh_bind_addr = "${node.tailnetAddress}:${toString fleet.irohRpcPort}";
     iroh_secret_key_path = "${stateDir}/iroh-secret.key";
     iroh_peers = fleet.irohPeers;
     inherit (fleet) peers;
@@ -359,7 +360,7 @@ in
     ) ([ node.raftPort ] ++ lib.optional (!isCoordinator) node.apiPort);
     networking.firewall.interfaces.tailscale0.allowedUDPPorts = lib.mkIf (
       cfg.enable && cfg.openFirewall
-    ) [ node.raftPort ];
+    ) ([ node.raftPort ] ++ lib.optional (!isCoordinator) fleet.irohRpcPort);
 
     # Standby Raft voter service on aspen1 and aspen3 (britton-desktop owns its
     # full coordinator service in modules/kiln-fleet/coordinator.nix, which also
@@ -386,8 +387,9 @@ in
         pkgs.iproute2
       ];
       environment = {
-        MALLOC_ARENA_MAX = "2";
-        MALLOC_MMAP_THRESHOLD_ = "131072";
+        MALLOC_ARENA_MAX = "1";
+        MALLOC_MMAP_THRESHOLD_ = "65536";
+        MALLOC_TRIM_THRESHOLD_ = "131072";
       };
       serviceConfig = {
         Type = "simple";
