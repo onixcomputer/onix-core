@@ -117,12 +117,12 @@ fun onix =>
       'Ok
   in
   let default_ingress = {
-    "vault.robitzs.ch" = "http://localhost:8222",
-    "auth.robitzs.ch" = "http://localhost:9081",
-    "buildbot.blr.dev" = "http://localhost:80",
-    "matrix.onix.computer" = "http://localhost:80",
-    "onix.computer" = "http://localhost:80",
-    "git.onix.computer" = "http://127.0.0.1:8081",
+    "vault.robitzs.ch" = "http://127.0.0.1:8222",
+    "auth.robitzs.ch" = "http://127.0.0.1:9081",
+    "buildbot.blr.dev" = "http://127.0.0.1:8010",
+    "matrix.onix.computer" = "http://127.0.0.1:8008",
+    "onix.computer" = "http://127.0.0.1:8008",
+    "git.onix.computer" = "http://127.0.0.1:8080",
   }
   in
   ({
@@ -706,9 +706,11 @@ fun onix =>
         std.array.length cfg_parsed.ingress == 7,
         last_rule.service == "http_status:404",
         !(std.record.has_field "hostname" last_rule),
-        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "git.onix.computer" && r.service == "http://127.0.0.1:8081") cfg_parsed.ingress,
-        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "onix.computer" && r.service == "http://localhost:80") cfg_parsed.ingress,
-        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "matrix.onix.computer" && r.service == "http://localhost:80") cfg_parsed.ingress,
+        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "git.onix.computer" && r.service == "http://127.0.0.1:8080") cfg_parsed.ingress,
+        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "onix.computer" && r.service == "http://127.0.0.1:8008") cfg_parsed.ingress,
+        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "matrix.onix.computer" && r.service == "http://127.0.0.1:8008") cfg_parsed.ingress,
+        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "vault.robitzs.ch" && r.service == "http://127.0.0.1:8222") cfg_parsed.ingress,
+        std.array.any (fun r => std.record.has_field "hostname" r && r.hostname == "buildbot.blr.dev" && r.service == "http://127.0.0.1:8010") cfg_parsed.ingress,
 
         # Positive: token_file mode with structured originRequest rule
         token_svc.LoadCredential == ["tunnel-token:/run/artifacts/cloudflared/tunnel.token"],

@@ -33,6 +33,7 @@ fun onix =>
     import "services/nix-signing-key.ncl",
     import "services/onixos-builder.ncl",
     import "services/openssh-keys.ncl",
+    import "services/postgresql.ncl",
     import "services/prometheus.ncl",
     import "services/radicle-node.ncl",
     import "services/renews-iroh.ncl",

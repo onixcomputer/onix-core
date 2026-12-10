@@ -292,6 +292,14 @@ fun onix =>
         machines = ["aspen1"],
         settings = {
           tunnel_name = "aspen1-services",
+          ingress = {
+            "vault.robitzs.ch" = "http://127.0.0.1:8222",
+            "auth.robitzs.ch" = "http://127.0.0.1:9081",
+            "buildbot.blr.dev" = "http://127.0.0.1:8010",
+            "matrix.onix.computer" = "http://127.0.0.1:8008",
+            "onix.computer" = "http://127.0.0.1:8008",
+            "git.onix.computer" = "http://127.0.0.1:8080",
+          },
         },
       },
     },
@@ -379,6 +387,45 @@ fun onix =>
               ],
             },
           },
+        },
+      },
+    },
+
+    postgresql = {
+      service = "postgresql",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          data_dir = "/var/lib/postgresql/17",
+          extra_authentication = "local all niks3 peer",
+          settings = {
+            jit = "off",
+            max_wal_senders = 3,
+            wal_level = "replica",
+          },
+          ensure_users = [
+            { name = "matrix-synapse" },
+            { name = "niks3" },
+            { name = "buildbot" },
+          ],
+          ensure_databases = [
+            {
+              name = "matrix-synapse",
+              owner = "matrix-synapse",
+              encoding = "UTF8",
+              lc_collate = "C",
+              lc_ctype = "C",
+              template = "template0",
+            },
+            {
+              name = "niks3",
+              owner = "niks3",
+            },
+            {
+              name = "buildbot",
+              owner = "buildbot",
+            },
+          ],
         },
       },
     },

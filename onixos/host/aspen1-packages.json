@@ -161,7 +161,8 @@
     "munge": "/nix/store/jjhi83w6h39cbfkw66d1sq1k0g825vri-munge-0.5.18",
     "slurm": "/nix/store/cr891p659wx8zv1mdyqj8qwsg0j88vq9-wrappedSlurm",
     "searxng": "/nix/store/0dvxn44nm30aqvkjnrkwwi7w5hzx13ln-python3-3.14.8-env",
-    "harmonia": "/nix/store/xr5gs4vlcvjlnickfwr198fw7x2c86c3-harmonia-3.3.0"
+    "harmonia": "/nix/store/xr5gs4vlcvjlnickfwr198fw7x2c86c3-harmonia-3.3.0",
+    "postgresql": "/nix/store/yzkzb48wf1jj4b1hwg56ichrj9fqwj7a-postgresql-and-plugins-17.11"
   },
   "schema": "onixos-host-package-index-v1"
 }
