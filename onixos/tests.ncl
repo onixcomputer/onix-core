@@ -1,7 +1,7 @@
 # Runs service inline `tests` and checks the
 # inventory against the OnixOS contract. `onix check` evaluates only module
 # interfaces, so these tests run here (flake check `onixos-services`).
-# Docker, zram and Thunderbolt networking behavior require the real replica lane;
+# Docker and zram behavior require the real replica lane;
 # copied unit strings and package-name assertions do not exercise that behavior.
 fun onix =>
   let service_modules = [
@@ -32,6 +32,7 @@ fun onix =>
     import "services/rex.ncl",
     import "services/sshd.ncl",
     import "services/tailscale.ncl",
+    import "services/thunderbolt-link.ncl",
     import "services/users.ncl",
   ]
   in

@@ -217,6 +217,13 @@ fun onix =>
         wants = {
           "multi-user.target" = ["irqbalance.service"],
         },
+        # Multi-NIC OnixOS hosts (LAN + optional USB4/Thunderbolt bridge + Docker/Tailscale)
+        # must succeed as soon as any primary link is online instead of timing out at 120s.
+        dropins."systemd-networkd-wait-online.service"."any.conf" = m%"
+          [Service]
+          ExecStart=
+          ExecStart=%{p.systemd}/lib/systemd/systemd-networkd-wait-online --any --timeout=15
+        "%,
         dbus_packages = [p.avahi],
         # avahi daemonises into its runtime directory as the avahi user before it
         # drops privileges; the socket unit's directory is root-owned.
@@ -417,6 +424,8 @@ fun onix =>
         std.string.contains "%wheel ALL=(ALL:ALL) SETENV: ALL" out.files."sudoers".text,
         out.units."apparmor.service".sections.Service.RemainAfterExit == "yes",
         std.string.contains "aa-teardown" out.units."apparmor.service".sections.Service.ExecStartPre,
+        std.string.contains "ExecStart=\n" out.dropins."systemd-networkd-wait-online.service"."any.conf",
+        std.string.contains "systemd-pkg/lib/systemd/systemd-networkd-wait-online --any --timeout=15" out.dropins."systemd-networkd-wait-online.service"."any.conf",
       ]
       |> std.test.assert_all,
   }
