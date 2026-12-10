@@ -40,7 +40,44 @@ fun onix =>
   in
   let DestinationNames = keys_match job_name_pattern in
   let StateNames = keys_match "^[a-zA-Z0-9_-]+$" in
+  let ClientNames = keys_match "^[a-zA-Z0-9][a-zA-Z0-9._-]*$" in
   let DestinationName = std.contract.from_predicate (fun value => std.is_string value && std.string.is_match "^[a-zA-Z0-9._-]+$" value) in
+  let is_absolute_path = fun v => std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v in
+  let is_quota_string = fun v => std.is_string v && std.string.is_match "^[0-9]+(\\.[0-9]+)?[KMGTP]?$" v in
+  let QuotaString = std.contract.from_predicate is_quota_string in
+  let is_clean_ssh_key = fun k =>
+    std.is_string k
+    && std.string.length (std.string.trim k) > 0
+    && !(std.string.contains "\n" k)
+    && !(std.string.contains "\r" k)
+    && !(std.string.contains "\"" k)
+  in
+  let ClientRepo = {
+    path
+      | doc "Override repository directory on disk; defaults to <directory>/<client>."
+      | onix.Path
+      | optional,
+    authorized_keys
+      | doc "SSH public keys with full read/write borg serve access to this client's repository."
+      | Array onix.NonEmptyString
+      | default
+      = [],
+    authorized_keys_append_only
+      | doc "SSH public keys restricted to --append-only borg serve access."
+      | Array onix.NonEmptyString
+      | default
+      = [],
+    allow_sub_repos
+      | doc "Allow sub-repositories beneath the client path (uses --restrict-to-path when true, --restrict-to-repository when false)."
+      | Bool
+      | default
+      = true,
+    quota
+      | doc "Optional Borg --storage-quota limit (e.g. 500G, 2T)."
+      | QuotaString
+      | optional,
+  }
+  in
   let Destination = {
     name
       | doc "Name used by borgbackup-list and its borg-job-<name> wrapper; defaults to the attribute name."
@@ -90,7 +127,66 @@ fun onix =>
     "%
     ++ "\n"
   in
+  let _validate_server_settings_impl = fun cfg =>
+    let client_names = sorted_fields cfg.clients in
+    let bad_client_paths =
+      client_names
+      |> std.array.filter (fun name =>
+        let c = cfg.clients."%{name}" in
+        std.record.has_field "path" c && !(is_absolute_path c.path)
+      )
+    in
+    let keyless_clients =
+      client_names
+      |> std.array.filter (fun name =>
+        let c = cfg.clients."%{name}" in
+        std.array.length c.authorized_keys == 0 && std.array.length c.authorized_keys_append_only == 0
+      )
+    in
+    let bad_keys =
+      client_names
+      |> std.array.flat_map (fun name =>
+        let c = cfg.clients."%{name}" in
+        (c.authorized_keys @ c.authorized_keys_append_only)
+        |> std.array.filter (fun k => !(is_clean_ssh_key k))
+      )
+    in
+    let bad_quotas =
+      client_names
+      |> std.array.filter (fun name =>
+        let c = cfg.clients."%{name}" in
+        std.record.has_field "quota" c && !(is_quota_string c.quota)
+      )
+    in
+    if !(is_absolute_path cfg.directory) then
+      'Error { message = "borgbackup server directory must be an absolute path" }
+    else if !(is_absolute_path cfg.shell) || std.string.is_match "/(nologin|false)$" cfg.shell then
+      'Error { message = "borgbackup server shell must be an executable login shell (not nologin/false) so OpenSSH can run forced borg serve commands" }
+    else if std.array.length bad_client_paths > 0 then
+      'Error { message = "borgbackup server client paths must be absolute: %{std.string.join ", " bad_client_paths}" }
+    else if std.array.length keyless_clients > 0 then
+      'Error { message = "borgbackup server clients require at least one authorized SSH key: %{std.string.join ", " keyless_clients}" }
+    else if std.array.length bad_keys > 0 then
+      'Error { message = "borgbackup server authorized SSH keys must be single-line and contain no double quotes" }
+    else if std.array.length bad_quotas > 0 then
+      'Error { message = "borgbackup server client quota must match <number>[KMGTP]: %{std.string.join ", " bad_quotas}" }
+    else
+      'Ok
+  in
+  let mk_forced_command_key = fun borg_bin repo_dir allow_sub_repos append_only quota key =>
+    let restrict_flag =
+      if allow_sub_repos then
+        "--restrict-to-path %{shell_arg repo_dir}"
+      else
+        "--restrict-to-repository %{shell_arg repo_dir}"
+    in
+    let append_part = if append_only then " --append-only" else "" in
+    let quota_part = if quota != null then " --storage-quota %{quota}" else "" in
+    "command=\"cd %{shell_arg repo_dir} && %{borg_bin} serve %{restrict_flag}%{append_part}%{quota_part}\",restrict %{std.string.trim key}"
+  in
   ({
+    _validate_server_settings | not_exported = _validate_server_settings_impl,
+
     interface = {
       manifest = {
         name = "onix-core/borgbackup",
@@ -154,9 +250,128 @@ fun onix =>
           | priority -5
           = false,
       },
+      roles.server = {
+        address
+          | doc "Address clients use to reach this BorgBackup server (Clan server setting `address`)."
+          | onix.NonEmptyString
+          | optional,
+        directory
+          | doc "Durable backup repository root directory on the server (Clan server setting `directory`)."
+          | onix.Path
+          | priority -5
+          = "/var/lib/borg",
+        user
+          | doc "Static system user running forced-command borg serve sessions."
+          | onix.UnixName
+          | priority -5
+          = "borg",
+        group
+          | doc "Static system group owning the repository root and per-client directories."
+          | onix.UnixName
+          | priority -5
+          = "borg",
+        shell
+          | doc "Login shell for the borg account so OpenSSH can execute forced borg serve commands."
+          | onix.Path
+          | priority -5
+          = "/run/current-system/sw/bin/bash",
+        clients
+          | doc "Per-client Borg repositories keyed by client machine name, each mapped to <directory>/<client> with restricted authorized_keys."
+          | { _ : ClientRepo }
+          | ClientNames
+          | priority -5
+          = {},
+      },
     },
 
     impl = fun args =>
+      let server_impl = fun server_args =>
+        let cfg = server_args.settings in
+        let _validated =
+          _validate_server_settings_impl cfg
+          |> match {
+            'Ok => true,
+            'Error e => std.fail_with e.message,
+          }
+        in
+        let p = server_args.package_paths in
+        let borg_bin = "%{p.borgbackup}/bin/borg" in
+        let client_names = sorted_fields cfg.clients in
+        let client_repo_dir = fun client_name =>
+          let c = cfg.clients."%{client_name}" in
+          if std.record.has_field "path" c then c.path else "%{cfg.directory}/%{client_name}"
+        in
+        let client_tmpfiles =
+          client_names
+          |> std.array.map (fun client_name =>
+            "d %{client_repo_dir client_name} 0700 %{cfg.user} %{cfg.group} -"
+          )
+        in
+        let all_forced_keys =
+          client_names
+          |> std.array.flat_map (fun client_name =>
+            let c = cfg.clients."%{client_name}" in
+            let repo_dir = client_repo_dir client_name in
+            let quota = if std.record.has_field "quota" c then c.quota else null in
+            let rw_keys =
+              c.authorized_keys
+              |> std.array.map (mk_forced_command_key borg_bin repo_dir c.allow_sub_repos false quota)
+            in
+            let ao_keys =
+              c.authorized_keys_append_only
+              |> std.array.map (mk_forced_command_key borg_bin repo_dir c.allow_sub_repos true quota)
+            in
+            rw_keys @ ao_keys
+          )
+        in
+        let nixos_repos =
+          client_names
+          |> std.array.map (fun client_name =>
+            let c = cfg.clients."%{client_name}" in
+            let quota_opt = if std.record.has_field "quota" c then { quota = c.quota } else {} in
+            {
+              field = client_name,
+              value =
+                {
+                  path = client_repo_dir client_name,
+                  user = cfg.user,
+                  group = cfg.group,
+                  authorizedKeys = c.authorized_keys,
+                  authorizedKeysAppendOnly = c.authorized_keys_append_only,
+                  allowSubRepos = c.allow_sub_repos,
+                }
+                & quota_opt,
+            }
+          )
+          |> std.record.from_array
+        in
+        {
+          output = {
+            nixos = {
+              services.openssh.enable = true,
+              services.borgbackup.repos = nixos_repos,
+            },
+            host = {
+              packages = [p.borgbackup],
+              shells = [cfg.shell],
+              users."%{cfg.user}" = {
+                group = cfg.group,
+                home = cfg.directory,
+                shell = cfg.shell,
+                description = "BorgBackup repository server",
+                authorized_keys = all_forced_keys,
+              },
+              groups."%{cfg.group}" = {},
+              tmpfiles =
+                ["d %{cfg.directory} 0750 %{cfg.user} %{cfg.group} -"]
+                @ client_tmpfiles,
+            },
+          },
+        }
+      in
+      if args.role_name == 'server then
+        server_impl args
+      else
       let cfg = args.settings in
       let server_host = if std.record.has_field "server_address" cfg then cfg.server_address else cfg.server in
       # clan-core: the server destination, then the external ones; an
@@ -394,6 +609,61 @@ fun onix =>
           }
         )
       in
+      let server = interface.roles.server in
+      let mock_server_pkgs = {
+        borgbackup = "/nix/store/00000000000000000000000000000000-borgbackup",
+      }
+      in
+      let run_server = fun overrides =>
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "borgbackup",
+              role_name = 'server,
+              instance_name = "borgbackup",
+              machine_name = "aspen1",
+              settings = server & overrides,
+              packages = mock_server_pkgs,
+            }
+          )
+        ).output
+      in
+      let srv_out =
+        run_server {
+          address = "aspen1.local",
+          directory = "/var/lib/borg",
+          clients = {
+            "britton-desktop" = {
+              authorized_keys = ["ssh-ed25519 AAAAdesktop desktop@borg"],
+              quota = "2T",
+            },
+            aspen2 = {
+              authorized_keys = ["ssh-ed25519 AAAAaspen2 aspen2@borg"],
+              authorized_keys_append_only = ["ssh-ed25519 AAAAaspen2ao aspen2-ao@borg"],
+            },
+            aspen3 = {
+              authorized_keys = ["ssh-ed25519 AAAAaspen3 aspen3@borg"],
+              allow_sub_repos = false,
+            },
+          },
+        }
+      in
+      let srv_host = srv_out.host | onix.host.HostOutput in
+      let srv_keys = srv_host.users.borg.authorized_keys in
+      let plain_srv_cfg = {
+        directory = "/var/lib/borg",
+        user = "borg",
+        group = "borg",
+        shell = "/run/current-system/sw/bin/bash",
+        clients = {
+          aspen2 = {
+            authorized_keys = ["ssh-ed25519 AAAAaspen2 aspen2@borg"],
+            authorized_keys_append_only = [],
+            allow_sub_repos = true,
+          },
+        },
+      }
+      in
       [
         # Folders in state-name order, each once
         more_state.nixos.services.borgbackup.jobs.aspen1.paths == ["/var/backup/db", "/home", "/etc/NetworkManager", "/var", "/root"],
@@ -403,6 +673,49 @@ fun onix =>
         # No state: nothing to back up, no job
         (run {}).nixos == { services.openssh.enable = true },
         (run {}).artifact_wiring == [],
+
+        # Server role: static borg:borg user/group, /var/lib/borg root + per-client dirs
+        srv_host.users.borg.group == "borg",
+        srv_host.users.borg.home == "/var/lib/borg",
+        srv_host.users.borg.shell == "/run/current-system/sw/bin/bash",
+        std.record.has_field "borg" srv_host.groups,
+        srv_host.shells == ["/run/current-system/sw/bin/bash"],
+        srv_host.packages == ["/nix/store/00000000000000000000000000000000-borgbackup"],
+        srv_host.tmpfiles
+        == [
+          "d /var/lib/borg 0750 borg borg -",
+          "d /var/lib/borg/aspen2 0700 borg borg -",
+          "d /var/lib/borg/aspen3 0700 borg borg -",
+          "d /var/lib/borg/britton-desktop 0700 borg borg -",
+        ],
+        # Server role: forced-command authorized_keys in deterministic client order
+        std.array.length srv_keys == 4,
+        std.array.at 0 srv_keys
+        == "command=\"cd /var/lib/borg/aspen2 && /nix/store/00000000000000000000000000000000-borgbackup/bin/borg serve --restrict-to-path /var/lib/borg/aspen2\",restrict ssh-ed25519 AAAAaspen2 aspen2@borg",
+        std.array.at 1 srv_keys
+        == "command=\"cd /var/lib/borg/aspen2 && /nix/store/00000000000000000000000000000000-borgbackup/bin/borg serve --restrict-to-path /var/lib/borg/aspen2 --append-only\",restrict ssh-ed25519 AAAAaspen2ao aspen2-ao@borg",
+        std.array.at 2 srv_keys
+        == "command=\"cd /var/lib/borg/aspen3 && /nix/store/00000000000000000000000000000000-borgbackup/bin/borg serve --restrict-to-repository /var/lib/borg/aspen3\",restrict ssh-ed25519 AAAAaspen3 aspen3@borg",
+        std.array.at 3 srv_keys
+        == "command=\"cd /var/lib/borg/britton-desktop && /nix/store/00000000000000000000000000000000-borgbackup/bin/borg serve --restrict-to-path /var/lib/borg/britton-desktop --storage-quota 2T\",restrict ssh-ed25519 AAAAdesktop desktop@borg",
+        # Server role: NixOS parity output
+        srv_out.nixos.services.openssh.enable,
+        srv_out.nixos.services.borgbackup.repos.aspen2.path == "/var/lib/borg/aspen2",
+        srv_out.nixos.services.borgbackup.repos."britton-desktop".quota == "2T",
+        # Server role: negative validation tests
+        onix.testing.assert_ok (_validate_server_settings_impl plain_srv_cfg),
+        onix.testing.assert_error_contains
+          (_validate_server_settings_impl (plain_srv_cfg & { directory | force = "relative/borg" }))
+          "absolute path",
+        onix.testing.assert_error_contains
+          (_validate_server_settings_impl (plain_srv_cfg & { shell | force = "/run/current-system/sw/bin/nologin" }))
+          "executable login shell",
+        onix.testing.assert_error_contains
+          (_validate_server_settings_impl (plain_srv_cfg & { clients | force = { empty = { authorized_keys = [], authorized_keys_append_only = [], allow_sub_repos = true } } }))
+          "at least one authorized SSH key",
+        onix.testing.assert_error_contains
+          (_validate_server_settings_impl (plain_srv_cfg & { clients | force = { bad = { authorized_keys = ["ssh-ed25519 AAA\"injected"], authorized_keys_append_only = [], allow_sub_repos = true } } }))
+          "no double quotes",
       ]
       |> std.test.assert_all,
   }
