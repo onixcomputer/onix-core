@@ -134,8 +134,10 @@ let
     jq = bin pkgs.jq;
     # rex
     rex = self.inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
-    # kiln-fleet-agent + mantle-fleet
-    inherit (pkgs) bubblewrap git herdr nushell;
+    # kiln-fleet-agent + mantle-fleet + onixos-builder
+    inherit (pkgs) bubblewrap git herdr nickel nushell;
+    fuse3 = bin pkgs.fuse3;
+    onix = self.inputs.onix-modules.packages.${pkgs.stdenv.hostPlatform.system}.onix;
     kiln = self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.default;
     "kiln-branchfs-fuse" =
       self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln-branchfs-fuse;

@@ -144,7 +144,8 @@
     "herdr-core": "/nix/store/vvgdsbpifc90gjb6sz75zhhfwr072rr3-herdr-core-0.1.19",
     "nix": "/nix/store/23zk8sgzamrbmj1fday15szf7f2279s8-nix-2.34.7",
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",
-    "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin"
+    "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin",
+    "onix": "/nix/store/1mnlnv9g314s9fyylqxgljmn0rr1lwiw-onix"
   },
   "schema": "onixos-host-package-index-v1"
 }

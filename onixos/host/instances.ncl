@@ -214,4 +214,16 @@ in
       },
     },
   },
+
+  onixos-builder = {
+    service = "onixos-builder",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        user = "brittonr",
+        group = "brittonr",
+        workspace_dir = "/var/lib/onixos-builder",
+      },
+    },
+  },
 }

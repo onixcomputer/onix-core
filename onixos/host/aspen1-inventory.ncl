@@ -247,6 +247,18 @@ fun onix =>
         },
       },
     },
+
+    onixos-builder = {
+      service = "onixos-builder",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          workspace_dir = "/var/lib/onixos-builder",
+        },
+      },
+    },
   }
   in
   {
