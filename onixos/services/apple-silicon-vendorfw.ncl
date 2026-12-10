@@ -1,0 +1,605 @@
+# Apple Silicon vendor firmware extractor and internal Apple NVMe tuning
+# module for native OnixOS systemd hosts (e.g. britton-mac-pro, Apple M2 Ultra
+# J180d, Asahi Linux 7.3.7).
+#
+# Extracts `/boot/vendorfw/firmware.cpio` into a tmpfs (or directory) at
+# `/lib/firmware/vendor` during early boot (`Before=systemd-udevd.service
+# sysinit.target`) without ever mutating `/boot/vendorfw/firmware.cpio`, and
+# optionally applies the qualified Apple NVMe read-ahead (`4096 KiB`), `none`
+# scheduler, `wbt_lat_usec=0`, and `nvme_apple.flush_interval=0` policy.
+#
+# Pure Nickel + Nushell only (zero `.sh`/`.py` or POSIX shell scripts).
+fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
+  let nu_quote = fun s =>
+    let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
+    "\"%{escaped}\""
+  in
+  let is_safe_abs_path = fun v =>
+    std.is_string v
+    && std.string.is_match "^/[A-Za-z0-9._/@:+-]+$" v
+    && !(credentials.has_path_traversal v)
+  in
+  let is_non_store_abs_path = fun v =>
+    is_safe_abs_path v
+    && !(std.string.is_match "^/nix/store(/|$)" v)
+  in
+  let is_safe_target_dir = fun v =>
+    is_non_store_abs_path v
+    && v != "/"
+    && v != "/boot"
+    && !(std.string.is_match "^/boot/" v)
+  in
+  let is_dev_path = fun v =>
+    is_safe_abs_path v
+    && std.string.is_match "^/dev/[A-Za-z0-9._/@:+-]+$" v
+  in
+  let scheduler_name = fun raw =>
+    let s = if std.is_enum raw then std.to_string raw else raw in
+    if s == "mq_deadline" then "mq-deadline" else s
+  in
+  let is_valid_scheduler = fun raw =>
+    (std.is_enum raw || std.is_string raw)
+    && std.array.elem (scheduler_name raw) ["none", "mq-deadline", "kyber", "bfq"]
+  in
+  let _validate_settings_impl = fun cfg =>
+    if !(is_non_store_abs_path cfg.cpio_path) then
+      'Error {
+        message = "apple-silicon-vendorfw: cpio_path must be a non-store absolute path without '..'",
+      }
+    else if !(is_non_store_abs_path cfg.esp_mount_point) || cfg.esp_mount_point == "/" then
+      'Error {
+        message = "apple-silicon-vendorfw: esp_mount_point must be a non-root absolute path without '..'",
+      }
+    else if !(is_safe_target_dir cfg.target_dir) then
+      'Error {
+        message = "apple-silicon-vendorfw: target_dir must be a non-root, non-/boot, non-/nix/store absolute path without '..'",
+      }
+    else if cfg.nvme_tuning_enable && !(is_dev_path cfg.nvme_device_path) then
+      'Error {
+        message = "apple-silicon-vendorfw: nvme_device_path must be an absolute /dev/... path without '..'",
+      }
+    else if cfg.nvme_tuning_enable && (!(std.is_number cfg.nvme_read_ahead_kib) || cfg.nvme_read_ahead_kib <= 0) then
+      'Error {
+        message = "apple-silicon-vendorfw: nvme_read_ahead_kib must be a positive integer",
+      }
+    else if cfg.nvme_tuning_enable && !(is_valid_scheduler cfg.nvme_scheduler) then
+      'Error {
+        message = "apple-silicon-vendorfw: nvme_scheduler must be one of none, mq-deadline, kyber, bfq",
+      }
+    else if !(std.is_number cfg.nvme_wbt_lat_usec) || cfg.nvme_wbt_lat_usec < 0 then
+      'Error {
+        message = "apple-silicon-vendorfw: nvme_wbt_lat_usec must be a non-negative integer",
+      }
+    else if !(std.is_number cfg.nvme_flush_interval) || cfg.nvme_flush_interval < 0 then
+      'Error {
+        message = "apple-silicon-vendorfw: nvme_flush_interval must be a non-negative integer",
+      }
+    else
+      'Ok
+  in
+  let SafeNonStorePath =
+    std.contract.custom (fun label v =>
+      if is_non_store_abs_path v then
+        'Ok v
+      else
+        label
+        |> std.contract.label.with_message "expected a non-/nix/store absolute path without '..'"
+        |> std.contract.blame
+    )
+  in
+  let SafeTargetDir =
+    std.contract.custom (fun label v =>
+      if is_safe_target_dir v then
+        'Ok v
+      else
+        label
+        |> std.contract.label.with_message "expected a non-root, non-/boot, non-/nix/store absolute directory path without '..'"
+        |> std.contract.blame
+    )
+  in
+  let DevPath =
+    std.contract.custom (fun label v =>
+      if is_dev_path v then
+        'Ok v
+      else
+        label
+        |> std.contract.label.with_message "expected an absolute /dev/... path without '..'"
+        |> std.contract.blame
+    )
+  in
+  let IoScheduler =
+    std.contract.custom (fun label v =>
+      if is_valid_scheduler v then
+        'Ok v
+      else
+        label
+        |> std.contract.label.with_message "expected IO scheduler: none, mq_deadline/mq-deadline, kyber, or bfq"
+        |> std.contract.blame
+    )
+  in
+  let render_extract_script = fun p cfg =>
+    m%"
+      #!%{p.nushell}/bin/nu
+      # Early-boot Apple Silicon vendor firmware extractor.
+      # Verifies the immutable ESP archive at %{cfg.cpio_path} and extracts it
+      # into %{cfg.target_dir} without ever mutating the source archive.
+
+      let cpio_path = %{nu_quote cfg.cpio_path}
+      let target_dir = %{nu_quote cfg.target_dir}
+      let use_tmpfs = %{if cfg.use_tmpfs then "true" else "false"}
+
+      if not ($cpio_path | path exists) {
+        error make { msg: $"apple-silicon-vendorfw: missing firmware archive ($cpio_path)" }
+      }
+      if ($cpio_path | path type) != "file" {
+        error make { msg: $"apple-silicon-vendorfw: expected regular file at ($cpio_path)" }
+      }
+      let archive_size = (ls $cpio_path | first | get size)
+      if $archive_size == 0b {
+        error make { msg: $"apple-silicon-vendorfw: empty firmware archive ($cpio_path)" }
+      }
+
+      # Verify archive readability before touching the destination tree.
+      let list_check = (
+        do { ^%{p.cpio}/bin/cpio -t --quiet -F $cpio_path } | complete
+      )
+      if $list_check.exit_code != 0 {
+        error make { msg: $"apple-silicon-vendorfw: failed to read cpio archive ($cpio_path): ($list_check.stderr | str trim)" }
+      }
+
+      mkdir $target_dir
+
+      let manifest_path = ($target_dir | path join ".vendorfw.manifest")
+      let findmnt_res = (
+        do { ^%{p."util-linux-bin"}/bin/findmnt -n -o FSTYPE --mountpoint $target_dir } | complete
+      )
+      let is_tmpfs_mounted = ($findmnt_res.exit_code == 0) and (($findmnt_res.stdout | str trim) == "tmpfs")
+
+      # Idempotent exit when firmware has already been staged (e.g. initrd or reload).
+      if ($manifest_path | path exists) and ((not $use_tmpfs) or $is_tmpfs_mounted) {
+        exit 0
+      }
+
+      if $use_tmpfs and (not $is_tmpfs_mounted) {
+        let mount_res = (
+          do { ^%{p."util-linux-mount"}/bin/mount -t tmpfs -o mode=0755,nosuid,nodev,noexec vendorfw $target_dir } | complete
+        )
+        if $mount_res.exit_code != 0 {
+          error make { msg: $"apple-silicon-vendorfw: failed to mount tmpfs on ($target_dir): ($mount_res.stderr | str trim)" }
+        }
+      }
+
+      let stage_dir = ($target_dir | path join ".vendorfw-extract")
+      if ($stage_dir | path exists) {
+        rm -rf $stage_dir
+      }
+      mkdir $stage_dir
+
+      let extract_res = (
+        do { ^%{p.cpio}/bin/cpio -id --no-absolute-filenames --quiet -D $stage_dir -F $cpio_path } | complete
+      )
+      if $extract_res.exit_code != 0 {
+        rm -rf $stage_dir
+        error make { msg: $"apple-silicon-vendorfw: cpio extraction failed: ($extract_res.stderr | str trim)" }
+      }
+
+      # Asahi firmware.cpio stores entries under a top-level `vendorfw/` directory.
+      let nested_root = ($stage_dir | path join "vendorfw")
+      let source_root = if ($nested_root | path exists) and (($nested_root | path type) == "dir") {
+        $nested_root
+      } else {
+        $stage_dir
+      }
+
+      let entries = (ls -a $source_root)
+      if ($entries | is-empty) {
+        rm -rf $stage_dir
+        error make { msg: $"apple-silicon-vendorfw: extracted archive ($cpio_path) contained no entries" }
+      }
+
+      for entry in $entries {
+        let base = ($entry.name | path basename)
+        let dest = ($target_dir | path join $base)
+        if ($dest | path exists) {
+          rm -rf $dest
+        }
+        ^%{p.coreutils}/bin/mv -f $entry.name $dest
+      }
+
+      rm -rf $stage_dir
+    "%
+  in
+  let render_nvme_script = fun p cfg =>
+    let sched = scheduler_name cfg.nvme_scheduler in
+    m%"
+      #!%{p.nushell}/bin/nu
+      # Apply qualified Apple NVMe read-ahead and block queue policy.
+      # Validates that the target block device is driven by `nvme-apple` before
+      # writing sysfs queue knobs.
+
+      let nvme_dev_path = %{nu_quote cfg.nvme_device_path}
+      let read_ahead_kib = %{nu_quote (std.to_string cfg.nvme_read_ahead_kib)}
+      let scheduler = %{nu_quote sched}
+      let wbt_lat_usec = %{nu_quote (std.to_string cfg.nvme_wbt_lat_usec)}
+
+      if not ($nvme_dev_path | path exists) {
+        error make { msg: $"apple-silicon-nvme-tuning: missing NVMe device path ($nvme_dev_path)" }
+      }
+
+      let resolved = (^%{p.coreutils}/bin/readlink -e $nvme_dev_path | str trim)
+      let disk = ($resolved | path basename)
+      if not ($disk =~ '^nvme[0-9]+n[0-9]+$') {
+        error make { msg: $"apple-silicon-nvme-tuning: unexpected NVMe block device '($disk)' from ($nvme_dev_path)" }
+      }
+
+      let block_dir = $"/sys/class/block/($disk)"
+      let driver_link = ($block_dir | path join "device" "device" "driver")
+      let driver_path = (^%{p.coreutils}/bin/readlink -e $driver_link | str trim)
+      if $driver_path != "/sys/bus/platform/drivers/nvme-apple" {
+        error make { msg: $"apple-silicon-nvme-tuning: ($disk) is driven by ($driver_path), not nvme-apple" }
+      }
+
+      let queue_dir = ($block_dir | path join "queue")
+      let ra_file = ($queue_dir | path join "read_ahead_kb")
+      let sched_file = ($queue_dir | path join "scheduler")
+      let wbt_file = ($queue_dir | path join "wbt_lat_usec")
+
+      $"($read_ahead_kib)\n" | save -f $ra_file
+      let observed_ra = (open --raw $ra_file | str trim)
+      if $observed_ra != $read_ahead_kib {
+        error make { msg: $"apple-silicon-nvme-tuning: expected read_ahead_kb=($read_ahead_kib), got ($observed_ra)" }
+      }
+
+      $"($scheduler)\n" | save -f $sched_file
+      let observed_sched = (open --raw $sched_file | str trim)
+      if not ($observed_sched | str contains $"[($scheduler)]") {
+        error make { msg: $"apple-silicon-nvme-tuning: expected scheduler [($scheduler)], got ($observed_sched)" }
+      }
+
+      if ($wbt_file | path exists) {
+        $"($wbt_lat_usec)\n" | save -f $wbt_file
+        let observed_wbt = (open --raw $wbt_file | str trim)
+        if $observed_wbt != $wbt_lat_usec {
+          error make { msg: $"apple-silicon-nvme-tuning: expected wbt_lat_usec=($wbt_lat_usec), got ($observed_wbt)" }
+        }
+      }
+    "%
+  in
+  let host_impl = fun args =>
+    let cfg = args.settings in
+    let _validated =
+      _validate_settings_impl cfg
+      |> match {
+        'Ok => true,
+        'Error e => std.fail_with e.message,
+      }
+    in
+    let p = args.package_paths in
+    let extract_script = render_extract_script p cfg in
+    let nvme_script = render_nvme_script p cfg in
+    let sched = scheduler_name cfg.nvme_scheduler in
+    let kernel_params =
+      (if cfg.set_firmware_class_path then ["firmware_class.path=%{cfg.target_dir}"] else [])
+      @ (if cfg.nvme_tuning_enable then ["nvme_apple.flush_interval=%{std.to_string cfg.nvme_flush_interval}"] else [])
+    in
+    let vendorfw_unit = {
+      "apple-silicon-vendorfw.service" = {
+        sections = {
+          Unit = {
+            Description = "Extract Apple Silicon vendor firmware from ESP cpio archive",
+            DefaultDependencies = "no",
+            RequiresMountsFor = [cfg.esp_mount_point],
+            After = ["local-fs-pre.target"],
+            Before = ["systemd-udevd.service", "systemd-udev-trigger.service", "sysinit.target"],
+            ConditionPathExists = cfg.cpio_path,
+          },
+          Service = {
+            Type = "oneshot",
+            RemainAfterExit = "yes",
+            ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/apple-silicon-vendorfw/extract.nu",
+            NoNewPrivileges = "true",
+            PrivateTmp = "true",
+            PrivateNetwork = "true",
+            ProtectHome = "true",
+            ProtectClock = "true",
+            ProtectHostname = "true",
+            ProtectKernelLogs = "true",
+            ProtectKernelModules = "true",
+            ProtectKernelTunables = "true",
+            ProtectControlGroups = "true",
+            LockPersonality = "true",
+            RestrictRealtime = "true",
+            RestrictSUIDSGID = "true",
+            SystemCallArchitectures = "native",
+            ReadOnlyPaths = [cfg.esp_mount_point],
+            UMask = "0022",
+          },
+        },
+        wanted_by = ["sysinit.target"],
+      },
+    }
+    in
+    let nvme_unit =
+      if cfg.nvme_tuning_enable then
+        {
+          "apple-silicon-nvme-tuning.service" = {
+            sections = {
+              Unit = {
+                Description = "Apply qualified read-ahead and queue policy to internal Apple NVMe",
+                After = ["local-fs.target"],
+                ConditionPathExists = cfg.nvme_device_path,
+              },
+              Service = {
+                Type = "oneshot",
+                RemainAfterExit = "yes",
+                ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/apple-silicon-vendorfw/nvme-tuning.nu",
+                NoNewPrivileges = "true",
+                PrivateTmp = "true",
+                PrivateNetwork = "true",
+                ProtectHome = "true",
+                ProtectClock = "true",
+                ProtectHostname = "true",
+                ProtectKernelLogs = "true",
+                ProtectKernelModules = "true",
+                ProtectControlGroups = "true",
+                LockPersonality = "true",
+                RestrictNamespaces = "true",
+                RestrictRealtime = "true",
+                RestrictSUIDSGID = "true",
+                SystemCallArchitectures = "native",
+                UMask = "0022",
+              },
+            },
+            wanted_by = ["multi-user.target"],
+          },
+        }
+      else
+        {}
+    in
+    let emitted_udev_rules =
+      if cfg.nvme_tuning_enable && cfg.nvme_udev_rule_enable then
+        {
+          "99-apple-nvme-tuning.rules" = m%"
+            # Qualified read-ahead and queue tuning for internal Apple NVMe (nvme-apple).
+            ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme[0-9]*n1", DRIVERS=="nvme-apple", ATTR{queue/read_ahead_kb}="%{std.to_string cfg.nvme_read_ahead_kib}", ATTR{queue/scheduler}="%{sched}", ATTR{queue/wbt_lat_usec}="%{std.to_string cfg.nvme_wbt_lat_usec}"
+          "%,
+        }
+      else
+        {}
+    in
+    let emitted_files =
+      {
+        "apple-silicon-vendorfw/extract.nu" = {
+          text = extract_script,
+          mode = "0755",
+        },
+      }
+      & (
+        if cfg.nvme_tuning_enable then
+          {
+            "apple-silicon-vendorfw/nvme-tuning.nu" = {
+              text = nvme_script,
+              mode = "0755",
+            },
+          }
+        else
+          {}
+      )
+    in
+    {
+      output.host = {
+        packages = [p.cpio, p.nushell],
+        tmpfiles = ["d %{cfg.target_dir} 0755 root root -"],
+        files = emitted_files,
+        units = vendorfw_unit & nvme_unit,
+        udev_rules = emitted_udev_rules,
+        kernel = {
+          params = kernel_params,
+        },
+      },
+    }
+  in
+  ({
+    interface = {
+      manifest = {
+        name = "onix-core/apple-silicon-vendorfw",
+        description = "Early-boot Asahi Apple Silicon vendor firmware extractor and internal Apple NVMe read-ahead/queue tuner for native OnixOS hosts.",
+        categories = ["hardware", "firmware", "apple-silicon"],
+      },
+      portability = {
+        status = 'platform_specific,
+        platform_leaves = [
+          {
+            namespace = "host",
+            targets = ["onixos"],
+            rationale = "Native OnixOS systemd-host replacement for nixos-apple-silicon vendorfw mounting and machines/britton-mac-pro Apple NVMe tuning.",
+          },
+        ],
+      },
+      packages = [
+        "coreutils",
+        "cpio",
+        "nushell",
+        "util-linux-bin=util-linux.bin",
+        "util-linux-mount=util-linux.mount",
+      ],
+      roles.host = {
+        cpio_path
+          | doc "Read-only path to the Asahi vendor firmware cpio archive on the ESP."
+          | SafeNonStorePath
+          | default
+          = "/boot/vendorfw/firmware.cpio",
+        esp_mount_point
+          | doc "Mount point of the ESP partition holding vendorfw/firmware.cpio."
+          | SafeNonStorePath
+          | default
+          = "/boot",
+        target_dir
+          | doc "Destination directory where vendor firmware is mounted and extracted."
+          | SafeTargetDir
+          | default
+          = "/lib/firmware/vendor",
+        use_tmpfs
+          | doc "Mount a mode=0755,nosuid,nodev,noexec tmpfs at target_dir before extraction (matches Asahi Linux)."
+          | Bool
+          | default
+          = true,
+        set_firmware_class_path
+          | doc "Append firmware_class.path=<target_dir> to kernel.params (leave false on linux-asahi kernels that search /lib/firmware/vendor natively alongside /run/current-system/firmware)."
+          | Bool
+          | default
+          = false,
+        nvme_tuning_enable
+          | doc "Enable internal Apple NVMe read-ahead, scheduler, WBT latency, and flush_interval tuning."
+          | Bool
+          | default
+          = true,
+        nvme_device_path
+          | doc "Persistent /dev/disk/by-path/... path to the internal Apple NVMe namespace."
+          | DevPath
+          | default
+          = "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1",
+        nvme_read_ahead_kib
+          | doc "Qualified read_ahead_kb value in KiB for the internal Apple NVMe."
+          | onix.PositiveInteger
+          | default
+          = 4096,
+        nvme_scheduler
+          | doc "Block I/O scheduler for the internal Apple NVMe (none, mq_deadline, kyber, bfq)."
+          | IoScheduler
+          | default
+          = 'none,
+        nvme_wbt_lat_usec
+          | doc "Writeback throttling latency target in microseconds (0 disables WBT)."
+          | std.number.Nat
+          | default
+          = 0,
+        nvme_flush_interval
+          | doc "nvme_apple.flush_interval kernel parameter value."
+          | std.number.Nat
+          | default
+          = 0,
+        nvme_udev_rule_enable
+          | doc "Also emit a udev rule applying the Apple NVMe queue attributes on hotplug/retrigger."
+          | Bool
+          | default
+          = true,
+      },
+    },
+
+    impl = host_impl,
+
+    tests | not_exported =
+      let mock_pkgs = {
+        coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+        cpio = "/nix/store/00000000000000000000000000000000-cpio",
+        nushell = "/nix/store/00000000000000000000000000000000-nushell",
+        "util-linux-bin" = "/nix/store/00000000000000000000000000000000-util-linux-bin",
+        "util-linux-mount" = "/nix/store/00000000000000000000000000000000-util-linux-mount",
+      }
+      in
+      let plain_cfg = {
+        cpio_path = "/boot/vendorfw/firmware.cpio",
+        esp_mount_point = "/boot",
+        target_dir = "/lib/firmware/vendor",
+        use_tmpfs = true,
+        set_firmware_class_path = false,
+        nvme_tuning_enable = true,
+        nvme_device_path = "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1",
+        nvme_read_ahead_kib = 4096,
+        nvme_scheduler = 'none,
+        nvme_wbt_lat_usec = 0,
+        nvme_flush_interval = 0,
+        nvme_udev_rule_enable = true,
+      }
+      in
+      let run = fun overrides =>
+        (
+          host_impl (
+            onix.testing.mock_args {
+              service = "apple-silicon-vendorfw",
+              role_name = 'host,
+              instance_name = "apple-silicon-vendorfw",
+              machine_name = "britton-mac-pro",
+              settings = plain_cfg & overrides,
+              packages = mock_pkgs,
+            }
+          )
+        ).output
+      in
+      let mac_pro_out = run {} in
+      let mac_pro = mac_pro_out.host in
+      let fw_unit = mac_pro.units."apple-silicon-vendorfw.service" in
+      let nvme_unit = mac_pro.units."apple-silicon-nvme-tuning.service" in
+      let extract_nu = mac_pro.files."apple-silicon-vendorfw/extract.nu".text in
+      let nvme_nu = mac_pro.files."apple-silicon-vendorfw/nvme-tuning.nu".text in
+      let fw_class_out = (run { set_firmware_class_path | force = true, nvme_tuning_enable | force = false }).host in
+      let all_file_keys = std.record.fields mac_pro.files in
+      [
+        # Positive: credential audit & pure Nushell (zero .sh/.py or POSIX shell)
+        credentials.assert_no_dangling_credentials mac_pro_out,
+        !(all_file_keys |> std.array.any (fun k => std.string.is_match "\\.(sh|py)$" k)),
+        std.string.contains "#!/nix/store/00000000000000000000000000000000-nushell/bin/nu" extract_nu,
+        std.string.contains "#!/nix/store/00000000000000000000000000000000-nushell/bin/nu" nvme_nu,
+        !(std.string.contains "/bin/sh" extract_nu),
+        !(std.string.contains "/bin/bash" extract_nu),
+        !(std.string.contains "/bin/sh" nvme_nu),
+        !(std.string.contains "/bin/bash" nvme_nu),
+
+        # Positive: early-boot vendorfw ordering, read-only /boot protection, and idempotent extraction
+        fw_unit.wanted_by == ["sysinit.target"],
+        fw_unit.sections.Unit.DefaultDependencies == "no",
+        fw_unit.sections.Unit.RequiresMountsFor == ["/boot"],
+        std.array.elem "systemd-udevd.service" fw_unit.sections.Unit.Before,
+        std.array.elem "sysinit.target" fw_unit.sections.Unit.Before,
+        fw_unit.sections.Unit.ConditionPathExists == "/boot/vendorfw/firmware.cpio",
+        fw_unit.sections.Service.Type == "oneshot",
+        fw_unit.sections.Service.RemainAfterExit == "yes",
+        fw_unit.sections.Service.ReadOnlyPaths == ["/boot"],
+        fw_unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/apple-silicon-vendorfw/extract.nu",
+        std.string.contains "cpio -id --no-absolute-filenames --quiet" extract_nu,
+        std.string.contains ".vendorfw.manifest" extract_nu,
+        std.string.contains "vendorfw" extract_nu,
+
+        # Positive: Apple NVMe tuning unit, udev rule, and kernel parameter
+        nvme_unit.wanted_by == ["multi-user.target"],
+        nvme_unit.sections.Unit.ConditionPathExists == "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1",
+        std.string.contains "/sys/bus/platform/drivers/nvme-apple" nvme_nu,
+        std.string.contains "let read_ahead_kib = \"4096\"" nvme_nu,
+        std.string.contains "ATTR{queue/read_ahead_kb}=\"4096\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
+        std.string.contains "ATTR{queue/scheduler}=\"none\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
+        mac_pro.kernel.params == ["nvme_apple.flush_interval=0"],
+
+        # Positive: optional firmware_class.path + disabling NVMe tuning
+        fw_class_out.kernel.params == ["firmware_class.path=/lib/firmware/vendor"],
+        !(std.record.has_field "apple-silicon-nvme-tuning.service" fw_class_out.units),
+        fw_class_out.udev_rules == {},
+
+        # Negative contract tests
+        onix.testing.assert_ok (_validate_settings_impl plain_cfg),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { cpio_path | force = "/nix/store/abc-fw/firmware.cpio" }))
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { cpio_path | force = "/boot/../etc/passwd" }))
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { target_dir | force = "/boot/vendorfw" }))
+          "non-/boot",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { target_dir | force = "/" }))
+          "non-root",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { nvme_device_path | force = "/tmp/fake" }))
+          "/dev/...",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { nvme_read_ahead_kib | force = 0 }))
+          "positive integer",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { nvme_scheduler | force = "invalid" }))
+          "nvme_scheduler",
+      ]
+      |> std.test.assert_all,
+  }
+  ) | onix.ServiceModule

@@ -1,7 +1,7 @@
 # Runs service inline `tests`, validates `onixos/lib/credentials.ncl` positive
 # and negative contracts, checks the inventories against the OnixOS contract,
-# and runs `credentials.assert_no_dangling_credentials` across both `aspen1`
-# and `aspen2` full host inventories (`onixos-services` flake check).
+# and runs `credentials.assert_no_dangling_credentials` across `aspen1`,
+# `aspen2`, and `britton-mac-pro` full host inventories (`onixos-services` flake check).
 # `onix check` evaluates only module interfaces, so these tests run here.
 # Docker and zram behavior require the real replica lane;
 # copied unit strings and package-name assertions do not exercise that behavior.
@@ -10,6 +10,7 @@ fun onix =>
   let service_catalog = {
     amd-gpu-exporter = (import "services/amd-gpu-exporter.ncl") onix,
     amd-gpu-runtime = (import "services/amd-gpu-runtime.ncl") onix,
+    apple-silicon-vendorfw = (import "services/apple-silicon-vendorfw.ncl") onix,
     arxiv-corpus = (import "services/arxiv-corpus.ncl") onix,
     berkeley-mono-font = (import "services/berkeley-mono-font.ncl") onix,
     borgbackup = (import "services/borgbackup.ncl") onix,
@@ -32,6 +33,7 @@ fun onix =>
     kiln-fleet-cluster = (import "services/kiln-fleet-cluster.ncl") onix,
     laya = (import "services/laya.ncl") onix,
     loki = (import "services/loki.ncl") onix,
+    mac-pro-mlx-serve = (import "services/mac-pro-mlx-serve.ncl") onix,
     mantle-fleet = (import "services/mantle-fleet.ncl") onix,
     matrix-synapse = (import "services/matrix-synapse.ncl") onix,
     mesh-llm = (import "services/mesh-llm.ncl") onix,
@@ -59,10 +61,12 @@ fun onix =>
     users = (import "services/users.ncl") onix,
     vaultwarden = (import "services/vaultwarden.ncl") onix,
     vllm-cluster-network = (import "services/vllm-cluster-network.ncl") onix,
+    wpa-supplicant = (import "services/wpa-supplicant.ncl") onix,
     zram = (import "services/zram.ncl") onix,
   }
   in
   let tested_services = [
+    service_catalog.apple-silicon-vendorfw,
     service_catalog.arxiv-corpus,
     service_catalog.berkeley-mono-font,
     service_catalog.borgbackup,
@@ -80,6 +84,7 @@ fun onix =>
     service_catalog.kiln-fleet-cluster,
     service_catalog.laya,
     service_catalog.loki,
+    service_catalog.mac-pro-mlx-serve,
     service_catalog.mantle-fleet,
     service_catalog.matrix-synapse,
     service_catalog.mesh-llm,
@@ -105,6 +110,7 @@ fun onix =>
     service_catalog.thunderbolt-link,
     service_catalog.users,
     service_catalog.vaultwarden,
+    service_catalog.wpa-supplicant,
   ]
   in
   let role_tag = fun name =>
@@ -414,12 +420,16 @@ fun onix =>
   let host_inventory = ((import "host/inventory.ncl") onix) | onix.Inventory in
   # aspen1 full production-parity OnixOS systemd host (onixos/host/aspen1-inventory.ncl).
   let aspen1_host_inventory = ((import "host/aspen1-inventory.ncl") onix) | onix.Inventory in
+  # britton-mac-pro Apple Silicon M2 Ultra OnixOS systemd host (onixos/host/britton-mac-pro-inventory.ncl).
+  let britton_mac_pro_host_inventory = ((import "host/britton-mac-pro-inventory.ncl") onix) | onix.Inventory in
   {
     credentials = credentials_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = std.record.fields host_inventory.instances,
     aspen1_host_instances = std.record.fields aspen1_host_inventory.instances,
+    britton_mac_pro_host_instances = std.record.fields britton_mac_pro_host_inventory.instances,
     aspen1_credential_audit = audit_host_inventory "aspen1" aspen1_host_inventory,
     aspen2_credential_audit = audit_host_inventory "aspen2" host_inventory,
+    britton_mac_pro_credential_audit = audit_host_inventory "britton-mac-pro" britton_mac_pro_host_inventory,
   }
