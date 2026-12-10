@@ -98,6 +98,12 @@ fun onix =>
             runtime = 'systemd_host,
             host = {
               package_index = "aspen2-packages.json",
+              # Single-source Clan vars/ readiness (Wave 17): all aspen2/shared
+              # artifacts are verified present in ../../vars with valid SOPS age
+              # envelopes for aspen2. Keep "../secrets" until flake.lock bumps
+              # onix-modules/onix CLI to >= 530a7a95 (which adds Auto/clan_vars
+              # resolution), then flip to secrets_dir = "../../vars" (and
+              # optional secrets_layout = 'clan_vars) and prune onixos/secrets/.
               secrets_dir = "../secrets",
             },
           },

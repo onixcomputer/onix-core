@@ -196,9 +196,23 @@ let
   clusterSortedPeerIds = lib.sort builtins.lessThan (lib.attrNames (clusterCfg.peers or { }));
   clusterSortedPeerApiIds = lib.sort builtins.lessThan (lib.attrNames (clusterCfg.peerApiUrls or { }));
   formatKeyFileArg = path: if lib.hasPrefix "%d/" path then path else utils.escapeSystemdExecArg path;
+  clusterSecretsKekFile = clusterCfg.secretsKekFile or null;
+  clusterSecretsKekUsesLoadCredential =
+    clusterSecretsKekFile != null && !(lib.hasPrefix "%d/" clusterSecretsKekFile);
+  clusterSecretsKekCliArg =
+    if clusterSecretsKekFile == null then
+      null
+    else if clusterSecretsKekUsesLoadCredential then
+      "%d/secrets-kek"
+    else
+      clusterSecretsKekFile;
   clusterCliExecArgs = lib.optionalString clusterEnabled (
     lib.concatStringsSep " " (
-      map utils.escapeSystemdExecArg (
+      lib.optionals (clusterSecretsKekCliArg != null) [
+        "--secrets-kek-file"
+        (formatKeyFileArg clusterSecretsKekCliArg)
+      ]
+      ++ map utils.escapeSystemdExecArg (
         [
           "--unified"
           "--cluster-node-id"
@@ -713,7 +727,9 @@ in
       RestartSec = 5;
     }
     // lib.optionalAttrs clusterEnabled {
-      LoadCredential = [ "cluster-key:${clusterKeySecretPath}" ];
+      LoadCredential = [
+        "cluster-key:${clusterKeySecretPath}"
+      ] ++ lib.optional clusterSecretsKekUsesLoadCredential "secrets-kek:${clusterSecretsKekFile}";
     };
   };
 

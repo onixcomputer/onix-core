@@ -113,6 +113,10 @@ fun onix =>
       'Error { message = "kiln-fleet-cluster cluster_key_secret_path rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
     else if !(credentials.is_valid_secret_path cfg.cluster_key_secret_path) then
       'Error { message = "kiln-fleet-cluster cluster_key_secret_path must be a valid absolute secret path" }
+    else if std.record.has_field "secrets_kek_file" cfg && credentials.is_forbidden_secret_path cfg.secrets_kek_file then
+      'Error { message = "kiln-fleet-cluster secrets_kek_file rejects raw /run/secrets paths; use /run/artifacts/<artifact>/<file>" }
+    else if std.record.has_field "secrets_kek_file" cfg && !(credentials.is_valid_non_store_secret_path cfg.secrets_kek_file) then
+      'Error { message = "kiln-fleet-cluster secrets_kek_file must be a non-store absolute path without '..'" }
     else
       'Ok
   in
@@ -262,6 +266,10 @@ fun onix =>
           | KeyFilePath
           | default
           = "%d/cluster-key",
+        secrets_kek_file
+          | doc "Optional non-store absolute path to the 32-byte raw or 64-hex Cluster KEK for Kiln Raft Secret Authority; loaded via LoadCredential=secrets-kek and passed as --secrets-kek-file %d/secrets-kek (rejects /nix/store and raw /run/secrets/...)."
+          | credentials.NonStoreSecretPath
+          | optional,
         lan_interface
           | doc "Optional physical LAN interface name (e.g. enp191s0) to scope UDP firewall rules; never tailscale0."
           | onix.NonEmptyString
@@ -429,12 +437,24 @@ fun onix =>
           ]
         )
       in
+      let has_secrets_kek = std.record.has_field "secrets_kek_file" cfg in
+      let load_credentials =
+        ["cluster-key:%{cfg.cluster_key_secret_path}"]
+        @ (if has_secrets_kek then ["secrets-kek:%{cfg.secrets_kek_file}"] else [])
+      in
+      let artifact_specs =
+        [{ path = cfg.cluster_key_secret_path, shared = true, secret = true }]
+        @ (if has_secrets_kek then [{ path = cfg.secrets_kek_file, shared = true, secret = true }] else [])
+      in
       let exec_start_args =
         [
           "%{p."kiln-fleet"}/bin/kiln-fleet",
           "run",
           "--config",
           shell_arg config_path,
+        ]
+        @ (if has_secrets_kek then ["--secrets-kek-file", "%d/secrets-kek"] else [])
+        @ [
           "--unified",
           "--cluster-node-id",
           shell_arg node_id,
@@ -511,7 +531,7 @@ fun onix =>
                     Group = cfg.service_group,
                     StateDirectory = cfg.service_user,
                     StateDirectoryMode = "0711",
-                    LoadCredential = ["cluster-key:%{cfg.cluster_key_secret_path}"],
+                    LoadCredential = load_credentials,
                     Environment = [
                       "MALLOC_ARENA_MAX=1",
                       "MALLOC_MMAP_THRESHOLD_=65536",
@@ -534,7 +554,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & credentials.from_paths onix [{ path = cfg.cluster_key_secret_path, shared = true, secret = true }],
+          & credentials.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -564,6 +584,13 @@ fun onix =>
       let run = fun machine overrides => (run_output machine overrides).host | onix.host.HostOutput in
       let aspen1_out = run_output "aspen1" {} in
       let aspen1 = aspen1_out.host | onix.host.HostOutput in
+      let aspen1_kek_out =
+        run_output
+          "aspen1"
+          { secrets_kek_file = "/run/artifacts/kiln-fleet-secrets-kek/secrets.kek" }
+      in
+      let aspen1_kek = aspen1_kek_out.host | onix.host.HostOutput in
+      let exec_a1_kek = aspen1_kek.units."kiln-fleet.service".sections.Service.ExecStart in
       let aspen3 = run "aspen3" { lan_interface = "enp191s0" } in
       let leader = run "britton-desktop" { bootstrap = true } in
       let cfg_a1 = std.deserialize 'Json aspen1.files."kiln/kiln-fleet-standby.json".text in
@@ -633,9 +660,21 @@ fun onix =>
         std.string.contains "--cluster-peer-api britton-desktop=iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421" exec_a1,
         std.string.contains "--cluster-peer-api aspen3=iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:9421" exec_a1,
         std.string.contains "--cluster-key-file %d/cluster-key" exec_a1,
+        !(std.string.contains "--secrets-kek-file" exec_a1),
         aspen1_out.artifacts."kiln-fleet-cluster-key".shared,
         aspen1_out.artifacts."kiln-fleet-cluster-key".files."cluster.key".secret,
         credentials.assert_no_dangling_credentials aspen1_out,
+
+        # Positive: optional secrets_kek_file wires --secrets-kek-file %d/secrets-kek, LoadCredential, and output.artifacts
+        std.string.contains "--secrets-kek-file %d/secrets-kek" exec_a1_kek,
+        aspen1_kek.units."kiln-fleet.service".sections.Service.LoadCredential
+        == [
+          "cluster-key:/run/artifacts/kiln-fleet-cluster-key/cluster.key",
+          "secrets-kek:/run/artifacts/kiln-fleet-secrets-kek/secrets.kek",
+        ],
+        aspen1_kek_out.artifacts."kiln-fleet-secrets-kek".shared,
+        aspen1_kek_out.artifacts."kiln-fleet-secrets-kek".files."secrets.kek".secret,
+        credentials.assert_no_dangling_credentials aspen1_kek_out,
         std.string.contains "--cluster-preferred-leader britton-desktop" exec_a1,
         !(std.string.contains "--cluster-bootstrap" exec_a1),
         !(std.string.contains "100." exec_a1),
@@ -673,6 +712,17 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { cluster_key_secret_path | force = "/run/secrets/vars/kiln-fleet-cluster-key/cluster.key" }) "aspen1")
           "/run/secrets",
+        onix.testing.assert_ok
+          (_validate_settings_impl (plain_cfg & { secrets_kek_file = "/run/artifacts/kiln-fleet-secrets-kek/secrets.kek" }) "aspen1"),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { secrets_kek_file = "/run/secrets/vars/kiln-fleet-secrets-kek/secrets.kek" }) "aspen1")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { secrets_kek_file = "/nix/store/00000000000000000000000000000000-secrets.kek" }) "aspen1")
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { secrets_kek_file = "/var/lib/kiln-fleet/../secrets.kek" }) "aspen1")
+          "non-store absolute path",
       ]
       |> std.test.assert_all,
   }
