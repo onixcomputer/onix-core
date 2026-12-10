@@ -13,6 +13,7 @@
 # Parity target: modules/harmonia/ + inventory/services/services.ncl +
 # upstream nixpkgs services/networking/harmonia.nix.
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let is_absolute_path = fun v =>
     std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
   in
@@ -199,67 +200,74 @@ fun onix =>
             allowed_udp_ports = [],
           }
       in
+      let artifact_specs =
+        cfg.sign_key_paths |> std.array.map (fun key_path => { path = key_path, secret = true })
+      in
       {
-        output.host = {
-          packages = [p.harmonia],
-          users."%{cfg.user}" = {
-            group = cfg.group,
-            description = "Harmonia Nix binary cache daemon",
-          },
-          groups."%{cfg.group}" = {},
-          files = {
-            "harmonia/settings.toml".text = settings_toml,
-          },
-          units."harmonia.service" = {
-            sections = {
-              Unit = {
-                Description = "Harmonia Nix binary cache server (%{cfg.bind})",
-                After = ["network-online.target"],
-                Wants = ["network-online.target"],
+        output =
+          {
+            host = {
+              packages = [p.harmonia],
+              users."%{cfg.user}" = {
+                group = cfg.group,
+                description = "Harmonia Nix binary cache daemon",
               },
-              Service = {
-                Type = "notify",
-                WatchdogSec = "15",
-                User = cfg.user,
-                Group = cfg.group,
-                RuntimeDirectory = "harmonia",
-                RuntimeDirectoryMode = "0750",
-                LoadCredential = load_credentials,
-                Environment = [
-                  "CONFIG_FILE=%{config_etc_path}",
-                  "SIGN_KEY_PATHS=%{sign_key_env_value}",
-                  "HOME=/run/harmonia",
-                ],
-                ExecStart = "%{p.harmonia}/bin/harmonia-cache",
-                Restart = "on-failure",
-                RestartSec = "5",
-                UMask = "0066",
-                LimitNOFILE = "65536",
-                CapabilityBoundingSet = "",
-                NoNewPrivileges = "true",
-                PrivateDevices = "true",
-                PrivateTmp = "true",
-                ProtectClock = "true",
-                ProtectControlGroups = "true",
-                ProtectHome = "true",
-                ProtectHostname = "true",
-                ProtectKernelLogs = "true",
-                ProtectKernelModules = "true",
-                ProtectKernelTunables = "true",
-                ProtectSystem = "strict",
-                LockPersonality = "true",
-                MemoryDenyWriteExecute = "true",
-                RestrictAddressFamilies = ["AF_UNIX", "AF_INET", "AF_INET6"],
-                RestrictNamespaces = "true",
-                RestrictRealtime = "true",
-                RestrictSUIDSGID = "true",
-                SystemCallArchitectures = "native",
+              groups."%{cfg.group}" = {},
+              files = {
+                "harmonia/settings.toml".text = settings_toml,
               },
+              units."harmonia.service" = {
+                sections = {
+                  Unit = {
+                    Description = "Harmonia Nix binary cache server (%{cfg.bind})",
+                    After = ["network-online.target"],
+                    Wants = ["network-online.target"],
+                  },
+                  Service = {
+                    Type = "notify",
+                    WatchdogSec = "15",
+                    User = cfg.user,
+                    Group = cfg.group,
+                    RuntimeDirectory = "harmonia",
+                    RuntimeDirectoryMode = "0750",
+                    LoadCredential = load_credentials,
+                    Environment = [
+                      "CONFIG_FILE=%{config_etc_path}",
+                      "SIGN_KEY_PATHS=%{sign_key_env_value}",
+                      "HOME=/run/harmonia",
+                    ],
+                    ExecStart = "%{p.harmonia}/bin/harmonia-cache",
+                    Restart = "on-failure",
+                    RestartSec = "5",
+                    UMask = "0066",
+                    LimitNOFILE = "65536",
+                    CapabilityBoundingSet = "",
+                    NoNewPrivileges = "true",
+                    PrivateDevices = "true",
+                    PrivateTmp = "true",
+                    ProtectClock = "true",
+                    ProtectControlGroups = "true",
+                    ProtectHome = "true",
+                    ProtectHostname = "true",
+                    ProtectKernelLogs = "true",
+                    ProtectKernelModules = "true",
+                    ProtectKernelTunables = "true",
+                    ProtectSystem = "strict",
+                    LockPersonality = "true",
+                    MemoryDenyWriteExecute = "true",
+                    RestrictAddressFamilies = ["AF_UNIX", "AF_INET", "AF_INET6"],
+                    RestrictNamespaces = "true",
+                    RestrictRealtime = "true",
+                    RestrictSUIDSGID = "true",
+                    SystemCallArchitectures = "native",
+                  },
+                },
+                wanted_by = ["multi-user.target"],
+              },
+              firewall = firewall_out,
             },
-            wanted_by = ["multi-user.target"],
-          },
-          firewall = firewall_out,
-        },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -268,7 +276,7 @@ fun onix =>
         harmonia = "/nix/store/00000000000000000000000000000000-harmonia",
       }
       in
-      let run = fun overrides =>
+      let run_output = fun overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -280,10 +288,11 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run { lan_interface = "enp191s0" } in
+      let run = fun overrides => (run_output overrides).host | onix.host.HostOutput in
+      let aspen1_out = run_output { lan_interface = "enp191s0" } in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let ipv6_any = run {
         bind | force = "[::]:5000",
         sign_key_paths | force = ["/run/secrets/vars/nix-signing-key/key"],
@@ -311,6 +320,7 @@ fun onix =>
         unit.sections.Service.Group == "harmonia",
         unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-harmonia/bin/harmonia-cache",
         unit.sections.Service.LoadCredential == ["sign-key-0:/run/artifacts/nix-signing-key/key"],
+        aspen1_out.artifacts."nix-signing-key".files.key.secret,
         std.array.elem "CONFIG_FILE=/etc/harmonia/settings.toml" unit.sections.Service.Environment,
         std.array.elem "SIGN_KEY_PATHS=%d/sign-key-0" unit.sections.Service.Environment,
         std.array.elem "HOME=/run/harmonia" unit.sections.Service.Environment,

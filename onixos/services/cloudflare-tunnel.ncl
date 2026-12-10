@@ -16,6 +16,7 @@
 # Parity target: modules/cloudflare-tunnel/default.nix +
 # inventory/services/services.ncl (`aspen1-services`) + nixpkgs cloudflared.nix.
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -520,83 +521,97 @@ fun onix =>
         else
           {}
       in
+      let artifact_specs =
+        (if use_token then [{ path = cfg.token_file, secret = true }] else [{ path = creds_source_path, secret = true }])
+        @ (if std.record.has_field "certificate_file" cfg then [{ path = cfg.certificate_file, secret = true }] else [])
+        @ (
+          if cfg.setup_enable && std.record.has_field "api_token_file" cfg then
+            [{ path = cfg.api_token_file, shared = true, secret = true }]
+          else
+            []
+        )
+      in
       {
-        output.host = {
-          packages =
-            [p.cloudflared]
-            @ (if cfg.setup_enable then [p.nushell] else []),
-          tmpfiles =
-            if !use_token then
-              ["d /var/lib/cloudflared 0700 root root -"]
-            else
-              [],
-          files =
-            {
-              "%{config_rel_path}".text = config_yaml,
-            }
-            & setup_files,
-          units =
-            {
-              "%{service_unit_name}" = {
-                sections = {
-                  Unit = {
-                    Description = "Cloudflare Tunnel client (%{tunnel_name})",
-                    After = service_after,
-                    Wants = service_wants,
+        output =
+          {
+            host = {
+              packages =
+                [p.cloudflared]
+                @ (if cfg.setup_enable then [p.nushell] else []),
+              tmpfiles =
+                if !use_token then
+                  ["d /var/lib/cloudflared 0700 root root -"]
+                else
+                  [],
+              files =
+                {
+                  "%{config_rel_path}".text = config_yaml,
+                }
+                & setup_files,
+              units =
+                {
+                  "%{service_unit_name}" = {
+                    sections = {
+                      Unit = {
+                        Description = "Cloudflare Tunnel client (%{tunnel_name})",
+                        After = service_after,
+                        Wants = service_wants,
+                      },
+                      Service = {
+                        Type = "simple",
+                        DynamicUser = "true",
+                        RuntimeDirectory = "cloudflared-tunnel-%{tunnel_name}",
+                        RuntimeDirectoryMode = "0400",
+                        LoadCredential = credentials,
+                        Environment = env_list,
+                        ExecStart = exec_start,
+                        Restart = "on-failure",
+                        RestartSec = "5s",
+                        NoNewPrivileges = "true",
+                        PrivateTmp = "true",
+                        PrivateDevices = "true",
+                        ProtectSystem = "strict",
+                        ProtectHome = "true",
+                        ProtectClock = "true",
+                        ProtectKernelTunables = "true",
+                        ProtectKernelModules = "true",
+                        ProtectKernelLogs = "true",
+                        ProtectControlGroups = "true",
+                        ProtectHostname = "true",
+                        RestrictSUIDSGID = "true",
+                        RestrictNamespaces = "true",
+                        RestrictRealtime = "true",
+                        LockPersonality = "true",
+                        CapabilityBoundingSet = "",
+                        AmbientCapabilities = "",
+                        RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                        SystemCallArchitectures = "native",
+                      },
+                    },
+                    wanted_by = ["multi-user.target"],
                   },
-                  Service = {
-                    Type = "simple",
-                    DynamicUser = "true",
-                    RuntimeDirectory = "cloudflared-tunnel-%{tunnel_name}",
-                    RuntimeDirectoryMode = "0400",
-                    LoadCredential = credentials,
-                    Environment = env_list,
-                    ExecStart = exec_start,
-                    Restart = "on-failure",
-                    RestartSec = "5s",
-                    NoNewPrivileges = "true",
-                    PrivateTmp = "true",
-                    PrivateDevices = "true",
-                    ProtectSystem = "strict",
-                    ProtectHome = "true",
-                    ProtectClock = "true",
-                    ProtectKernelTunables = "true",
-                    ProtectKernelModules = "true",
-                    ProtectKernelLogs = "true",
-                    ProtectControlGroups = "true",
-                    ProtectHostname = "true",
-                    RestrictSUIDSGID = "true",
-                    RestrictNamespaces = "true",
-                    RestrictRealtime = "true",
-                    LockPersonality = "true",
-                    CapabilityBoundingSet = "",
-                    AmbientCapabilities = "",
-                    RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
-                    SystemCallArchitectures = "native",
+                  "%{target_unit_name}" = {
+                    sections = {
+                      Unit = {
+                        Description = "Cloudflare tunnel '%{tunnel_name}' target",
+                        Requires = [service_unit_name],
+                        After = [service_unit_name],
+                        StopWhenUnneeded = "true",
+                      },
+                    },
+                    wanted_by = [],
                   },
-                },
-                wanted_by = ["multi-user.target"],
+                }
+                & setup_units,
+              unit_aliases = aliases,
+              # Outbound-only QUIC/HTTP2 tunnel to Cloudflare edge; zero inbound ports.
+              firewall = {
+                allowed_tcp_ports = [],
+                allowed_udp_ports = [],
               },
-              "%{target_unit_name}" = {
-                sections = {
-                  Unit = {
-                    Description = "Cloudflare tunnel '%{tunnel_name}' target",
-                    Requires = [service_unit_name],
-                    After = [service_unit_name],
-                    StopWhenUnneeded = "true",
-                  },
-                },
-                wanted_by = [],
-              },
-            }
-            & setup_units,
-          unit_aliases = aliases,
-          # Outbound-only QUIC/HTTP2 tunnel to Cloudflare edge; zero inbound ports.
-          firewall = {
-            allowed_tcp_ports = [],
-            allowed_udp_ports = [],
-          },
-        },
+            },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =

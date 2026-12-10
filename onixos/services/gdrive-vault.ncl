@@ -16,6 +16,7 @@
 # inventory/services/services.ncl (`gdrive-vault`, `gdrive-backup-primary`,
 # `gdrive-backup-personal` on aspen1).
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -820,28 +821,57 @@ fun onix =>
         else
           {}
       in
+      let job_artifact_specs =
+        cfg.backup_jobs
+        |> std.record.values
+        |> std.array.flat_map (fun job =>
+          [
+            { path = job.rclone_conf_path, shared = true, secret = true },
+            { path = job.restic_password_path, shared = true, secret = true },
+          ]
+        )
+      in
+      let vault_artifact_specs =
+        (
+          if cfg.mount_enable || cfg.s3_enable then
+            [
+              { path = cfg.primary_rclone_conf_path, shared = true, secret = true },
+              { path = cfg.personal_rclone_conf_path, shared = true, secret = true },
+              { path = cfg.crypt_password_path, shared = true, secret = true },
+              { path = cfg.crypt_salt_path, shared = true, secret = true },
+            ]
+          else
+            []
+        )
+        @ (if cfg.s3_enable then [{ path = cfg.s3_secret_key_path, shared = true, secret = true }] else [])
+        @ job_artifact_specs
+      in
       {
-        output.host = {
-          packages = [p.rclone, p.restic, p.fuse3, p.nushell],
-          tmpfiles =
-            ["d %{cfg.state_dir} 0750 root root -"]
-            @ (if std.record.has_field "tmpfiles" mount_host then mount_host.tmpfiles else []),
-          files =
-            render_files
-            & (if std.record.has_field "files" mount_host then mount_host.files else {})
-            & (if std.record.has_field "files" s3_host then s3_host.files else {})
-            & cli_vault_files
-            & merged_job_files,
-          wrappers =
-            (if std.record.has_field "wrappers" mount_host then mount_host.wrappers else {})
-            & cli_vault_wrappers
-            & merged_job_wrappers,
-          units =
-            (if std.record.has_field "units" mount_host then mount_host.units else {})
-            & (if std.record.has_field "units" s3_host then s3_host.units else {})
-            & merged_job_units,
-          firewall = s3_firewall,
-        },
+        output =
+          {
+            host = {
+              packages = [p.rclone, p.restic, p.fuse3, p.nushell],
+              tmpfiles =
+                ["d %{cfg.state_dir} 0750 root root -"]
+                @ (if std.record.has_field "tmpfiles" mount_host then mount_host.tmpfiles else []),
+              files =
+                render_files
+                & (if std.record.has_field "files" mount_host then mount_host.files else {})
+                & (if std.record.has_field "files" s3_host then s3_host.files else {})
+                & cli_vault_files
+                & merged_job_files,
+              wrappers =
+                (if std.record.has_field "wrappers" mount_host then mount_host.wrappers else {})
+                & cli_vault_wrappers
+                & merged_job_wrappers,
+              units =
+                (if std.record.has_field "units" mount_host then mount_host.units else {})
+                & (if std.record.has_field "units" s3_host then s3_host.units else {})
+                & merged_job_units,
+              firewall = s3_firewall,
+            },
+          }
+          & host_artifacts.from_paths onix vault_artifact_specs,
       },
 
     tests | not_exported =
@@ -854,7 +884,7 @@ fun onix =>
         restic = "/nix/store/00000000000000000000000000000000-restic",
       }
       in
-      let run = fun overrides =>
+      let run_output = fun overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -866,11 +896,11 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
-      let aspen1 =
-        run {
+      let run = fun overrides => (run_output overrides).host | onix.host.HostOutput in
+      let aspen1_out =
+        run_output {
           s3_enable | force = true,
           s3_listen_address | force = "192.168.1.239",
           s3_port | force = 39100,
@@ -897,6 +927,7 @@ fun onix =>
           },
         }
       in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let mount_only = run {} in
       let mount_unit = aspen1.units."gdrive-vault-mount.service" in
       let s3_unit = aspen1.units."gdrive-vault-s3.service" in
@@ -949,6 +980,16 @@ fun onix =>
         mount_unit.sections.Service.ExecStop == "/run/wrappers/bin/fusermount3 -uz /mnt/gdrive-vault",
         std.array.elem "crypt-password:/run/artifacts/gdrive-vault/crypt-password" mount_unit.sections.Service.LoadCredential,
         std.array.elem "primary-rclone-conf:/run/artifacts/gdrive-backup-primary/rclone-conf" mount_unit.sections.Service.LoadCredential,
+        aspen1_out.artifacts."gdrive-vault".shared,
+        aspen1_out.artifacts."gdrive-vault".files."crypt-password".secret,
+        aspen1_out.artifacts."gdrive-vault".files."crypt-salt".secret,
+        aspen1_out.artifacts."gdrive-vault".files."s3-secret-key".secret,
+        aspen1_out.artifacts."gdrive-backup-primary".shared,
+        aspen1_out.artifacts."gdrive-backup-primary".files."rclone-conf".secret,
+        aspen1_out.artifacts."gdrive-backup-primary".files."restic-password".secret,
+        aspen1_out.artifacts."gdrive-backup-personal".shared,
+        aspen1_out.artifacts."gdrive-backup-personal".files."rclone-conf".secret,
+        aspen1_out.artifacts."gdrive-backup-personal".files."restic-password".secret,
 
         # Positive: optional gdrive-vault-s3.service + firewall
         s3_unit.wanted_by == ["multi-user.target"],

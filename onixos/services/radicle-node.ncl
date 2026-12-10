@@ -15,6 +15,7 @@
 #
 # Parity target: modules/radicle-node/ + inventory/services/services.ncl.
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -212,12 +213,12 @@ fun onix =>
           | doc "Runtime path to the sops-decrypted Ed25519 node secret key passed into LoadCredential=dev.radicle.node.secret."
           | AbsolutePath
           | default
-          = "/run/secrets/vars/radicle-node-radicle-forge-bootstrap/node-private-key",
+          = "/run/artifacts/radicle-node-radicle-forge-bootstrap/node-private-key",
         public_key_path
           | doc "Runtime path to the Ed25519 node public key mounted read-only at RAD_HOME/keys/radicle.pub (ignored if public_key is set)."
           | AbsolutePath
           | default
-          = "/run/secrets/vars/radicle-node-radicle-forge-bootstrap/node-public-key",
+          = "/run/artifacts/radicle-node-radicle-forge-bootstrap/node-public-key",
         public_key
           | doc "Optional non-secret ssh-ed25519 public key string; when set, written to /etc/radicle/radicle.pub and bind-mounted into RAD_HOME/keys/radicle.pub."
           | SshPublicKey
@@ -599,34 +600,47 @@ fun onix =>
             allowed_udp_ports = [],
           }
       in
+      let artifact_specs =
+        [{ path = cfg.private_key_path, secret = true }]
+        @ (
+          if !(std.record.has_field "public_key" cfg) then
+            [{ path = cfg.public_key_path, secret = false }]
+          else
+            []
+        )
+      in
       {
-        output.host = {
-          packages =
-            [p."radicle-node", p.git, p.nushell]
-            @ (if cfg.httpd_enabled then [p."radicle-httpd"] else []),
-          users."%{cfg.user}" = {
-            group = cfg.group,
-            home = cfg.state_dir,
-            description = "Radicle seed node daemon",
-          },
-          groups."%{cfg.group}" = {},
-          tmpfiles = [
-            "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
-            "d %{cfg.state_dir}/keys 0700 %{cfg.user} %{cfg.group} -",
-          ],
-          files =
-            {
-              "radicle/config.json".text = config_json,
-              "radicle/seed-policy.json".text = seed_policy_json,
-              "radicle/radicle-policy-reconcile.nu" = {
-                text = reconcile_script,
-                mode = "0755",
+        output =
+          {
+            host = {
+              packages =
+                [p."radicle-node", p.git, p.nushell]
+                @ (if cfg.httpd_enabled then [p."radicle-httpd"] else []),
+              users."%{cfg.user}" = {
+                group = cfg.group,
+                home = cfg.state_dir,
+                description = "Radicle seed node daemon",
               },
-            }
-            & pubkey_file,
-          units = node_unit & httpd_unit & reconcile_units,
-          firewall = firewall_out,
-        },
+              groups."%{cfg.group}" = {},
+              tmpfiles = [
+                "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
+                "d %{cfg.state_dir}/keys 0700 %{cfg.user} %{cfg.group} -",
+              ],
+              files =
+                {
+                  "radicle/config.json".text = config_json,
+                  "radicle/seed-policy.json".text = seed_policy_json,
+                  "radicle/radicle-policy-reconcile.nu" = {
+                    text = reconcile_script,
+                    mode = "0755",
+                  },
+                }
+                & pubkey_file,
+              units = node_unit & httpd_unit & reconcile_units,
+              firewall = firewall_out,
+            },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -639,7 +653,7 @@ fun onix =>
         "radicle-node" = "/nix/store/00000000000000000000000000000000-radicle-node",
       }
       in
-      let run = fun overrides =>
+      let run_output = fun overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -651,15 +665,16 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run {
+      let run = fun overrides => (run_output overrides).host | onix.host.HostOutput in
+      let aspen1_out = run_output {
         node_listen_address | force = "192.168.1.239",
         external_address = "192.168.1.239:8776",
         node_firewall_interface = "enp191s0",
       }
       in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let no_httpd = run { httpd_enabled | force = false, reconcile_policy | force = false } in
       let cfg_json = std.deserialize 'Json aspen1.files."radicle/config.json".text in
       let node_unit = aspen1.units."radicle-node.service" in
@@ -671,8 +686,8 @@ fun onix =>
         state_dir = "/var/lib/radicle",
         alias = "aspen1-radicle",
         expected_node_fingerprint = "SHA256:zwNJTV2uBfWYcFXeFJs+eAfatqahgK8KKe+4gdGkOSE",
-        private_key_path = "/run/secrets/vars/radicle-node-radicle-forge-bootstrap/node-private-key",
-        public_key_path = "/run/secrets/vars/radicle-node-radicle-forge-bootstrap/node-public-key",
+        private_key_path = "/run/artifacts/radicle-node-radicle-forge-bootstrap/node-private-key",
+        public_key_path = "/run/artifacts/radicle-node-radicle-forge-bootstrap/node-public-key",
         node_listen_address = "192.168.1.239",
         node_listen_port = 8776,
         open_firewall = true,
@@ -705,7 +720,9 @@ fun onix =>
         node_unit.sections.Service.User == "radicle",
         node_unit.sections.Service.Group == "radicle",
         node_unit.sections.Service.LoadCredential
-        == ["dev.radicle.node.secret:/run/secrets/vars/radicle-node-radicle-forge-bootstrap/node-private-key"],
+        == ["dev.radicle.node.secret:/run/artifacts/radicle-node-radicle-forge-bootstrap/node-private-key"],
+        aspen1_out.artifacts."radicle-node-radicle-forge-bootstrap".files."node-private-key".secret,
+        !(aspen1_out.artifacts."radicle-node-radicle-forge-bootstrap".files."node-public-key".secret),
         std.array.elem "RAD_HOME=/var/lib/radicle" node_unit.sections.Service.Environment,
         std.string.contains "/bin/radicle-node --force --listen 192.168.1.239:8776" node_unit.sections.Service.ExecStart,
         aspen1.firewall.interfaces.enp191s0.allowed_tcp_ports == [8776],

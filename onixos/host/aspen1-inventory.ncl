@@ -200,6 +200,8 @@ fun onix =>
           herdr_session = "kiln",
           coordinator_url = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
           iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+          # kiln-fleet-cluster owns /var/lib/kiln-fleet as 0711 kiln-fleet:kiln-fleet.
+          manage_state_dir = false,
           worktree_root = "/home/brittonr/.local/state/kiln-fleet/worktrees",
           required_units = [
             "herdr-kiln.service",
@@ -266,8 +268,13 @@ fun onix =>
       roles.host = {
         machines = ["aspen1"],
         settings = {
+          # Preserve live NixOS DynamicUser state at /var/lib/private/renews-swarm
+          # (17 MB news.db) so trial boot & rollback share the exact same database.
+          dynamic_user = true,
+          state_dir = "/var/lib/renews-swarm",
           dns_enable = true,
           backup_enable = true,
+          backup_dir = "/var/backups/renews-swarm",
         },
       },
     },
@@ -293,6 +300,9 @@ fun onix =>
       service = "vaultwarden",
       roles.host = {
         machines = ["aspen1"],
+        settings = {
+          admin_token_file = "/run/artifacts/vaultwarden-brittonr-vault/admin_token",
+        },
       },
     },
 
@@ -303,6 +313,28 @@ fun onix =>
         settings = {
           address = "192.168.1.239",
           directory = "/var/lib/borg",
+          clients = {
+            aspen2 = {
+              allow_sub_repos = false,
+              authorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKYxgDhVl6nDRVCEYawGG09Ta+lZV1dD+M9YyRA7fm0R"],
+            },
+            aspen3 = {
+              allow_sub_repos = false,
+              authorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP3uynAWeqo/0Bjz2C9DLbdj6US89Ns4+RxrMTOsMHda"],
+            },
+            bonsai = {
+              allow_sub_repos = false,
+              authorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB+Vp/fbtKSiN72AmUcreki5aX61fCzjkGmK2oMuOFRw"],
+            },
+            britton-desktop = {
+              allow_sub_repos = false,
+              authorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHQ4ejjMgvhoTMUgmbiKgnD7aPpEMLuzsWpJba24jz1S"],
+            },
+            britton-fw = {
+              allow_sub_repos = false,
+              authorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIZHLbIUa8VpuKVvXwJunQmcVL991LcXqVCcY79dx/xF"],
+            },
+          },
         },
       },
     },
@@ -311,6 +343,43 @@ fun onix =>
       service = "gdrive-vault",
       roles.host = {
         machines = ["aspen1"],
+        settings = {
+          s3_enable = true,
+          s3_listen_address = "100.100.103.95",
+          s3_port = 39100,
+          s3_access_key_id = "onix-gdrive-vault",
+          backup_jobs = {
+            "gdrive-backup-primary" = {
+              remote_name = "google-drive",
+              repo_prefix = "Onix-Restic-Fleet",
+              rclone_conf_path = "/run/artifacts/gdrive-backup-primary/rclone-conf",
+              restic_password_path = "/run/artifacts/gdrive-backup-primary/restic-password",
+              schedule = "*-*-* 03:15:00",
+              paths = [
+                "/var/lib/vaultwarden",
+                "/var/backups/renews-swarm",
+                "/var/backup/niks3",
+                "/var/lib/calibre-server",
+                "/var/lib/audiobookshelf-main",
+                "/var/lib/radicle",
+              ],
+            },
+            "gdrive-backup-personal" = {
+              remote_name = "google-drive-personal",
+              repo_prefix = "Onix-Restic-Personal",
+              rclone_conf_path = "/run/artifacts/gdrive-backup-personal/rclone-conf",
+              restic_password_path = "/run/artifacts/gdrive-backup-personal/restic-password",
+              schedule = "*-*-* 04:45:00",
+              paths = [
+                "/var/lib/vaultwarden",
+                "/var/backups/renews-swarm",
+                "/var/backup/niks3",
+                "/var/lib/calibre-server",
+                "/var/lib/audiobookshelf-main",
+              ],
+            },
+          },
+        },
       },
     },
 
@@ -336,6 +405,9 @@ fun onix =>
       service = "slurm",
       roles.worker = {
         machines = ["aspen1"],
+        settings = {
+          munge_key_credential_path = "/run/artifacts/slurm-munge-key/munge.key",
+        },
       },
     },
 
@@ -343,6 +415,16 @@ fun onix =>
       service = "searxng",
       roles.host = {
         machines = ["aspen1"],
+        settings = {
+          base_url = "https://aspen1.bison-tailor.ts.net/",
+          instance_name = "Onix Search",
+          enable_kagi = true,
+          kagi_default = true,
+          kagi_tailscale_logins = ["brittonrobitzsch@gmail.com"],
+          kagi_env_file = "/run/artifacts/searxng-searxng-aspen1-kagi/env-file",
+          enable_tidal = true,
+          tidal_env_file = "/run/artifacts/searxng-searxng-aspen1-tidal/env-file",
+        },
       },
     },
 

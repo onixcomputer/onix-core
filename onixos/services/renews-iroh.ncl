@@ -13,6 +13,7 @@
 # static `renews:renews` override) + renews upstream `nix/renews-iroh.nix`
 # (upgraded to pure Nushell init script, zero bash/Python).
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -492,82 +493,96 @@ fun onix =>
             AmbientCapabilities = "",
           }
       in
+      let artifact_specs =
+        (if has_secret_key then [{ path = cfg.secret_key_file, secret = true }] else [])
+        @ (
+          sorted_bot_names
+          |> std.array.map (fun user =>
+            let bot = std.record.get user cfg.bots in
+            { path = bot.password_file, secret = true }
+          )
+        )
+      in
       {
-        output.host = {
-          packages = [p.renews, p.nushell],
-          users."%{cfg.service_user}" = {
-            group = cfg.service_group,
-            home = cfg.state_dir,
-            description = "Renews NNTP server over Iroh",
-          },
-          groups."%{cfg.service_group}" = {},
-          tmpfiles = [
-            "d %{cfg.state_dir} 0700 %{cfg.service_user} %{cfg.service_group} -",
-          ],
-          files = {
-            "renews-iroh/renews.toml".text = renews_toml,
-            "renews-iroh/init.nu" = {
-              text = init_script,
-              mode = "0755",
-            },
-          },
-          units."renews-iroh.service" = {
-            sections = {
-              Unit = {
-                Description = "Renews NNTP server (iroh, renews-iroh)",
-                Wants = ["network-online.target"],
-                After = ["network-online.target"],
+        output =
+          {
+            host = {
+              packages = [p.renews, p.nushell],
+              users."%{cfg.service_user}" = {
+                group = cfg.service_group,
+                home = cfg.state_dir,
+                description = "Renews NNTP server over Iroh",
               },
-              Service =
-                {
-                  Type = "simple",
-                  DynamicUser = "false",
-                  User = cfg.service_user,
-                  Group = cfg.service_group,
-                  UMask = "0077",
-                  ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{init_script_path}",
-                  ExecStart = "%{p.renews}/bin/renews --config %{config_path}",
-                  ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
-                  Restart = "on-failure",
-                  RestartSec = "3s",
-                  NoNewPrivileges = "true",
-                  PrivateTmp = "true",
-                  PrivateDevices = "true",
-                  ProtectSystem = "strict",
-                  ProtectHome = "true",
-                  ProtectClock = "true",
-                  ProtectKernelTunables = "true",
-                  ProtectKernelModules = "true",
-                  ProtectKernelLogs = "true",
-                  ProtectControlGroups = "true",
-                  ProtectHostname = "true",
-                  ProtectProc = "invisible",
-                  ProcSubset = "pid",
-                  RestrictSUIDSGID = "true",
-                  RestrictNamespaces = "true",
-                  RestrictRealtime = "true",
-                  LockPersonality = "true",
-                  RestrictAddressFamilies = [
-                    "AF_INET",
-                    "AF_INET6",
-                    "AF_UNIX",
-                    "AF_NETLINK",
-                  ],
-                  SystemCallArchitectures = "native",
-                  ReadWritePaths = [cfg.state_dir],
-                }
-                & state_dir_opts
-                & cap_opts
-                & cred_opts,
+              groups."%{cfg.service_group}" = {},
+              tmpfiles = [
+                "d %{cfg.state_dir} 0700 %{cfg.service_user} %{cfg.service_group} -",
+              ],
+              files = {
+                "renews-iroh/renews.toml".text = renews_toml,
+                "renews-iroh/init.nu" = {
+                  text = init_script,
+                  mode = "0755",
+                },
+              },
+              units."renews-iroh.service" = {
+                sections = {
+                  Unit = {
+                    Description = "Renews NNTP server (iroh, renews-iroh)",
+                    Wants = ["network-online.target"],
+                    After = ["network-online.target"],
+                  },
+                  Service =
+                    {
+                      Type = "simple",
+                      DynamicUser = "false",
+                      User = cfg.service_user,
+                      Group = cfg.service_group,
+                      UMask = "0077",
+                      ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{init_script_path}",
+                      ExecStart = "%{p.renews}/bin/renews --config %{config_path}",
+                      ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
+                      Restart = "on-failure",
+                      RestartSec = "3s",
+                      NoNewPrivileges = "true",
+                      PrivateTmp = "true",
+                      PrivateDevices = "true",
+                      ProtectSystem = "strict",
+                      ProtectHome = "true",
+                      ProtectClock = "true",
+                      ProtectKernelTunables = "true",
+                      ProtectKernelModules = "true",
+                      ProtectKernelLogs = "true",
+                      ProtectControlGroups = "true",
+                      ProtectHostname = "true",
+                      ProtectProc = "invisible",
+                      ProcSubset = "pid",
+                      RestrictSUIDSGID = "true",
+                      RestrictNamespaces = "true",
+                      RestrictRealtime = "true",
+                      LockPersonality = "true",
+                      RestrictAddressFamilies = [
+                        "AF_INET",
+                        "AF_INET6",
+                        "AF_UNIX",
+                        "AF_NETLINK",
+                      ],
+                      SystemCallArchitectures = "native",
+                      ReadWritePaths = [cfg.state_dir],
+                    }
+                    & state_dir_opts
+                    & cap_opts
+                    & cred_opts,
+                },
+                wanted_by = ["multi-user.target"],
+              },
+              # Zero open firewall ports: plain NNTP is loopback-only and Iroh needs no public port.
+              firewall = {
+                allowed_tcp_ports = [],
+                allowed_udp_ports = [],
+              },
             },
-            wanted_by = ["multi-user.target"],
-          },
-          # Zero open firewall ports: plain NNTP is loopback-only and Iroh needs no public port.
-          firewall = {
-            allowed_tcp_ports = [],
-            allowed_udp_ports = [],
-          },
-        },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -578,7 +593,7 @@ fun onix =>
         renews = "/nix/store/00000000000000000000000000000000-renews",
       }
       in
-      let run = fun machine overrides =>
+      let run_output = fun machine overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -590,10 +605,11 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-          | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run "aspen1" {} in
+      let run = fun machine overrides => (run_output machine overrides).host | onix.host.HostOutput in
+      let aspen1_out = run_output "aspen1" {} in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let unpriv =
         run
           "aspen1"
@@ -662,6 +678,8 @@ fun onix =>
           "bot-ada-grok:/run/artifacts/renews-bot-passwords/ada-grok",
           "bot-britton-grok:/run/artifacts/renews-bot-passwords/britton-grok",
         ],
+        aspen1_out.artifacts."renews-bot-passwords".files."ada-grok".secret,
+        aspen1_out.artifacts."renews-bot-passwords".files."britton-grok".secret,
 
         # Positive: TOML config parity with machines/aspen1/configuration.nix
         std.string.contains "addr = \"127.0.0.1:119\"" toml,

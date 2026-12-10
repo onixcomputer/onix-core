@@ -10,6 +10,7 @@
 # Parity target: modules/vaultwarden/default.nix + schema.ncl +
 # inventory/services/services.ncl (`brittonr-vault` on aspen1).
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let is_loopback_address = fun addr =>
     std.is_string addr && (addr == "127.0.0.1" || addr == "::1")
   in
@@ -263,78 +264,86 @@ fun onix =>
             Environment = ["PATH=%{p.openssl}/bin:/run/current-system/sw/bin"],
           }
       in
+      let artifact_specs =
+        (if cfg.enable_admin_token then [{ path = admin_token_path, secret = true }] else [])
+        @ (cfg.extra_environment_files |> std.array.map (fun env_path => { path = env_path, secret = true }))
+      in
       {
-        output.host = {
-          packages = [p.vaultwarden],
-          users."%{cfg.user}" = {
-            group = cfg.group,
-            home = cfg.data_dir,
-            description = "Vaultwarden password manager",
-          },
-          groups."%{cfg.group}" = {},
-          tmpfiles = [
-            "d %{cfg.data_dir} 0700 %{cfg.user} %{cfg.group} -",
-          ],
-          files."vaultwarden/vaultwarden.env" = {
-            text = env_file_text,
-            mode = "0640",
-            user = "root",
-            group = cfg.group,
-          },
-          units."vaultwarden.service" = {
-            sections = {
-              Unit = {
-                Description = "Vaultwarden password manager server",
-                After = ["network-online.target"],
-                Wants = ["network-online.target"],
-                X-Restart-Triggers = std.hash 'Sha256 env_file_text,
+        output =
+          {
+            host = {
+              packages = [p.vaultwarden],
+              users."%{cfg.user}" = {
+                group = cfg.group,
+                home = cfg.data_dir,
+                description = "Vaultwarden password manager",
               },
-              Service =
-                {
-                  Type = "simple",
-                  User = cfg.user,
-                  Group = cfg.group,
-                  WorkingDirectory = cfg.data_dir,
-                  EnvironmentFile = ["/etc/vaultwarden/vaultwarden.env"] @ cfg.extra_environment_files,
-                  ExecStart = "%{p.vaultwarden}/bin/vaultwarden",
-                  LimitNOFILE = "1048576",
-                  CapabilityBoundingSet = "",
-                  DeviceAllow = "",
-                  DevicePolicy = "closed",
-                  LockPersonality = "true",
-                  MemoryDenyWriteExecute = "true",
-                  NoNewPrivileges = "true",
-                  PrivateDevices = "true",
-                  PrivateTmp = "true",
-                  PrivateUsers = "true",
-                  ProcSubset = "pid",
-                  ProtectClock = "true",
-                  ProtectControlGroups = "true",
-                  ProtectHome = "true",
-                  ProtectHostname = "true",
-                  ProtectKernelLogs = "true",
-                  ProtectKernelModules = "true",
-                  ProtectKernelTunables = "true",
-                  ProtectProc = "noaccess",
-                  ProtectSystem = "strict",
-                  ReadWritePaths = [cfg.data_dir],
-                  RemoveIPC = "true",
-                  RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
-                  RestrictNamespaces = "true",
-                  RestrictRealtime = "true",
-                  RestrictSUIDSGID = "true",
-                  SystemCallArchitectures = "native",
-                  SystemCallFilter = ["@system-service", "~@privileged"],
-                  Restart = "always",
-                  RestartSec = "5",
-                  UMask = "0077",
-                }
-                & state_dir_opts
-                & credential_opts,
+              groups."%{cfg.group}" = {},
+              tmpfiles = [
+                "d %{cfg.data_dir} 0700 %{cfg.user} %{cfg.group} -",
+              ],
+              files."vaultwarden/vaultwarden.env" = {
+                text = env_file_text,
+                mode = "0640",
+                user = "root",
+                group = cfg.group,
+              },
+              units."vaultwarden.service" = {
+                sections = {
+                  Unit = {
+                    Description = "Vaultwarden password manager server",
+                    After = ["network-online.target"],
+                    Wants = ["network-online.target"],
+                    X-Restart-Triggers = std.hash 'Sha256 env_file_text,
+                  },
+                  Service =
+                    {
+                      Type = "simple",
+                      User = cfg.user,
+                      Group = cfg.group,
+                      WorkingDirectory = cfg.data_dir,
+                      EnvironmentFile = ["/etc/vaultwarden/vaultwarden.env"] @ cfg.extra_environment_files,
+                      ExecStart = "%{p.vaultwarden}/bin/vaultwarden",
+                      LimitNOFILE = "1048576",
+                      CapabilityBoundingSet = "",
+                      DeviceAllow = "",
+                      DevicePolicy = "closed",
+                      LockPersonality = "true",
+                      MemoryDenyWriteExecute = "true",
+                      NoNewPrivileges = "true",
+                      PrivateDevices = "true",
+                      PrivateTmp = "true",
+                      PrivateUsers = "true",
+                      ProcSubset = "pid",
+                      ProtectClock = "true",
+                      ProtectControlGroups = "true",
+                      ProtectHome = "true",
+                      ProtectHostname = "true",
+                      ProtectKernelLogs = "true",
+                      ProtectKernelModules = "true",
+                      ProtectKernelTunables = "true",
+                      ProtectProc = "noaccess",
+                      ProtectSystem = "strict",
+                      ReadWritePaths = [cfg.data_dir],
+                      RemoveIPC = "true",
+                      RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                      RestrictNamespaces = "true",
+                      RestrictRealtime = "true",
+                      RestrictSUIDSGID = "true",
+                      SystemCallArchitectures = "native",
+                      SystemCallFilter = ["@system-service", "~@privileged"],
+                      Restart = "always",
+                      RestartSec = "5",
+                      UMask = "0077",
+                    }
+                    & state_dir_opts
+                    & credential_opts,
+                },
+                wanted_by = ["multi-user.target"],
+              },
             },
-            wanted_by = ["multi-user.target"],
-          },
-        },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -345,7 +354,7 @@ fun onix =>
         "vaultwarden-webvault" = "/nix/store/00000000000000000000000000000000-vaultwarden-webvault",
       }
       in
-      let run = fun instance overrides =>
+      let run_output = fun instance overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -357,10 +366,11 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run "brittonr-vault" {} in
+      let run = fun instance overrides => (run_output instance overrides).host | onix.host.HostOutput in
+      let aspen1_out = run_output "brittonr-vault" {} in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let unit = aspen1.units."vaultwarden.service" in
       let env_text = aspen1.files."vaultwarden/vaultwarden.env".text in
       let custom =
@@ -410,6 +420,7 @@ fun onix =>
         unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-vaultwarden/bin/vaultwarden",
         unit.sections.Service.EnvironmentFile == ["/etc/vaultwarden/vaultwarden.env"],
         unit.sections.Service.LoadCredential == ["admin_token:/run/artifacts/vaultwarden-brittonr-vault/admin_token"],
+        aspen1_out.artifacts."vaultwarden-brittonr-vault".files.admin_token.secret,
         std.array.elem "ADMIN_TOKEN_FILE=%d/admin_token" unit.sections.Service.Environment,
         unit.sections.Service.ProtectSystem == "strict",
         unit.sections.Service.NoNewPrivileges == "true",

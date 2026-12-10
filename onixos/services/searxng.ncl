@@ -14,6 +14,7 @@
 #
 # Parity target: modules/searxng/ + machines/aspen1/searxng-serve.nix.
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -193,7 +194,7 @@ fun onix =>
           | doc "Runtime EnvironmentFile providing SEARX_SECRET_KEY (sops-decrypted path)."
           | AbsolutePath
           | default
-          = "/run/secrets/vars/searxng-searxng-aspen1/env-file",
+          = "/run/artifacts/searxng-searxng-aspen1/env-file",
         enable_developer_engines
           | doc "Enable GitHub, NixOS options, Home Manager options, and Noogle engines."
           | Bool
@@ -482,27 +483,34 @@ fun onix =>
         else
           {}
       in
+      let artifact_specs =
+        env_files |> std.array.map (fun env_path => { path = env_path, secret = true })
+      in
       {
-        output.host = {
-          packages =
-            [p.searxng, p.nushell]
-            @ (if cfg.serve_enable then [p.tailscale] else []),
-          users."%{cfg.user}" = {
-            group = cfg.group,
-            description = "SearXNG metasearch daemon",
-          },
-          groups."%{cfg.group}" = {},
-          files = {
-            "searxng/settings.yml".text = settings_yml,
-            "searxng/limiter.toml".text = limiter_toml,
-            "searxng/searxng-init.nu" = {
-              text = init_script,
-              mode = "0755",
+        output =
+          {
+            host = {
+              packages =
+                [p.searxng, p.nushell]
+                @ (if cfg.serve_enable then [p.tailscale] else []),
+              users."%{cfg.user}" = {
+                group = cfg.group,
+                description = "SearXNG metasearch daemon",
+              },
+              groups."%{cfg.group}" = {},
+              files = {
+                "searxng/settings.yml".text = settings_yml,
+                "searxng/limiter.toml".text = limiter_toml,
+                "searxng/searxng-init.nu" = {
+                  text = init_script,
+                  mode = "0755",
+                },
+              },
+              units = searxng_unit & serve_unit,
+              firewall = firewall_out,
             },
-          },
-          units = searxng_unit & serve_unit,
-          firewall = firewall_out,
-        },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -514,7 +522,7 @@ fun onix =>
         tailscale = "/nix/store/00000000000000000000000000000000-tailscale",
       }
       in
-      let run = fun overrides =>
+      let run_output = fun overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -526,19 +534,20 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run {
+      let run = fun overrides => (run_output overrides).host | onix.host.HostOutput in
+      let aspen1_out = run_output {
         base_url = "https://aspen1.bison-tailor.ts.net/",
         enable_kagi | force = true,
         kagi_default | force = true,
         kagi_tailscale_logins | force = ["brittonrobitzsch@gmail.com"],
-        kagi_env_file = "/run/secrets/vars/searxng-searxng-aspen1-kagi/env-file",
+        kagi_env_file = "/run/artifacts/searxng-searxng-aspen1-kagi/env-file",
         enable_tidal | force = true,
-        tidal_env_file = "/run/secrets/vars/searxng-searxng-aspen1-tidal/env-file",
+        tidal_env_file = "/run/artifacts/searxng-searxng-aspen1-tidal/env-file",
       }
       in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let no_serve = run { serve_enable | force = false } in
       let settings_yml = aspen1.files."searxng/settings.yml".text in
       let limiter_toml = aspen1.files."searxng/limiter.toml".text in
@@ -554,7 +563,7 @@ fun onix =>
         enable_json = true,
         limiter = false,
         trusted_proxies = ["127.0.0.1/32", "::1/128"],
-        secret_env_file = "/run/secrets/vars/searxng-searxng-aspen1/env-file",
+        secret_env_file = "/run/artifacts/searxng-searxng-aspen1/env-file",
         enable_developer_engines = true,
         enable_kagi = false,
         kagi_default = false,
@@ -575,10 +584,13 @@ fun onix =>
         unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-searxng/bin/searxng-run",
         unit.sections.Service.EnvironmentFile
         == [
-          "/run/secrets/vars/searxng-searxng-aspen1/env-file",
-          "/run/secrets/vars/searxng-searxng-aspen1-kagi/env-file",
-          "/run/secrets/vars/searxng-searxng-aspen1-tidal/env-file",
+          "/run/artifacts/searxng-searxng-aspen1/env-file",
+          "/run/artifacts/searxng-searxng-aspen1-kagi/env-file",
+          "/run/artifacts/searxng-searxng-aspen1-tidal/env-file",
         ],
+        aspen1_out.artifacts."searxng-searxng-aspen1".files."env-file".secret,
+        aspen1_out.artifacts."searxng-searxng-aspen1-kagi".files."env-file".secret,
+        aspen1_out.artifacts."searxng-searxng-aspen1-tidal".files."env-file".secret,
         std.array.elem "SEARXNG_SETTINGS_PATH=/run/searx" unit.sections.Service.Environment,
         std.array.elem "KAGI_TAILSCALE_LOGINS=brittonrobitzsch@gmail.com" unit.sections.Service.Environment,
         std.string.contains "bind_address: 127.0.0.1" settings_yml,

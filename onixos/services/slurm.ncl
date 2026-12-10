@@ -15,6 +15,7 @@
 #
 # Parity target: modules/slurm/default.nix + modules/slurm/lib.nix.
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -588,59 +589,69 @@ fun onix =>
             allowed_udp_ports = [],
           }
       in
+      let artifact_specs =
+        if use_munge_cred then
+          [{ path = cfg.munge_key_credential_path, shared = true, secret = true }]
+        else
+          []
+      in
       {
-        output.host = {
-          packages = [p.slurm, p.munge, p.nushell],
-          users = {
-            "%{cfg.munge_user}" = {
-              group = cfg.munge_group,
-              description = "MUNGE authentication daemon",
-            },
-            "%{cfg.slurm_user}" = {
-              uid = cfg.slurm_uid,
-              group = cfg.slurm_group,
-              extra_groups = if cfg.enable_gpu_gres then ["render", "video"] else [],
-              description = "Slurm workload manager daemon",
-            },
-          },
-          groups = {
-            "%{cfg.munge_group}" = {},
-            "%{cfg.slurm_group}" = { gid = cfg.slurm_gid },
-          },
-          environment = {
-            SLURM_CONF = "/etc/slurm/slurm.conf",
-          },
-          tmpfiles =
-            [
-              "d /etc/munge 0700 %{cfg.munge_user} %{cfg.munge_group} -",
-              "d %{cfg.slurmd_spool_dir} 0755 %{cfg.slurm_user} %{cfg.slurm_group} -",
-              "d %{cfg.pmix_tmp_dir} 0755 root root -",
-              "d %{cfg.job_home}/.local 0755 %{cfg.job_user} %{cfg.job_group} -",
-              "d %{cfg.job_home}/.local/state 0755 %{cfg.job_user} %{cfg.job_group} -",
-              "d %{cfg.job_home}/.local/state/kiln-fleet 0700 %{cfg.job_user} %{cfg.job_group} -",
-              "d %{cfg.work_dir} 0750 %{cfg.job_user} %{cfg.job_group} -",
-            ]
-            @ (
-              if is_controller then
-                ["d %{cfg.state_save_location} 0755 %{cfg.slurm_user} %{cfg.slurm_group} -"]
-              else
-                []
-            ),
-          files =
-            {
-              "slurm/slurm.conf".text = slurm_conf,
-              "slurm/cgroup.conf".text = cgroup_conf,
-              "slurm/plugstack.conf".text = "\n",
-              "slurm/mpi.conf".text = mpi_conf,
-              "slurm/munge-prepare.nu" = {
-                text = munge_prepare_script,
-                mode = "0755",
+        output =
+          {
+            host = {
+              packages = [p.slurm, p.munge, p.nushell],
+              users = {
+                "%{cfg.munge_user}" = {
+                  group = cfg.munge_group,
+                  description = "MUNGE authentication daemon",
+                },
+                "%{cfg.slurm_user}" = {
+                  uid = cfg.slurm_uid,
+                  group = cfg.slurm_group,
+                  extra_groups = if cfg.enable_gpu_gres then ["render", "video"] else [],
+                  description = "Slurm workload manager daemon",
+                },
               },
-            }
-            & gres_file,
-          units = munged_unit & slurmd_unit & slurmctld_unit,
-          firewall = firewall_out,
-        },
+              groups = {
+                "%{cfg.munge_group}" = {},
+                "%{cfg.slurm_group}" = { gid = cfg.slurm_gid },
+              },
+              environment = {
+                SLURM_CONF = "/etc/slurm/slurm.conf",
+              },
+              tmpfiles =
+                [
+                  "d /etc/munge 0700 %{cfg.munge_user} %{cfg.munge_group} -",
+                  "d %{cfg.slurmd_spool_dir} 0755 %{cfg.slurm_user} %{cfg.slurm_group} -",
+                  "d %{cfg.pmix_tmp_dir} 0755 root root -",
+                  "d %{cfg.job_home}/.local 0755 %{cfg.job_user} %{cfg.job_group} -",
+                  "d %{cfg.job_home}/.local/state 0755 %{cfg.job_user} %{cfg.job_group} -",
+                  "d %{cfg.job_home}/.local/state/kiln-fleet 0700 %{cfg.job_user} %{cfg.job_group} -",
+                  "d %{cfg.work_dir} 0750 %{cfg.job_user} %{cfg.job_group} -",
+                ]
+                @ (
+                  if is_controller then
+                    ["d %{cfg.state_save_location} 0755 %{cfg.slurm_user} %{cfg.slurm_group} -"]
+                  else
+                    []
+                ),
+              files =
+                {
+                  "slurm/slurm.conf".text = slurm_conf,
+                  "slurm/cgroup.conf".text = cgroup_conf,
+                  "slurm/plugstack.conf".text = "\n",
+                  "slurm/mpi.conf".text = mpi_conf,
+                  "slurm/munge-prepare.nu" = {
+                    text = munge_prepare_script,
+                    mode = "0755",
+                  },
+                }
+                & gres_file,
+              units = munged_unit & slurmd_unit & slurmctld_unit,
+              firewall = firewall_out,
+            },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -652,7 +663,7 @@ fun onix =>
         slurm = "/nix/store/00000000000000000000000000000000-slurm",
       }
       in
-      let run = fun role machine overrides =>
+      let run_output = fun role machine overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -664,11 +675,12 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
+      let run = fun role machine overrides => (run_output role machine overrides).host | onix.host.HostOutput in
       let aspen1 = run 'worker "aspen1" { lan_interface = "enp191s0" } in
-      let aspen1_cred = run 'host "aspen1" { munge_key_credential_path = "/run/artifacts/slurm-munge-key/munge.key" } in
+      let aspen1_cred_out = run_output 'host "aspen1" { munge_key_credential_path = "/run/artifacts/slurm-munge-key/munge.key" } in
+      let aspen1_cred = aspen1_cred_out.host | onix.host.HostOutput in
       let ctrl = run 'controller "britton-desktop" { lan_interface = "enp191s0" } in
       let slurm_conf = aspen1.files."slurm/slurm.conf".text in
       let cgroup_conf = aspen1.files."slurm/cgroup.conf".text in
@@ -738,6 +750,8 @@ fun onix =>
         # Positive: credential-backed munged
         aspen1_cred.units."munged.service".sections.Service.LoadCredential
         == ["munge.key:/run/artifacts/slurm-munge-key/munge.key"],
+        aspen1_cred_out.artifacts."slurm-munge-key".shared,
+        aspen1_cred_out.artifacts."slurm-munge-key".files."munge.key".secret,
         std.string.contains "--key-file %d/munge.key" aspen1_cred.units."munged.service".sections.Service.ExecStart,
 
         # Positive: controller role emits slurmctld + slurmd and opens 6817 + 6818

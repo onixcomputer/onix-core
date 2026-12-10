@@ -13,6 +13,7 @@
 # Parity target: modules/kiln-fleet/cluster.nix (upgraded to zero-Tailscale
 # direct LAN Iroh).
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -469,63 +470,67 @@ fun onix =>
           }
       in
       {
-        output.host = {
-          packages = [p."kiln-fleet", p."herdr-core", p.nushell],
-          users."%{cfg.service_user}" = {
-            group = cfg.service_group,
-            home = cfg.state_dir,
-            description = "Kiln fleet orchestration",
-          },
-          groups."%{cfg.service_group}" = {},
-          tmpfiles = [
-            "d %{cfg.state_dir} 0711 %{cfg.service_user} %{cfg.service_group} -",
-            "d %{cfg.raft_state_dir} 0700 %{cfg.service_user} %{cfg.service_group} -",
-          ],
-          files = {
-            "kiln/kiln-fleet-standby-enrollment.json".text = enrollment_json,
-            "kiln/kiln-fleet-standby-inventory.json".text = inventory_json,
-            "kiln/kiln-fleet-standby.json".text = fleet_config_json,
-            "kiln/kiln-fleet-standby-prepare.nu" = {
-              text = prepare_script,
-              mode = "0755",
-            },
-          },
-          units."kiln-fleet.service" = {
-            sections = {
-              Unit = {
-                Description = "Kiln fleet HA Molten Raft standby voter (%{node_id})",
-                After = ["network-online.target"],
-                Wants = ["network-online.target"],
-                StartLimitIntervalSec = "0",
+        output =
+          {
+            host = {
+              packages = [p."kiln-fleet", p."herdr-core", p.nushell],
+              users."%{cfg.service_user}" = {
+                group = cfg.service_group,
+                home = cfg.state_dir,
+                description = "Kiln fleet orchestration",
               },
-              Service = {
-                Type = "simple",
-                User = cfg.service_user,
-                Group = cfg.service_group,
-                StateDirectory = cfg.service_user,
-                StateDirectoryMode = "0711",
-                LoadCredential = ["cluster-key:%{cfg.cluster_key_secret_path}"],
-                Environment = [
-                  "MALLOC_ARENA_MAX=1",
-                  "MALLOC_MMAP_THRESHOLD_=65536",
-                  "MALLOC_TRIM_THRESHOLD_=131072",
-                ],
-                UMask = "0077",
-                NoNewPrivileges = "true",
-                RestrictSUIDSGID = "true",
-                LockPersonality = "true",
-                ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{prepare_script_path}",
-                ExecStart = std.string.join " " exec_start_args,
-                KillSignal = "SIGTERM",
-                TimeoutStopSec = "30s",
-                Restart = "always",
-                RestartSec = "5",
+              groups."%{cfg.service_group}" = {},
+              tmpfiles = [
+                "d %{cfg.state_dir} 0711 %{cfg.service_user} %{cfg.service_group} -",
+                "d %{cfg.raft_state_dir} 0700 %{cfg.service_user} %{cfg.service_group} -",
+              ],
+              files = {
+                "kiln/kiln-fleet-standby-enrollment.json".text = enrollment_json,
+                "kiln/kiln-fleet-standby-inventory.json".text = inventory_json,
+                "kiln/kiln-fleet-standby.json".text = fleet_config_json,
+                "kiln/kiln-fleet-standby-prepare.nu" = {
+                  text = prepare_script,
+                  mode = "0755",
+                },
               },
+              units."kiln-fleet.service" = {
+                sections = {
+                  Unit = {
+                    Description = "Kiln fleet HA Molten Raft standby voter (%{node_id})",
+                    After = ["network-online.target"],
+                    Wants = ["network-online.target"],
+                    StartLimitIntervalSec = "0",
+                  },
+                  Service = {
+                    Type = "simple",
+                    User = cfg.service_user,
+                    Group = cfg.service_group,
+                    StateDirectory = cfg.service_user,
+                    StateDirectoryMode = "0711",
+                    LoadCredential = ["cluster-key:%{cfg.cluster_key_secret_path}"],
+                    Environment = [
+                      "MALLOC_ARENA_MAX=1",
+                      "MALLOC_MMAP_THRESHOLD_=65536",
+                      "MALLOC_TRIM_THRESHOLD_=131072",
+                    ],
+                    UMask = "0077",
+                    NoNewPrivileges = "true",
+                    RestrictSUIDSGID = "true",
+                    LockPersonality = "true",
+                    ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{prepare_script_path}",
+                    ExecStart = std.string.join " " exec_start_args,
+                    KillSignal = "SIGTERM",
+                    TimeoutStopSec = "30s",
+                    Restart = "always",
+                    RestartSec = "5",
+                  },
+                },
+                wanted_by = ["multi-user.target"],
+              },
+              firewall = firewall_out,
             },
-            wanted_by = ["multi-user.target"],
-          },
-          firewall = firewall_out,
-        },
+          }
+          & host_artifacts.from_paths onix [{ path = cfg.cluster_key_secret_path, shared = true, secret = true }],
       },
 
     tests | not_exported =
@@ -538,7 +543,7 @@ fun onix =>
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
       }
       in
-      let run = fun machine overrides =>
+      let run_output = fun machine overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -550,10 +555,11 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run "aspen1" {} in
+      let run = fun machine overrides => (run_output machine overrides).host | onix.host.HostOutput in
+      let aspen1_out = run_output "aspen1" {} in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let aspen3 = run "aspen3" { lan_interface = "enp191s0" } in
       let leader = run "britton-desktop" { bootstrap = true } in
       let cfg_a1 = std.deserialize 'Json aspen1.files."kiln/kiln-fleet-standby.json".text in
@@ -623,6 +629,8 @@ fun onix =>
         std.string.contains "--cluster-peer-api britton-desktop=iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421" exec_a1,
         std.string.contains "--cluster-peer-api aspen3=iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:9421" exec_a1,
         std.string.contains "--cluster-key-file %d/cluster-key" exec_a1,
+        aspen1_out.artifacts."kiln-fleet-cluster-key".shared,
+        aspen1_out.artifacts."kiln-fleet-cluster-key".files."cluster.key".secret,
         std.string.contains "--cluster-preferred-leader britton-desktop" exec_a1,
         !(std.string.contains "--cluster-bootstrap" exec_a1),
         !(std.string.contains "100." exec_a1),

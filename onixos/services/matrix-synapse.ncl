@@ -12,6 +12,7 @@
 # Parity target: modules/matrix-synapse-cf/default.nix +
 # clan-core clanServices/matrix-synapse + inventory/services/services.ncl.
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -436,98 +437,106 @@ fun onix =>
           {}
       in
       let rw_paths = dedup [cfg.data_dir, resolved_media_store_path] in
+      let artifact_specs =
+        [{ path = cfg.registration_shared_secret_path, secret = true }]
+        @ (cfg.extra_config_files |> std.array.map (fun cfg_path => { path = cfg_path, secret = true }))
+      in
       {
-        output.host = {
-          packages = [p."matrix-synapse", p.nushell],
-          users."%{cfg.user}" = {
-            group = cfg.group,
-            home = cfg.data_dir,
-            description = "Matrix Synapse homeserver",
-          },
-          groups."%{cfg.group}" = {},
-          tmpfiles =
-            dedup [
-              "d %{cfg.data_dir} 0700 %{cfg.user} %{cfg.group} -",
-              "d %{resolved_media_store_path} 0700 %{cfg.user} %{cfg.group} -",
-            ],
-          files = {
-            "matrix-synapse/homeserver.yaml" = {
-              text = homeserver_yaml,
-              mode = "0640",
-              user = "root",
-              group = cfg.group,
+        output =
+          {
+            host = {
+              packages = [p."matrix-synapse", p.nushell],
+              users."%{cfg.user}" = {
+                group = cfg.group,
+                home = cfg.data_dir,
+                description = "Matrix Synapse homeserver",
+              },
+              groups."%{cfg.group}" = {},
+              tmpfiles =
+                dedup [
+                  "d %{cfg.data_dir} 0700 %{cfg.user} %{cfg.group} -",
+                  "d %{resolved_media_store_path} 0700 %{cfg.user} %{cfg.group} -",
+                ],
+              files = {
+                "matrix-synapse/homeserver.yaml" = {
+                  text = homeserver_yaml,
+                  mode = "0640",
+                  user = "root",
+                  group = cfg.group,
+                },
+                "matrix-synapse/log.yaml" = {
+                  text = log_yaml,
+                  mode = "0640",
+                  user = "root",
+                  group = cfg.group,
+                },
+                "matrix-synapse/prepare.nu" = {
+                  text = prepare_script,
+                  mode = "0755",
+                },
+                "matrix-synapse/well-known/server".text = well_known_server_json,
+                "matrix-synapse/well-known/client".text = well_known_client_json,
+              },
+              units."matrix-synapse.service" = {
+                sections = {
+                  Unit =
+                    {
+                      Description = "Matrix Synapse homeserver (%{cfg.server_name})",
+                      After = unit_after,
+                      Wants = ["network-online.target"],
+                      X-Restart-Triggers = std.hash 'Sha256 (homeserver_yaml ++ log_yaml),
+                    }
+                    & unit_requires_opt,
+                  Service =
+                    {
+                      Type = "notify",
+                      User = cfg.user,
+                      Group = cfg.group,
+                      WorkingDirectory = cfg.data_dir,
+                      RuntimeDirectory = "matrix-synapse",
+                      RuntimeDirectoryMode = "0750",
+                      RuntimeDirectoryPreserve = "true",
+                      LoadCredential = [
+                        "registration-shared-secret:%{cfg.registration_shared_secret_path}",
+                      ],
+                      ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/matrix-synapse/prepare.nu",
+                      ExecStart = exec_start,
+                      ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
+                      Restart = "on-failure",
+                      RestartSec = "5",
+                      UMask = "0077",
+                      CapabilityBoundingSet = "",
+                      LockPersonality = "true",
+                      NoNewPrivileges = "true",
+                      PrivateDevices = "true",
+                      PrivateTmp = "true",
+                      PrivateUsers = "true",
+                      ProcSubset = "pid",
+                      ProtectClock = "true",
+                      ProtectControlGroups = "true",
+                      ProtectHome = "true",
+                      ProtectHostname = "true",
+                      ProtectKernelLogs = "true",
+                      ProtectKernelModules = "true",
+                      ProtectKernelTunables = "true",
+                      ProtectProc = "invisible",
+                      ProtectSystem = "strict",
+                      ReadWritePaths = rw_paths,
+                      RemoveIPC = "true",
+                      RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                      RestrictNamespaces = "true",
+                      RestrictRealtime = "true",
+                      RestrictSUIDSGID = "true",
+                      SystemCallArchitectures = "native",
+                      SystemCallFilter = ["@system-service", "~@resources", "~@privileged"],
+                    }
+                    & state_dir_opts,
+                },
+                wanted_by = ["multi-user.target"],
+              },
             },
-            "matrix-synapse/log.yaml" = {
-              text = log_yaml,
-              mode = "0640",
-              user = "root",
-              group = cfg.group,
-            },
-            "matrix-synapse/prepare.nu" = {
-              text = prepare_script,
-              mode = "0755",
-            },
-            "matrix-synapse/well-known/server".text = well_known_server_json,
-            "matrix-synapse/well-known/client".text = well_known_client_json,
-          },
-          units."matrix-synapse.service" = {
-            sections = {
-              Unit =
-                {
-                  Description = "Matrix Synapse homeserver (%{cfg.server_name})",
-                  After = unit_after,
-                  Wants = ["network-online.target"],
-                  X-Restart-Triggers = std.hash 'Sha256 (homeserver_yaml ++ log_yaml),
-                }
-                & unit_requires_opt,
-              Service =
-                {
-                  Type = "notify",
-                  User = cfg.user,
-                  Group = cfg.group,
-                  WorkingDirectory = cfg.data_dir,
-                  RuntimeDirectory = "matrix-synapse",
-                  RuntimeDirectoryMode = "0750",
-                  RuntimeDirectoryPreserve = "true",
-                  LoadCredential = [
-                    "registration-shared-secret:%{cfg.registration_shared_secret_path}",
-                  ],
-                  ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/matrix-synapse/prepare.nu",
-                  ExecStart = exec_start,
-                  ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
-                  Restart = "on-failure",
-                  RestartSec = "5",
-                  UMask = "0077",
-                  CapabilityBoundingSet = "",
-                  LockPersonality = "true",
-                  NoNewPrivileges = "true",
-                  PrivateDevices = "true",
-                  PrivateTmp = "true",
-                  PrivateUsers = "true",
-                  ProcSubset = "pid",
-                  ProtectClock = "true",
-                  ProtectControlGroups = "true",
-                  ProtectHome = "true",
-                  ProtectHostname = "true",
-                  ProtectKernelLogs = "true",
-                  ProtectKernelModules = "true",
-                  ProtectKernelTunables = "true",
-                  ProtectProc = "invisible",
-                  ProtectSystem = "strict",
-                  ReadWritePaths = rw_paths,
-                  RemoveIPC = "true",
-                  RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
-                  RestrictNamespaces = "true",
-                  RestrictRealtime = "true",
-                  RestrictSUIDSGID = "true",
-                  SystemCallArchitectures = "native",
-                  SystemCallFilter = ["@system-service", "~@resources", "~@privileged"],
-                }
-                & state_dir_opts,
-            },
-            wanted_by = ["multi-user.target"],
-          },
-        },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -538,7 +547,7 @@ fun onix =>
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
       }
       in
-      let run = fun overrides =>
+      let run_output = fun overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -550,10 +559,11 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-        | onix.host.HostOutput
+        ).output
       in
-      let aspen1 = run {} in
+      let run = fun overrides => (run_output overrides).host | onix.host.HostOutput in
+      let aspen1_out = run_output {} in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
       let sqlite_mode =
         run {
           database_backend | force = 'sqlite3,
@@ -613,6 +623,7 @@ fun onix =>
         unit.sections.Service.Group == "matrix-synapse",
         unit.sections.Service.StateDirectory == "matrix-synapse",
         unit.sections.Service.LoadCredential == ["registration-shared-secret:/run/artifacts/matrix-synapse/synapse-registration_shared_secret"],
+        aspen1_out.artifacts."matrix-synapse".files."synapse-registration_shared_secret".secret,
         unit.sections.Service.ExecStartPre == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/matrix-synapse/prepare.nu",
         unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-matrix-synapse/bin/synapse_homeserver --config-path /etc/matrix-synapse/homeserver.yaml --keys-directory /var/lib/matrix-synapse",
         unit.sections.Service.ProtectSystem == "strict",

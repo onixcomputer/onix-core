@@ -98,6 +98,11 @@ fun onix =>
           | AbsolutePath
           | default
           = "/var/lib/kiln-fleet/iroh-secret.key",
+        manage_state_dir
+          | doc "Create /var/lib/kiln-fleet via tmpfiles as 0755 root:root (set false when kiln-fleet-cluster owns /var/lib/kiln-fleet)."
+          | Bool
+          | default
+          = true,
         worktree_root
           | doc "Absolute directory under which Kiln agent worktrees live and git-upload-pack is permitted."
           | AbsolutePath
@@ -179,9 +184,18 @@ fun onix =>
           let raw_rev = if ($meta_rev | is-not-empty) { $meta_rev } else { $receipt_rev }
           let observed_rev = ($raw_rev | str replace --regex "-dirty$" "")
 
+          let iroh_key_file = (
+            let cred_dir = ($env.CREDENTIALS_DIRECTORY? | default "")
+            if ($cred_dir | is-not-empty) and (($cred_dir | path join "iroh-key") | path exists) {
+              $cred_dir | path join "iroh-key"
+            } else {
+              %{nu_quote cfg.iroh_key_file}
+            }
+          )
+
           let drift_raw = (
             try {
-              with-env { KILN_FLEET_IROH_KEY_FILE: %{nu_quote cfg.iroh_key_file} } {
+              with-env { KILN_FLEET_IROH_KEY_FILE: $iroh_key_file } {
                 ^%{p."kiln-fleet"}/bin/kiln-fleet drift --server $api
               }
             } catch {
@@ -250,7 +264,7 @@ fun onix =>
             conditions: $conditions,
           } | to json -r)
 
-          with-env { KILN_FLEET_IROH_KEY_FILE: %{nu_quote cfg.iroh_key_file} } {
+          with-env { KILN_FLEET_IROH_KEY_FILE: $iroh_key_file } {
             $payload | ^%{p."kiln-fleet"}/bin/kiln-fleet report-status --machine $host --server $api | ignore
           }
         "%
@@ -304,11 +318,12 @@ fun onix =>
             KILN_FLEET_SERVER = cfg.coordinator_url,
             KILN_FLEET_IROH_KEY_FILE = cfg.iroh_key_file,
           },
-          tmpfiles = [
-            "d /var/lib/kiln-fleet 0755 root root -",
-            "d %{worktree_parent} 0700 %{cfg.user} %{cfg.group} -",
-            "d %{cfg.worktree_root} 0700 %{cfg.user} %{cfg.group} -",
-          ],
+          tmpfiles =
+            (if cfg.manage_state_dir then ["d /var/lib/kiln-fleet 0755 root root -"] else [])
+            @ [
+              "d %{worktree_parent} 0700 %{cfg.user} %{cfg.group} -",
+              "d %{cfg.worktree_root} 0700 %{cfg.user} %{cfg.group} -",
+            ],
           files = {
             "kiln/status-reporter.nu" = {
               text = status_reporter_script,
@@ -370,6 +385,7 @@ fun onix =>
                   Type = "oneshot",
                   User = cfg.user,
                   Group = cfg.group,
+                  LoadCredential = ["iroh-key:%{cfg.iroh_key_file}"],
                   Environment = "KILN_FLEET_IROH_KEY_FILE=%{cfg.iroh_key_file}",
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/kiln/status-reporter.nu",
                 },
@@ -487,6 +503,36 @@ fun onix =>
         std.string.contains "let host = \"aspen2\"" sample.files."kiln/status-reporter.nu".text,
         std.string.contains "mantle-cas-http.service" sample.files."kiln/status-reporter.nu".text,
         sample.units."kiln-fleet-status-reporter.service".sections.Service.User == "brittonr",
+        sample.units."kiln-fleet-status-reporter.service".sections.Service.LoadCredential
+        == ["iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
+        std.string.contains "CREDENTIALS_DIRECTORY" sample.files."kiln/status-reporter.nu".text,
+        !(
+          std.array.elem
+            "d /var/lib/kiln-fleet 0755 root root -"
+            (
+              impl (
+                onix.testing.mock_args {
+                  service = "kiln-fleet-agent",
+                  role_name = 'host,
+                  instance_name = "kiln-fleet-agent",
+                  machine_name = "aspen1",
+                  settings = defaults & { manage_state_dir | force = false },
+                  packages = {
+                    coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+                    curl = "/nix/store/00000000000000000000000000000000-curl",
+                    git = "/nix/store/00000000000000000000000000000000-git",
+                    herdr = "/nix/store/00000000000000000000000000000000-herdr",
+                    kiln = "/nix/store/00000000000000000000000000000000-kiln",
+                    "kiln-branchfs-fuse" = "/nix/store/00000000000000000000000000000000-kiln-branchfs-fuse",
+                    "kiln-fleet" = "/nix/store/00000000000000000000000000000000-kiln-fleet",
+                    nushell = "/nix/store/00000000000000000000000000000000-nushell",
+                    omp = "/nix/store/00000000000000000000000000000000-omp",
+                    systemd = "/nix/store/00000000000000000000000000000000-systemd",
+                  },
+                }
+              )
+            ).output.host.tmpfiles
+        ),
         sample.units."kiln-fleet-status-reporter.timer".wanted_by == ["timers.target"],
         sample.units."kiln-fleet-status-reporter.timer".sections.Timer.OnUnitActiveSec == "60s",
         std.string.contains "/home/brittonr/.local/state/kiln-fleet/worktrees/" sample.files."kiln/upload-pack.nu".text,

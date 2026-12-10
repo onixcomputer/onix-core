@@ -14,6 +14,7 @@
 # Parity target: modules/swarm-news/server.nix + modules/swarm-news/lib.nix +
 # renews nix/renews-iroh.nix (upgraded to pure Nushell, zero bash/Python).
 fun onix =>
+  let host_artifacts = import "../lib/host-artifacts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -235,6 +236,11 @@ fun onix =>
         "sqlite",
       ],
       roles.host = {
+        dynamic_user
+          | doc "Run swarm-news.service with systemd DynamicUser=true (preserves existing /var/lib/private/<state_dir> on NixOS hosts like aspen1)."
+          | Bool
+          | default
+          = false,
         service_user
           | doc "Dedicated static system account owning state_dir and running swarm-news.service."
           | onix.UnixName
@@ -772,6 +778,12 @@ fun onix =>
         else
           {}
       in
+      let ro_state_paths =
+        if cfg.dynamic_user && state_dir_name != "" then
+          [cfg.state_dir, "/var/lib/private/%{state_dir_name}"]
+        else
+          [cfg.state_dir]
+      in
       let dns_units =
         if cfg.dns_enable then
           {
@@ -794,7 +806,7 @@ fun onix =>
                   NoNewPrivileges = "true",
                   RestrictSUIDSGID = "true",
                   LockPersonality = "true",
-                  ReadOnlyPaths = [cfg.state_dir],
+                  ReadOnlyPaths = ro_state_paths,
                 },
               },
               wanted_by = [],
@@ -846,7 +858,7 @@ fun onix =>
                   NoNewPrivileges = "true",
                   RestrictSUIDSGID = "true",
                   LockPersonality = "true",
-                  ReadOnlyPaths = [cfg.state_dir],
+                  ReadOnlyPaths = ro_state_paths,
                   ReadWritePaths = [cfg.backup_dir],
                 },
               },
@@ -891,89 +903,128 @@ fun onix =>
             allowed_udp_ports = [iroh_udp_port],
           }
       in
+      let identity_host_opts =
+        if cfg.dynamic_user then
+          {}
+        else
+          {
+            users."%{cfg.service_user}" = {
+              group = cfg.service_group,
+              home = cfg.state_dir,
+              description = "Private swarm NNTP server over Iroh",
+            },
+            groups."%{cfg.service_group}" = {},
+          }
+      in
+      let service_identity_opts =
+        if cfg.dynamic_user then
+          {
+            DynamicUser = "true",
+          }
+        else
+          {
+            DynamicUser = "false",
+            User = cfg.service_user,
+            Group = cfg.service_group,
+            ReadWritePaths = [cfg.state_dir],
+          }
+      in
+      let artifact_specs =
+        [{ path = cfg.secret_key_file, secret = true }]
+        @ (
+          sorted_bot_names
+          |> std.array.map (fun user =>
+            let bot = std.record.get user cfg.bots in
+            { path = bot.password_file, shared = true, secret = true }
+          )
+        )
+        @ (
+          if cfg.dns_enable then
+            [{ path = cfg.dns_api_token_file, shared = true, secret = true }]
+          else
+            []
+        )
+      in
       {
-        output.host = {
-          packages = [p.renews, p."iroh-news", p.nushell],
-          users."%{cfg.service_user}" = {
-            group = cfg.service_group,
-            home = cfg.state_dir,
-            description = "Private swarm NNTP server over Iroh",
-          },
-          groups."%{cfg.service_group}" = {},
-          tmpfiles =
-            ["d %{cfg.state_dir} 0700 %{cfg.service_user} %{cfg.service_group} -"]
-            @ (if cfg.backup_enable then ["d %{cfg.backup_dir} 0700 root root -"] else []),
-          files =
-            {
-              "swarm-news/renews.toml".text = renews_toml,
-              "swarm-news/init.nu" = {
-                text = init_script,
-                mode = "0755",
-              },
-            }
-            & dns_files
-            & backup_files,
-          units =
-            {
-              "swarm-news.service" = {
-                sections = {
-                  Unit = {
-                    Description = "Private swarm NNTP server over Iroh (%{cfg.server_name})",
-                    Wants = unit_wants,
-                    After = unit_after,
-                  },
-                  Service =
-                    {
-                      Type = "simple",
-                      DynamicUser = "false",
-                      User = cfg.service_user,
-                      Group = cfg.service_group,
-                      UMask = "0077",
-                      LoadCredential = credentials,
-                      ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{init_script_path}",
-                      ExecStart = "%{p.renews}/bin/renews --config %{config_path}",
-                      ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
-                      Restart = "on-failure",
-                      RestartSec = "3s",
-                      NoNewPrivileges = "true",
-                      PrivateTmp = "true",
-                      PrivateDevices = "true",
-                      ProtectSystem = "strict",
-                      ProtectHome = "true",
-                      ProtectClock = "true",
-                      ProtectKernelTunables = "true",
-                      ProtectKernelModules = "true",
-                      ProtectKernelLogs = "true",
-                      ProtectControlGroups = "true",
-                      ProtectHostname = "true",
-                      ProtectProc = "invisible",
-                      ProcSubset = "pid",
-                      RestrictSUIDSGID = "true",
-                      RestrictNamespaces = "true",
-                      RestrictRealtime = "true",
-                      LockPersonality = "true",
-                      RestrictAddressFamilies = [
-                        "AF_INET",
-                        "AF_INET6",
-                        "AF_UNIX",
-                        "AF_NETLINK",
-                      ],
-                      SystemCallArchitectures = "native",
-                      ReadWritePaths = [cfg.state_dir],
-                    }
-                    & state_dir_opts
-                    & cap_opts,
+        output =
+          {
+            host =
+              identity_host_opts
+              & {
+                packages = [p.renews, p."iroh-news", p.nushell],
+                tmpfiles =
+                  (if cfg.dynamic_user then [] else ["d %{cfg.state_dir} 0700 %{cfg.service_user} %{cfg.service_group} -"])
+                  @ (if cfg.backup_enable then ["d %{cfg.backup_dir} 0700 root root -"] else []),
+                files =
+                  {
+                    "swarm-news/renews.toml".text = renews_toml,
+                    "swarm-news/init.nu" = {
+                      text = init_script,
+                      mode = "0755",
+                    },
+                  }
+                  & dns_files
+                  & backup_files,
+                units =
+                  {
+                    "swarm-news.service" = {
+                      sections = {
+                        Unit = {
+                          Description = "Private swarm NNTP server over Iroh (%{cfg.server_name})",
+                          Wants = unit_wants,
+                          After = unit_after,
+                        },
+                        Service =
+                          {
+                            Type = "simple",
+                            UMask = "0077",
+                            LoadCredential = credentials,
+                            ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{init_script_path}",
+                            ExecStart = "%{p.renews}/bin/renews --config %{config_path}",
+                            ExecReload = "%{p.coreutils}/bin/kill -HUP $MAINPID",
+                            Restart = "on-failure",
+                            RestartSec = "3s",
+                            NoNewPrivileges = "true",
+                            PrivateTmp = "true",
+                            PrivateDevices = "true",
+                            ProtectSystem = "strict",
+                            ProtectHome = "true",
+                            ProtectClock = "true",
+                            ProtectKernelTunables = "true",
+                            ProtectKernelModules = "true",
+                            ProtectKernelLogs = "true",
+                            ProtectControlGroups = "true",
+                            ProtectHostname = "true",
+                            ProtectProc = "invisible",
+                            ProcSubset = "pid",
+                            RestrictSUIDSGID = "true",
+                            RestrictNamespaces = "true",
+                            RestrictRealtime = "true",
+                            LockPersonality = "true",
+                            RestrictAddressFamilies = [
+                              "AF_INET",
+                              "AF_INET6",
+                              "AF_UNIX",
+                              "AF_NETLINK",
+                            ],
+                            SystemCallArchitectures = "native",
+                          }
+                          & service_identity_opts
+                          & state_dir_opts
+                          & cap_opts,
+                      },
+                      wanted_by = ["multi-user.target"],
+                    },
+                  }
+                  & dns_units
+                  & backup_units,
+                unit_aliases = {
+                  "renews-iroh-swarm.service" = "swarm-news.service",
                 },
-                wanted_by = ["multi-user.target"],
+                firewall = firewall_out,
               },
-            }
-            & dns_units
-            & backup_units,
-          unit_aliases = {
-            "renews-iroh-swarm.service" = "swarm-news.service",
-          },
-          firewall = firewall_out,
-        },
+          }
+          & host_artifacts.from_paths onix artifact_specs,
       },
 
     tests | not_exported =
@@ -987,7 +1038,7 @@ fun onix =>
         sqlite = "/nix/store/00000000000000000000000000000000-sqlite",
       }
       in
-      let run = fun machine overrides =>
+      let run_output = fun machine overrides =>
         (
           impl (
             onix.testing.mock_args {
@@ -999,10 +1050,14 @@ fun onix =>
               packages = mock_pkgs,
             }
           )
-        ).output.host
-          | onix.host.HostOutput
+        ).output
       in
-      let sample = run "aspen1" {} in
+      let run = fun machine overrides => (run_output machine overrides).host | onix.host.HostOutput in
+      let sample_out = run_output "aspen1" {} in
+      let sample = sample_out.host | onix.host.HostOutput in
+      let dynamic_sample =
+        run "aspen1" { dynamic_user | force = true, state_dir | force = "/var/lib/renews-swarm" }
+      in
       let lan_no_dns =
         run
           "aspen1"
@@ -1083,6 +1138,12 @@ fun onix =>
         std.array.elem "iroh-key:/run/artifacts/swarm-news-server/secret-key" svc.LoadCredential,
         std.array.elem "bot-aspen1:/run/artifacts/swarm-news-password-aspen1/password" svc.LoadCredential,
         std.array.elem "bot-kiln:/run/artifacts/swarm-news-password-kiln/password" svc.LoadCredential,
+        sample_out.artifacts."swarm-news-server".files."secret-key".secret,
+        sample_out.artifacts."swarm-news-password-aspen1".shared,
+        sample_out.artifacts."cloudflare-cloudflare-brittonr".shared,
+        dynamic_sample.units."swarm-news.service".sections.Service.DynamicUser == "true",
+        dynamic_sample.units."swarm-news.service".sections.Service.StateDirectory == "renews-swarm",
+        std.array.elem "/var/lib/private/renews-swarm" dynamic_sample.units."swarm-news-dns.service".sections.Service.ReadOnlyPaths,
         std.array.elem "d /var/lib/swarm-news 0700 swarm-news swarm-news -" sample.tmpfiles,
         std.array.elem "d /var/backups/swarm-news 0700 root root -" sample.tmpfiles,
         std.array.elem "tailscaled.service" unit.sections.Unit.After,
