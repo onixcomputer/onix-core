@@ -72,7 +72,7 @@
     "kernel-modules": "/nix/store/45qn2fl65npgnlmhcgzaps9hspgxbdq7-linux-7.3-modules",
     "kiln": "/nix/store/qmilfaxfwbl4s6kljw6mg3lyvmfycj4k-kiln",
     "kiln-branchfs-fuse": "/nix/store/h1d7wp75x1zbw6ssxxcp038s0r04rz1l-kiln-branchfs-fuse-0.1.0",
-    "kiln-fleet": "/nix/store/p2pnv8wbsa71zjcr79y98j26108d7k9p-kiln-fleet-0.1.0",
+    "kiln-fleet": "/nix/store/12anzws986nih7zskkn17v4dbz0i8hwc-kiln-fleet-0.1.0-5c971511",
     "kitty-terminfo": "/nix/store/sdjclw01mny6kv3zp2yjxgy00494i71i-kitty-0.49.2-terminfo",
     "kmod": "/nix/store/d03jsfz5lq08cc8s9f4bdnnxs91bb40r-kmod-31",
     "kmod-blacklist-ubuntu": "/nix/store/glxrcx23z0nvwz1bhynh3m3i6z9ssxai-kmod-blacklist-31+20240202-2ubuntu8",
@@ -142,7 +142,8 @@
     "zram-generator": "/nix/store/5k9x9nvcnfhcz4gp9y2m8686bqywzjwj-zram-generator-1.2.1",
     "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin",
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",
-    "onix": "/nix/store/xnxva2h9vphn1w7ky1rnqx90jp6yxc5q-onix-0.1.0-alpha.1-d001e166"
+    "onix": "/nix/store/fc7bbp8lnz399s7h6c0jn7i31h9gc9sb-onix-0.1.0-alpha.1-530a7a95",
+    "onix-creds-agent": "/nix/store/s0af7n2d1abvy4zc7dmqjfdclpz1nppj-onix-creds-agent-0.1.0-bd2f2bf7"
   },
   "schema": "onixos-host-package-index-v1"
 }
