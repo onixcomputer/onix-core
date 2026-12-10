@@ -2,62 +2,37 @@
 # M2 Ultra J180d, aarch64-linux, 24 cores, 189 GiB RAM, 100.106.23.67,
 # Asahi Linux 7.3.7).
 #
-# Services wired for 100% OnixOS parity with machines/britton-mac-pro:
-#   - onixos-host-base (live GPT PARTUUIDs, Asahi 7.3.7 kernel, Apple NVMe
-#     flush_interval=0, GRUB EFI/BOOT with grub-recovery.cfg fallback)
-#   - host-common, zram, users, sshd, tailscale, rex
+# Services wired for native aarch64-linux OnixOS with ZERO Clan `vars/`
+# dependencies (no SOPS age key or `secrets_dir` required):
+#   - onixos-host-base (live GPT PARTUUIDs, Asahi 7.3.7 Image kernel,
+#     apple_silicon linux-firmware, GRUB EFI/BOOT with grub-recovery.cfg fallback)
+#   - host-common, zram, sshd (without Clan openssh-keys artifacts), rex
 #   - apple-silicon-vendorfw (early-boot /boot/vendorfw/firmware.cpio ->
-#     /lib/firmware/vendor tmpfs + 4096 KiB Apple NVMe read-ahead & queue policy)
+#     /lib/firmware/vendor tmpfs + 4096 KiB Apple NVMe read-ahead & queue policy
+#     + nvme_apple.flush_interval=0)
 #   - wpa-supplicant (backup Wi-Fi wld0 at metric 1025 via
 #     /var/lib/mac-pro-backup-wifi/wpa_supplicant.conf)
 #   - mac-pro-mlx-serve (Honeykrisp Vulkan MLX OpenAI inference server on
 #     127.0.0.1:13305, static mlx-serve 992:989 + render 303)
-#   - mesh-llm (joiner on 100.106.23.67:47916 backed by mac-pro-mlx-serve.service)
+#   - mesh-llm (joiner on 100.106.23.67:47916 backed by mac-pro-mlx-serve.service;
+#     mesh_nodes = {} until Track 1 / onix-creds-agent delivers invite tokens
+#     via LoadCredential instead of Clan `vars/`)
 #
-# Pre-cutover checklist before running `onix build britton-mac-pro`:
-#   1. Land Track M1 in onix-modules (aarch64 Image + GRUB EFI/BOOT + esp_uuid +
-#      fallback_config + optional microcode-amd on aarch64) and bump flake.lock.
-#   2. Provision sops age key on britton-mac-pro (`/var/lib/sops-nix/key.txt`)
-#      and commit `sops/machines/britton-mac-pro/key.json`, then wire
-#      `age_public_key` below and re-encrypt per-machine/shared secrets.
-#   3. Free space on `/boot` (currently 413M/476M used, 64M free) before
-#      staging OnixOS generations alongside `/boot/EFI/BOOT/grub-recovery.cfg`.
-#   4. Build `aarch64-linux` `onix` and `mantle` binaries natively on
-#      britton-mac-pro.
+# Note on zero-Clan-`vars/` parity:
+#   `user-brittonr` (users.ncl), `sshd-keys` (openssh-keys.ncl), and
+#   `br-tailnet` (tailscale.ncl) still unconditionally emit Clan `vars/`
+#   artifact declarations on main; they will be re-enabled once Track 1
+#   (`wave19/kill-clan-vars`) lands Clan-vars-free credential modes for them.
 #
+# Build natively on britton-mac-pro:
 #   onix build britton-mac-pro --inventory onixos/host/britton-mac-pro-inventory.ncl \
 #     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
 fun onix =>
   let core = (import "../../inventory/core/machines.ncl").machines.britton-mac-pro in
-  let on_mac_pro = fun instances =>
-    instances
-    |> std.record.map (fun _instance definition =>
-      std.record.update
-        "roles"
-        (
-          definition.roles
-          |> std.record.map (fun _role placement =>
-            (std.record.remove "tags" placement) & { machines = ["britton-mac-pro"] }
-          )
-        )
-        definition
-    )
-  in
   let host_root_keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
   ]
-  in
-  let brittonr = {
-    uid = 1555,
-    group = "brittonr",
-    shell = "/run/current-system/sw/bin/fish",
-    groups = ["wheel", "video", "render", "audio", "input", "dialout", "disk"],
-    openssh.authorized_keys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
-    ],
-  }
   in
   let mac_pro_instances = {
     host-base = {
@@ -95,26 +70,25 @@ fun onix =>
           ],
           # Apple Silicon m1n1 -> U-Boot -> GRUB AA64 chain at /boot/EFI/BOOT/grub.cfg
           # preserving /boot/EFI/BOOT/grub-recovery.cfg as rescue submenu.
-          # Track M1 in onix-modules consumes grub_dir, fallback_config, esp_uuid,
-          # and kernel_image ("Image") when assembling aarch64-linux generations.
+          # OnixResearch/onixos@2f642596 consumes grub_dir, fallback_config, and
+          # esp_uuid in boot_loader, and top-level kernel_image = "Image".
           boot_loader = {
             kind = 'grub,
             esp = "/boot",
             grub_dir = "EFI/BOOT",
             fallback_config = "grub-recovery.cfg",
             esp_uuid = "08D3-19F8",
-            kernel_image = "Image",
             timeout = 7,
             generations = 2,
             commit = { enable = true, remote_ack = true, timeout = 300, interval = 5 },
           },
           kernel_version = "7.3.7",
-          firmware = 'none,
+          kernel_image = "Image",
+          firmware = 'apple_silicon,
           console = ["tty0"],
           kernel_params = [
             "earlycon",
             "boot.shell_on_fail",
-            "nvme_apple.flush_interval=0",
             "loglevel=4",
             "lsm=landlock,yama,bpf",
             "panic=0",
@@ -158,6 +132,24 @@ fun onix =>
     zram = {
       service = "zram",
       roles.host.machines = ["britton-mac-pro"],
+    },
+
+    sshd = {
+      service = "sshd",
+      roles = {
+        server = {
+          machines = ["britton-mac-pro"],
+          settings = {
+            certificate.enable = false,
+          },
+        },
+        client = {
+          machines = ["britton-mac-pro"],
+          settings = {
+            certificate.search_domains = ["local"],
+          },
+        },
+      },
     },
 
     rex = {
@@ -227,13 +219,9 @@ fun onix =>
         machines = ["britton-mac-pro"],
         settings = {
           mode = "joiner",
-          mesh_nodes = {
-            aspen1 = "seed",
-            aspen2 = "joiner",
-            aspen3 = "joiner",
-            britton-desktop = "joiner",
-            britton-mac-pro = "joiner",
-          },
+          # Keep mesh_nodes empty until Track 1 / onix-creds-agent delivers
+          # invite tokens via LoadCredential (zero Clan `vars/` artifacts).
+          mesh_nodes = {},
           endpoint_url = "http://127.0.0.1:13305/v1",
           research_mode = "disabled",
           proxy_activation_model = "Qwen3-0.6B-Q4_K_M",
@@ -263,14 +251,10 @@ fun onix =>
           tags = core.tags,
           addresses.lan = core.addresses.lan,
           deploy.targetHost = core.deploy.targetHost,
-          # Pending pre-cutover sops age key provisioning: generate
-          # /var/lib/sops-nix/key.txt on britton-mac-pro, save the public key
-          # to sops/machines/britton-mac-pro/key.json, and wire age_public_key.
           onixos = {
             runtime = 'systemd_host,
             host = {
               package_index = "britton-mac-pro-packages.json",
-              secrets_dir = "../secrets",
             },
           },
         },
@@ -278,12 +262,5 @@ fun onix =>
 
     instances
       | { _ : onix.Instance }
-      =
-        on_mac_pro (
-          (import "../instances/users.ncl")
-          & (import "../instances/sshd.ncl")
-          & (import "../instances/tailscale.ncl")
-        )
-        & { user-brittonr.roles.default.settings = brittonr }
-        & mac_pro_instances,
+      = mac_pro_instances,
   }
