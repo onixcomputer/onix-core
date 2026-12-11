@@ -12,6 +12,7 @@ fun onix =>
     amd-gpu-runtime = (import "services/amd-gpu-runtime.ncl") onix,
     apple-silicon-vendorfw = (import "services/apple-silicon-vendorfw.ncl") onix,
     arxiv-corpus = (import "services/arxiv-corpus.ncl") onix,
+    aspen-vault = (import "services/aspen-vault.ncl") onix,
     berkeley-mono-font = (import "services/berkeley-mono-font.ncl") onix,
     borgbackup = (import "services/borgbackup.ncl") onix,
     cloudflare-tunnel = (import "services/cloudflare-tunnel.ncl") onix,
@@ -68,6 +69,7 @@ fun onix =>
   let tested_services = [
     service_catalog.apple-silicon-vendorfw,
     service_catalog.arxiv-corpus,
+    service_catalog.aspen-vault,
     service_catalog.berkeley-mono-font,
     service_catalog.borgbackup,
     service_catalog.cloudflare-tunnel,

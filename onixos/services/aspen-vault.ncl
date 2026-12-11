@@ -1,0 +1,558 @@
+# Native OnixOS Aspen Vault Authority daemon (`aspen-vault.service`).
+#
+# Runs `molten vault serve` (from `brittonr/aspen`) as a hardened, unprivileged
+# systemd service serving envelope-encrypted secrets over loopback HTTP
+# (`/v1/secrets/*`) and optional direct-LAN Iroh ALPN (`/onix/secrets/1`):
+# - Static dedicated `aspen-vault` user/group + `0700` state directory
+# - Strict systemd sandboxing (`NoNewPrivileges`, `ProtectSystem=strict`,
+#   `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `InaccessiblePaths=/run/secrets`,
+#   `UMask=0077`, `MemoryDenyWriteExecute`, `SystemCallFilter`)
+# - Compile-time contracts rejecting `/nix/store/...`, raw `/run/secrets/...`,
+#   path traversal `..`, malformed `listen_addr`/`iroh_listen`, invalid
+#   `state_dir`, inline secrets, and `--peer-map` / `--iroh-listen` without
+#   `iroh_key_file`.
+# - Zero Clan `vars/` dependency when using a local host-sealed KEK path such as
+#   `/var/lib/aspen-vault/kek.key`, while still supporting typed `/run/artifacts/`
+#   paths via `credentials.from_paths`.
+fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
+  let shell_arg = fun word =>
+    if std.string.is_match "^[A-Za-z0-9,._+:@%/=-]+$" word then
+      word
+    else
+      let escaped = std.string.replace "'" "'\\''" word in
+      "'%{escaped}'"
+  in
+  let is_valid_port_str = fun port_str =>
+    if !(std.is_string port_str) || !(std.string.is_match "^[1-9][0-9]{0,4}$" port_str) then
+      false
+    else
+      let port_num = std.string.to_number port_str in
+      port_num >= 1 && port_num <= 65535
+  in
+  let is_valid_ipv4 = fun ip =>
+    let octets = std.string.split "." ip in
+    std.array.length octets == 4
+    && (
+      octets
+      |> std.array.all (fun oct =>
+        std.string.is_match "^(0|[1-9][0-9]{0,2})$" oct
+        && std.string.to_number oct <= 255
+      )
+    )
+  in
+  let is_valid_socket_addr = fun v =>
+    if !(std.is_string v) || std.string.length v < 3 || std.string.is_match "[\\s\\n\\r]" v then
+      false
+    else if std.string.is_match "^\\[[0-9A-Fa-f:]+\\]:[1-9][0-9]{0,4}$" v then
+      let parts = std.string.split "]:" v in
+      std.array.length parts == 2 && is_valid_port_str (std.array.at 1 parts)
+    else if std.string.is_match "^[0-9.]+:[1-9][0-9]{0,4}$" v then
+      let parts = std.string.split ":" v in
+      std.array.length parts == 2
+      && is_valid_ipv4 (std.array.at 0 parts)
+      && is_valid_port_str (std.array.at 1 parts)
+    else
+      false
+  in
+  let extract_socket_port = fun addr =>
+    let parts = std.string.split ":" addr in
+    std.string.to_number (std.array.last parts)
+  in
+  let is_valid_state_dir = fun v =>
+    std.is_string v
+    && std.string.length v > 1
+    && std.string.is_match "^/[^\\s\\n\\r]+$" v
+    && !(std.string.is_match "/$" v)
+    && !(credentials.has_path_traversal v)
+    && !(credentials.is_forbidden_secret_path v)
+    && !(std.string.is_match "^/nix/store(/|$)" v)
+  in
+  let is_under_dir = fun dir path =>
+    path == dir || std.string.is_match "^%{dir}/" path
+  in
+  let SocketAddr =
+    std.contract.custom (fun label value =>
+      if is_valid_socket_addr value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid socket address '%{std.to_string value}': expected IPv4:port or [IPv6]:port with port 1..=65535"
+        |> std.contract.blame
+    )
+  in
+  let StateDirPath =
+    std.contract.custom (fun label value =>
+      if is_valid_state_dir value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid state_dir '%{std.to_string value}': must be a non-root, non-store, traversal-free absolute path without trailing '/' or /run/secrets"
+        |> std.contract.blame
+    )
+  in
+  let forbidden_inline_secret_fields = [
+    "kek",
+    "cluster_kek",
+    "kek_hex",
+    "iroh_key",
+    "iroh_secret_key",
+    "private_key",
+    "secret",
+    "password",
+    "token",
+    "bearer_token",
+  ]
+  in
+  let _validate_settings_impl = fun cfg _machine_name =>
+    let present_forbidden =
+      forbidden_inline_secret_fields
+      |> std.array.filter (fun f => std.record.has_field f cfg)
+    in
+    let has_iroh_key = std.record.has_field "iroh_key_file" cfg in
+    let has_peer_map = std.record.has_field "peer_map_file" cfg in
+    let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
+    if std.array.length present_forbidden > 0 then
+      'Error {
+        message = "aspen-vault rejects inline secret fields: %{std.string.join ", " present_forbidden}",
+      }
+    else if !(is_valid_socket_addr cfg.listen_addr) then
+      'Error {
+        message = "aspen-vault invalid listen_addr '%{std.to_string cfg.listen_addr}': expected IPv4:port or [IPv6]:port with port 1..=65535",
+      }
+    else if credentials.has_path_traversal cfg.state_dir then
+      'Error { message = "aspen-vault state_dir rejects path traversal '..'" }
+    else if !(is_valid_state_dir cfg.state_dir) then
+      'Error {
+        message = "aspen-vault state_dir must be a non-root, non-store absolute path without trailing '/' or /run/secrets",
+      }
+    else if credentials.is_forbidden_secret_path cfg.kek_file then
+      'Error {
+        message = "aspen-vault kek_file rejects raw /run/secrets paths; use a local non-store path such as /var/lib/aspen-vault/kek.key",
+      }
+    else if credentials.has_path_traversal cfg.kek_file then
+      'Error { message = "aspen-vault kek_file rejects path traversal '..'" }
+    else if !(credentials.is_valid_non_store_secret_path cfg.kek_file) then
+      'Error {
+        message = "aspen-vault kek_file must be a non-store absolute path (rejects /nix/store and /run/secrets)",
+      }
+    else if has_iroh_key && credentials.is_forbidden_secret_path cfg.iroh_key_file then
+      'Error {
+        message = "aspen-vault iroh_key_file rejects raw /run/secrets paths",
+      }
+    else if has_iroh_key && credentials.has_path_traversal cfg.iroh_key_file then
+      'Error { message = "aspen-vault iroh_key_file rejects path traversal '..'" }
+    else if has_iroh_key && !(credentials.is_valid_non_store_secret_path cfg.iroh_key_file) then
+      'Error {
+        message = "aspen-vault iroh_key_file must be a non-store absolute path (rejects /nix/store and /run/secrets)",
+      }
+    else if has_peer_map && !has_iroh_key then
+      'Error {
+        message = "aspen-vault peer_map_file requires iroh_key_file (--peer-map requires --iroh-key-file)",
+      }
+    else if has_peer_map && credentials.is_forbidden_secret_path cfg.peer_map_file then
+      'Error {
+        message = "aspen-vault peer_map_file rejects raw /run/secrets paths",
+      }
+    else if has_peer_map && credentials.has_path_traversal cfg.peer_map_file then
+      'Error { message = "aspen-vault peer_map_file rejects path traversal '..'" }
+    else if has_peer_map && !(credentials.is_valid_non_store_secret_path cfg.peer_map_file) then
+      'Error {
+        message = "aspen-vault peer_map_file must be a non-store absolute path",
+      }
+    else if has_iroh_listen && !has_iroh_key then
+      'Error {
+        message = "aspen-vault iroh_listen requires iroh_key_file",
+      }
+    else if has_iroh_listen && !(is_valid_socket_addr cfg.iroh_listen) then
+      'Error {
+        message = "aspen-vault invalid iroh_listen '%{std.to_string cfg.iroh_listen}': expected IPv4:port or [IPv6]:port with port 1..=65535",
+      }
+    else if cfg.tasks_max <= 0 then
+      'Error { message = "aspen-vault tasks_max must be positive" }
+    else
+      'Ok
+  in
+  ({
+    _validate_settings | not_exported = _validate_settings_impl,
+
+    interface = {
+      manifest = {
+        name = "onix-core/aspen-vault",
+        description = "Native OnixOS Aspen Vault Authority daemon (`aspen-vault.service`) running `molten vault serve` with envelope encryption, dedicated unprivileged user, and strict systemd hardening.",
+        categories = ["security", "secrets", "vault", "aspen"],
+      },
+      portability = {
+        status = 'platform_specific,
+        platform_leaves = [
+          {
+            namespace = "host",
+            targets = ["onixos"],
+            rationale = "Native OnixOS systemd-host Aspen Vault Authority service unit (`aspen-vault.service`).",
+          },
+        ],
+      },
+      packages = [
+        "molten",
+      ],
+      roles.host = {
+        user
+          | doc "Dedicated unprivileged system user owning state_dir and running aspen-vault.service."
+          | onix.UnixName
+          | default
+          = "aspen-vault",
+        group
+          | doc "Dedicated system group owning state_dir."
+          | onix.UnixName
+          | default
+          = "aspen-vault",
+        listen_addr
+          | doc "HTTP listen socket address for `/v1/secrets/*` (default loopback-only `127.0.0.1:8443`)."
+          | SocketAddr
+          | default
+          = "127.0.0.1:8443",
+        kek_file
+          | doc "Absolute non-store path to the 32-byte raw or 64-char hex Cluster KEK file (rejects /nix/store and /run/secrets)."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/var/lib/aspen-vault/kek.key",
+        state_dir
+          | doc "Durable non-store directory storing encrypted envelopes, ACLs, revocations, and audit log."
+          | StateDirPath
+          | default
+          = "/var/lib/aspen-vault",
+        iroh_key_file
+          | doc "Optional absolute non-store path to the 32-byte raw or 64-char hex Ed25519 Iroh secret key (enables `/onix/secrets/1`)."
+          | credentials.NonStoreSecretPath
+          | optional,
+        peer_map_file
+          | doc "Optional absolute non-store path to JSON mapping Iroh Ed25519 EndpointIds to logical machine names (requires iroh_key_file)."
+          | credentials.NonStoreSecretPath
+          | optional,
+        iroh_listen
+          | doc "Optional explicit UDP bind address for the Iroh `/onix/secrets/1` endpoint (requires iroh_key_file)."
+          | SocketAddr
+          | optional,
+        open_iroh_firewall
+          | doc "Open the configured iroh_listen UDP port in the host firewall (never opens HTTP listen_addr)."
+          | Bool
+          | default
+          = false,
+        lan_interface
+          | doc "Optional physical LAN interface name (e.g. enp191s0) scoping Iroh UDP firewall rules."
+          | onix.NonEmptyString
+          | optional,
+        memory_max
+          | doc "Bounded systemd cgroup MemoryMax limit."
+          | onix.NonEmptyString
+          | default
+          = "256M",
+        tasks_max
+          | doc "Bounded systemd cgroup TasksMax limit."
+          | onix.PositiveInteger
+          | default
+          = 64,
+      },
+    },
+
+    impl = fun args =>
+      let p = args.package_paths in
+      let cfg = args.settings in
+      let _validated =
+        _validate_settings_impl cfg args.machine_name
+        |> match {
+          'Ok => true,
+          'Error e => std.fail_with e.message,
+        }
+      in
+      let has_iroh_key = std.record.has_field "iroh_key_file" cfg in
+      let has_peer_map = std.record.has_field "peer_map_file" cfg in
+      let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
+      let exec_start_args =
+        [
+          "%{p.molten}/bin/molten",
+          "vault",
+          "serve",
+          "--listen",
+          shell_arg cfg.listen_addr,
+          "--kek-file",
+          shell_arg cfg.kek_file,
+          "--state-dir",
+          shell_arg cfg.state_dir,
+        ]
+        @ (if has_iroh_key then ["--iroh-key-file", shell_arg cfg.iroh_key_file] else [])
+        @ (if has_peer_map then ["--peer-map", shell_arg cfg.peer_map_file] else [])
+        @ (if has_iroh_listen then ["--iroh-listen", shell_arg cfg.iroh_listen] else [])
+      in
+      let load_credentials =
+        ["kek:%{cfg.kek_file}"]
+        @ (if has_iroh_key then ["iroh-key:%{cfg.iroh_key_file}"] else [])
+      in
+      let ro_paths =
+        (if !(is_under_dir cfg.state_dir cfg.kek_file) then [cfg.kek_file] else [])
+        @ (if has_iroh_key && !(is_under_dir cfg.state_dir cfg.iroh_key_file) then [cfg.iroh_key_file] else [])
+        @ (if has_peer_map && !(is_under_dir cfg.state_dir cfg.peer_map_file) then [cfg.peer_map_file] else [])
+      in
+      let ro_paths_opt =
+        if std.array.length ro_paths > 0 then { ReadOnlyPaths = ro_paths } else {}
+      in
+      let state_dir_opts =
+        if cfg.state_dir == "/var/lib/aspen-vault" then
+          {
+            StateDirectory = "aspen-vault",
+            StateDirectoryMode = "0700",
+          }
+        else
+          {}
+      in
+      let address_families =
+        if has_iroh_key then
+          ["AF_INET", "AF_INET6", "AF_UNIX", "AF_NETLINK"]
+        else
+          ["AF_INET", "AF_INET6", "AF_UNIX"]
+      in
+      let secret_path_specs =
+        [{ path = cfg.kek_file, secret = true }]
+        @ (if has_iroh_key then [{ path = cfg.iroh_key_file, secret = true }] else [])
+      in
+      let firewall_out =
+        if cfg.open_iroh_firewall && has_iroh_listen then
+          let udp_port = extract_socket_port cfg.iroh_listen in
+          if std.record.has_field "lan_interface" cfg then
+            {
+              allowed_tcp_ports = [],
+              allowed_udp_ports = [],
+              interfaces."%{cfg.lan_interface}" = {
+                allowed_tcp_ports = [],
+                allowed_udp_ports = [udp_port],
+              },
+            }
+          else
+            {
+              allowed_tcp_ports = [],
+              allowed_udp_ports = [udp_port],
+            }
+        else
+          {
+            allowed_tcp_ports = [],
+            allowed_udp_ports = [],
+          }
+      in
+      {
+        output =
+          {
+            host = {
+              packages = [p.molten],
+              users."%{cfg.user}" = {
+                group = cfg.group,
+                home = cfg.state_dir,
+                description = "Aspen Vault Authority daemon",
+              },
+              groups."%{cfg.group}" = {},
+              tmpfiles = [
+                "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
+              ],
+              units."aspen-vault.service" = {
+                sections = {
+                  Unit = {
+                    Description = "Aspen Vault Authority (%{cfg.listen_addr})",
+                    After = ["network-online.target"],
+                    Wants = ["network-online.target"],
+                  },
+                  Service =
+                    {
+                      Type = "simple",
+                      User = cfg.user,
+                      Group = cfg.group,
+                      WorkingDirectory = cfg.state_dir,
+                      ExecStart = std.string.join " " exec_start_args,
+                      LoadCredential = load_credentials,
+                      ReadWritePaths = [cfg.state_dir],
+                      UMask = "0077",
+                      NoNewPrivileges = "true",
+                      ProtectSystem = "strict",
+                      ProtectHome = "true",
+                      PrivateTmp = "true",
+                      PrivateDevices = "true",
+                      ProtectClock = "true",
+                      ProtectHostname = "true",
+                      ProtectKernelTunables = "true",
+                      ProtectKernelModules = "true",
+                      ProtectKernelLogs = "true",
+                      ProtectControlGroups = "true",
+                      LockPersonality = "true",
+                      MemoryDenyWriteExecute = "true",
+                      RestrictNamespaces = "true",
+                      RestrictRealtime = "true",
+                      RestrictSUIDSGID = "true",
+                      RestrictAddressFamilies = address_families,
+                      InaccessiblePaths = ["/run/secrets"],
+                      SystemCallArchitectures = "native",
+                      SystemCallFilter = ["@system-service", "~@privileged"],
+                      MemoryMax = cfg.memory_max,
+                      TasksMax = std.to_string cfg.tasks_max,
+                      Restart = "always",
+                      RestartSec = "2s",
+                    }
+                    & state_dir_opts
+                    & ro_paths_opt,
+                },
+                wanted_by = ["multi-user.target"],
+              },
+              firewall = firewall_out,
+            },
+          }
+          & credentials.from_paths onix secret_path_specs,
+      },
+
+    tests | not_exported =
+      let defaults = interface.roles.host in
+      let mock_pkgs = {
+        molten = "/nix/store/00000000000000000000000000000000-molten",
+      }
+      in
+      let run_output = fun machine overrides =>
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "aspen-vault",
+              role_name = 'host,
+              instance_name = "aspen-vault",
+              machine_name = machine,
+              settings = defaults & overrides,
+              packages = mock_pkgs,
+            }
+          )
+        ).output
+      in
+      let local_out = run_output "aspen1" {} in
+      let local_host = local_out.host | onix.host.HostOutput in
+      let local_svc = local_host.units."aspen-vault.service" in
+      let iroh_out =
+        run_output
+          "aspen1"
+          {
+            listen_addr | force = "127.0.0.1:18443",
+            kek_file | force = "/etc/aspen-vault/kek.key",
+            iroh_key_file = "/etc/aspen-vault/iroh.key",
+            peer_map_file = "/etc/aspen-vault/peers.json",
+            iroh_listen = "192.168.1.239:9422",
+            open_iroh_firewall | force = true,
+            lan_interface = "enp191s0",
+          }
+      in
+      let iroh_host = iroh_out.host | onix.host.HostOutput in
+      let iroh_svc = iroh_host.units."aspen-vault.service" in
+      let artifact_out =
+        run_output
+          "aspen1"
+          {
+            kek_file | force = "/run/artifacts/aspen-vault/kek.key",
+          }
+      in
+      let plain_cfg = {
+        user = "aspen-vault",
+        group = "aspen-vault",
+        listen_addr = "127.0.0.1:8443",
+        kek_file = "/var/lib/aspen-vault/kek.key",
+        state_dir = "/var/lib/aspen-vault",
+        open_iroh_firewall = false,
+        memory_max = "256M",
+        tasks_max = 64,
+      }
+      in
+      [
+        # Positive: default local KEK emits hardened aspen-vault.service with zero Clan vars
+        local_svc.wanted_by == ["multi-user.target"],
+        local_svc.sections.Service.User == "aspen-vault",
+        local_svc.sections.Service.Group == "aspen-vault",
+        local_svc.sections.Service.StateDirectory == "aspen-vault",
+        local_svc.sections.Service.StateDirectoryMode == "0700",
+        local_svc.sections.Service.ExecStart
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+        local_svc.sections.Service.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
+        local_svc.sections.Service.ReadWritePaths == ["/var/lib/aspen-vault"],
+        local_svc.sections.Service.NoNewPrivileges == "true",
+        local_svc.sections.Service.ProtectSystem == "strict",
+        local_svc.sections.Service.ProtectHome == "true",
+        local_svc.sections.Service.PrivateTmp == "true",
+        local_svc.sections.Service.PrivateDevices == "true",
+        local_svc.sections.Service.MemoryDenyWriteExecute == "true",
+        local_svc.sections.Service.InaccessiblePaths == ["/run/secrets"],
+        local_svc.sections.Service.UMask == "0077",
+        local_host.tmpfiles == ["d /var/lib/aspen-vault 0700 aspen-vault aspen-vault -"],
+        local_host.firewall.allowed_tcp_ports == [],
+        local_host.firewall.allowed_udp_ports == [],
+        !(std.record.has_field "artifacts" local_out),
+        credentials.assert_no_dangling_credentials local_out,
+        credentials.assert_zero_clan_vars local_out,
+
+        # Positive: Iroh mode with peer_map, ReadOnlyPaths, and LAN-scoped UDP firewall
+        iroh_svc.sections.Service.ExecStart
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:18443 --kek-file /etc/aspen-vault/kek.key --state-dir /var/lib/aspen-vault --iroh-key-file /etc/aspen-vault/iroh.key --peer-map /etc/aspen-vault/peers.json --iroh-listen 192.168.1.239:9422",
+        iroh_svc.sections.Service.LoadCredential
+        == ["kek:/etc/aspen-vault/kek.key", "iroh-key:/etc/aspen-vault/iroh.key"],
+        iroh_svc.sections.Service.ReadOnlyPaths
+        == ["/etc/aspen-vault/kek.key", "/etc/aspen-vault/iroh.key", "/etc/aspen-vault/peers.json"],
+        std.array.elem "AF_NETLINK" iroh_svc.sections.Service.RestrictAddressFamilies,
+        iroh_host.firewall.interfaces.enp191s0.allowed_udp_ports == [9422],
+        iroh_host.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
+        credentials.assert_no_dangling_credentials iroh_out,
+        credentials.assert_zero_clan_vars iroh_out,
+
+        # Positive: /run/artifacts KEK wires output.artifacts cleanly
+        artifact_out.artifacts."aspen-vault".files."kek.key".secret,
+        credentials.assert_no_dangling_credentials artifact_out,
+
+        # Negative contract tests
+        onix.testing.assert_ok (_validate_settings_impl plain_cfg "aspen1"),
+        onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { listen_addr | force = "[::1]:8443" }) "aspen1"),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { kek_file | force = "/nix/store/aaaa-kek.key" }) "aspen1")
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { kek_file | force = "/run/secrets/vars/aspen-vault/kek.key" }) "aspen1")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { kek_file | force = "/var/lib/aspen-vault/../shadow" }) "aspen1")
+          "path traversal",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/nix/store/aaaa-iroh.key" }) "aspen1")
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/run/secrets/aspen-vault/iroh.key" }) "aspen1")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { peer_map_file = "/etc/aspen-vault/peers.json" }) "aspen1")
+          "requires iroh_key_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_listen = "192.168.1.239:9422" }) "aspen1")
+          "requires iroh_key_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "not-a-socket" }) "aspen1")
+          "invalid listen_addr",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "127.0.0.1:70000" }) "aspen1")
+          "invalid listen_addr",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "999.0.0.1:8443" }) "aspen1")
+          "invalid listen_addr",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { state_dir | force = "relative/vault" }) "aspen1")
+          "non-root, non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { state_dir | force = "/nix/store/aaaa-vault" }) "aspen1")
+          "non-root, non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { state_dir | force = "/var/lib/../etc" }) "aspen1")
+          "path traversal",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { kek = "deadbeef" }) "aspen1")
+          "inline secret fields",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { private_key = "leaked" }) "aspen1")
+          "inline secret fields",
+      ]
+      |> std.test.assert_all,
+  }
+  ) | onix.ServiceModule
