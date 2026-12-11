@@ -6,6 +6,8 @@
 #   - kiln-fleet-agent (herdr-kiln + status-reporter + disk-gc)
 #   - mantle-fleet (Ed25519-pinned Iroh QUIC CAS on 192.168.1.239:7781)
 #   - molten-node (bounded host Molten daemon with BLAKE3 source-gate trust)
+#   - aspen-vault (primary Aspen Vault Authority on 100.100.103.95:8443 via CredentialSource ADT, zero Clan vars)
+#   - onix-creds-agent (AF_UNIX credential broker backed by Aspen Vault with local sealing key, zero Clan vars)
 #
 #   onix build aspen1 --inventory onixos/host/aspen1-inventory.ncl \
 #     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
@@ -489,6 +491,41 @@ fun onix =>
         settings = {
           bind = "192.168.1.239:5000",
           lan_interface = "enp191s0",
+        },
+      },
+    },
+
+    # Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars/).
+    # Bound to aspen1's Tailscale IP so aspen1, aspen2, and britton-mac-pro reach
+    # it via tailscale0 (trusted interface) without exposing TCP 8443 on docker0
+    # or enp191s0 LAN.
+    aspen-vault = {
+      service = "aspen-vault",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          listen_addr = "100.100.103.95:8443",
+          state_dir = "/var/lib/aspen-vault",
+          kek_source = 'LocalFile {
+            credential = "kek",
+            path = "/var/lib/aspen-vault/kek.key",
+          },
+        },
+      },
+    },
+
+    onix-creds-agent = {
+      service = "onix-creds-agent",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          machine_name = "aspen1",
+          vault_endpoints = [
+            "http://100.100.103.95:8443",
+            "http://127.0.0.1:8443",
+          ],
+          sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
+          mappings = [],
         },
       },
     },

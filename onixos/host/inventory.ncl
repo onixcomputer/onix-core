@@ -81,6 +81,40 @@ fun onix =>
     ],
   }
   in
+  # Local standby Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars/).
+  let aspen2_vault_instances = {
+    aspen-vault = {
+      service = "aspen-vault",
+      roles.host = {
+        machines = ["aspen2"],
+        settings = {
+          listen_addr = "127.0.0.1:8443",
+          state_dir = "/var/lib/aspen-vault",
+          kek_source = 'LocalFile {
+            credential = "kek",
+            path = "/var/lib/aspen-vault/kek.key",
+          },
+        },
+      },
+    },
+
+    onix-creds-agent = {
+      service = "onix-creds-agent",
+      roles.host = {
+        machines = ["aspen2"],
+        settings = {
+          machine_name = "aspen2",
+          vault_endpoints = [
+            "http://100.100.103.95:8443",
+            "http://127.0.0.1:8443",
+          ],
+          sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
+          mappings = [],
+        },
+      },
+    },
+  }
+  in
   {
     machines
       | { _ : onix.Machine }
@@ -134,5 +168,6 @@ fun onix =>
           & (import "../instances/music-assistant.ncl")
         )
         & { user-brittonr.roles.default.settings = brittonr }
-        & (import "instances.ncl"),
+        & (import "instances.ncl")
+        & aspen2_vault_instances,
   }

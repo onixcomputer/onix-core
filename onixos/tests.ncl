@@ -1070,6 +1070,45 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let eval_inventory_instance = fun target_machine inv inst_name r_name =>
+    let inst_def = std.record.get inst_name inv.instances in
+    let mod = std.record.get inst_def.service service_catalog in
+    let mock_pkgs = mock_pkgs_for mod in
+    let placement = std.record.get r_name inst_def.roles in
+    let role_defaults = std.record.get r_name mod.interface.roles in
+    let role_settings =
+      if std.record.has_field "settings" placement then
+        placement.settings
+      else
+        {}
+    in
+    let machine_settings =
+      if std.record.has_field "machines" placement
+      && std.is_record placement.machines
+      && std.record.has_field target_machine placement.machines
+      && std.record.has_field "settings" (std.record.get target_machine placement.machines) then
+        (std.record.get target_machine placement.machines).settings
+      else
+        {}
+    in
+    let raw_args =
+      (
+        onix.testing.mock_args {
+          service = inst_def.service,
+          role_name = role_tag r_name,
+          instance_name = inst_name,
+          machine_name = target_machine,
+          settings = role_defaults & role_settings & machine_settings,
+          packages = mock_pkgs,
+        }
+      )
+      & {
+        inventory | force = inv,
+        instance | force = inst_def,
+      }
+    in
+    (mod.impl raw_args).output
+  in
   let inventory = ((import "inventory.ncl") onix) | onix.Inventory in
   # aspen2 as an OnixOS systemd host (onixos/host/inventory.ncl).
   let host_inventory = ((import "host/inventory.ncl") onix) | onix.Inventory in
@@ -1077,6 +1116,8 @@ fun onix =>
   let aspen1_host_inventory = ((import "host/aspen1-inventory.ncl") onix) | onix.Inventory in
   # britton-mac-pro Apple Silicon M2 Ultra OnixOS systemd host (onixos/host/britton-mac-pro-inventory.ncl).
   let britton_mac_pro_host_inventory = ((import "host/britton-mac-pro-inventory.ncl") onix) | onix.Inventory in
+  let aspen1_audit = audit_host_inventory "aspen1" aspen1_host_inventory in
+  let aspen2_audit = audit_host_inventory "aspen2" host_inventory in
   let britton_mac_pro_audit_raw = audit_host_inventory "britton-mac-pro" britton_mac_pro_host_inventory in
   let britton_mac_pro_audit =
     britton_mac_pro_audit_raw
@@ -1090,17 +1131,92 @@ fun onix =>
         |> std.test.assert_all,
     }
   in
+  let aspen1_host_instance_names = std.record.fields aspen1_host_inventory.instances in
+  let aspen2_host_instance_names = std.record.fields host_inventory.instances in
+  let britton_mac_pro_host_instance_names = std.record.fields britton_mac_pro_host_inventory.instances in
+  let host_vault_wiring_tests =
+    let aspen1_vault = eval_inventory_instance "aspen1" aspen1_host_inventory "aspen-vault" "host" in
+    let aspen1_creds = eval_inventory_instance "aspen1" aspen1_host_inventory "onix-creds-agent" "host" in
+    let aspen2_vault = eval_inventory_instance "aspen2" host_inventory "aspen-vault" "host" in
+    let aspen2_creds = eval_inventory_instance "aspen2" host_inventory "onix-creds-agent" "host" in
+    let mac_pro_creds = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "onix-creds-agent" "host" in
+    let aspen1_creds_cfg = std.deserialize 'Json aspen1_creds.host.files."onix-creds-agent/config.json".text in
+    let aspen2_creds_cfg = std.deserialize 'Json aspen2_creds.host.files."onix-creds-agent/config.json".text in
+    let mac_pro_creds_cfg = std.deserialize 'Json mac_pro_creds.host.files."onix-creds-agent/config.json".text in
+    let aspen1_vault_svc = aspen1_vault.host.units."aspen-vault.service".sections.Service in
+    let aspen2_vault_svc = aspen2_vault.host.units."aspen-vault.service".sections.Service in
+    let expected_vault_endpoints = ["http://100.100.103.95:8443", "http://127.0.0.1:8443"] in
+    [
+      # Both aspen1 and aspen2 inventories include aspen-vault and onix-creds-agent
+      std.array.elem "aspen-vault" aspen1_host_instance_names,
+      std.array.elem "onix-creds-agent" aspen1_host_instance_names,
+      std.array.elem "aspen-vault" aspen2_host_instance_names,
+      std.array.elem "onix-creds-agent" aspen2_host_instance_names,
+      std.array.elem "onix-creds-agent" britton_mac_pro_host_instance_names,
+
+      # aspen1 primary Aspen Vault (Tailscale bind, CredentialSource ADT 'LocalFile, zero Clan vars)
+      std.string.contains "--listen 100.100.103.95:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault" aspen1_vault_svc.ExecStart,
+      aspen1_vault_svc.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
+      !(std.record.has_field "artifacts" aspen1_vault),
+      credentials.assert_no_dangling_credentials aspen1_vault,
+      credentials.assert_zero_clan_vars aspen1_vault,
+
+      # aspen1 onix-creds-agent (local sealing key, zero Clan vars)
+      aspen1_creds_cfg.machine_name == "aspen1",
+      aspen1_creds_cfg.vault_endpoints == expected_vault_endpoints,
+      aspen1_creds.host.units."onix-creds-agent.service".sections.Service.LoadCredential
+      == ["sealing-key:/var/lib/onix-creds-agent/sealing.key"],
+      !(std.record.has_field "artifacts" aspen1_creds),
+      credentials.assert_no_dangling_credentials aspen1_creds,
+      credentials.assert_zero_clan_vars aspen1_creds,
+
+      # aspen2 local standby Aspen Vault (loopback bind, CredentialSource ADT 'LocalFile, zero Clan vars)
+      std.string.contains "--listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault" aspen2_vault_svc.ExecStart,
+      aspen2_vault_svc.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
+      !(std.record.has_field "artifacts" aspen2_vault),
+      credentials.assert_no_dangling_credentials aspen2_vault,
+      credentials.assert_zero_clan_vars aspen2_vault,
+
+      # aspen2 onix-creds-agent (primary aspen1 Tailscale vault + local standby fallback, zero Clan vars)
+      aspen2_creds_cfg.machine_name == "aspen2",
+      aspen2_creds_cfg.vault_endpoints == expected_vault_endpoints,
+      aspen2_creds.host.units."onix-creds-agent.service".sections.Service.LoadCredential
+      == ["sealing-key:/var/lib/onix-creds-agent/sealing.key"],
+      !(std.record.has_field "artifacts" aspen2_creds),
+      credentials.assert_no_dangling_credentials aspen2_creds,
+      credentials.assert_zero_clan_vars aspen2_creds,
+
+      # britton-mac-pro onix-creds-agent aligns with aspen1's aspen-vault listen_addr & stays zero Clan vars
+      mac_pro_creds_cfg.vault_endpoints == expected_vault_endpoints,
+      !(std.record.has_field "artifacts" mac_pro_creds),
+      credentials.assert_zero_clan_vars mac_pro_creds,
+
+      # Full host credential audits pass with ZERO Clan vars/ artifacts added to aspen1, aspen2, or britton-mac-pro
+      aspen1_audit.passed,
+      aspen1_audit.audited_artifacts == 24,
+      aspen1_audit.audited_artifact_files == 32,
+      aspen2_audit.passed,
+      aspen2_audit.audited_artifacts == 9,
+      aspen2_audit.audited_artifact_files == 17,
+      britton_mac_pro_audit.passed,
+      britton_mac_pro_audit.zero_clan_vars_passed,
+      britton_mac_pro_audit.audited_artifacts == 0,
+      britton_mac_pro_audit.audited_artifact_files == 0,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
+    host_vault_wiring = host_vault_wiring_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
-    host_instances = std.record.fields host_inventory.instances,
-    aspen1_host_instances = std.record.fields aspen1_host_inventory.instances,
-    britton_mac_pro_host_instances = std.record.fields britton_mac_pro_host_inventory.instances,
-    aspen1_credential_audit = audit_host_inventory "aspen1" aspen1_host_inventory,
-    aspen2_credential_audit = audit_host_inventory "aspen2" host_inventory,
+    host_instances = aspen2_host_instance_names,
+    aspen1_host_instances = aspen1_host_instance_names,
+    britton_mac_pro_host_instances = britton_mac_pro_host_instance_names,
+    aspen1_credential_audit = aspen1_audit,
+    aspen2_credential_audit = aspen2_audit,
     britton_mac_pro_credential_audit = britton_mac_pro_audit,
   }
