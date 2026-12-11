@@ -90,10 +90,10 @@ fun onix =>
         settings = {
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
-          kek_source = 'LocalFile {
-            credential = "kek",
-            path = "/var/lib/aspen-vault/kek.key",
-          },
+          # Use JSON-serializable `kek_file` at the inventory boundary so
+          # `onix build` (`inventory_json_view` / `nickel export`) succeeds;
+          # `aspen-vault.ncl` lifts this into the `'LocalFile` CredentialSource ADT.
+          kek_file = "/var/lib/aspen-vault/kek.key",
         },
       },
     },
@@ -109,7 +109,29 @@ fun onix =>
             "http://127.0.0.1:8443",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
-          mappings = [],
+          mappings = [
+            {
+              unit = "kiln-fleet-status-reporter.service",
+              credential_name = "iroh-key",
+              scope = "machine:aspen2",
+              artifact = "kiln-fleet",
+              file = "iroh-secret.key",
+            },
+            {
+              unit = "tailscaled-autoconnect.service",
+              credential_name = "tailscale-auth-key",
+              scope = "shared",
+              artifact = "tailscale-br-tailnet",
+              file = "auth_key",
+            },
+            {
+              unit = "user-password-brittonr.service",
+              credential_name = "user-password-hash",
+              scope = "machine:aspen2",
+              artifact = "user-password-brittonr",
+              file = "user-password-hash",
+            },
+          ],
         },
       },
     },
@@ -167,7 +189,10 @@ fun onix =>
           & (import "../instances/prometheus.ncl")
           & (import "../instances/music-assistant.ncl")
         )
-        & { user-brittonr.roles.default.settings = brittonr }
+        & {
+          user-brittonr.roles.default.settings = brittonr & { credentials_mode = 'socket },
+          br-tailnet.roles.peer.settings.credentials_mode = 'socket,
+        }
         & (import "instances.ncl")
         & aspen2_vault_instances,
   }

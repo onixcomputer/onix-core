@@ -186,6 +186,7 @@ in
         herdr_session = "kiln",
         coordinator_url = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
         iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+        credentials_mode = 'socket,
         worktree_root = "/home/brittonr/.local/state/kiln-fleet/worktrees",
         required_units = [
           "herdr-kiln.service",
