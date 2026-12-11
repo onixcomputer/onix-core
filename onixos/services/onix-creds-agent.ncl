@@ -134,6 +134,18 @@ fun onix =>
         { seen = {}, dup = null }
     ).dup
   in
+  let extract_map_mappings = fun raw_map =>
+    raw_map
+    |> std.record.fields
+    |> std.array.sort std.string.compare
+    |> std.array.map (fun k => std.record.get k raw_map)
+  in
+  let sort_mappings_canonical = fun ms =>
+    ms
+    |> std.array.sort (fun a b =>
+      std.string.compare "%{a.unit}/%{a.credential_name}" "%{b.unit}/%{b.credential_name}"
+    )
+  in
   let MachineName =
     std.contract.custom (fun label value =>
       if is_valid_machine_name value then
@@ -244,6 +256,23 @@ fun onix =>
           'Ok value
     )
   in
+  let UniqueMappingMap =
+    std.contract.custom (fun label value =>
+      if !(std.is_record value) then
+        label
+        |> std.contract.label.with_message "mappings_map must be a record of CredentialMapping records"
+        |> std.contract.blame
+      else
+        let entries = extract_map_mappings value in
+        let dup = find_duplicate_mapping entries in
+        if dup != null then
+          label
+          |> std.contract.label.with_message "duplicate credential mapping in mappings_map for (%{dup.unit}, %{dup.credential_name})"
+          |> std.contract.blame
+        else
+          'Ok value
+    )
+  in
   let forbidden_inline_secret_fields = [
     "bearer_token",
     "sealing_key",
@@ -267,22 +296,28 @@ fun onix =>
       else
         ["<non-array>"]
     in
+    let has_mappings_map = std.record.has_field "mappings_map" cfg in
+    let mappings_map_valid_type = !has_mappings_map || std.is_record cfg.mappings_map in
+    let all_mappings =
+      (if std.is_array cfg.mappings then cfg.mappings else [])
+      @ (if has_mappings_map && std.is_record cfg.mappings_map then extract_map_mappings cfg.mappings_map else [])
+    in
     let bad_units =
-      cfg.mappings |> std.array.filter (fun m => !(is_valid_unit_name m.unit))
+      all_mappings |> std.array.filter (fun m => !(is_valid_unit_name m.unit))
     in
     let bad_cred_names =
-      cfg.mappings |> std.array.filter (fun m => !(is_valid_credential_name m.credential_name))
+      all_mappings |> std.array.filter (fun m => !(is_valid_credential_name m.credential_name))
     in
     let bad_scopes =
-      cfg.mappings |> std.array.filter (fun m => !(is_valid_coord_component m.scope))
+      all_mappings |> std.array.filter (fun m => !(is_valid_coord_component m.scope))
     in
     let bad_artifacts =
-      cfg.mappings |> std.array.filter (fun m => !(is_valid_coord_component m.artifact))
+      all_mappings |> std.array.filter (fun m => !(is_valid_coord_component m.artifact))
     in
     let bad_files =
-      cfg.mappings |> std.array.filter (fun m => !(is_valid_coord_component m.file))
+      all_mappings |> std.array.filter (fun m => !(is_valid_coord_component m.file))
     in
-    let dup = find_duplicate_mapping cfg.mappings in
+    let dup = find_duplicate_mapping all_mappings in
     if std.array.length present_forbidden > 0 then
       'Error { message = "onix-creds-agent rejects inline secret fields: %{std.string.join ", " present_forbidden}" }
     else if !(is_valid_machine_name machine_name) then
@@ -291,6 +326,8 @@ fun onix =>
       'Error { message = "onix-creds-agent vault_endpoints must contain at least one endpoint" }
     else if std.array.length bad_endpoints > 0 then
       'Error { message = "onix-creds-agent invalid vault_endpoint '%{std.array.first bad_endpoints}'" }
+    else if !mappings_map_valid_type then
+      'Error { message = "onix-creds-agent mappings_map must be a record of CredentialMapping entries" }
     else if credentials.has_path_traversal cfg.cache_path then
       'Error { message = "onix-creds-agent cache_path rejects path traversal '..'" }
     else if !(credentials.is_valid_non_store_secret_path cfg.cache_path) then
@@ -380,6 +417,12 @@ fun onix =>
           | UniqueMappings
           | default
           = [],
+        mappings_map
+          | doc "Keyed record of (unit, credential_name) -> (scope, artifact, file) secret mappings enabling conflict-free `&` merging across multiple host modules (emitted deterministically sorted by unit/credential_name; duplicates within mappings_map or across mappings and mappings_map are rejected)."
+          | { _ : CredentialMapping }
+          | UniqueMappingMap
+          | default
+          = {},
       },
     },
 
@@ -396,6 +439,15 @@ fun onix =>
       let resolved_machine_name =
         if std.record.has_field "machine_name" cfg then cfg.machine_name else args.machine_name
       in
+      let resolved_mappings =
+        cfg.mappings
+        @ (
+          if std.record.has_field "mappings_map" cfg then
+            sort_mappings_canonical (extract_map_mappings cfg.mappings_map)
+          else
+            []
+        )
+      in
       let config_path = "/etc/onix-creds-agent/config.json" in
       let config_json =
         std.serialize 'Json {
@@ -404,7 +456,7 @@ fun onix =>
           cache_path = cfg.cache_path,
           peer_policy = cfg.peer_policy,
           mappings =
-            cfg.mappings
+            resolved_mappings
             |> std.array.map (fun m => {
               unit = m.unit,
               credential_name = m.credential_name,
@@ -601,6 +653,69 @@ fun onix =>
         },
       ]
       in
+      let mod_vaultwarden = {
+        sealing_key_file | force = "/var/lib/onix-creds-agent/sealing.key",
+        mappings_map = {
+          "z_vaultwarden_admin" = {
+            unit = "vaultwarden.service",
+            credential_name = "admin_token",
+            scope = "machine:aspen2",
+            artifact = "vaultwarden",
+            file = "admin_token",
+          },
+        },
+      }
+      in
+      let mod_searxng = {
+        mappings_map = {
+          "a_searxng_kagi" = {
+            unit = "searxng.service",
+            credential_name = "kagi_env",
+            scope = "shared",
+            artifact = "searxng-kagi",
+            file = "env-file",
+          },
+          "m_grafana_admin" = {
+            unit = "grafana.service",
+            credential_name = "admin_password",
+            scope = "machine:aspen2",
+            artifact = "grafana",
+            file = "admin_password",
+          },
+        },
+      }
+      in
+      let merged_ab_out = run_output "aspen2" (mod_vaultwarden & mod_searxng) in
+      let merged_ba_out = run_output "aspen2" (mod_searxng & mod_vaultwarden) in
+      let merged_ab = merged_ab_out.host | onix.host.HostOutput in
+      let merged_ba = merged_ba_out.host | onix.host.HostOutput in
+      let merged_cfg = std.deserialize 'Json merged_ab.files."onix-creds-agent/config.json".text in
+      let hybrid_out =
+        run_output
+          "aspen2"
+          {
+            sealing_key_file | force = "/var/lib/onix-creds-agent/sealing.key",
+            mappings | force = [
+              {
+                unit = "sshd.service",
+                credential_name = "ssh-host-ed25519-key",
+                scope = "machine:aspen2",
+                artifact = "openssh",
+                file = "ssh.id_ed25519",
+              },
+            ],
+            mappings_map = {
+              "tailscale_auth" = {
+                unit = "tailscaled-autoconnect.service",
+                credential_name = "tailscale-auth-key",
+                scope = "shared",
+                artifact = "tailscale-br-tailnet",
+                file = "auth_key",
+              },
+            },
+          }
+      in
+      let hybrid_cfg = std.deserialize 'Json (hybrid_out.host | onix.host.HostOutput).files."onix-creds-agent/config.json".text in
       [
         # Positive: hardened socket unit
         sock.wanted_by == ["sockets.target"],
@@ -710,6 +825,89 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { bearer_token = "leaked-inline-token" }) "aspen1")
           "inline secret fields",
+
+        # Positive: keyed mappings_map merges across 2 host modules via `&` without array conflicts
+        # and emits deterministic canonically sorted JSON independent of merge order
+        merged_ab.files."onix-creds-agent/config.json".text == merged_ba.files."onix-creds-agent/config.json".text,
+        std.array.length merged_cfg.mappings == 3,
+        (std.array.at 0 merged_cfg.mappings).unit == "grafana.service",
+        (std.array.at 0 merged_cfg.mappings).credential_name == "admin_password",
+        (std.array.at 1 merged_cfg.mappings).unit == "searxng.service",
+        (std.array.at 1 merged_cfg.mappings).credential_name == "kagi_env",
+        (std.array.at 2 merged_cfg.mappings).unit == "vaultwarden.service",
+        (std.array.at 2 merged_cfg.mappings).credential_name == "admin_token",
+        !(std.record.has_field "artifacts" merged_ab_out),
+        credentials.assert_no_dangling_credentials merged_ab_out,
+        credentials.assert_zero_clan_vars merged_ab_out,
+
+        # Positive: legacy mappings array and keyed mappings_map combine cleanly
+        std.array.length hybrid_cfg.mappings == 2,
+        (std.array.at 0 hybrid_cfg.mappings).unit == "sshd.service",
+        (std.array.at 1 hybrid_cfg.mappings).unit == "tailscaled-autoconnect.service",
+        credentials.assert_zero_clan_vars hybrid_out,
+
+        # Negative: mappings_map contract & cross-duplicate checks
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  mappings | force = [],
+                  mappings_map = {
+                    k1 = { unit = "vaultwarden.service", credential_name = "admin_token", scope = "machine:aspen1", artifact = "vaultwarden", file = "admin_token" },
+                    k2 = { unit = "vaultwarden.service", credential_name = "admin_token", scope = "shared", artifact = "vaultwarden", file = "admin_token" },
+                  },
+                }
+              )
+              "aspen1"
+          )
+          "duplicate credential mapping",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  mappings_map = {
+                    dup_with_array = { unit = "vaultwarden.service", credential_name = "admin_token", scope = "shared", artifact = "vaultwarden", file = "admin_token" },
+                  },
+                }
+              )
+              "aspen1"
+          )
+          "duplicate credential mapping",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  mappings_map = {
+                    bad_unit = { unit = "not-a-unit", credential_name = "tok", scope = "shared", artifact = "a", file = "f" },
+                  },
+                }
+              )
+              "aspen1"
+          )
+          "invalid systemd unit name",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  mappings_map = {
+                    bad_scope = { unit = "app.service", credential_name = "tok", scope = "../escape", artifact = "a", file = "f" },
+                  },
+                }
+              )
+              "aspen1"
+          )
+          "invalid scope coordinate",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { mappings_map = [] }) "aspen1")
+          "mappings_map must be a record",
       ]
       |> std.test.assert_all,
   }

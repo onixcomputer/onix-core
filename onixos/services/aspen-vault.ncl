@@ -589,6 +589,69 @@ fun onix =>
         tasks_max = 64,
       }
       in
+      let creds_agent_mod = (import "onix-creds-agent.ncl") onix in
+      let paired_vault_out =
+        run_output
+          "aspen2"
+          {
+            listen_addr | force = "127.0.0.1:8443",
+            kek_source = 'LocalFile {
+              credential = "kek",
+              path = "/var/lib/aspen-vault/kek.key",
+            },
+          }
+      in
+      let paired_agent_mod_a = {
+        vault_endpoints | force = ["http://127.0.0.1:8443"],
+        sealing_key_file | force = "/var/lib/onix-creds-agent/sealing.key",
+        mappings_map = {
+          "vaultwarden_admin" = {
+            unit = "vaultwarden.service",
+            credential_name = "admin_token",
+            scope = "machine:aspen2",
+            artifact = "vaultwarden",
+            file = "admin_token",
+          },
+        },
+      }
+      in
+      let paired_agent_mod_b = {
+        mappings_map = {
+          "tailscale_auth" = {
+            unit = "tailscaled-autoconnect.service",
+            credential_name = "tailscale-auth-key",
+            scope = "shared",
+            artifact = "tailscale-br-tailnet",
+            file = "auth_key",
+          },
+        },
+      }
+      in
+      let paired_agent_out =
+        (
+          creds_agent_mod.impl (
+            onix.testing.mock_args {
+              service = "onix-creds-agent",
+              role_name = 'host,
+              instance_name = "onix-creds-agent",
+              machine_name = "aspen2",
+              settings = creds_agent_mod.interface.roles.host & paired_agent_mod_a & paired_agent_mod_b,
+              packages = {
+                "onix-creds-agent" = "/nix/store/00000000000000000000000000000000-onix-creds-agent",
+              },
+            }
+          )
+        ).output
+      in
+      let paired_agent_host = paired_agent_out.host | onix.host.HostOutput in
+      let paired_agent_cfg = std.deserialize 'Json paired_agent_host.files."onix-creds-agent/config.json".text in
+      let paired_combined_out = {
+        host = {
+          units = paired_vault_out.host.units & paired_agent_out.host.units,
+          files = paired_agent_out.host.files,
+        },
+      }
+      in
       [
         # Positive: default local KEK emits hardened aspen-vault.service with zero Clan vars
         local_svc.wanted_by == ["multi-user.target"],
@@ -722,6 +785,22 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { private_key = "leaked" }) "aspen1")
           "inline secret fields",
+
+        # Positive: aspen-vault paired with onix-creds-agent using merged mappings_map
+        # produces zero Clan vars/ artifacts and passes assert_zero_clan_vars
+        !(std.record.has_field "artifacts" paired_vault_out),
+        !(std.record.has_field "artifacts" paired_agent_out),
+        !(std.record.has_field "artifacts" paired_combined_out),
+        credentials.assert_no_dangling_credentials paired_vault_out,
+        credentials.assert_zero_clan_vars paired_vault_out,
+        credentials.assert_no_dangling_credentials paired_agent_out,
+        credentials.assert_zero_clan_vars paired_agent_out,
+        credentials.assert_no_dangling_credentials paired_combined_out,
+        credentials.assert_zero_clan_vars paired_combined_out,
+        paired_agent_cfg.vault_endpoints == ["http://127.0.0.1:8443"],
+        std.array.length paired_agent_cfg.mappings == 2,
+        (std.array.at 0 paired_agent_cfg.mappings).unit == "tailscaled-autoconnect.service",
+        (std.array.at 1 paired_agent_cfg.mappings).unit == "vaultwarden.service",
       ]
       |> std.test.assert_all,
   }
