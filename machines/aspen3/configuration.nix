@@ -374,6 +374,13 @@ in
           ${pkgs.coreutils}/bin/chmod ${sdhciDriverControlMode} ${sdhciPciDriverPath}/bind ${sdhciPciDriverPath}/unbind
         '';
       };
+
+      # r[impl onix.aspen3.serial_console.no_getty]
+      # The kernel command line names console=ttyS0,115200, so systemd's getty
+      # generator starts a login on ttyS0. The GZ302 has no UART: agetty exits
+      # with "/dev/ttyS0: not a tty" and restarted over 11,000 times in ten days,
+      # flooding the journal. Masking it leaves the tty0 console untouched.
+      "serial-getty@ttyS0".enable = false;
     };
 
     slices.${radicleDesktopUserSliceName}.sliceConfig.SocketBindDeny = radicleManagedNodeBindRule;
@@ -420,6 +427,10 @@ in
       enable = true;
       onBatteryOnly = true;
     };
+
+    # r[impl onix.aspen3.idle.lock]
+    # The tablet travels: lock the session when the displays power off.
+    onix.idle.lock.enable = true;
 
     # ptyZZZ web terminal: server-side-emulated shells streamed as HTML over
     # SSE. ptyZZZ runs the ptys, http-nu (nixpkgs) serves the page and the

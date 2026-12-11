@@ -432,7 +432,14 @@ in
                 };
               };
 
-              networking.firewall.allowedTCPPorts = [ port ] ++ lib.optionals clusterRpcWorker [ clusterRpcPort ];
+              networking.firewall = {
+                # r[impl onix.network.tailnet_only_services]
+                # The OpenAI-compatible API has no authentication; local clients use
+                # loopback and remote ones (Rex) the tailnet.
+                interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [ port ];
+                # RPC workers bind the selected cluster-network address instead.
+                allowedTCPPorts = lib.optionals clusterRpcWorker [ clusterRpcPort ];
+              };
             };
         };
     };

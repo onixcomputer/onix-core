@@ -326,8 +326,10 @@ in
                 }
               ];
 
-              # Open firewall for Prometheus
-              networking.firewall.allowedTCPPorts = [
+              # r[impl onix.network.tailnet_only_services]
+              # Prometheus has no authentication and discovers its scrape targets
+              # through Tailscale, so it listens on the tailnet only.
+              networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [
                 (prometheusConfig.port or 9090)
               ];
             };
@@ -371,8 +373,10 @@ in
                 finalConfig
               ];
 
-              # Open firewall for the exporter
-              networking.firewall.allowedTCPPorts =
+              # r[impl onix.network.tailnet_only_services]
+              # Exporters are scraped through Tailscale discovery; keep their
+              # unauthenticated metrics off LAN and Wi-Fi interfaces.
+              networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts =
                 lib.optional config.services.prometheus.exporters.${exporterType}.enable
                   config.services.prometheus.exporters.${exporterType}.port;
             };

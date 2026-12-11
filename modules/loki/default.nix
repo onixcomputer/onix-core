@@ -116,7 +116,10 @@ in
                 };
               };
 
-              networking.firewall.allowedTCPPorts = [
+              # r[impl onix.network.tailnet_only_services]
+              # Loki runs with `auth_enabled = false`: anyone who reaches the port
+              # can read and push logs, so open it on the tailnet only.
+              networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [
                 (config.services.loki.configuration.server.http_listen_port or 3100)
               ];
             };

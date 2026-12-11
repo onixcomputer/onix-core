@@ -2,13 +2,14 @@
 #
 # Uses swayidle (works with any Wayland compositor supporting
 # ext-idle-notify-v1, including niri). Shows a fullscreen terminal
-# screensaver before dimming/powering down monitors. Noctalia locking is
-# intentionally disabled.
+# screensaver before dimming/powering down monitors. Noctalia v5 already locks
+# before sleep through its logind delay inhibitor (lockscreen.lock_before_suspend);
+# locking on idle is opt-in per machine through onix.idle.lock.enable.
 #
 # Timeline (using timeouts from shared/base/timeouts.nix):
 #   dim - screensaverGraceSeconds : screensaver launches (pipes-rs in fullscreen terminal)
 #   dim                           : screen dims via brightnessctl
-#   lock                          : DPMS off (screen power down; historical timeout name)
+#   lock                          : Noctalia locks when onix.idle.lock.enable is true, then DPMS off
 #   suspend                       : system suspends when onix.idle.suspend.enable is true
 #                                   (only on battery when onix.idle.suspend.onBatteryOnly is set)
 {
@@ -31,6 +32,8 @@ let
   suspendTimeout = config.timeouts.suspend;
   idleSuspendEnabled = config.onix.idle.suspend.enable;
   suspendOnBatteryOnly = config.onix.idle.suspend.onBatteryOnly;
+  idleLockEnabled = config.onix.idle.lock.enable;
+  lockCommand = "${lib.getExe' config.programs.noctalia.package "noctalia"} msg session lock";
 
   # Suspend unless an external supply (mains adapter or USB-C PD source) is
   # online. A missing or unreadable `online` attribute counts as offline, so
@@ -103,6 +106,17 @@ let
   };
 in
 {
+  # r[impl onix.idle.lock]
+  options.onix.idle.lock.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = ''
+      Whether the swayidle service locks the Noctalia session at the `lock`
+      idle timeout, before the displays power off, and on `loginctl
+      lock-session`. Enable it on machines that leave the house.
+    '';
+  };
+
   options.onix.idle.suspend = {
     # r[onix.aspen3.power.idle]
     enable = lib.mkOption {
@@ -160,7 +174,13 @@ in
 
             # Keep screensaver stopped once the long idle timeout is reached
             "timeout ${toString lockTimeout} '${lib.getExe screensaver-stop}'"
-
+          ]
+          ++ lib.optionals idleLockEnabled [
+            # Lock before the displays go dark; `loginctl lock-session` locks too.
+            "timeout ${toString lockTimeout} '${lockCommand}'"
+            "lock '${lockCommand}'"
+          ]
+          ++ [
             # DPMS off
             "timeout ${toString dpmsTimeout} 'niri msg action power-off-monitors'"
           ]

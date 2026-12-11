@@ -123,8 +123,10 @@ in
                 }
               ];
 
-              # Open firewall for Grafana
-              networking.firewall.allowedTCPPorts = [
+              # r[impl onix.network.tailnet_only_services]
+              # Grafana is reached over the tailnet. `allowedTCPPorts` would also
+              # open it on every LAN and Wi-Fi interface the host joins.
+              networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [
                 config.services.grafana.settings.server.http_port
               ];
 

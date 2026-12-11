@@ -61,6 +61,10 @@ let
 
   # Read-only remote host resource pressure probe run as the agents' account
   # over a static allowlist of declared agent-host SSH targets.
+  # r[impl onix.kiln_fleet.pressure_probe.gpu_presence]
+  # The GPU section runs nvidia-smi only when the target has an NVIDIA PCI
+  # function. On a host with the driver but no device (aspen3 without its USB4
+  # eGPU) each call makes the kernel log "NVRM: No NVIDIA GPU found.".
   pressureProbeCases = lib.concatStringsSep "\n" (
     lib.mapAttrsToList (_: target: ''
       ${lib.escapeShellArg target}) ;;
@@ -89,7 +93,7 @@ let
     printf 'MEMINFO\n'
     grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null || true
     printf 'GPU\n'
-    if command -v nvidia-smi >/dev/null 2>&1; then
+    if command -v nvidia-smi >/dev/null 2>&1 && grep -qsx 0x10de /sys/bus/pci/devices/*/vendor; then
       nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | grep -E '^[0-9]+,' || true
     fi
     EOF
@@ -188,13 +192,15 @@ let
     exec /run/wrappers/bin/sudo -n -u ${fleet.user} ${cairnCliAsAgents} "$@"
   '';
 
-  allEnrolledRepositories = fleet.allEnrolledRepositories;
+  inherit (fleet) allEnrolledRepositories;
 
   clusterCfg = config.onix.kilnFleet.cluster or { enable = false; };
   clusterEnabled = clusterCfg.enable or false;
   clusterKeySecretPath = generators.${fleet.clusterKeyGenerator}.files."cluster.key".path;
   clusterSortedPeerIds = lib.sort builtins.lessThan (lib.attrNames (clusterCfg.peers or { }));
-  clusterSortedPeerApiIds = lib.sort builtins.lessThan (lib.attrNames (clusterCfg.peerApiUrls or { }));
+  clusterSortedPeerApiIds = lib.sort builtins.lessThan (
+    lib.attrNames (clusterCfg.peerApiUrls or { })
+  );
   formatKeyFileArg = path: if lib.hasPrefix "%d/" path then path else utils.escapeSystemdExecArg path;
   clusterCliExecArgs = lib.optionalString clusterEnabled (
     lib.concatStringsSep " " (
