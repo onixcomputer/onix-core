@@ -85,7 +85,7 @@
     "nvme-cli": "/nix/store/x169bcq65r8rxk2hj5rl14pndvaj40dk-nvme-cli-2.16",
     "omarchy-mlx-fast": "/nix/store/43957b8zzw88haxqxpmrw3306av1hr85-omarchy-mlx-fast-0.7.55",
     "onix": "/nix/store/d0alaww78x5q6mrxgvcxrmlgdrjkj3jp-onix-0.1.0-alpha.1-2f642596",
-    "onix-creds-agent": "/nix/store/ykmg0hi5cd7991xgfg3sq3vlg740jjy2-onix-creds-agent-0.1.0-bd2f2bf7",
+    "onix-creds-agent": "/nix/store/aqjfyra27j8d12ma9l1fdb0acg8f7xdk-onix-creds-agent-0.1.0-9fdd26c1",
     "openssh": "/nix/store/wkj7ccc5s43xany77hs7adqmywc3v9sd-openssh-10.6p1",
     "openssl": "/nix/store/1r53ih2yfqw9h9mcbz56b59yxipg0a9c-openssl-3.5.9-bin",
     "polkit": "/nix/store/8yfx3x4q3csdqbnpzs6qn1rr5j6y3l6d-polkit-127",
