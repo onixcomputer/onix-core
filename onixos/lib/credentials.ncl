@@ -15,8 +15,9 @@
 # 5. Auditing every evaluated unit's `LoadCredential`, `LoadCredentialEncrypted`,
 #    and `EnvironmentFile` directives against `output.artifacts`
 #    (`audit_credentials` / `assert_no_dangling_credentials`).
-let _default_socket_path = "/run/onix-creds/socket" in
-let _socket_unit_name = "onix-creds-agent.socket" in
+let ordered = import "ordered.ncl" in
+let _default_socket_path : String = "/run/onix-creds/socket" in
+let _socket_unit_name : String = "onix-creds-agent.socket" in
 let _CredentialsMode = [| 'artifact, 'socket |] in
 
 let _is_artifact_segment = fun v =>
@@ -75,7 +76,7 @@ let _is_artifact_path = fun path =>
     && _is_artifact_segment (std.array.at 4 parts)
 in
 
-let _parse_artifact_path = fun path =>
+let _parse_artifact_path : String -> { artifact : String, file : String } = fun path =>
   let parts = std.string.split "/" path in
   {
     artifact = std.array.at 3 parts,
@@ -104,12 +105,30 @@ let _validate_secret_path_raw = fun allow_nix_store field_name path =>
     'Ok
 in
 
+let _validate_local_secret_path = fun field_name path =>
+  _validate_secret_path_raw false field_name path
+  |> match {
+    'Error e => 'Error e,
+    'Ok =>
+      if _is_artifact_prefix path then
+        'Error {
+          message = "%{field_name} rejects /run/artifacts path '%{path}'; use the 'Artifact CredentialSource variant instead",
+        }
+      else
+        'Ok,
+  }
+in
+
 let _is_valid_secret_path = fun path =>
   _validate_secret_path_raw true "secret_path" path == 'Ok
 in
 
 let _is_valid_non_store_secret_path = fun path =>
   _validate_secret_path_raw false "secret_path" path == 'Ok
+in
+
+let _is_valid_local_secret_path = fun path =>
+  _validate_local_secret_path "local_secret_path" path == 'Ok
 in
 
 let _SecretFormat = [| 'secret, 'public |] in
@@ -165,9 +184,22 @@ let _NonStoreSecretPath =
   )
 in
 
+let _LocalSecretPath =
+  std.contract.custom (fun label value =>
+    _validate_local_secret_path "local credential path" value
+    |> match {
+      'Ok => 'Ok value,
+      'Error e =>
+        label
+        |> std.contract.label.with_message e.message
+        |> std.contract.blame,
+    }
+  )
+in
+
 let _SocketPath =
   std.contract.custom (fun label value =>
-    _validate_secret_path_raw false "credential socket path" value
+    _validate_local_secret_path "credential socket path" value
     |> match {
       'Ok => 'Ok value,
       'Error e =>
@@ -190,6 +222,10 @@ let _SecretRef = {
   file
     | doc "File name under /run/artifacts/<artifact>/<file>."
     | _ArtifactSegment,
+  credential
+    | doc "Optional systemd LoadCredential= identifier (defaults to `file` when omitted)."
+    | _CredentialName
+    | optional,
   format
     | doc "Whether the artifact file is secret material ('secret) or public ('public)."
     | _SecretFormat
@@ -218,6 +254,34 @@ let _SecretRef = {
     | optional,
 }
 in
+
+# Native Nickel 1.18 Enum Variant ADT making illegal credential states
+# (/run/secrets/..., /nix/store/..., missing socket paths, or unknown tags)
+# structurally unrepresentable at contract time.
+let _CredentialSource = [|
+  'Artifact _SecretRef,
+  'Socket {
+    credential
+      | doc "Systemd LoadCredential= identifier served by the AF_UNIX credential socket."
+      | _CredentialName,
+    socket
+      | doc "AF_UNIX credential socket path (rejects /nix/store, /run/secrets, /run/artifacts, and '..')."
+      | _SocketPath
+      | default
+      = _default_socket_path,
+  },
+  'LocalFile {
+    credential
+      | doc "Systemd LoadCredential= identifier for a host-local non-store secret file."
+      | _CredentialName,
+    path
+      | doc "Absolute non-store host-local secret path (rejects /nix/store, /run/secrets, /run/artifacts, and '..')."
+      | _LocalSecretPath,
+  },
+|]
+in
+
+let _CredentialSourceMap = { _ : _CredentialSource } in
 
 let _ArtifactEntry = {
   artifact | _ArtifactSegment,
@@ -249,6 +313,10 @@ let _validate_secret_ref = fun ref =>
     'Error {
       message = "SecretRef.file must be a non-empty safe segment with no leading '/' or '..'",
     }
+  else if std.record.has_field "credential" ref && !(_is_credential_name ref.credential) then
+    'Error {
+      message = "SecretRef.credential must be a valid systemd credential name",
+    }
   else if std.record.has_field "scope" ref && ref.scope != 'machine && ref.scope != 'shared then
     'Error { message = "SecretRef.scope must be 'machine or 'shared" }
   else if std.record.has_field "format" ref && ref.format != 'secret && ref.format != 'public then
@@ -257,6 +325,35 @@ let _validate_secret_ref = fun ref =>
     'Error { message = "SecretRef.share must be a Bool" }
   else
     'Ok
+in
+
+let _validate_credential_source = fun raw_source =>
+  raw_source
+  |> match {
+    'Artifact ref => _validate_secret_ref ref,
+    'Socket spec =>
+      if !(std.is_record spec) then
+        'Error { message = "CredentialSource 'Socket payload must be a record" }
+      else if !(std.record.has_field "credential" spec) || !(_is_credential_name spec.credential) then
+        'Error { message = "CredentialSource 'Socket.credential must be a valid systemd credential name" }
+      else if std.record.has_field "socket" spec then
+        _validate_local_secret_path "CredentialSource 'Socket.socket" spec.socket
+      else
+        'Ok,
+    'LocalFile spec =>
+      if !(std.is_record spec) then
+        'Error { message = "CredentialSource 'LocalFile payload must be a record" }
+      else if !(std.record.has_field "credential" spec) || !(_is_credential_name spec.credential) then
+        'Error { message = "CredentialSource 'LocalFile.credential must be a valid systemd credential name" }
+      else if !(std.record.has_field "path" spec) then
+        'Error { message = "CredentialSource 'LocalFile is missing required field 'path'" }
+      else
+        _validate_local_secret_path "CredentialSource 'LocalFile.path" spec.path,
+    _ =>
+      'Error {
+        message = "CredentialSource must be one of 'Artifact <SecretRef>, 'Socket { credential, socket? }, or 'LocalFile { credential, path }",
+      },
+  }
 in
 
 let _runtime_path = fun raw_ref =>
@@ -417,11 +514,123 @@ let _to_string_array = fun v =>
     []
 in
 
-let _dedup_strings = fun xs =>
+let _dedup_strings : Array String -> Array String = fun xs =>
   xs
   |> std.array.fold_left
-    (fun acc item => if std.array.elem item acc then acc else acc @ [item])
+    (fun acc item => if std.array.any (fun existing => existing == item) acc then acc else acc @ [item])
     []
+in
+
+let _merge_artifact_decls = fun left right =>
+  right
+  |> std.record.fields
+  |> std.array.fold_left
+    (fun acc art =>
+      let r_decl = std.record.get art right in
+      if std.record.has_field art acc then
+        let l_decl = std.record.get art acc in
+        let merged_files =
+          r_decl.files
+          |> std.record.fields
+          |> std.array.fold_left
+            (fun f_acc fname =>
+              if std.record.has_field fname f_acc then
+                f_acc
+              else
+                f_acc & std.record.from_array [{ field = fname, value = std.record.get fname r_decl.files }]
+            )
+            l_decl.files
+        in
+        let updated_files = std.record.update "files" merged_files l_decl in
+        let updated =
+          if std.record.has_field "shared" r_decl && r_decl.shared && !(std.record.has_field "shared" updated_files) then
+            updated_files & { shared = true }
+          else
+            updated_files
+        in
+        std.record.update art updated acc
+      else
+        acc & std.record.from_array [{ field = art, value = r_decl }]
+    )
+    left
+in
+
+# Exhaustive Nickel 1.18 `match` over `CredentialSource` ADT.
+# - `'Artifact ref` -> `LoadCredential=<cred>:/run/artifacts/<art>/<file>`, `needs_socket_unit = false`, `artifacts = { ... }`
+# - `'Socket { credential, socket }` -> `LoadCredential=<credential>:<socket>`, `needs_socket_unit = true`, `artifacts = {}`
+# - `'LocalFile { credential, path }` -> `LoadCredential=<credential>:<path>`, `needs_socket_unit = false`, `artifacts = {}`
+let _bind_source = fun onix raw_source =>
+  (raw_source | _CredentialSource)
+  |> match {
+    'Artifact ref =>
+      let cred_name =
+        if std.record.has_field "credential" ref then
+          ref.credential | _CredentialName
+        else
+          ref.file | _CredentialName
+      in
+      let entry = _artifact_entry_of ref in
+      {
+        load_credential = "%{cred_name}:%{entry.path}",
+        needs_socket_unit = false,
+        artifacts = _collect_artifacts onix [entry],
+      },
+    'Socket { credential, socket } =>
+      {
+        load_credential = "%{credential}:%{socket}",
+        needs_socket_unit = true,
+        artifacts = {},
+      },
+    'LocalFile { credential, path } =>
+      {
+        load_credential = "%{credential}:%{path}",
+        needs_socket_unit = false,
+        artifacts = {},
+      },
+  }
+in
+
+# Bind a keyed record `{ _ : CredentialSource }` (merging cleanly across modules via `&`,
+# overriding individual credentials by key) into deterministic combined systemd bindings.
+let _bind_sources = fun onix raw_sources =>
+  let sources = raw_sources | _CredentialSourceMap in
+  sources
+  |> std.record.fields
+  |> std.array.sort std.string.compare
+  |> std.array.fold_left
+    (fun acc key =>
+      let bound = _bind_source onix (std.record.get key sources) in
+      {
+        load_credentials = acc.load_credentials @ [bound.load_credential],
+        needs_socket_unit = acc.needs_socket_unit || bound.needs_socket_unit,
+        artifacts = _merge_artifact_decls acc.artifacts bound.artifacts,
+      }
+    )
+    {
+      load_credentials = [],
+      needs_socket_unit = false,
+      artifacts = {},
+    }
+in
+
+# Bridge a legacy non-store secret path string into a typed `CredentialSource`:
+# `/run/artifacts/<art>/<file>` becomes `'Artifact`, any other valid non-store path becomes `'LocalFile`.
+let _source_from_path = fun cred_name raw_path =>
+  let id = cred_name | _CredentialName in
+  let checked = raw_path | _NonStoreSecretPath in
+  if _is_artifact_path checked then
+    let parsed = _parse_artifact_path checked in
+    'Artifact {
+      artifact = parsed.artifact,
+      file = parsed.file,
+      credential = id,
+      format = 'secret,
+    }
+  else
+    'LocalFile {
+      credential = id,
+      path = checked,
+    }
 in
 
 let _is_socket_mode = fun mode =>
@@ -542,39 +751,14 @@ let _output_artifacts_for_mode = fun mode onix items =>
       if std.record.has_field "artifacts" from_paths_out then from_paths_out.artifacts else {}
     in
     let binding_decls = _collect_artifacts onix binding_items in
-    let merged =
-      binding_decls
-      |> std.record.fields
-      |> std.array.fold_left
-        (fun acc art =>
-          let b_decl = std.record.get art binding_decls in
-          if std.record.has_field art acc then
-            let a_decl = std.record.get art acc in
-            let merged_files =
-              b_decl.files
-              |> std.record.fields
-              |> std.array.fold_left
-                (fun f_acc fname =>
-                  if std.record.has_field fname f_acc then
-                    f_acc
-                  else
-                    f_acc & std.record.from_array [{ field = fname, value = std.record.get fname b_decl.files }]
-                )
-                a_decl.files
-            in
-            std.record.update art (std.record.update "files" merged_files a_decl) acc
-          else
-            acc & std.record.from_array [{ field = art, value = b_decl }]
-        )
-        from_paths_decls
-    in
+    let merged = _merge_artifact_decls from_paths_decls binding_decls in
     if merged == {} then
       {}
     else
       { artifacts = merged }
 in
 
-let _extract_load_credential_path = fun raw_entry =>
+let _extract_load_credential_path : String -> String = fun raw_entry =>
   let trimmed = std.string.trim raw_entry in
   if trimmed == "" then
     ""
@@ -589,7 +773,7 @@ let _extract_load_credential_path = fun raw_entry =>
       trimmed
 in
 
-let _extract_env_file_path = fun raw_entry =>
+let _extract_env_file_path : String -> String = fun raw_entry =>
   let trimmed = std.string.trim raw_entry in
   if trimmed == "" then
     ""
@@ -599,7 +783,7 @@ let _extract_env_file_path = fun raw_entry =>
     trimmed
 in
 
-let _extract_text_directive_refs = fun unit_name text =>
+let _extract_text_directive_refs : String -> String -> Array { unit : String, directive : String, path : String } = fun unit_name text =>
   std.string.split "\n" text
   |> std.array.flat_map (fun raw_line =>
     let line = std.string.trim raw_line in
@@ -887,10 +1071,23 @@ in
   CredentialName = _CredentialName,
   SecretPath = _SecretPath,
   NonStoreSecretPath = _NonStoreSecretPath,
+  LocalSecretPath = _LocalSecretPath,
   SocketPath = _SocketPath,
   SecretRef = _SecretRef,
+  CredentialSource = _CredentialSource,
+  CredentialSourceMap = _CredentialSourceMap,
   ArtifactEntry = _ArtifactEntry,
   CredentialBinding = _CredentialBinding,
+
+  # Keyed OrderedMap contracts & deterministic resolution helpers (re-exported from ordered.ncl)
+  OrderedEntry = ordered.OrderedEntry,
+  OrderedMap = ordered.OrderedMap,
+  OrderedEntryOf = ordered.OrderedEntryOf,
+  OrderedMapOf = ordered.OrderedMapOf,
+  resolve_ordered_map = ordered.resolve_ordered_map,
+  resolve_ordered_entries = ordered.resolve_ordered_entries,
+  resolve_ordered_keys = ordered.resolve_ordered_keys,
+  validate_ordered_map = ordered.validate_ordered_map,
 
   # Constants
   default_socket_path = _default_socket_path,
@@ -903,9 +1100,12 @@ in
   has_path_traversal = _has_path_traversal,
   is_valid_secret_path = _is_valid_secret_path,
   is_valid_non_store_secret_path = _is_valid_non_store_secret_path,
+  is_valid_local_secret_path = _is_valid_local_secret_path,
   validate_secret_ref = _validate_secret_ref,
+  validate_credential_source = _validate_credential_source,
   validate_secret_path = _validate_secret_path_raw true,
   validate_non_store_secret_path = _validate_secret_path_raw false,
+  validate_local_secret_path = _validate_local_secret_path,
 
   # Typed builders
   runtime_path = _runtime_path,
@@ -915,6 +1115,12 @@ in
   env_file = _env_file,
   collect_artifacts = _collect_artifacts,
   output_artifacts = _output_artifacts,
+  merge_artifact_decls = _merge_artifact_decls,
+
+  # Nickel 1.18 CredentialSource ADT builders
+  bind_source = _bind_source,
+  bind_sources = _bind_sources,
+  source_from_path = _source_from_path,
 
   # Mode-aware ('artifact | 'socket) builders
   bind_credential = _bind_credential,

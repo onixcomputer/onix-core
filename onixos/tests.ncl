@@ -7,6 +7,7 @@
 # copied unit strings and package-name assertions do not exercise that behavior.
 fun onix =>
   let credentials = import "lib/credentials.ncl" in
+  let ordered = import "lib/ordered.ncl" in
   let service_catalog = {
     amd-gpu-exporter = (import "services/amd-gpu-exporter.ncl") onix,
     amd-gpu-runtime = (import "services/amd-gpu-runtime.ncl") onix,
@@ -480,6 +481,245 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let credential_source_adt_tests =
+    let art_src | credentials.CredentialSource =
+      'Artifact {
+        artifact = "vaultwarden-brittonr-vault",
+        file = "admin_token",
+      }
+    in
+    let art_named_src | credentials.CredentialSource =
+      'Artifact {
+        artifact = "aspen-vault",
+        file = "kek.key",
+        credential = "kek",
+        scope = 'shared,
+      }
+    in
+    let sock_default_src | credentials.CredentialSource =
+      'Socket {
+        credential = "admin_token",
+      }
+    in
+    let sock_custom_src | credentials.CredentialSource =
+      'Socket {
+        credential = "api-token",
+        socket = "/run/custom-creds/agent.sock",
+      }
+    in
+    let local_src | credentials.CredentialSource =
+      'LocalFile {
+        credential = "kek",
+        path = "/var/lib/aspen-vault/kek.key",
+      }
+    in
+    let b_art = credentials.bind_source onix art_src in
+    let b_art_named = credentials.bind_source onix art_named_src in
+    let b_sock_def = credentials.bind_source onix sock_default_src in
+    let b_sock_custom = credentials.bind_source onix sock_custom_src in
+    let b_local = credentials.bind_source onix local_src in
+    # Keyed CredentialSource map merging across modules via `&` + per-key override
+    let base_module_sources = {
+      admin_token | default = 'Artifact {
+        artifact = "vaultwarden-brittonr-vault",
+        file = "admin_token",
+      },
+      kek | default = 'LocalFile {
+        credential = "kek",
+        path = "/var/lib/aspen-vault/kek.key",
+      },
+    }
+    in
+    let override_module_sources = {
+      admin_token = 'Socket { credential = "admin_token" },
+    }
+    in
+    let base_bound = credentials.bind_sources onix base_module_sources in
+    let flipped_bound = credentials.bind_sources onix (base_module_sources & override_module_sources) in
+    let flipped_ordering =
+      credentials.socket_unit_ordering
+        (if flipped_bound.needs_socket_unit then 'socket else 'artifact)
+        ["network-online.target"]
+        ["network-online.target"]
+    in
+    let flipped_host_output = {
+      host.units."flipped-vault.service".sections = {
+        Unit = {
+          After = flipped_ordering.After,
+          Wants = flipped_ordering.Wants,
+        },
+        Service = {
+          LoadCredential = flipped_bound.load_credentials,
+          InaccessiblePaths = ["/run/secrets"],
+        },
+      },
+    }
+    in
+    let multi_artifact_bound =
+      credentials.bind_sources
+        onix
+        {
+          kek = 'Artifact { artifact = "aspen-vault", file = "kek.key", credential = "kek" },
+          iroh = 'Artifact { artifact = "aspen-vault", file = "iroh.key", credential = "iroh-key" },
+        }
+    in
+    [
+      # Positive: all 3 CredentialSource ADT variants
+      b_art.load_credential == "admin_token:/run/artifacts/vaultwarden-brittonr-vault/admin_token",
+      b_art.needs_socket_unit == false,
+      b_art.artifacts."vaultwarden-brittonr-vault".files.admin_token.secret == true,
+      b_art_named.load_credential == "kek:/run/artifacts/aspen-vault/kek.key",
+      b_art_named.needs_socket_unit == false,
+      b_art_named.artifacts."aspen-vault".shared == true,
+      b_art_named.artifacts."aspen-vault".files."kek.key".secret == true,
+      b_sock_def.load_credential == "admin_token:/run/onix-creds/socket",
+      b_sock_def.needs_socket_unit == true,
+      b_sock_def.artifacts == {},
+      b_sock_custom.load_credential == "api-token:/run/custom-creds/agent.sock",
+      b_sock_custom.needs_socket_unit == true,
+      b_sock_custom.artifacts == {},
+      b_local.load_credential == "kek:/var/lib/aspen-vault/kek.key",
+      b_local.needs_socket_unit == false,
+      b_local.artifacts == {},
+
+      # Positive: keyed record merging & per-key override ('Artifact -> 'Socket) via `&`
+      base_bound.load_credentials == [
+        "admin_token:/run/artifacts/vaultwarden-brittonr-vault/admin_token",
+        "kek:/var/lib/aspen-vault/kek.key",
+      ],
+      base_bound.needs_socket_unit == false,
+      std.record.has_field "vaultwarden-brittonr-vault" base_bound.artifacts,
+      flipped_bound.load_credentials == [
+        "admin_token:/run/onix-creds/socket",
+        "kek:/var/lib/aspen-vault/kek.key",
+      ],
+      flipped_bound.needs_socket_unit == true,
+      flipped_bound.artifacts == {},
+      flipped_ordering.After == ["network-online.target", "onix-creds-agent.socket"],
+      flipped_ordering.Wants == ["network-online.target", "onix-creds-agent.socket"],
+      credentials.assert_no_dangling_credentials flipped_host_output,
+      credentials.assert_zero_clan_vars flipped_host_output,
+
+      # Positive: multiple 'Artifact sources under same artifact directory merge files cleanly
+      multi_artifact_bound.load_credentials == [
+        "iroh-key:/run/artifacts/aspen-vault/iroh.key",
+        "kek:/run/artifacts/aspen-vault/kek.key",
+      ],
+      multi_artifact_bound.needs_socket_unit == false,
+      multi_artifact_bound.artifacts."aspen-vault".files."kek.key".secret == true,
+      multi_artifact_bound.artifacts."aspen-vault".files."iroh.key".secret == true,
+
+      # Negative: illegal CredentialSource states rejected
+      onix.testing.assert_ok (credentials.validate_credential_source art_src),
+      onix.testing.assert_ok (credentials.validate_credential_source sock_default_src),
+      onix.testing.assert_ok (credentials.validate_credential_source local_src),
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('LocalFile { credential = "kek", path = "/nix/store/aaaa-kek.key" }))
+        "/nix/store",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('LocalFile { credential = "kek", path = "/run/secrets/vaultwarden/admin_token" }))
+        "/run/secrets",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('LocalFile { credential = "kek", path = "/run/artifacts/aspen-vault/kek.key" }))
+        "'Artifact CredentialSource variant",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('LocalFile { credential = "kek", path = "/var/lib/../etc/shadow" }))
+        "path traversal",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('Socket { credential = "tok", socket = "/nix/store/aaaa-sock" }))
+        "/nix/store",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('Socket { credential = "tok", socket = "/run/secrets/agent.sock" }))
+        "/run/secrets",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('Socket { credential = "tok", socket = "" }))
+        "absolute path",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('Artifact { artifact = "../escape", file = "key" }))
+        "SecretRef.artifact",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source ('Inline { secret = "deadbeef" }))
+        "'Artifact",
+      onix.testing.assert_error_contains
+        (credentials.validate_credential_source "raw-path-string")
+        "'Artifact",
+    ]
+    |> std.test.assert_all
+  in
+  let ordered_map_tests =
+    let module_a = {
+      zeta = { order = 10, value = "z-item" },
+      alpha = { order = 10, value | default = "a-base" },
+      mid = { order = 10, value = "m-item" },
+      legacy = { order = 5, value = "legacy-item" },
+      late = { order | default = 50, value = "promoted-item" },
+      tail_b = { value = "default-order-b" },
+      tail_a = { value = "default-order-a" },
+    }
+    in
+    let module_b = {
+      alpha = { value = "a-override" },
+      legacy = { enable = false },
+      late = { order = 5 },
+      first = { order = 1, value = "first-item" },
+    }
+    in
+    let merged_map = module_a & module_b in
+    let resolved_values = ordered.resolve_ordered_map merged_map in
+    let resolved_keys = ordered.resolve_ordered_keys merged_map in
+    let resolved_entries = ordered.resolve_ordered_entries merged_map in
+    let typed_creds_map | ordered.OrderedMapOf credentials.CredentialSource = {
+      iroh = {
+        order = 20,
+        value = 'Socket { credential = "iroh-key" },
+      },
+      kek = {
+        order = 10,
+        value = 'LocalFile { credential = "kek", path = "/var/lib/aspen-vault/kek.key" },
+      },
+      retired = {
+        order = 1,
+        enable = false,
+        value = 'Artifact { artifact = "old", file = "unused" },
+      },
+    }
+    in
+    let resolved_cred_sources = ordered.resolve_ordered_map typed_creds_map in
+    [
+      # Positive: 2-module merge, key-level override, key-level disable (enable = false),
+      # and deterministic (order, key) tie-breaking
+      resolved_values == [
+        "first-item",
+        "promoted-item",
+        "a-override",
+        "m-item",
+        "z-item",
+        "default-order-a",
+        "default-order-b",
+      ],
+      resolved_keys == ["first", "late", "alpha", "mid", "zeta", "tail_a", "tail_b"],
+      std.array.length resolved_entries == 7,
+      (std.array.at 0 resolved_entries) == { key = "first", order = 1, value = "first-item" },
+      (std.array.at 2 resolved_entries) == { key = "alpha", order = 10, value = "a-override" },
+      (std.array.at 5 resolved_entries) == { key = "tail_a", order = 100, value = "default-order-a" },
+      # Re-export parity through credentials.ncl
+      credentials.resolve_ordered_map merged_map == resolved_values,
+      credentials.resolve_ordered_keys merged_map == resolved_keys,
+      # Typed OrderedMapOf CredentialSource resolves enabled sources in deterministic order
+      std.array.length resolved_cred_sources == 2,
+      (credentials.bind_source onix (std.array.at 0 resolved_cred_sources)).load_credential
+      == "kek:/var/lib/aspen-vault/kek.key",
+      (credentials.bind_source onix (std.array.at 1 resolved_cred_sources)).load_credential
+      == "iroh-key:/run/onix-creds/socket",
+      # Negative: invalid OrderedMap shapes rejected
+      onix.testing.assert_ok (ordered.validate_ordered_map merged_map),
+      onix.testing.assert_error_contains (ordered.validate_ordered_map "not-a-record") "must be a record",
+      onix.testing.assert_error_contains (ordered.validate_ordered_map { bad = { order = 1 } }) "missing required field 'value'",
+      onix.testing.assert_error_contains (ordered.validate_ordered_map { bad = { order = "ten", value = "x" } }) "order must be a Number",
+      onix.testing.assert_error_contains (ordered.validate_ordered_map { bad = { enable = "no", value = "x" } }) "enable must be a Bool",
+    ]
+    |> std.test.assert_all
+  in
   let eval_service = fun svc_name r_tag target_machine inst_name overrides =>
     let mod = std.record.get svc_name service_catalog in
     let mock_pkgs = mock_pkgs_for mod in
@@ -852,6 +1092,8 @@ fun onix =>
   in
   {
     credentials = credentials_tests,
+    credential_source_adt = credential_source_adt_tests,
+    ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,

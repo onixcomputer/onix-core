@@ -12,8 +12,8 @@
 #   `state_dir`, inline secrets, and `--peer-map` / `--iroh-listen` without
 #   `iroh_key_file`.
 # - Zero Clan `vars/` dependency when using a local host-sealed KEK path such as
-#   `/var/lib/aspen-vault/kek.key`, while still supporting typed `/run/artifacts/`
-#   paths via `credentials.from_paths`.
+#   `/var/lib/aspen-vault/kek.key` or an AF_UNIX credential socket (`'Socket`),
+#   while still supporting typed `/run/artifacts/` bindings via `CredentialSource`.
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
   let shell_arg = fun word =>
@@ -104,14 +104,48 @@ fun onix =>
     "bearer_token",
   ]
   in
+  let exec_path_of = fun src =>
+    (src | credentials.CredentialSource)
+    |> match {
+      'Artifact ref => credentials.runtime_path ref,
+      'Socket { credential, .. } => "%d/%{credential}",
+      'LocalFile { path, .. } => path,
+    }
+  in
+  let ro_paths_of = fun state_dir src =>
+    (src | credentials.CredentialSource)
+    |> match {
+      'Artifact ref =>
+        let p = credentials.runtime_path ref in
+        if !(is_under_dir state_dir p) then [p] else [],
+      'Socket _ => [],
+      'LocalFile { path, .. } =>
+        if !(is_under_dir state_dir path) then [path] else [],
+    }
+  in
   let _validate_settings_impl = fun cfg _machine_name =>
     let present_forbidden =
       forbidden_inline_secret_fields
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
-    let has_iroh_key = std.record.has_field "iroh_key_file" cfg in
+    let has_kek_source = std.record.has_field "kek_source" cfg in
+    let has_iroh_source = std.record.has_field "iroh_key_source" cfg in
+    let has_iroh_file = std.record.has_field "iroh_key_file" cfg in
+    let has_iroh_key = has_iroh_source || has_iroh_file in
     let has_peer_map = std.record.has_field "peer_map_file" cfg in
     let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
+    let kek_source_check =
+      if has_kek_source then
+        credentials.validate_credential_source cfg.kek_source
+      else
+        'Ok
+    in
+    let iroh_source_check =
+      if has_iroh_source then
+        credentials.validate_credential_source cfg.iroh_key_source
+      else
+        'Ok
+    in
     if std.array.length present_forbidden > 0 then
       'Error {
         message = "aspen-vault rejects inline secret fields: %{std.string.join ", " present_forbidden}",
@@ -126,23 +160,35 @@ fun onix =>
       'Error {
         message = "aspen-vault state_dir must be a non-root, non-store absolute path without trailing '/' or /run/secrets",
       }
-    else if credentials.is_forbidden_secret_path cfg.kek_file then
+    else if kek_source_check != 'Ok then
+      kek_source_check
+      |> match {
+        'Error e => 'Error { message = "aspen-vault kek_source: %{e.message}" },
+        'Ok => 'Ok,
+      }
+    else if !has_kek_source && credentials.is_forbidden_secret_path cfg.kek_file then
       'Error {
         message = "aspen-vault kek_file rejects raw /run/secrets paths; use a local non-store path such as /var/lib/aspen-vault/kek.key",
       }
-    else if credentials.has_path_traversal cfg.kek_file then
+    else if !has_kek_source && credentials.has_path_traversal cfg.kek_file then
       'Error { message = "aspen-vault kek_file rejects path traversal '..'" }
-    else if !(credentials.is_valid_non_store_secret_path cfg.kek_file) then
+    else if !has_kek_source && !(credentials.is_valid_non_store_secret_path cfg.kek_file) then
       'Error {
         message = "aspen-vault kek_file must be a non-store absolute path (rejects /nix/store and /run/secrets)",
       }
-    else if has_iroh_key && credentials.is_forbidden_secret_path cfg.iroh_key_file then
+    else if iroh_source_check != 'Ok then
+      iroh_source_check
+      |> match {
+        'Error e => 'Error { message = "aspen-vault iroh_key_source: %{e.message}" },
+        'Ok => 'Ok,
+      }
+    else if !has_iroh_source && has_iroh_file && credentials.is_forbidden_secret_path cfg.iroh_key_file then
       'Error {
         message = "aspen-vault iroh_key_file rejects raw /run/secrets paths",
       }
-    else if has_iroh_key && credentials.has_path_traversal cfg.iroh_key_file then
+    else if !has_iroh_source && has_iroh_file && credentials.has_path_traversal cfg.iroh_key_file then
       'Error { message = "aspen-vault iroh_key_file rejects path traversal '..'" }
-    else if has_iroh_key && !(credentials.is_valid_non_store_secret_path cfg.iroh_key_file) then
+    else if !has_iroh_source && has_iroh_file && !(credentials.is_valid_non_store_secret_path cfg.iroh_key_file) then
       'Error {
         message = "aspen-vault iroh_key_file must be a non-store absolute path (rejects /nix/store and /run/secrets)",
       }
@@ -216,6 +262,10 @@ fun onix =>
           | credentials.NonStoreSecretPath
           | default
           = "/var/lib/aspen-vault/kek.key",
+        kek_source
+          | doc "Optional typed CredentialSource ADT ('LocalFile, 'Artifact, or 'Socket) for the Cluster KEK; takes precedence over kek_file when set."
+          | credentials.CredentialSource
+          | optional,
         state_dir
           | doc "Durable non-store directory storing encrypted envelopes, ACLs, revocations, and audit log."
           | StateDirPath
@@ -224,6 +274,10 @@ fun onix =>
         iroh_key_file
           | doc "Optional absolute non-store path to the 32-byte raw or 64-char hex Ed25519 Iroh secret key (enables `/onix/secrets/1`)."
           | credentials.NonStoreSecretPath
+          | optional,
+        iroh_key_source
+          | doc "Optional typed CredentialSource ADT ('LocalFile, 'Artifact, or 'Socket) for the Ed25519 Iroh secret key; takes precedence over iroh_key_file when set."
+          | credentials.CredentialSource
           | optional,
         peer_map_file
           | doc "Optional absolute non-store path to JSON mapping Iroh Ed25519 EndpointIds to logical machine names (requires iroh_key_file)."
@@ -265,9 +319,33 @@ fun onix =>
           'Error e => std.fail_with e.message,
         }
       in
-      let has_iroh_key = std.record.has_field "iroh_key_file" cfg in
+      let resolved_kek_source =
+        if std.record.has_field "kek_source" cfg then
+          cfg.kek_source | credentials.CredentialSource
+        else
+          credentials.source_from_path "kek" cfg.kek_file
+      in
+      let has_iroh_source = std.record.has_field "iroh_key_source" cfg in
+      let has_iroh_file = std.record.has_field "iroh_key_file" cfg in
+      let has_iroh_key = has_iroh_source || has_iroh_file in
+      let resolved_iroh_source =
+        if has_iroh_source then
+          cfg.iroh_key_source | credentials.CredentialSource
+        else if has_iroh_file then
+          credentials.source_from_path "iroh-key" cfg.iroh_key_file
+        else
+          null
+      in
       let has_peer_map = std.record.has_field "peer_map_file" cfg in
       let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
+      let credential_sources =
+        {
+          "01-kek" = resolved_kek_source,
+        }
+        & (if has_iroh_key then { "02-iroh-key" = resolved_iroh_source } else {})
+      in
+      let bound_sources = credentials.bind_sources onix credential_sources in
+      let kek_exec_path = exec_path_of resolved_kek_source in
       let exec_start_args =
         [
           "%{p.molten}/bin/molten",
@@ -276,21 +354,24 @@ fun onix =>
           "--listen",
           shell_arg cfg.listen_addr,
           "--kek-file",
-          shell_arg cfg.kek_file,
+          shell_arg kek_exec_path,
           "--state-dir",
           shell_arg cfg.state_dir,
         ]
-        @ (if has_iroh_key then ["--iroh-key-file", shell_arg cfg.iroh_key_file] else [])
+        @ (if has_iroh_key then ["--iroh-key-file", shell_arg (exec_path_of resolved_iroh_source)] else [])
         @ (if has_peer_map then ["--peer-map", shell_arg cfg.peer_map_file] else [])
         @ (if has_iroh_listen then ["--iroh-listen", shell_arg cfg.iroh_listen] else [])
       in
-      let load_credentials =
-        ["kek:%{cfg.kek_file}"]
-        @ (if has_iroh_key then ["iroh-key:%{cfg.iroh_key_file}"] else [])
+      let load_credentials = bound_sources.load_credentials in
+      let unit_ordering =
+        credentials.socket_unit_ordering
+          (if bound_sources.needs_socket_unit then 'socket else 'artifact)
+          ["network-online.target"]
+          ["network-online.target"]
       in
       let ro_paths =
-        (if !(is_under_dir cfg.state_dir cfg.kek_file) then [cfg.kek_file] else [])
-        @ (if has_iroh_key && !(is_under_dir cfg.state_dir cfg.iroh_key_file) then [cfg.iroh_key_file] else [])
+        (ro_paths_of cfg.state_dir resolved_kek_source)
+        @ (if has_iroh_key then ro_paths_of cfg.state_dir resolved_iroh_source else [])
         @ (if has_peer_map && !(is_under_dir cfg.state_dir cfg.peer_map_file) then [cfg.peer_map_file] else [])
       in
       let ro_paths_opt =
@@ -311,9 +392,11 @@ fun onix =>
         else
           ["AF_INET", "AF_INET6", "AF_UNIX"]
       in
-      let secret_path_specs =
-        [{ path = cfg.kek_file, secret = true }]
-        @ (if has_iroh_key then [{ path = cfg.iroh_key_file, secret = true }] else [])
+      let artifacts_out =
+        if bound_sources.artifacts == {} then
+          {}
+        else
+          { artifacts = bound_sources.artifacts }
       in
       let firewall_out =
         if cfg.open_iroh_firewall && has_iroh_listen then
@@ -356,8 +439,8 @@ fun onix =>
                 sections = {
                   Unit = {
                     Description = "Aspen Vault Authority (%{cfg.listen_addr})",
-                    After = ["network-online.target"],
-                    Wants = ["network-online.target"],
+                    After = unit_ordering.After,
+                    Wants = unit_ordering.Wants,
                   },
                   Service =
                     {
@@ -402,7 +485,7 @@ fun onix =>
               firewall = firewall_out,
             },
           }
-          & credentials.from_paths onix secret_path_specs,
+          & artifacts_out,
       },
 
     tests | not_exported =
@@ -450,6 +533,51 @@ fun onix =>
             kek_file | force = "/run/artifacts/aspen-vault/kek.key",
           }
       in
+      let adt_local_out =
+        run_output
+          "aspen1"
+          {
+            kek_source = 'LocalFile {
+              credential = "kek",
+              path = "/var/lib/aspen-vault/kek.key",
+            },
+          }
+      in
+      let adt_local_host = adt_local_out.host | onix.host.HostOutput in
+      let adt_local_svc = adt_local_host.units."aspen-vault.service" in
+      let adt_artifact_out =
+        run_output
+          "aspen1"
+          {
+            kek_source = 'Artifact {
+              artifact = "aspen-vault",
+              file = "kek.key",
+              credential = "kek",
+            },
+            iroh_key_source = 'Artifact {
+              artifact = "aspen-vault",
+              file = "iroh.key",
+              credential = "iroh-key",
+            },
+          }
+      in
+      let adt_artifact_host = adt_artifact_out.host | onix.host.HostOutput in
+      let adt_artifact_svc = adt_artifact_host.units."aspen-vault.service" in
+      let adt_socket_out =
+        run_output
+          "aspen1"
+          {
+            kek_source = 'Socket {
+              credential = "kek",
+            },
+            iroh_key_source = 'Socket {
+              credential = "iroh-key",
+              socket = "/run/custom-creds/agent.sock",
+            },
+          }
+      in
+      let adt_socket_host = adt_socket_out.host | onix.host.HostOutput in
+      let adt_socket_svc = adt_socket_host.units."aspen-vault.service" in
       let plain_cfg = {
         user = "aspen-vault",
         group = "aspen-vault",
@@ -504,9 +632,51 @@ fun onix =>
         artifact_out.artifacts."aspen-vault".files."kek.key".secret,
         credentials.assert_no_dangling_credentials artifact_out,
 
+        # Positive: CredentialSource ADT 'LocalFile matches default local KEK with zero Clan vars
+        adt_local_svc.sections.Service.ExecStart
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+        adt_local_svc.sections.Service.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
+        adt_local_svc.sections.Unit.After == ["network-online.target"],
+        !(std.record.has_field "artifacts" adt_local_out),
+        credentials.assert_no_dangling_credentials adt_local_out,
+        credentials.assert_zero_clan_vars adt_local_out,
+
+        # Positive: CredentialSource ADT 'Artifact wires both KEK and Iroh key artifacts cleanly
+        adt_artifact_svc.sections.Service.LoadCredential
+        == ["kek:/run/artifacts/aspen-vault/kek.key", "iroh-key:/run/artifacts/aspen-vault/iroh.key"],
+        adt_artifact_out.artifacts."aspen-vault".files."kek.key".secret,
+        adt_artifact_out.artifacts."aspen-vault".files."iroh.key".secret,
+        credentials.assert_no_dangling_credentials adt_artifact_out,
+
+        # Positive: CredentialSource ADT 'Socket binds via %d/<cred>, orders after onix-creds-agent.socket, zero Clan vars
+        adt_socket_svc.sections.Service.ExecStart
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key",
+        adt_socket_svc.sections.Service.LoadCredential
+        == ["kek:/run/onix-creds/socket", "iroh-key:/run/custom-creds/agent.sock"],
+        adt_socket_svc.sections.Unit.After == ["network-online.target", "onix-creds-agent.socket"],
+        adt_socket_svc.sections.Unit.Wants == ["network-online.target", "onix-creds-agent.socket"],
+        !(std.record.has_field "ReadOnlyPaths" adt_socket_svc.sections.Service),
+        !(std.record.has_field "artifacts" adt_socket_out),
+        credentials.assert_no_dangling_credentials adt_socket_out,
+        credentials.assert_zero_clan_vars adt_socket_out,
+
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg "aspen1"),
         onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { listen_addr | force = "[::1]:8443" }) "aspen1"),
+        onix.testing.assert_ok (
+          _validate_settings_impl
+            (plain_cfg & { iroh_key_source = 'Socket { credential = "iroh-key" }, iroh_listen = "192.168.1.239:9422" })
+            "aspen1"
+        ),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { kek_source = 'LocalFile { credential = "kek", path = "/nix/store/aaaa-kek.key" } }) "aspen1")
+          "/nix/store",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { kek_source = 'LocalFile { credential = "kek", path = "/run/secrets/aspen-vault/kek.key" } }) "aspen1")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_source = 'Socket { credential = "iroh-key", socket = "/run/secrets/socket" } }) "aspen1")
+          "/run/secrets",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { kek_file | force = "/nix/store/aaaa-kek.key" }) "aspen1")
           "non-store absolute path",
