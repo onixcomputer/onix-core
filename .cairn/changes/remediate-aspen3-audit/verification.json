@@ -1,0 +1,49 @@
+{
+  "change": "remediate-aspen3-audit",
+  "date": "2026-12-11",
+  "machine": "aspen3",
+  "deploy": {
+    "gitCommit": "e6a976e261f57c53d049fa6686f7eab52235f398",
+    "previousSystem": "/nix/store/0bvn0w2zc78dk38axp2s1jhav27fh66b-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "system": "/nix/store/4gn8pjy9l7k2gf4ahpp7q1vp4fbybn68-nixos-system-aspen3-26.11.20261106.4fe25e1",
+    "receipt": "/home/brittonr/.local/state/kiln-deploy/receipts/20261211T164034Z-aspen3-a9b851d389e4.json",
+    "receiptSha256": "a9b851d389e4c54337269e0e853d05b7d5e337dbcc17526b20796da29d8f8a22",
+    "smokePassed": true,
+    "notes": [
+      "The first attempt switched, then rolled back: the masked serial-getty@ttyS0 was left failed by its restart loop, and the smoke gate counted it as a new failed unit. Stopping the unit before the second attempt avoided this.",
+      "onix-deploy ran with --allow-branch from a detached worktree at origin/main's commit, with --claims-url http://127.0.0.1:8095 because britton-desktop's Kiln API listened on loopback only, and with --no-pause because the pause route requires an operator machine and dispatch was disabled."
+    ]
+  },
+  "firewall": {
+    "globalTcpPorts": [22, 5000, 7000, 7001, 7002, 7100, 22000, 27036, 27037],
+    "tailscale0TcpPorts": [3000, 3100, 6817, 6818, 6819, 7999, 8776, 9090, 9100, 9558, 13305, 32110, 32111, 39000, 39001, 39200, 39201],
+    "fromBrittonDesktopOverLan": "192.168.1.132 ports 3000, 3100, 9090, 9100, 9558 and 13305: curl timed out (exit 28)",
+    "fromBrittonDesktopOverTailnet": "100.108.13.4 ports 3000, 3100, 9090, 9100, 9558 and 13305: HTTP 200",
+    "loopback": "127.0.0.1 ports 3000, 3100, 9090, 9100, 9558 and 13305: HTTP 200"
+  },
+  "serialGetty": {
+    "loadState": "masked",
+    "activeState": "inactive",
+    "agettyLinesAfterSwitch": 0
+  },
+  "swayidle": {
+    "idleLock": "timeout 1800 noctalia msg session lock",
+    "logindLock": "lock noctalia msg session lock",
+    "lockTriggered": false
+  },
+  "pressureProbe": {
+    "aspen3": "GPU section empty; a stub nvidia-smi placed first on PATH was not invoked",
+    "fakeNvidiaVendorFile": "the stub was invoked and its line reported",
+    "spark-e442": "GPU line `0, [N/A], [N/A]` from the real nvidia-smi",
+    "coordinatorDeployed": false,
+    "aspen3KernelLog": "NVRM lines continue until britton-desktop's coordinator runs the new probe"
+  },
+  "cairn": {
+    "binary": "/nix/store/8prl8f1wgjmabxf0fk53qn16rgwgryi6-cairn-0.2.1/bin/cairn",
+    "policy": "/home/brittonr/git/OnixResearch/cairn/cairn-policy/generated/cairn-policy.json",
+    "validateIssuesInChange": 0,
+    "proposal": "PASS",
+    "design": "PASS",
+    "tasks": "PASS"
+  }
+}
