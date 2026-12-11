@@ -18,6 +18,7 @@
 #   carries their text so a change still restarts the sidecar;
 # - the start script exports LD_LIBRARY_PATH from the gcc lib output.
 fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
   let shell_arg = fun word =>
     if std.string.is_match "^[A-Za-z0-9,._+:@%/-]+$" word then
       word
@@ -184,11 +185,22 @@ fun onix =>
           | Bool
           | priority -5
           = false,
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
     impl = fun args =>
       let cfg = args.settings in
+      let is_socket = cfg.credentials_mode == 'socket in
       let opt = fun field => if std.record.has_field field cfg then cfg."%{field}" else null in
       let instance = args.instance_name in
       let service_name = "mesh-llm-%{instance}" in
@@ -403,7 +415,7 @@ fun onix =>
         "%
       in
       let invites =
-        if is_joiner && node_names != [] then
+        if !is_socket && is_joiner && node_names != [] then
           onix.artifact_declaration {
             name = invites_artifact,
             shared = true,
@@ -423,16 +435,40 @@ fun onix =>
       # Emitting them seed first loads the credentials in join order, as
       # Clan's LoadCredential does.
       let wiring =
-        std.array.reverse join_peers
+        if is_socket then
+          []
+        else
+          std.array.reverse join_peers
+          |> std.array.map (fun peer =>
+            onix.artifact_wiring {
+              artifact = invites_artifact,
+              file = peer,
+              nixos_option = "systemd.services.%{service_name}.serviceConfig.LoadCredential",
+              append = true,
+              value = "%{credential peer}:__PATH__",
+            }
+          )
+      in
+      let host_load_credentials =
+        join_peers
         |> std.array.map (fun peer =>
-          onix.artifact_wiring {
-            artifact = invites_artifact,
-            file = peer,
-            nixos_option = "systemd.services.%{service_name}.serviceConfig.LoadCredential",
-            append = true,
-            value = "%{credential peer}:__PATH__",
-          }
+          (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket (credential peer) "/run/artifacts/%{invites_artifact}/%{peer}").directive
         )
+      in
+      let host_unit_ordering =
+        if is_socket then
+          credentials.socket_unit_ordering 'socket unit_deps unit_deps
+        else
+          {
+            After = std.string.join " " unit_deps,
+            Wants = std.string.join " " unit_deps,
+          }
+      in
+      let nixos_unit_deps =
+        if is_socket then
+          unit_deps @ [credentials.socket_unit_name]
+        else
+          unit_deps
       in
       {
         output =
@@ -449,8 +485,8 @@ fun onix =>
               systemd.services."%{service_name}" = {
                 description = "Private Mesh-LLM sidecar (%{instance}, %{std.to_string cfg.mode})",
                 wantedBy = ["multi-user.target"],
-                wants = unit_deps,
-                after = unit_deps,
+                wants = nixos_unit_deps,
+                after = nixos_unit_deps,
                 environment = {
                   HOME = state_path,
                   MESH_LLM_NO_SELF_UPDATE = "1",
@@ -460,38 +496,40 @@ fun onix =>
                 path = [args.packages.mesh-llm, args.packages.mesh-research],
                 script = start_script,
                 restartTriggers = [config_toml] @ (if research_enabled then [research_json] else []),
-                serviceConfig = {
-                  Type = "simple",
-                  User = user,
-                  Group = user,
-                  StateDirectory = service_name,
-                  StateDirectoryMode = "0700",
-                  WorkingDirectory = state_path,
-                  Restart = "on-failure",
-                  RestartSec = "10s",
-                  TimeoutStopSec = "30s",
-                  CapabilityBoundingSet = "",
-                  LockPersonality = true,
-                  MemoryDenyWriteExecute = false,
-                  NoNewPrivileges = true,
-                  PrivateDevices = true,
-                  PrivateTmp = true,
-                  ProtectClock = true,
-                  ProtectControlGroups = true,
-                  ProtectHome = true,
-                  ProtectHostname = true,
-                  ProtectKernelLogs = true,
-                  ProtectKernelModules = true,
-                  ProtectKernelTunables = true,
-                  ProtectSystem = "strict",
-                  RemoveIPC = true,
-                  RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
-                  RestrictNamespaces = true,
-                  RestrictRealtime = true,
-                  RestrictSUIDSGID = true,
-                  SystemCallArchitectures = "native",
-                  UMask = "0077",
-                },
+                serviceConfig =
+                  {
+                    Type = "simple",
+                    User = user,
+                    Group = user,
+                    StateDirectory = service_name,
+                    StateDirectoryMode = "0700",
+                    WorkingDirectory = state_path,
+                    Restart = "on-failure",
+                    RestartSec = "10s",
+                    TimeoutStopSec = "30s",
+                    CapabilityBoundingSet = "",
+                    LockPersonality = true,
+                    MemoryDenyWriteExecute = false,
+                    NoNewPrivileges = true,
+                    PrivateDevices = true,
+                    PrivateTmp = true,
+                    ProtectClock = true,
+                    ProtectControlGroups = true,
+                    ProtectHome = true,
+                    ProtectHostname = true,
+                    ProtectKernelLogs = true,
+                    ProtectKernelModules = true,
+                    ProtectKernelTunables = true,
+                    ProtectSystem = "strict",
+                    RemoveIPC = true,
+                    RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                    RestrictNamespaces = true,
+                    RestrictRealtime = true,
+                    RestrictSUIDSGID = true,
+                    SystemCallArchitectures = "native",
+                    UMask = "0077",
+                  }
+                  & (if is_socket && join_peers != [] then { LoadCredential = host_load_credentials } else {}),
               },
               systemd.services."%{watchdog_name}" = {
                 description = "Restart %{service_name} when its API listener disappears or a joiner loses every peer",
@@ -517,8 +555,7 @@ fun onix =>
           & (
           # NixOS runs the sidecar from a generated start script with the invite
           # tokens as LoadCredential secrets; a host generation keeps the same
-          # script under /etc and the tokens that the artifacts place under
-          # /run/artifacts.
+          # script under /etc and loads tokens from /run/artifacts or onix-creds-agent.socket.
           {
             host = {
               users."%{user}" = { group = user, description = "Mesh-LLM sidecar user", home = state_path },
@@ -530,11 +567,11 @@ fun onix =>
                 & (if research_enabled then { "%{service_name}/research.json".text = research_json } else {}),
               units."%{service_name}.service" = {
                 sections = {
-                  Unit = {
-                    Description = "Private Mesh-LLM sidecar (%{instance}, %{std.to_string cfg.mode})",
-                    After = std.string.join " " unit_deps,
-                    Wants = std.string.join " " unit_deps,
-                  },
+                  Unit =
+                    {
+                      Description = "Private Mesh-LLM sidecar (%{instance}, %{std.to_string cfg.mode})",
+                    }
+                    & host_unit_ordering,
                   Service = {
                     Type = "simple",
                     User = user,
@@ -548,7 +585,7 @@ fun onix =>
                       "MESH_LLM_NO_SELF_UPDATE=1",
                       "MESH_LLM_GCC_LIB=%{args.package_paths.lib}",
                     ],
-                    LoadCredential = std.array.map (fun peer => "%{credential peer}:/run/artifacts/%{invites_artifact}/%{peer}") join_peers,
+                    LoadCredential = host_load_credentials,
                     ExecStart = "%{args.package_paths.bash}/bin/bash /etc/%{service_name}/start.sh",
                     Restart = "on-failure",
                     RestartSec = "10s",
@@ -635,6 +672,7 @@ fun onix =>
       in
       let failed = fun out => out.nixos.assertions |> std.array.filter (fun a => !a.assertion) |> std.array.map (fun a => a.message) in
       let joiner = run "aspen2" aspen2_settings in
+      let joiner_sock = run "aspen2" (aspen2_settings & { credentials_mode = 'socket }) in
       let unit = joiner.nixos.systemd.services.mesh-llm-mesh-llm-private-inference in
       let watchdog = joiner.nixos.systemd.services.mesh-llm-mesh-llm-private-inference-api-watchdog in
       let invites = joiner.artifacts.mesh-llm-mesh-llm-private-inference-invites in
@@ -708,6 +746,20 @@ fun onix =>
         std.array.elem "%{svc}: mesh_nodes must list this machine with its own mode." (failed (run "aspen2" (aspen2_settings & { mesh_nodes = nodes & { aspen2 | force = "seed" } }))),
         std.array.elem "%{svc}: a research forwarder requires the provider's full lowercase peer ID." (failed (run "aspen2" (aspen2_settings & { research_mode | force = "forwarder" }))),
         std.array.elem "%{svc}: joiner mode requires at least one runtime invite token path." (failed (run "aspen2" (aspen2_settings & { mesh_nodes | force = { aspen2 = "joiner" } }))),
+        # Socket mode: zero Clan vars artifacts, LoadCredential via onix-creds-agent.socket in join order.
+        failed joiner_sock == [],
+        !(std.record.has_field "artifacts" joiner_sock),
+        joiner_sock.artifact_wiring == [],
+        joiner_sock.host.units."%{svc}.service".sections.Service.LoadCredential
+        == [
+          "invite-aspen3:/run/onix-creds/socket",
+          "invite-britton-desktop:/run/onix-creds/socket",
+          "invite-aspen1:/run/onix-creds/socket",
+        ],
+        std.array.elem "onix-creds-agent.socket" joiner_sock.host.units."%{svc}.service".sections.Unit.After,
+        std.array.elem "onix-creds-agent.socket" joiner_sock.host.units."%{svc}.service".sections.Unit.Wants,
+        credentials.assert_no_dangling_credentials joiner_sock,
+        credentials.assert_zero_clan_vars joiner_sock,
       ]
       |> std.test.assert_all,
   }

@@ -14,6 +14,7 @@
 # NixOS also installs the package's tailscale-online.target and
 # tailscale-wait-online.service as linkable units, without enabling the target.
 fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
   let nixos_lib = import "../lib/nixos.ncl" in
   let tailscale_udp_port = 41641 in
   # services.tailscale options this module sets itself; Clan's freeform peer
@@ -115,11 +116,22 @@ fun onix =>
           | ExtraOptions
           | priority -5
           = {},
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
     impl = fun args =>
       let cfg = args.settings in
+      let is_socket = cfg.credentials_mode == 'socket in
       let artifact_name = "tailscale-%{args.instance_name}" in
       let up_flags =
         (if cfg.enable_ssh then ["--ssh"] else [])
@@ -159,8 +171,24 @@ fun onix =>
       }
       in
       # OnixOS systemd host: the package's tailscaled and online units with NixOS's
-      # drop-in, its autoconnect script (auth key from the placed artifact) and host sync.
-      let auth_key = "/run/artifacts/%{artifact_name}/auth_key" in
+      # drop-in, its autoconnect script (auth key from artifact or socket credential) and host sync.
+      let auth_key_artifact_path = "/run/artifacts/%{artifact_name}/auth_key" in
+      let auth_key_cred =
+        credentials.bind_credential
+          cfg.credentials_mode
+          cfg.credentials_socket
+          "tailscale-auth-key"
+          auth_key_artifact_path
+      in
+      let autoconnect_ordering =
+        credentials.socket_unit_ordering cfg.credentials_mode "tailscaled.service" "tailscaled.service"
+      in
+      let auth_key =
+        if is_socket then
+          "\"$CREDENTIALS_DIRECTORY/tailscale-auth-key\""
+        else
+          auth_key_artifact_path
+      in
       let autoconnect_script =
         m%"
           set -o errexit
@@ -238,18 +266,20 @@ fun onix =>
               ++ "\n",
             units."tailscaled-autoconnect.service" = {
               sections = {
-                Unit = {
-                  After = "tailscaled.service",
-                  Wants = "tailscaled.service",
-                  # The NixOS unit's ExecStart is a generated script path, so a
-                  # script change changes this trigger and restarts autoconnect.
-                  X-Restart-Triggers = std.hash 'Sha256 autoconnect_script,
-                },
-                Service = {
-                  Type = "notify",
-                  Environment = "PATH=%{tool_path}:/run/current-system/sw/bin",
-                  ExecStart = "/run/current-system/sw/bin/bash /etc/tailscale/autoconnect.sh",
-                },
+                Unit =
+                  {
+                    # The NixOS unit's ExecStart is a generated script path, so a
+                    # script change changes this trigger and restarts autoconnect.
+                    X-Restart-Triggers = std.hash 'Sha256 autoconnect_script,
+                  }
+                  & autoconnect_ordering,
+                Service =
+                  {
+                    Type = "notify",
+                    Environment = "PATH=%{tool_path}:/run/current-system/sw/bin",
+                    ExecStart = "/run/current-system/sw/bin/bash /etc/tailscale/autoconnect.sh",
+                  }
+                  & (if is_socket then { LoadCredential = [auth_key_cred.directive] } else {}),
               },
               wanted_by = ["tailscaled.service"],
             },
@@ -289,24 +319,33 @@ fun onix =>
               }
               & (if cfg.enable_host_aliases then host_sync else {})
               & (if cfg.exit_node then exit_node_nat else {}),
-            artifact_wiring = [
-              onix.artifact_wiring {
-                artifact = artifact_name,
-                file = "auth_key",
-                nixos_option = "services.tailscale.authKeyFile",
-              },
-            ],
+            artifact_wiring =
+              if is_socket then
+                []
+              else
+                [
+                  onix.artifact_wiring {
+                    artifact = artifact_name,
+                    file = "auth_key",
+                    nixos_option = "services.tailscale.authKeyFile",
+                  },
+                ],
           }
-          & onix.artifact_declaration {
-            name = artifact_name,
-            shared = true,
-            files.auth_key = onix.artifact_file {},
-            prompts.auth_key.description = "Tailscale auth key for instance '%{args.instance_name}'",
-            generator_script = m%"
-              cat "$prompts"/auth_key > "$out"/auth_key
-            "%,
-            description = "Tailscale auth key for %{args.instance_name}",
-          },
+          & (
+            if is_socket then
+              {}
+            else
+              onix.artifact_declaration {
+                name = artifact_name,
+                shared = true,
+                files.auth_key = onix.artifact_file {},
+                prompts.auth_key.description = "Tailscale auth key for instance '%{args.instance_name}'",
+                generator_script = m%"
+                  cat "$prompts"/auth_key > "$out"/auth_key
+                "%,
+                description = "Tailscale auth key for %{args.instance_name}",
+              }
+          ),
       },
 
     tests | not_exported =
@@ -334,6 +373,7 @@ fun onix =>
       let aspen2 = run { enable_ssh = true, exit_node = false, enable_host_aliases = true } in
       let exit_out = run { exit_node = true, exit_node_external_interface = "eth0" } in
       let no_aliases = run { enable_host_aliases = false } in
+      let sock_out = run { enable_ssh = true, exit_node = false, enable_host_aliases = true, credentials_mode = 'socket } in
       let host_leaf = aspen2.host in
       let host_sync = aspen2.nixos.systemd.services.tailscale-host-sync in
       let artifact = aspen2.artifacts."tailscale-br-tailnet" in
@@ -388,6 +428,16 @@ fun onix =>
         wiring.file == "auth_key",
         wiring.nixos_option == "services.tailscale.authKeyFile",
         !(std.record.has_field "value" wiring),
+        # Socket mode: zero Clan vars artifacts, LoadCredential via onix-creds-agent.socket.
+        !(std.record.has_field "artifacts" sock_out),
+        sock_out.artifact_wiring == [],
+        sock_out.host.units."tailscaled-autoconnect.service".sections.Service.LoadCredential == ["tailscale-auth-key:/run/onix-creds/socket"],
+        sock_out.host.units."tailscaled-autoconnect.service".sections.Unit.After == ["tailscaled.service", "onix-creds-agent.socket"],
+        sock_out.host.units."tailscaled-autoconnect.service".sections.Unit.Wants == ["tailscaled.service", "onix-creds-agent.socket"],
+        std.string.contains "$CREDENTIALS_DIRECTORY/tailscale-auth-key" sock_out.host.files."tailscale/autoconnect.sh".text,
+        !(std.string.contains "/run/artifacts/" sock_out.host.files."tailscale/autoconnect.sh".text),
+        credentials.assert_no_dangling_credentials sock_out,
+        credentials.assert_zero_clan_vars sock_out,
       ]
       |> std.test.assert_all,
   }

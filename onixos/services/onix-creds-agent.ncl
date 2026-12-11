@@ -2,7 +2,7 @@
 # + `onix-creds-agent.service`).
 #
 # Serves systemd's native `LoadCredential=<name>:/run/onix-creds/socket` protocol
-# from Kiln Fleet's Raft Secret Authority with:
+# from Aspen Vault (`molten vault`) with:
 # - Hardened AF_UNIX socket (`ListenStream=/run/onix-creds/socket`, `SocketMode=0600`,
 #   `SocketUser=root`, `SocketGroup=root`, `Accept=no`)
 # - Hardened `onix-creds-agent.service` with `RuntimeDirectory=onix-creds`,
@@ -10,7 +10,7 @@
 #   strict systemd sandboxing (preserving `/proc/<pid>/cgroup` visibility for
 #   `ProcfsCgroupResolver` peer identity verification)
 # - Declarative `/etc/onix-creds-agent/config.json` rendered from typed Nickel
-#   settings (`machine_name`, `kiln_endpoints`, `cache_path`, `mappings`,
+#   settings (`machine_name`, `vault_endpoints`, `cache_path`, `mappings`,
 #   `peer_policy`)
 # - Compile-time contracts rejecting path traversal, empty/malformed endpoints,
 #   raw `/run/secrets/...` or `/nix/store/...` key paths, invalid unit/credential
@@ -144,13 +144,13 @@ fun onix =>
         |> std.contract.blame
     )
   in
-  let KilnEndpoint =
+  let VaultEndpoint =
     std.contract.custom (fun label value =>
       if is_valid_endpoint value then
         'Ok value
       else
         label
-        |> std.contract.label.with_message "invalid kiln_endpoint '%{std.to_string value}': must use http://, https://, or iroh:// with no whitespace"
+        |> std.contract.label.with_message "invalid vault_endpoint '%{std.to_string value}': must use http://, https://, or iroh:// with no whitespace"
         |> std.contract.blame
     )
   in
@@ -158,13 +158,13 @@ fun onix =>
     std.contract.custom (fun label value =>
       if !(std.is_array value) || std.array.length value == 0 then
         label
-        |> std.contract.label.with_message "kiln_endpoints must contain at least one endpoint"
+        |> std.contract.label.with_message "vault_endpoints must contain at least one endpoint"
         |> std.contract.blame
       else
         let bad = value |> std.array.filter (fun ep => !(is_valid_endpoint ep)) in
         if std.array.length bad > 0 then
           label
-          |> std.contract.label.with_message "invalid kiln_endpoint '%{std.to_string (std.array.first bad)}': must use http://, https://, or iroh:// with no whitespace"
+          |> std.contract.label.with_message "invalid vault_endpoint '%{std.to_string (std.array.first bad)}': must use http://, https://, or iroh:// with no whitespace"
           |> std.contract.blame
         else
           'Ok value
@@ -218,13 +218,13 @@ fun onix =>
       | doc "Systemd LoadCredential= identifier (e.g. admin_token)."
       | credentials.CredentialName,
     scope
-      | doc "Kiln Secret Authority scope (e.g. 'shared' or 'host/aspen1')."
+      | doc "Aspen Vault secret scope (e.g. 'shared' or 'machine:aspen1')."
       | CoordComponent,
     artifact
-      | doc "Kiln Secret Authority artifact name (e.g. 'vaultwarden')."
+      | doc "Aspen Vault artifact name (e.g. 'vaultwarden')."
       | CoordComponent,
     file
-      | doc "Kiln Secret Authority leaf file name (e.g. 'admin_token')."
+      | doc "Aspen Vault leaf file name (e.g. 'admin_token')."
       | CoordComponent,
   }
   in
@@ -262,8 +262,8 @@ fun onix =>
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
     let bad_endpoints =
-      if std.is_array cfg.kiln_endpoints then
-        cfg.kiln_endpoints |> std.array.filter (fun ep => !(is_valid_endpoint ep))
+      if std.is_array cfg.vault_endpoints then
+        cfg.vault_endpoints |> std.array.filter (fun ep => !(is_valid_endpoint ep))
       else
         ["<non-array>"]
     in
@@ -287,10 +287,10 @@ fun onix =>
       'Error { message = "onix-creds-agent rejects inline secret fields: %{std.string.join ", " present_forbidden}" }
     else if !(is_valid_machine_name machine_name) then
       'Error { message = "onix-creds-agent invalid machine_name '%{machine_name}'" }
-    else if !(std.is_array cfg.kiln_endpoints) || std.array.length cfg.kiln_endpoints == 0 then
-      'Error { message = "onix-creds-agent kiln_endpoints must contain at least one endpoint" }
+    else if !(std.is_array cfg.vault_endpoints) || std.array.length cfg.vault_endpoints == 0 then
+      'Error { message = "onix-creds-agent vault_endpoints must contain at least one endpoint" }
     else if std.array.length bad_endpoints > 0 then
-      'Error { message = "onix-creds-agent invalid kiln_endpoint '%{std.array.first bad_endpoints}'" }
+      'Error { message = "onix-creds-agent invalid vault_endpoint '%{std.array.first bad_endpoints}'" }
     else if credentials.has_path_traversal cfg.cache_path then
       'Error { message = "onix-creds-agent cache_path rejects path traversal '..'" }
     else if !(credentials.is_valid_non_store_secret_path cfg.cache_path) then
@@ -328,8 +328,8 @@ fun onix =>
     interface = {
       manifest = {
         name = "onix-core/onix-creds-agent",
-        description = "Native OnixOS systemd AF_UNIX credential broker (onix-creds-agent.socket + onix-creds-agent.service) streaming authorized secrets from Kiln Fleet's Raft Secret Authority to LoadCredential= units.",
-        categories = ["security", "secrets", "credentials", "kiln"],
+        description = "Native OnixOS systemd AF_UNIX credential broker (onix-creds-agent.socket + onix-creds-agent.service) streaming authorized secrets from Aspen Vault to LoadCredential= units.",
+        categories = ["security", "secrets", "credentials", "vault"],
       },
       portability = {
         status = 'platform_specific,
@@ -346,14 +346,14 @@ fun onix =>
       ],
       roles.host = {
         machine_name
-          | doc "Logical machine name reported to Kiln Secret Authority (defaults to args.machine_name)."
+          | doc "Logical machine name reported to Aspen Vault (defaults to args.machine_name)."
           | MachineName
           | optional,
-        kiln_endpoints
-          | doc "Ordered Kiln Secret Authority endpoints (http://, https://, or iroh://); must be non-empty."
+        vault_endpoints
+          | doc "Ordered Aspen Vault endpoints (http://, https://, or iroh://); must be non-empty."
           | NonEmptyEndpoints
           | default
-          = ["http://127.0.0.1:8095"],
+          = ["http://127.0.0.1:8443"],
         cache_path
           | doc "Absolute non-store path for the AES-256-GCM sealed offline credential cache."
           | credentials.NonStoreSecretPath
@@ -400,7 +400,7 @@ fun onix =>
       let config_json =
         std.serialize 'Json {
           machine_name = resolved_machine_name,
-          kiln_endpoints = cfg.kiln_endpoints,
+          vault_endpoints = cfg.vault_endpoints,
           cache_path = cfg.cache_path,
           peer_policy = cfg.peer_policy,
           mappings =
@@ -555,7 +555,7 @@ fun onix =>
         run_output
           "aspen1"
           {
-            kiln_endpoints | force = ["http://127.0.0.1:8096", "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421"],
+            vault_endpoints | force = ["http://127.0.0.1:8443", "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421"],
             mappings | force = sample_mappings,
           }
       in
@@ -576,7 +576,7 @@ fun onix =>
       in
       let custom = custom_out.host | onix.host.HostOutput in
       let plain_cfg = {
-        kiln_endpoints = ["http://127.0.0.1:8095"],
+        vault_endpoints = ["http://127.0.0.1:8443"],
         cache_path = "/var/lib/onix-creds-agent/cache.json",
         socket_path = "/run/onix-creds/socket",
         sealing_key_file = "/run/artifacts/onix-creds-agent/sealing.key",
@@ -631,7 +631,8 @@ fun onix =>
         # Positive: declarative /etc/onix-creds-agent/config.json matches AgentConfig
         aspen1.files."onix-creds-agent/config.json".mode == "0600",
         parsed_cfg.machine_name == "aspen1",
-        std.array.length parsed_cfg.kiln_endpoints == 2,
+        std.array.length parsed_cfg.vault_endpoints == 2,
+        std.array.first parsed_cfg.vault_endpoints == "http://127.0.0.1:8443",
         parsed_cfg.cache_path == "/var/lib/onix-creds-agent/cache.json",
         parsed_cfg.peer_policy == "strict_systemd",
         std.array.length parsed_cfg.mappings == 2,
@@ -642,6 +643,7 @@ fun onix =>
         aspen1_out.artifacts."onix-creds-agent".files."sealing.key".secret,
         credentials.assert_no_dangling_credentials aspen1_out,
         credentials.assert_no_dangling_credentials custom_out,
+        credentials.assert_zero_clan_vars custom_out,
         aspen1.firewall.allowed_tcp_ports == [],
         aspen1.firewall.allowed_udp_ports == [],
 
@@ -655,11 +657,11 @@ fun onix =>
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg "aspen1"),
         onix.testing.assert_error_contains
-          (_validate_settings_impl (plain_cfg & { kiln_endpoints | force = [] }) "aspen1")
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = [] }) "aspen1")
           "at least one endpoint",
         onix.testing.assert_error_contains
-          (_validate_settings_impl (plain_cfg & { kiln_endpoints | force = ["ftp://invalid"] }) "aspen1")
-          "invalid kiln_endpoint",
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["ftp://invalid"] }) "aspen1")
+          "invalid vault_endpoint",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { cache_path | force = "/var/lib/../etc/shadow" }) "aspen1")
           "path traversal",

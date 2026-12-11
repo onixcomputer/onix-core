@@ -58,21 +58,8 @@ let
   # arguments with systemd ExecStart quoting.
   formatKeyFileArg = path: if lib.hasPrefix "%d/" path then path else utils.escapeSystemdExecArg path;
 
-  secretsKekUsesLoadCredential = cfg.secretsKekFile != null && !(lib.hasPrefix "%d/" cfg.secretsKekFile);
-  secretsKekCliArg =
-    if cfg.secretsKekFile == null then
-      null
-    else if secretsKekUsesLoadCredential then
-      "%d/secrets-kek"
-    else
-      cfg.secretsKekFile;
-
   clusterCliExecArgs = lib.concatStringsSep " " (
-    lib.optionals (secretsKekCliArg != null) [
-      "--secrets-kek-file"
-      (formatKeyFileArg secretsKekCliArg)
-    ]
-    ++ map utils.escapeSystemdExecArg (
+    map utils.escapeSystemdExecArg (
       [
         "--unified"
         "--cluster-node-id"
@@ -222,20 +209,6 @@ in
       '';
     };
 
-    secretsKekFile = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = ''
-        Optional non-store absolute path (or systemd credential path `%d/...`)
-        to the 32-byte raw or 64-hex Cluster KEK for Kiln Raft Secret Authority.
-        When set to an absolute path, systemd mounts it via
-        `LoadCredential=secrets-kek:<path>` and passes
-        `--secrets-kek-file %d/secrets-kek` to `kiln-fleet run --unified`
-        (satisfying `load_kek_file()`'s non-symlink check). When set to `%d/...`,
-        passes `--secrets-kek-file <path>` verbatim.
-      '';
-    };
-
     stateDir = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = "${stateDir}/raft-state";
@@ -324,16 +297,6 @@ in
       {
         assertion = lib.hasPrefix "/" cfg.keyFile || lib.hasPrefix "%d/" cfg.keyFile;
         message = "modules/kiln-fleet/cluster.nix: keyFile must be an absolute path or a systemd credential path (%d/...)";
-      }
-      {
-        assertion =
-          cfg.secretsKekFile == null
-          || (
-            (lib.hasPrefix "/" cfg.secretsKekFile || lib.hasPrefix "%d/" cfg.secretsKekFile)
-            && !(lib.hasPrefix "/nix/store/" cfg.secretsKekFile)
-            && !(lib.hasInfix ".." cfg.secretsKekFile)
-          );
-        message = "modules/kiln-fleet/cluster.nix: secretsKekFile must be null, a non-store absolute path without '..', or a systemd credential path (%d/...)";
       }
       {
         assertion = cfg.stateDir == null || lib.hasPrefix "/" cfg.stateDir;
@@ -442,7 +405,7 @@ in
         StateDirectoryMode = "0711";
         LoadCredential = [
           "cluster-key:${clusterKeySecretPath}"
-        ] ++ lib.optional secretsKekUsesLoadCredential "secrets-kek:${cfg.secretsKekFile}";
+        ];
         UMask = "0077";
         NoNewPrivileges = true;
         RestrictSUIDSGID = true;

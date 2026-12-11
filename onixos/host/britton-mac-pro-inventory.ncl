@@ -3,10 +3,15 @@
 # Asahi Linux 7.3.7).
 #
 # Services wired for native aarch64-linux OnixOS with ZERO Clan `vars/`
-# dependencies (no SOPS age key or `secrets_dir` required):
+# dependencies (no SOPS age key or `secrets_dir` required — all runtime secrets
+# stream from Aspen Vault via `onix-creds-agent.socket`):
 #   - onixos-host-base (live GPT PARTUUIDs, Asahi 7.3.7 Image kernel,
 #     apple_silicon linux-firmware, GRUB EFI/BOOT with grub-recovery.cfg fallback)
 #   - host-common, zram, sshd (without Clan openssh-keys artifacts), rex
+#   - onix-creds-agent (AF_UNIX credential broker backed by Aspen Vault with
+#     local `/var/lib/onix-creds-agent/sealing.key` — zero Clan `vars/` artifacts)
+#   - user-brittonr (users.ncl in `credentials_mode = 'socket`)
+#   - br-tailnet (tailscale.ncl in `credentials_mode = 'socket`)
 #   - apple-silicon-vendorfw (early-boot /boot/vendorfw/firmware.cpio ->
 #     /lib/firmware/vendor tmpfs + 4096 KiB Apple NVMe read-ahead & queue policy
 #     + nvme_apple.flush_interval=0)
@@ -14,15 +19,8 @@
 #     /var/lib/mac-pro-backup-wifi/wpa_supplicant.conf)
 #   - mac-pro-mlx-serve (Honeykrisp Vulkan MLX OpenAI inference server on
 #     127.0.0.1:13305, static mlx-serve 992:989 + render 303)
-#   - mesh-llm (joiner on 100.106.23.67:47916 backed by mac-pro-mlx-serve.service;
-#     mesh_nodes = {} until Track 1 / onix-creds-agent delivers invite tokens
-#     via LoadCredential instead of Clan `vars/`)
-#
-# Note on zero-Clan-`vars/` parity:
-#   `user-brittonr` (users.ncl), `sshd-keys` (openssh-keys.ncl), and
-#   `br-tailnet` (tailscale.ncl) still unconditionally emit Clan `vars/`
-#   artifact declarations on main; they will be re-enabled once Track 1
-#   (`wave19/kill-clan-vars`) lands Clan-vars-free credential modes for them.
+#   - mesh-llm (joiner on 100.106.23.67:47916 backed by mac-pro-mlx-serve.service,
+#     `credentials_mode = 'socket` loading invite credentials via `onix-creds-agent.socket`)
 #
 # Build natively on britton-mac-pro:
 #   onix build britton-mac-pro --inventory onixos/host/britton-mac-pro-inventory.ncl \
@@ -157,6 +155,94 @@ fun onix =>
       roles.host.machines = ["britton-mac-pro"],
     },
 
+    onix-creds-agent = {
+      service = "onix-creds-agent",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          machine_name = "britton-mac-pro",
+          vault_endpoints = [
+            "http://100.100.103.95:8443",
+            "http://127.0.0.1:8443",
+          ],
+          sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
+          mappings = [
+            {
+              unit = "user-password-brittonr.service",
+              credential_name = "user-password-hash",
+              scope = "machine:britton-mac-pro",
+              artifact = "user-password-brittonr",
+              file = "user-password-hash",
+            },
+            {
+              unit = "tailscaled-autoconnect.service",
+              credential_name = "tailscale-auth-key",
+              scope = "shared",
+              artifact = "tailscale-br-tailnet",
+              file = "auth_key",
+            },
+            {
+              unit = "mesh-llm-mesh-llm-private-inference.service",
+              credential_name = "invite-aspen1",
+              scope = "shared",
+              artifact = "mesh-llm-mesh-llm-private-inference-invites",
+              file = "aspen1",
+            },
+            {
+              unit = "mesh-llm-mesh-llm-private-inference.service",
+              credential_name = "invite-aspen2",
+              scope = "shared",
+              artifact = "mesh-llm-mesh-llm-private-inference-invites",
+              file = "aspen2",
+            },
+            {
+              unit = "mesh-llm-mesh-llm-private-inference.service",
+              credential_name = "invite-aspen3",
+              scope = "shared",
+              artifact = "mesh-llm-mesh-llm-private-inference-invites",
+              file = "aspen3",
+            },
+            {
+              unit = "mesh-llm-mesh-llm-private-inference.service",
+              credential_name = "invite-britton-desktop",
+              scope = "shared",
+              artifact = "mesh-llm-mesh-llm-private-inference-invites",
+              file = "britton-desktop",
+            },
+          ],
+        },
+      },
+    },
+
+    user-brittonr = {
+      service = "users",
+      roles.default = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          user = "brittonr",
+          uid = 1555,
+          group = "brittonr",
+          shell = "/run/current-system/sw/bin/fish",
+          groups = ["wheel", "networkmanager", "video", "audio", "input", "kvm", "dialout", "disk"],
+          openssh.authorized_keys.keys = host_root_keys,
+          credentials_mode = 'socket,
+        },
+      },
+    },
+
+    br-tailnet = {
+      service = "tailscale",
+      roles.peer = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          enable_ssh = true,
+          exit_node = false,
+          enable_host_aliases = true,
+          credentials_mode = 'socket,
+        },
+      },
+    },
+
     apple-silicon-vendorfw = {
       service = "apple-silicon-vendorfw",
       roles.host = {
@@ -219,9 +305,14 @@ fun onix =>
         machines = ["britton-mac-pro"],
         settings = {
           mode = "joiner",
-          # Keep mesh_nodes empty until Track 1 / onix-creds-agent delivers
-          # invite tokens via LoadCredential (zero Clan `vars/` artifacts).
-          mesh_nodes = {},
+          mesh_nodes = {
+            aspen1 = "seed",
+            aspen2 = "joiner",
+            aspen3 = "joiner",
+            britton-desktop = "joiner",
+            britton-mac-pro = "joiner",
+          },
+          credentials_mode = 'socket,
           endpoint_url = "http://127.0.0.1:13305/v1",
           research_mode = "disabled",
           proxy_activation_model = "Qwen3-0.6B-Q4_K_M",

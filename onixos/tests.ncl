@@ -184,6 +184,28 @@ fun onix =>
       )
       left
   in
+  let pkg_key = fun spec =>
+    let lhs = std.array.first (std.string.split "=" spec) in
+    let parts = std.string.split "." lhs in
+    std.array.last parts
+  in
+  let mock_pkgs_for = fun mod =>
+    let pkg_names =
+      if std.record.has_field "packages" mod.interface then
+        mod.interface.packages
+      else
+        []
+    in
+    pkg_names
+    |> std.array.map (fun pkg =>
+      let key = pkg_key pkg in
+      {
+        field = key,
+        value = "/nix/store/00000000000000000000000000000000-%{key}",
+      }
+    )
+    |> std.record.from_array
+  in
   let audit_host_inventory = fun target_machine inv =>
     let machine = std.record.get target_machine inv.machines in
     let machine_tags = if std.record.has_field "tags" machine then machine.tags else [] in
@@ -197,20 +219,7 @@ fun onix =>
           []
         else
           let mod = std.record.get inst_def.service service_catalog in
-          let pkg_names =
-            if std.record.has_field "packages" mod.interface then
-              mod.interface.packages
-            else
-              []
-          in
-          let mock_pkgs =
-            pkg_names
-            |> std.array.map (fun pkg => {
-              field = pkg,
-              value = "/nix/store/00000000000000000000000000000000-%{pkg}",
-            })
-            |> std.record.from_array
-          in
+          let mock_pkgs = mock_pkgs_for mod in
           inst_def.roles
           |> std.record.fields
           |> std.array.sort std.string.compare
@@ -292,6 +301,7 @@ fun onix =>
       audited_artifacts = std.array.length (std.record.fields merged.artifacts),
       audited_artifact_files = artifact_file_count,
       passed = credentials.assert_no_dangling_credentials merged,
+      merged_output | not_exported = merged,
     }
   in
   let credentials_tests =
@@ -470,20 +480,7 @@ fun onix =>
   in
   let eval_service = fun svc_name r_tag target_machine inst_name overrides =>
     let mod = std.record.get svc_name service_catalog in
-    let pkg_names =
-      if std.record.has_field "packages" mod.interface then
-        mod.interface.packages
-      else
-        []
-    in
-    let mock_pkgs =
-      pkg_names
-      |> std.array.map (fun pkg => {
-        field = pkg,
-        value = "/nix/store/00000000000000000000000000000000-%{pkg}",
-      })
-      |> std.record.from_array
-    in
+    let mock_pkgs = mock_pkgs_for mod in
     let role_defaults = std.record.get (std.to_string r_tag) mod.interface.roles in
     (
       mod.impl (
@@ -575,7 +572,6 @@ fun onix =>
         "kiln-fleet-cluster"
         {
           credentials_mode | force = 'socket,
-          secrets_kek_file = "/run/artifacts/kiln-fleet-secrets-kek/secrets.kek",
         }
     in
     let kiln_agent_sock =
@@ -701,8 +697,92 @@ fun onix =>
           config_path | force = "/run/artifacts/backup-wifi/wpa_supplicant.conf",
         }
     in
+    let users_art =
+      eval_service
+        "users"
+        'default
+        "britton-mac-pro"
+        "user-brittonr"
+        {
+          user = "brittonr",
+          uid = 1555,
+          group = "brittonr",
+          credentials_mode | force = 'artifact,
+        }
+    in
+    let users_sock =
+      eval_service
+        "users"
+        'default
+        "britton-mac-pro"
+        "user-brittonr"
+        {
+          user = "brittonr",
+          uid = 1555,
+          group = "brittonr",
+          credentials_mode | force = 'socket,
+        }
+    in
+    let tailscale_art =
+      eval_service
+        "tailscale"
+        'peer
+        "britton-mac-pro"
+        "br-tailnet"
+        {
+          enable_ssh = true,
+          credentials_mode | force = 'artifact,
+        }
+    in
+    let tailscale_sock =
+      eval_service
+        "tailscale"
+        'peer
+        "britton-mac-pro"
+        "br-tailnet"
+        {
+          enable_ssh = true,
+          credentials_mode | force = 'socket,
+        }
+    in
+    let mesh_llm_nodes = {
+      aspen1 = "seed",
+      aspen2 = "joiner",
+      aspen3 = "joiner",
+      britton-desktop = "joiner",
+      britton-mac-pro = "joiner",
+    }
+    in
+    let mesh_llm_art =
+      eval_service
+        "mesh-llm"
+        'default
+        "britton-mac-pro"
+        "mesh-llm-private-inference"
+        {
+          mode | force = "joiner",
+          mesh_nodes | force = mesh_llm_nodes,
+          mesh_bind_address | force = "100.106.23.67",
+          backend_unit = "mac-pro-mlx-serve.service",
+          credentials_mode | force = 'artifact,
+        }
+    in
+    let mesh_llm_sock =
+      eval_service
+        "mesh-llm"
+        'default
+        "britton-mac-pro"
+        "mesh-llm-private-inference"
+        {
+          mode | force = "joiner",
+          mesh_nodes | force = mesh_llm_nodes,
+          mesh_bind_address | force = "100.106.23.67",
+          backend_unit = "mac-pro-mlx-serve.service",
+          credentials_mode | force = 'socket,
+        }
+    in
     [
-      # All 14 migrated services in 'socket mode: LoadCredential=<name>:/run/onix-creds/socket,
+      # All 17 migrated services in 'socket mode: LoadCredential=<name>:/run/onix-creds/socket,
       # After/Wants=onix-creds-agent.socket, ZERO output.artifacts, and BOTH audits pass!
       check_socket_unit vaultwarden_sock "vaultwarden.service" "admin_token:/run/onix-creds/socket",
       check_socket_unit vaultwarden_sock "vaultwarden.service" "extra-env-0:/run/onix-creds/socket",
@@ -712,7 +792,6 @@ fun onix =>
       check_socket_unit swarm_news_sock "swarm-news.service" "bot-aspen1:/run/onix-creds/socket",
       check_socket_unit swarm_news_sock "swarm-news-dns.service" "api_token:/run/onix-creds/socket",
       check_socket_unit kiln_cluster_sock "kiln-fleet.service" "cluster-key:/run/onix-creds/socket",
-      check_socket_unit kiln_cluster_sock "kiln-fleet.service" "secrets-kek:/run/onix-creds/socket",
       check_socket_unit kiln_agent_sock "kiln-fleet-status-reporter.service" "iroh-key:/run/onix-creds/socket",
       check_socket_unit cloudflare_sock "cloudflared-tunnel-aspen1-services.service" "credentials.json:/run/onix-creds/socket",
       check_socket_unit cloudflare_sock "cloudflare-tunnel-setup-aspen1-services.service" "api_token:/run/onix-creds/socket",
@@ -733,6 +812,19 @@ fun onix =>
       check_socket_unit mlx_sock "mac-pro-mlx-serve.service" "override-env:/run/onix-creds/socket",
       !(std.record.has_field "EnvironmentFile" mlx_sock.host.units."mac-pro-mlx-serve.service".sections.Service),
       check_socket_unit wpa_sock "supplicant-wld0.service" "wpa-supplicant-conf:/run/onix-creds/socket",
+      # Wave 20 Track 4: users, tailscale, and mesh-llm pass in BOTH 'artifact and 'socket modes!
+      std.record.has_field "user-password-brittonr" users_art.artifacts,
+      credentials.assert_no_dangling_credentials users_art,
+      check_socket_unit users_sock "user-password-brittonr.service" "user-password-hash:/run/onix-creds/socket",
+      std.record.has_field "tailscale-br-tailnet" tailscale_art.artifacts,
+      credentials.assert_no_dangling_credentials tailscale_art,
+      check_socket_unit tailscale_sock "tailscaled-autoconnect.service" "tailscale-auth-key:/run/onix-creds/socket",
+      std.record.has_field "mesh-llm-mesh-llm-private-inference-invites" mesh_llm_art.artifacts,
+      credentials.assert_no_dangling_credentials mesh_llm_art,
+      check_socket_unit mesh_llm_sock "mesh-llm-mesh-llm-private-inference.service" "invite-aspen1:/run/onix-creds/socket",
+      check_socket_unit mesh_llm_sock "mesh-llm-mesh-llm-private-inference.service" "invite-aspen2:/run/onix-creds/socket",
+      check_socket_unit mesh_llm_sock "mesh-llm-mesh-llm-private-inference.service" "invite-aspen3:/run/onix-creds/socket",
+      check_socket_unit mesh_llm_sock "mesh-llm-mesh-llm-private-inference.service" "invite-britton-desktop:/run/onix-creds/socket",
     ]
     |> std.test.assert_all
   in
@@ -743,6 +835,19 @@ fun onix =>
   let aspen1_host_inventory = ((import "host/aspen1-inventory.ncl") onix) | onix.Inventory in
   # britton-mac-pro Apple Silicon M2 Ultra OnixOS systemd host (onixos/host/britton-mac-pro-inventory.ncl).
   let britton_mac_pro_host_inventory = ((import "host/britton-mac-pro-inventory.ncl") onix) | onix.Inventory in
+  let britton_mac_pro_audit_raw = audit_host_inventory "britton-mac-pro" britton_mac_pro_host_inventory in
+  let britton_mac_pro_audit =
+    britton_mac_pro_audit_raw
+    & {
+      zero_clan_vars_passed =
+        [
+          britton_mac_pro_audit_raw.audited_artifacts == 0,
+          britton_mac_pro_audit_raw.audited_artifact_files == 0,
+          credentials.assert_zero_clan_vars britton_mac_pro_audit_raw.merged_output,
+        ]
+        |> std.test.assert_all,
+    }
+  in
   {
     credentials = credentials_tests,
     socket_mode = socket_mode_tests,
@@ -753,5 +858,5 @@ fun onix =>
     britton_mac_pro_host_instances = std.record.fields britton_mac_pro_host_inventory.instances,
     aspen1_credential_audit = audit_host_inventory "aspen1" aspen1_host_inventory,
     aspen2_credential_audit = audit_host_inventory "aspen2" host_inventory,
-    britton_mac_pro_credential_audit = audit_host_inventory "britton-mac-pro" britton_mac_pro_host_inventory,
+    britton_mac_pro_credential_audit = britton_mac_pro_audit,
   }

@@ -9,6 +9,7 @@
 # declared secret file, so only the hash is an OnixOS file; the prompt keeps
 # Clan's name and the script drops the plaintext after hashing.
 fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
   let Identity = {
     email | doc "IdP email; empty means <user>@mail.<domain>." | String | default = "",
     groups | doc "IdP groups." | Array String | default = [],
@@ -96,13 +97,32 @@ fun onix =>
           | onix.NonEmptyString
           | priority -5
           = "/run/current-system/sw/bin/bash",
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
     impl = fun args =>
       let cfg = args.settings in
+      let is_socket = cfg.credentials_mode == 'socket in
       let user = if std.record.has_field "user" cfg then cfg.user else args.instance_name in
       let artifact_name = "user-password-%{user}" in
+      let password_cred =
+        credentials.bind_credential
+          cfg.credentials_mode
+          cfg.credentials_socket
+          "user-password-hash"
+          "/run/artifacts/%{artifact_name}/user-password-hash"
+      in
+      let unit_ordering = credentials.socket_unit_ordering cfg.credentials_mode [] [] in
       let machines = if std.record.has_field "machines" args.inventory then args.inventory.machines else {} in
       let machine = if std.record.has_field args.machine_name machines then machines."%{args.machine_name}" else {} in
       let userborn = std.record.has_field "userborn" machine && machine.userborn in
@@ -130,20 +150,28 @@ fun onix =>
       let account =
         if cfg.system_user then
           {
-            nixos = {
-              users.users."%{user}" = {
-                isNormalUser = user != "root",
-                extraGroups = cfg.groups,
-                openssh.authorizedKeys = {
-                  keys = cfg.openssh.authorized_keys.keys,
-                  keyFiles = cfg.openssh.authorized_keys.key_files,
+            nixos =
+              {
+                users.users."%{user}" = {
+                  isNormalUser = user != "root",
+                  extraGroups = cfg.groups,
+                  openssh.authorizedKeys = {
+                    keys = cfg.openssh.authorized_keys.keys,
+                    keyFiles = cfg.openssh.authorized_keys.key_files,
+                  },
                 },
-              },
-              sops.secrets."%{artifact_name}/user-password-hash" = {
-                neededForUsers = true,
-                restartUnits = if userborn then ["userborn.service"] else [],
-              },
-            },
+              }
+              & (
+                if is_socket then
+                  {}
+                else
+                  {
+                    sops.secrets."%{artifact_name}/user-password-hash" = {
+                      neededForUsers = true,
+                      restartUnits = if userborn then ["userborn.service"] else [],
+                    },
+                  }
+              ),
             host =
               {
                 users."%{user}" =
@@ -153,30 +181,61 @@ fun onix =>
                     home = if user == "root" then "/root" else "/home/%{user}",
                     shell = cfg.shell,
                     create_home = user != "root",
-                    # Placed by the host before users are written (default artifact path).
-                    hashed_password_file = "/run/artifacts/%{artifact_name}/user-password-hash",
                     authorized_keys = cfg.openssh.authorized_keys.keys,
                   }
+                  & (if is_socket then {} else { hashed_password_file = "/run/artifacts/%{artifact_name}/user-password-hash" })
                   & (if std.record.has_field "uid" cfg then { uid = cfg.uid } else {}),
               }
-              & (if cfg.group == "users" then {} else { groups."%{cfg.group}" = {} }),
-            artifact_wiring = [
-              onix.artifact_wiring {
-                artifact = artifact_name,
-                file = "user-password-hash",
-                nixos_option = "users.users.%{user}.hashedPasswordFile",
-              },
-            ],
+              & (if cfg.group == "users" then {} else { groups."%{cfg.group}" = {} })
+              & (
+                if is_socket then
+                  {
+                    units."%{artifact_name}.service" = {
+                      sections = {
+                        Unit =
+                          {
+                            Description = "Apply password hash for %{user} via onix-creds-agent",
+                          }
+                          & unit_ordering,
+                        Service = {
+                          Type = "oneshot",
+                          RemainAfterExit = "yes",
+                          LoadCredential = [password_cred.directive],
+                          ExecStart = "/run/current-system/sw/bin/nu --no-config-file -c 'let h = (open --raw ($env.CREDENTIALS_DIRECTORY | path join \"user-password-hash\") | str trim); $\"%{user}:($h)\\n\" | ^/run/current-system/sw/bin/chpasswd -e'",
+                        },
+                      },
+                      wanted_by = ["multi-user.target"],
+                    },
+                  }
+                else
+                  {}
+              ),
+            artifact_wiring =
+              if is_socket then
+                []
+              else
+                [
+                  onix.artifact_wiring {
+                    artifact = artifact_name,
+                    file = "user-password-hash",
+                    nixos_option = "users.users.%{user}.hashedPasswordFile",
+                  },
+                ],
           }
-          & onix.artifact_declaration {
-            name = artifact_name,
-            shared = cfg.share,
-            files.user-password-hash = onix.artifact_file {},
-            prompts = if cfg.prompt then { user-password.description = "Password for %{user}" } else {},
-            # Needs xkcdpass and mkpasswd on PATH (Clan runtimeInputs).
-            generator_script = password_script,
-            description = "Password hash of %{user}",
-          }
+          & (
+            if is_socket then
+              {}
+            else
+              onix.artifact_declaration {
+                name = artifact_name,
+                shared = cfg.share,
+                files.user-password-hash = onix.artifact_file {},
+                prompts = if cfg.prompt then { user-password.description = "Password for %{user}" } else {},
+                # Needs xkcdpass and mkpasswd on PATH (Clan runtimeInputs).
+                generator_script = password_script,
+                description = "Password hash of %{user}",
+              }
+          )
         else
           {}
       in
@@ -216,6 +275,7 @@ fun onix =>
       let unprompted = (run "alice" {} {}).artifacts.user-password-alice in
       let identity_only = run "svc" { user = "svc", system_user = false } {} in
       let host_out = (run "user-brittonr" { user = "brittonr", uid = 1555, group = "brittonr", shell = "/run/current-system/sw/bin/fish", groups = ["wheel"], openssh.authorized_keys.keys = ["ssh-ed25519 K b"] } {}).host in
+      let sock_out = run "user-brittonr" { user = "brittonr", uid = 1555, group = "brittonr", shell = "/run/current-system/sw/bin/fish", groups = ["wheel"], credentials_mode = 'socket } {} in
       [
         out.nixos.users.mutableUsers == false,
         out.nixos.users.users.brittonr.isNormalUser,
@@ -255,6 +315,16 @@ fun onix =>
         !(std.record.has_field "uid" (run "alice" {} {}).host.users.alice),
         !(std.record.has_field "groups" (run "alice" {} {}).host),
         !(std.record.has_field "host" identity_only),
+        # Socket mode: zero Clan vars artifacts, LoadCredential via onix-creds-agent.socket.
+        !(std.record.has_field "artifacts" sock_out),
+        sock_out.artifact_wiring == [],
+        !(std.record.has_field "hashed_password_file" sock_out.host.users.brittonr),
+        !(std.record.has_field "sops" sock_out.nixos),
+        sock_out.host.units."user-password-brittonr.service".sections.Service.LoadCredential == ["user-password-hash:/run/onix-creds/socket"],
+        sock_out.host.units."user-password-brittonr.service".sections.Unit.After == ["onix-creds-agent.socket"],
+        sock_out.host.units."user-password-brittonr.service".sections.Unit.Wants == ["onix-creds-agent.socket"],
+        credentials.assert_no_dangling_credentials sock_out,
+        credentials.assert_zero_clan_vars sock_out,
       ]
       |> std.test.assert_all,
   }

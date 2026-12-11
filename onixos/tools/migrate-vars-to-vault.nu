@@ -1,14 +1,14 @@
 #!/usr/bin/env nu
-# Pure-Nushell migration CLI: Clan `vars/` (SOPS-encrypted files) -> Live Kiln
-# Fleet Raft Secret Authority (`kiln-fleet secrets put`) + non-secret
-# `onix-creds-agent` AF_UNIX credential mapping configuration.
+# Pure-Nushell migration CLI: Clan `vars/` (SOPS-encrypted files) -> Aspen Vault
+# (`molten vault put`) + non-secret `onix-creds-agent` AF_UNIX credential
+# mapping configuration.
 #
 # Security invariants:
 # - Dry-run by default (pass `--apply` to decrypt and upload).
 # - Plaintext secret bytes are NEVER written to disk (zero temp files) and NEVER
 #   printed to stdout/stderr or logs.
 # - In `--apply` mode, each SOPS file is decrypted strictly in-memory via
-#   `^sops -d <path>` and piped directly into `kiln-fleet secrets put --file /dev/stdin`.
+#   `^sops -d <path>` and piped directly into `molten vault put --file /dev/stdin`.
 # - Pure Nushell only: zero `.py`/`.sh`, zero POSIX coreutils (`awk`/`sed`/`grep`/`mktemp`).
 
 # Least-privilege ACL policy mapping Clan generator names to the systemd unit(s),
@@ -230,25 +230,25 @@ def acl_policy_table []: nothing -> record {
       cred_map: {}
     }
     "user-password-brittonr": {
-      units: ["systemd-userdb.service"]
-      cred_map: {}
+      units: ["user-password-brittonr.service", "systemd-userdb.service"]
+      cred_map: { "user-password-hash": "user-password-hash" }
     }
     "tailscale": {
-      units: ["tailscaled.service"]
+      units: ["tailscaled-autoconnect.service", "tailscaled.service"]
       cred_map: { auth_key: "tailscale-auth-key" }
     }
     "tailscale-br-tailnet": {
-      units: ["tailscaled.service"]
+      units: ["tailscaled-autoconnect.service", "tailscaled.service"]
       cred_map: { auth_key: "tailscale-auth-key" }
-      shared_machines: ["aspen1", "aspen2", "aspen3", "britton-desktop"]
+      shared_machines: ["aspen1", "aspen2", "aspen3", "britton-desktop", "britton-mac-pro"]
     }
     "tailscale-agmail-tailnet": {
-      units: ["tailscaled.service"]
+      units: ["tailscaled-autoconnect.service", "tailscaled.service"]
       cred_map: { auth_key: "tailscale-agmail-auth-key" }
       shared_machines: ["aspen1", "britton-desktop"]
     }
     "tailscale-gmail-tailnet": {
-      units: ["tailscaled.service"]
+      units: ["tailscaled-autoconnect.service", "tailscaled.service"]
       cred_map: { auth_key: "tailscale-gmail-auth-key" }
       shared_machines: ["aspen1", "britton-desktop"]
     }
@@ -258,9 +258,15 @@ def acl_policy_table []: nothing -> record {
       shared_machines: ["britton-fw", "britton-desktop"]
     }
     "mesh-llm-mesh-llm-private-inference-invites": {
-      units: ["mesh-llm.service"]
-      cred_map: {}
-      shared_machines: ["aspen1", "aspen2", "aspen3", "britton-desktop"]
+      units: ["mesh-llm-mesh-llm-private-inference.service"]
+      cred_map: {
+        aspen1: "invite-aspen1"
+        aspen2: "invite-aspen2"
+        aspen3: "invite-aspen3"
+        "britton-desktop": "invite-britton-desktop"
+        "britton-mac-pro": "invite-britton-mac-pro"
+      }
+      shared_machines: ["aspen1", "aspen2", "aspen3", "britton-desktop", "britton-mac-pro"]
     }
     "molten-cohort-operator": {
       units: ["molten-node.service"]
@@ -527,7 +533,7 @@ def discover_vars [
 def build_agent_map [
   entries: list<record>
   machine: string
-  kiln_server: string
+  vault_server: string
 ]: nothing -> record {
   let target_machine = if ($machine | is-not-empty) { $machine } else { "fleet" }
   mut seen = {}
@@ -549,24 +555,24 @@ def build_agent_map [
   }
   {
     machine_name: $target_machine
-    kiln_endpoints: [$kiln_server]
+    vault_endpoints: [$vault_server]
     cache_path: "/var/lib/onix-creds-agent/cache.json"
     peer_policy: "strict_systemd"
     mappings: $mappings
   }
 }
 
-# Decrypt one SOPS secret strictly in-memory and upload it to Kiln Secret Authority
-# via `kiln-fleet secrets put --file /dev/stdin`. Plaintext never touches disk or logs.
+# Decrypt one SOPS secret strictly in-memory and upload it to Aspen Vault
+# via `molten vault put --file /dev/stdin`. Plaintext never touches disk or logs.
 def upload_secret [
   item: record
-  kiln_bin: string
-  kiln_server: string
+  vault_bin: string
+  vault_server: string
   allow_offline_cache: bool
   max_lease_secs: int
 ]: nothing -> record {
   mut put_args = [
-    "secrets"
+    "vault"
     "put"
     "--id"
     $item.secret_id
@@ -575,7 +581,7 @@ def upload_secret [
     "--max-lease-secs"
     ($max_lease_secs | into string)
     "--server"
-    $kiln_server
+    $vault_server
   ]
   for m in $item.allowed_machines {
     $put_args = ($put_args | append ["--machine" $m])
@@ -598,7 +604,7 @@ def upload_secret [
 
   let final_put_args = $put_args
   let put_res = (
-    do { $decrypted.stdout | ^$kiln_bin ...$final_put_args } | complete
+    do { $decrypted.stdout | ^$vault_bin ...$final_put_args } | complete
   )
   if $put_res.exit_code != 0 {
     return {
@@ -615,18 +621,18 @@ def upload_secret [
   }
 }
 
-# Migrate Clan SOPS `vars/` secrets into Kiln Fleet's Raft Secret Authority.
+# Migrate Clan SOPS `vars/` secrets into Aspen Vault (`molten vault`).
 # Safe dry-run by default; pass `--apply` to decrypt in-memory and upload.
 def main [
-  --vars-dir: string = "vars"                    # Path to Clan vars/ directory
-  --machine: string = ""                         # Optional filter to one machine (e.g. aspen1, aspen2)
-  --kiln-server: string = "http://127.0.0.1:8095" # Kiln Secret Authority HTTP endpoint
-  --kiln-bin: string = "kiln-fleet"              # Path or name of the Wave 16 kiln-fleet binary
-  --apply                                        # Decrypt in-memory via sops and upload to Kiln (default: dry-run)
-  --emit-agent-map: string = ""                  # Optional output path for non-secret onix-creds-agent config JSON
-  --json                                         # Emit structured JSON report instead of tables
-  --allow-offline-cache                          # Grant allow_offline_cache=true on uploaded ACLs
-  --max-lease-secs: int = 3600                   # Secret lease duration in seconds (1..=2592000)
+  --vars-dir: string = "vars"                     # Path to Clan vars/ directory
+  --machine: string = ""                          # Optional filter to one machine (e.g. aspen1, aspen2)
+  --vault-server: string = "http://127.0.0.1:8443" # Aspen Vault HTTP endpoint
+  --vault-bin: string = "molten"                  # Path or name of the Aspen Vault (`molten`) binary
+  --apply                                         # Decrypt in-memory via sops and upload to Aspen Vault (default: dry-run)
+  --emit-agent-map: string = ""                   # Optional output path for non-secret onix-creds-agent config JSON
+  --json                                          # Emit structured JSON report instead of tables
+  --allow-offline-cache                           # Grant allow_offline_cache=true on uploaded ACLs
+  --max-lease-secs: int = 3600                    # Secret lease duration in seconds (1..=2592000)
 ] {
   if not ($vars_dir | path exists) {
     error make { msg: $"vars directory not found: ($vars_dir)" }
@@ -644,7 +650,7 @@ def main [
   mut results = []
   for item in $entries {
     if $apply {
-      let res = (upload_secret $item $kiln_bin $kiln_server $allow_offline_cache $max_lease_secs)
+      let res = (upload_secret $item $vault_bin $vault_server $allow_offline_cache $max_lease_secs)
       $results = ($results | append ($item | merge $res))
     } else {
       $results = ($results | append ($item | merge { status: "dry-run", detail: "not applied" }))
@@ -656,7 +662,7 @@ def main [
   let failed_count = ($results | where { |r| $r.status != "uploaded" and $r.status != "dry-run" } | length)
 
   let agent_map_emitted = if ($emit_agent_map | is-not-empty) {
-    let map_doc = (build_agent_map $entries $machine $kiln_server)
+    let map_doc = (build_agent_map $entries $machine $vault_server)
     let parent = ($emit_agent_map | path dirname)
     if ($parent | is-not-empty) and ($parent != ".") and (not ($parent | path exists)) {
       mkdir $parent
@@ -674,7 +680,7 @@ def main [
     mode: (if $apply { "apply" } else { "dry-run" })
     vars_dir: $vars_dir
     machine_filter: (if ($machine | is-empty) { "all" } else { $machine })
-    kiln_server: $kiln_server
+    vault_server: $vault_server
     total_secrets: ($entries | length)
     per_machine_secrets: $per_machine_count
     shared_secrets: $shared_count
@@ -707,7 +713,7 @@ def main [
       entries: $table_rows
     } | to json --indent 2 | print
   } else {
-    print "=== Clan vars/ -> Kiln Secret Authority Migration Summary ==="
+    print "=== Clan vars/ -> Aspen Vault Migration Summary ==="
     print ($summary | table --expand)
     if ($table_rows | is-not-empty) {
       print ""
