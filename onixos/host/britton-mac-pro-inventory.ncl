@@ -155,6 +155,11 @@ fun onix =>
       roles.host.machines = ["britton-mac-pro"],
     },
 
+    # AF_UNIX credential broker backed by Aspen Vault (aspen1 Tailscale primary
+    # + local loopback standby fallback). Native aarch64-linux standalone
+    # minimal-TCB Shamir+UKI `aspen-vault` binary (aspen@834723235) is built on
+    # britton-mac-pro and pinned on aspen1 Harmonia at:
+    #   /nix/store/c1rylyzvyrkcghakgkhr5smn1fn0qc5x-aspen-vault-0.1.0-834723235-aarch64/bin/aspen-vault
     onix-creds-agent = {
       service = "onix-creds-agent",
       roles.host = {

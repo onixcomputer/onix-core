@@ -186,6 +186,7 @@ fun onix =>
           lan_interface = "enp191s0",
           # Firewall UDP 9420/9421 is opened by iroh-fleet on enp191s0.
           open_firewall = false,
+          credentials_mode = 'socket,
         },
       },
     },
@@ -312,6 +313,7 @@ fun onix =>
         machines = ["aspen1"],
         settings = {
           admin_token_file = "/run/artifacts/vaultwarden-brittonr-vault/admin_token",
+          credentials_mode = 'socket,
         },
       },
     },
@@ -456,6 +458,7 @@ fun onix =>
         machines = ["aspen1"],
         settings = {
           munge_key_credential_path = "/run/artifacts/slurm-munge-key/munge.key",
+          credentials_mode = 'socket,
         },
       },
     },
@@ -491,6 +494,7 @@ fun onix =>
         settings = {
           bind = "192.168.1.239:5000",
           lan_interface = "enp191s0",
+          credentials_mode = 'socket,
         },
       },
     },
@@ -527,7 +531,50 @@ fun onix =>
             "http://127.0.0.1:8443",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
-          mappings = [],
+          mappings_map = {
+            harmonia_signing_key = {
+              unit = "harmonia.service",
+              credential_name = "sign-key-0",
+              scope = "machine:aspen1",
+              artifact = "nix-signing-key",
+              file = "key",
+            },
+            kiln_fleet_cluster_key = {
+              unit = "kiln-fleet.service",
+              credential_name = "cluster-key",
+              scope = "shared",
+              artifact = "kiln-fleet-cluster-key",
+              file = "cluster.key",
+            },
+            slurm_munge_key = {
+              unit = "munged.service",
+              credential_name = "munge.key",
+              scope = "shared",
+              artifact = "slurm-munge-key",
+              file = "munge.key",
+            },
+            tailscale_auth_key = {
+              unit = "tailscaled-autoconnect.service",
+              credential_name = "tailscale-auth-key",
+              scope = "shared",
+              artifact = "tailscale-br-tailnet",
+              file = "auth_key",
+            },
+            user_password_brittonr = {
+              unit = "user-password-brittonr.service",
+              credential_name = "user-password-hash",
+              scope = "machine:aspen1",
+              artifact = "user-password-brittonr",
+              file = "user-password-hash",
+            },
+            vaultwarden_admin_token = {
+              unit = "vaultwarden.service",
+              credential_name = "admin_token",
+              scope = "machine:aspen1",
+              artifact = "vaultwarden-brittonr-vault",
+              file = "admin_token",
+            },
+          },
         },
       },
     },
@@ -570,6 +617,9 @@ fun onix =>
           & (import "../instances/sshd.ncl")
           & (import "../instances/tailscale.ncl")
         )
-        & { user-brittonr.roles.default.settings = brittonr }
+        & {
+          user-brittonr.roles.default.settings = brittonr & { credentials_mode = 'socket },
+          br-tailnet.roles.peer.settings.credentials_mode = 'socket,
+        }
         & aspen1_instances,
   }

@@ -1190,6 +1190,12 @@ fun onix =>
   let host_vault_wiring_tests =
     let aspen1_vault = eval_inventory_instance "aspen1" aspen1_host_inventory "aspen-vault" "host" in
     let aspen1_creds = eval_inventory_instance "aspen1" aspen1_host_inventory "onix-creds-agent" "host" in
+    let aspen1_harmonia = eval_inventory_instance "aspen1" aspen1_host_inventory "harmonia" "host" in
+    let aspen1_kiln_cluster = eval_inventory_instance "aspen1" aspen1_host_inventory "kiln-fleet-cluster" "host" in
+    let aspen1_slurm = eval_inventory_instance "aspen1" aspen1_host_inventory "slurm" "worker" in
+    let aspen1_tailscale = eval_inventory_instance "aspen1" aspen1_host_inventory "br-tailnet" "peer" in
+    let aspen1_users = eval_inventory_instance "aspen1" aspen1_host_inventory "user-brittonr" "default" in
+    let aspen1_vaultwarden = eval_inventory_instance "aspen1" aspen1_host_inventory "vaultwarden" "host" in
     let aspen2_vault = eval_inventory_instance "aspen2" host_inventory "aspen-vault" "host" in
     let aspen2_creds = eval_inventory_instance "aspen2" host_inventory "onix-creds-agent" "host" in
     let aspen2_kiln_agent = eval_inventory_instance "aspen2" host_inventory "kiln-fleet-agent" "host" in
@@ -1207,6 +1213,51 @@ fun onix =>
     let expected_aspen_vault_store = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235" in
     let expected_aspen_vault_bin = "%{expected_aspen_vault_store}/bin/aspen-vault" in
     let expected_vault_endpoints = ["http://100.100.103.95:8443", "http://127.0.0.1:8443"] in
+    let expected_aspen1_mappings = [
+      {
+        unit = "harmonia.service",
+        credential_name = "sign-key-0",
+        scope = "machine:aspen1",
+        artifact = "nix-signing-key",
+        file = "key",
+      },
+      {
+        unit = "kiln-fleet.service",
+        credential_name = "cluster-key",
+        scope = "shared",
+        artifact = "kiln-fleet-cluster-key",
+        file = "cluster.key",
+      },
+      {
+        unit = "munged.service",
+        credential_name = "munge.key",
+        scope = "shared",
+        artifact = "slurm-munge-key",
+        file = "munge.key",
+      },
+      {
+        unit = "tailscaled-autoconnect.service",
+        credential_name = "tailscale-auth-key",
+        scope = "shared",
+        artifact = "tailscale-br-tailnet",
+        file = "auth_key",
+      },
+      {
+        unit = "user-password-brittonr.service",
+        credential_name = "user-password-hash",
+        scope = "machine:aspen1",
+        artifact = "user-password-brittonr",
+        file = "user-password-hash",
+      },
+      {
+        unit = "vaultwarden.service",
+        credential_name = "admin_token",
+        scope = "machine:aspen1",
+        artifact = "vaultwarden-brittonr-vault",
+        file = "admin_token",
+      },
+    ]
+    in
     let expected_aspen2_mappings = [
       {
         unit = "borgbackup-job-aspen1.service",
@@ -1298,14 +1349,29 @@ fun onix =>
       credentials.assert_no_dangling_credentials aspen1_vault,
       credentials.assert_zero_clan_vars aspen1_vault,
 
-      # aspen1 onix-creds-agent (local sealing key, zero Clan vars)
+      # aspen1 onix-creds-agent (local sealing key, keyed mappings_map for first 6 socket services, zero Clan vars)
       aspen1_creds_cfg.machine_name == "aspen1",
       aspen1_creds_cfg.vault_endpoints == expected_vault_endpoints,
+      aspen1_creds_cfg.mappings == expected_aspen1_mappings,
       aspen1_creds.host.units."onix-creds-agent.service".sections.Service.LoadCredential
       == ["sealing-key:/var/lib/onix-creds-agent/sealing.key"],
       !(std.record.has_field "artifacts" aspen1_creds),
       credentials.assert_no_dangling_credentials aspen1_creds,
       credentials.assert_zero_clan_vars aspen1_creds,
+
+      # Wave 28: aspen1's first 6 services migrated to 'socket mode with zero Clan vars/ artifacts
+      check_socket_unit aspen1_harmonia "harmonia.service" "sign-key-0:/run/onix-creds/socket",
+      check_socket_unit aspen1_kiln_cluster "kiln-fleet.service" "cluster-key:/run/onix-creds/socket",
+      check_socket_unit aspen1_slurm "munged.service" "munge.key:/run/onix-creds/socket",
+      check_socket_unit aspen1_tailscale "tailscaled-autoconnect.service" "tailscale-auth-key:/run/onix-creds/socket",
+      check_socket_unit aspen1_users "user-password-brittonr.service" "user-password-hash:/run/onix-creds/socket",
+      check_socket_unit aspen1_vaultwarden "vaultwarden.service" "admin_token:/run/onix-creds/socket",
+      !(std.record.has_field "nix-signing-key" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "kiln-fleet-cluster-key" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "slurm-munge-key" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "tailscale-br-tailnet" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "user-password-brittonr" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "vaultwarden-brittonr-vault" aspen1_audit.merged_output.artifacts),
 
       # aspen2 local standby Aspen Vault (standalone minimal-TCB aspen-vault serve, loopback bind, JSON-safe kek_file, zero Clan vars)
       std.is_string (std.serialize 'Json host_inventory.instances),
@@ -1348,12 +1414,13 @@ fun onix =>
       !(std.record.has_field "artifacts" mac_pro_creds),
       credentials.assert_zero_clan_vars mac_pro_creds,
 
-      # Full host credential audits pass: aspen1 untouched, aspen2 reduced to 4 non-service artifacts
+      # Full host credential audits pass: aspen1 reduced from 24->18 artifacts (32->26 files)
+      # after migrating its first 6 services to 'socket mode, aspen2 reduced to 4 non-service artifacts
       # (berkeley-mono-font, initrd-ssh, openssh, openssh-ca — ZERO service secrets left in Clan vars/!),
       # britton-mac-pro stays zero Clan vars/
       aspen1_audit.passed,
-      aspen1_audit.audited_artifacts == 24,
-      aspen1_audit.audited_artifact_files == 32,
+      aspen1_audit.audited_artifacts == 18,
+      aspen1_audit.audited_artifact_files == 26,
       aspen2_audit.passed,
       aspen2_audit.audited_artifacts == 4,
       aspen2_audit.audited_artifact_files == 6,
@@ -1366,12 +1433,89 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let aspen2_catalog_lock_tests =
+    let lock = import "host/aspen2-catalog.lock.ncl" in
+    let aspen2_pkg_index = import "host/aspen2-packages.json" in
+    let store_path_re = "^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
+    let blake3_re = "^[0-9a-f]{64}$" in
+    let sri_hash_re = "^(sha256|blake3)-[A-Za-z0-9+/]{43}=$" in
+    let source_rev_re = "^[A-Za-z0-9._/@:+-]+$" in
+    let allowed_entry_fields = ["blake3", "nar_hash", "outputs", "source_rev", "store_path", "system"] in
+    let pkg_entries = std.record.to_array lock.packages in
+    let all_entries_valid =
+      pkg_entries
+      |> std.array.all (fun pair =>
+        let e = pair.value in
+        let fields_ok =
+          std.record.fields e
+          |> std.array.all (fun f => std.array.elem f allowed_entry_fields)
+        in
+        fields_ok
+        && std.is_string e.store_path
+        && !(std.string.contains ".." e.store_path)
+        && std.string.is_match store_path_re e.store_path
+        && std.is_string e.blake3
+        && std.string.is_match blake3_re e.blake3
+        && e.system == 'X86_64Linux
+        && std.is_string e.source_rev
+        && std.string.length e.source_rev > 0
+        && !(std.string.contains ".." e.source_rev)
+        && std.string.is_match source_rev_re e.source_rev
+        && std.is_string e.nar_hash
+        && std.string.is_match sri_hash_re e.nar_hash
+        && std.is_array e.outputs
+        && std.array.length e.outputs > 0
+      )
+    in
+    let pinned_index_packages = [
+      "borgbackup",
+      "coreutils",
+      "fuse3",
+      "kiln",
+      "kiln-fleet",
+      "loki",
+      "mesh-llm",
+      "molten",
+      "nickel",
+      "nushell",
+      "onix",
+      "onix-core-grafana",
+      "onix-creds-agent",
+      "openssh",
+      "prometheus",
+      "systemd",
+      "tailscale",
+    ]
+    in
+    let index_parity_ok =
+      pinned_index_packages
+      |> std.array.all (fun name =>
+        std.record.has_field name lock.packages
+        && (std.record.get name lock.packages).store_path == std.record.get name aspen2_pkg_index.packages
+      )
+    in
+    [
+      (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
+      lock.schema_version == 1,
+      lock.system == 'X86_64Linux,
+      std.array.length pkg_entries == 19,
+      all_entries_valid,
+      index_parity_ok,
+      lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
+      lock.packages.onix-creds-agent.store_path == "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
+      lock.packages.kiln-fleet.store_path == "/nix/store/mwpks0d9z8x8wf0kg8ds3kd8bz5hzl1s-kiln-fleet-0.1.0-cda5e6fb",
+      lock.packages.molten.store_path == "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
+      lock.packages.mantle.store_path == "/nix/store/pjybs0vk76qnxhbql66dnlrwf5slmk6a-mantle-0.1.0",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
     host_vault_wiring = host_vault_wiring_tests,
+    aspen2_catalog_lock = aspen2_catalog_lock_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = aspen2_host_instance_names,
