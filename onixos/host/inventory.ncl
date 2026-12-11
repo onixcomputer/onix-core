@@ -88,6 +88,8 @@ fun onix =>
       roles.host = {
         machines = ["aspen2"],
         settings = {
+          # Standalone minimal-TCB aspen-vault binary pinned on aspen1 Harmonia (Wave 25).
+          aspen_vault_bin = "/nix/store/f2ygd75qypsdl43q73ccfl6zl9184c3x-aspen-vault-0.1.0-263b775cc/bin/aspen-vault",
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so
@@ -109,29 +111,50 @@ fun onix =>
             "http://127.0.0.1:8443",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
-          mappings = [
-            {
+          mappings_map = {
+            kiln_fleet_iroh_key = {
               unit = "kiln-fleet-status-reporter.service",
               credential_name = "iroh-key",
               scope = "machine:aspen2",
               artifact = "kiln-fleet",
               file = "iroh-secret.key",
             },
-            {
+            mesh_llm_invite_aspen1 = {
+              unit = "mesh-llm-mesh-llm-private-inference.service",
+              credential_name = "invite-aspen1",
+              scope = "shared",
+              artifact = "mesh-llm-mesh-llm-private-inference-invites",
+              file = "aspen1",
+            },
+            mesh_llm_invite_aspen3 = {
+              unit = "mesh-llm-mesh-llm-private-inference.service",
+              credential_name = "invite-aspen3",
+              scope = "shared",
+              artifact = "mesh-llm-mesh-llm-private-inference-invites",
+              file = "aspen3",
+            },
+            mesh_llm_invite_britton_desktop = {
+              unit = "mesh-llm-mesh-llm-private-inference.service",
+              credential_name = "invite-britton-desktop",
+              scope = "shared",
+              artifact = "mesh-llm-mesh-llm-private-inference-invites",
+              file = "britton-desktop",
+            },
+            tailscale_auth_key = {
               unit = "tailscaled-autoconnect.service",
               credential_name = "tailscale-auth-key",
               scope = "shared",
               artifact = "tailscale-br-tailnet",
               file = "auth_key",
             },
-            {
+            user_password_brittonr = {
               unit = "user-password-brittonr.service",
               credential_name = "user-password-hash",
               scope = "machine:aspen2",
               artifact = "user-password-brittonr",
               file = "user-password-hash",
             },
-          ],
+          },
         },
       },
     },
@@ -192,6 +215,7 @@ fun onix =>
         & {
           user-brittonr.roles.default.settings = brittonr & { credentials_mode = 'socket },
           br-tailnet.roles.peer.settings.credentials_mode = 'socket,
+          mesh-llm-private-inference.roles.default.machines.aspen2.settings.credentials_mode = 'socket,
         }
         & (import "instances.ncl")
         & aspen2_vault_instances,

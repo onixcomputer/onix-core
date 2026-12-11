@@ -504,12 +504,14 @@ fun onix =>
       roles.host = {
         machines = ["aspen1"],
         settings = {
+          # Standalone minimal-TCB aspen-vault binary pinned on aspen1 Harmonia (Wave 25).
+          aspen_vault_bin = "/nix/store/f2ygd75qypsdl43q73ccfl6zl9184c3x-aspen-vault-0.1.0-263b775cc/bin/aspen-vault",
           listen_addr = "100.100.103.95:8443",
           state_dir = "/var/lib/aspen-vault",
-          kek_source = 'LocalFile {
-            credential = "kek",
-            path = "/var/lib/aspen-vault/kek.key",
-          },
+          # Use JSON-serializable `kek_file` at the inventory boundary so
+          # `onix build` (`inventory_json_view` / `nickel export`) succeeds;
+          # `aspen-vault.ncl` lifts this into the `'LocalFile` CredentialSource ADT.
+          kek_file = "/var/lib/aspen-vault/kek.key",
         },
       },
     },

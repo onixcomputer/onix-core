@@ -1,8 +1,10 @@
 # Native OnixOS Aspen Vault Authority daemon (`aspen-vault.service`).
 #
-# Runs `molten vault serve` (from `brittonr/aspen`) as a hardened, unprivileged
-# systemd service serving envelope-encrypted secrets over loopback HTTP
-# (`/v1/secrets/*`) and optional direct-LAN Iroh ALPN (`/onix/secrets/1`):
+# Runs either the standalone minimal-TCB `aspen-vault serve` binary (when
+# `aspen_vault_bin` is set) or legacy `molten vault serve` (from `brittonr/aspen`)
+# as a hardened, unprivileged systemd service serving envelope-encrypted secrets
+# over loopback HTTP (`/v1/secrets/*`) and optional direct-LAN Iroh ALPN
+# (`/onix/secrets/1`):
 # - Static dedicated `aspen-vault` user/group + `0700` state directory
 # - Strict systemd sandboxing (`NoNewPrivileges`, `ProtectSystem=strict`,
 #   `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `InaccessiblePaths=/run/secrets`,
@@ -71,6 +73,26 @@ fun onix =>
   let is_under_dir = fun dir path =>
     path == dir || std.string.is_match "^%{dir}/" path
   in
+  let is_valid_aspen_vault_bin = fun v =>
+    std.is_string v
+    && !(std.string.is_match "[\\s\\n\\r]" v)
+    && !(credentials.has_path_traversal v)
+    && std.string.is_match "^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/aspen-vault$" v
+  in
+  let store_root_of_bin = fun bin_path =>
+    let suffix = "/bin/aspen-vault" in
+    std.string.substring 0 (std.string.length bin_path - std.string.length suffix) bin_path
+  in
+  let StandaloneVaultBin =
+    std.contract.custom (fun label value =>
+      if is_valid_aspen_vault_bin value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid aspen_vault_bin '%{std.to_string value}': expected /nix/store/<32-char-hash>-<name>/bin/aspen-vault"
+        |> std.contract.blame
+    )
+  in
   let SocketAddr =
     std.contract.custom (fun label value =>
       if is_valid_socket_addr value then
@@ -128,6 +150,7 @@ fun onix =>
       forbidden_inline_secret_fields
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
+    let has_aspen_vault_bin = std.record.has_field "aspen_vault_bin" cfg in
     let has_kek_source = std.record.has_field "kek_source" cfg in
     let has_iroh_source = std.record.has_field "iroh_key_source" cfg in
     let has_iroh_file = std.record.has_field "iroh_key_file" cfg in
@@ -149,6 +172,12 @@ fun onix =>
     if std.array.length present_forbidden > 0 then
       'Error {
         message = "aspen-vault rejects inline secret fields: %{std.string.join ", " present_forbidden}",
+      }
+    else if has_aspen_vault_bin && credentials.has_path_traversal cfg.aspen_vault_bin then
+      'Error { message = "aspen-vault aspen_vault_bin rejects path traversal '..'" }
+    else if has_aspen_vault_bin && !(is_valid_aspen_vault_bin cfg.aspen_vault_bin) then
+      'Error {
+        message = "aspen-vault invalid aspen_vault_bin '%{std.to_string cfg.aspen_vault_bin}': expected /nix/store/<32-char-hash>-<name>/bin/aspen-vault",
       }
     else if !(is_valid_socket_addr cfg.listen_addr) then
       'Error {
@@ -225,7 +254,7 @@ fun onix =>
     interface = {
       manifest = {
         name = "onix-core/aspen-vault",
-        description = "Native OnixOS Aspen Vault Authority daemon (`aspen-vault.service`) running `molten vault serve` with envelope encryption, dedicated unprivileged user, and strict systemd hardening.",
+        description = "Native OnixOS Aspen Vault Authority daemon (`aspen-vault.service`) running standalone minimal-TCB `aspen-vault serve` (or legacy `molten vault serve`) with envelope encryption, dedicated unprivileged user, and strict systemd hardening.",
         categories = ["security", "secrets", "vault", "aspen"],
       },
       portability = {
@@ -242,6 +271,10 @@ fun onix =>
         "molten",
       ],
       roles.host = {
+        aspen_vault_bin
+          | doc "Optional pinned Nix store path to the standalone minimal-TCB `aspen-vault` binary (`/nix/store/<hash>-aspen-vault-.../bin/aspen-vault`). When set, ExecStart runs `<aspen_vault_bin> serve ...` without `vault` subcommand and installs only that store root instead of `molten`."
+          | StandaloneVaultBin
+          | optional,
         user
           | doc "Dedicated unprivileged system user owning state_dir and running aspen-vault.service."
           | onix.UnixName
@@ -346,11 +379,22 @@ fun onix =>
       in
       let bound_sources = credentials.bind_sources onix credential_sources in
       let kek_exec_path = exec_path_of resolved_kek_source in
+      let has_aspen_vault_bin = std.record.has_field "aspen_vault_bin" cfg in
+      let exec_prefix =
+        if has_aspen_vault_bin then
+          [cfg.aspen_vault_bin, "serve"]
+        else
+          ["%{p.molten}/bin/molten", "vault", "serve"]
+      in
+      let host_packages =
+        if has_aspen_vault_bin then
+          [store_root_of_bin cfg.aspen_vault_bin]
+        else
+          [p.molten]
+      in
       let exec_start_args =
-        [
-          "%{p.molten}/bin/molten",
-          "vault",
-          "serve",
+        exec_prefix
+        @ [
           "--listen",
           shell_arg cfg.listen_addr,
           "--kek-file",
@@ -425,7 +469,7 @@ fun onix =>
         output =
           {
             host = {
-              packages = [p.molten],
+              packages = host_packages,
               users."%{cfg.user}" = {
                 group = cfg.group,
                 home = cfg.state_dir,
@@ -511,6 +555,30 @@ fun onix =>
       let local_out = run_output "aspen1" {} in
       let local_host = local_out.host | onix.host.HostOutput in
       let local_svc = local_host.units."aspen-vault.service" in
+      let standalone_store = "/nix/store/00000000000000000000000000000000-aspen-vault-0.1.0-263b775cc" in
+      let standalone_bin = "%{standalone_store}/bin/aspen-vault" in
+      let standalone_out =
+        run_output
+          "aspen2"
+          {
+            aspen_vault_bin = standalone_bin,
+          }
+      in
+      let standalone_host = standalone_out.host | onix.host.HostOutput in
+      let standalone_svc = standalone_host.units."aspen-vault.service" in
+      let standalone_iroh_out =
+        run_output
+          "aspen1"
+          {
+            aspen_vault_bin = standalone_bin,
+            listen_addr | force = "100.100.103.95:8443",
+            iroh_key_file = "/etc/aspen-vault/iroh.key",
+            peer_map_file = "/etc/aspen-vault/peers.json",
+            iroh_listen = "192.168.1.239:9422",
+          }
+      in
+      let standalone_iroh_host = standalone_iroh_out.host | onix.host.HostOutput in
+      let standalone_iroh_svc = standalone_iroh_host.units."aspen-vault.service" in
       let iroh_out =
         run_output
           "aspen1"
@@ -723,8 +791,42 @@ fun onix =>
         credentials.assert_no_dangling_credentials adt_socket_out,
         credentials.assert_zero_clan_vars adt_socket_out,
 
+        # Positive: standalone minimal-TCB `aspen-vault serve` mode (no `vault` subcommand, no `molten` package)
+        standalone_svc.sections.Service.ExecStart
+        == "%{standalone_bin} serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+        !(std.string.contains "/bin/molten" standalone_svc.sections.Service.ExecStart),
+        !(std.string.contains " vault serve" standalone_svc.sections.Service.ExecStart),
+        standalone_host.packages == [standalone_store],
+        !(std.record.has_field "artifacts" standalone_out),
+        credentials.assert_no_dangling_credentials standalone_out,
+        credentials.assert_zero_clan_vars standalone_out,
+        standalone_iroh_svc.sections.Service.ExecStart
+        == "%{standalone_bin} serve --listen 100.100.103.95:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault --iroh-key-file /etc/aspen-vault/iroh.key --peer-map /etc/aspen-vault/peers.json --iroh-listen 192.168.1.239:9422",
+        standalone_iroh_host.packages == [standalone_store],
+        credentials.assert_no_dangling_credentials standalone_iroh_out,
+        credentials.assert_zero_clan_vars standalone_iroh_out,
+
+        # Positive: legacy `molten vault serve` mode preserves `molten` package and subcommand
+        local_host.packages == [mock_pkgs.molten],
+
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg "aspen1"),
+        onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { aspen_vault_bin = standalone_bin }) "aspen1"),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { aspen_vault_bin = "/usr/bin/aspen-vault" }) "aspen1")
+          "invalid aspen_vault_bin",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { aspen_vault_bin = "/nix/store/00000000000000000000000000000000-molten/bin/molten" }) "aspen1")
+          "invalid aspen_vault_bin",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { aspen_vault_bin = "/nix/store/short-aspen-vault/bin/aspen-vault" }) "aspen1")
+          "invalid aspen_vault_bin",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { aspen_vault_bin = "/nix/store/00000000000000000000000000000000-aspen-vault/../evil/bin/aspen-vault" }) "aspen1")
+          "path traversal",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { aspen_vault_bin = "%{standalone_bin} --extra" }) "aspen1")
+          "invalid aspen_vault_bin",
         onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { listen_addr | force = "[::1]:8443" }) "aspen1"),
         onix.testing.assert_ok (
           _validate_settings_impl

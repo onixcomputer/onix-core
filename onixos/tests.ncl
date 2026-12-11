@@ -1142,12 +1142,15 @@ fun onix =>
     let aspen2_kiln_agent = eval_inventory_instance "aspen2" host_inventory "kiln-fleet-agent" "host" in
     let aspen2_tailscale = eval_inventory_instance "aspen2" host_inventory "br-tailnet" "peer" in
     let aspen2_users = eval_inventory_instance "aspen2" host_inventory "user-brittonr" "default" in
+    let aspen2_mesh_llm = eval_inventory_instance "aspen2" host_inventory "mesh-llm-private-inference" "default" in
     let mac_pro_creds = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "onix-creds-agent" "host" in
     let aspen1_creds_cfg = std.deserialize 'Json aspen1_creds.host.files."onix-creds-agent/config.json".text in
     let aspen2_creds_cfg = std.deserialize 'Json aspen2_creds.host.files."onix-creds-agent/config.json".text in
     let mac_pro_creds_cfg = std.deserialize 'Json mac_pro_creds.host.files."onix-creds-agent/config.json".text in
     let aspen1_vault_svc = aspen1_vault.host.units."aspen-vault.service".sections.Service in
     let aspen2_vault_svc = aspen2_vault.host.units."aspen-vault.service".sections.Service in
+    let expected_aspen_vault_store = "/nix/store/f2ygd75qypsdl43q73ccfl6zl9184c3x-aspen-vault-0.1.0-263b775cc" in
+    let expected_aspen_vault_bin = "%{expected_aspen_vault_store}/bin/aspen-vault" in
     let expected_vault_endpoints = ["http://100.100.103.95:8443", "http://127.0.0.1:8443"] in
     let expected_aspen2_mappings = [
       {
@@ -1156,6 +1159,27 @@ fun onix =>
         scope = "machine:aspen2",
         artifact = "kiln-fleet",
         file = "iroh-secret.key",
+      },
+      {
+        unit = "mesh-llm-mesh-llm-private-inference.service",
+        credential_name = "invite-aspen1",
+        scope = "shared",
+        artifact = "mesh-llm-mesh-llm-private-inference-invites",
+        file = "aspen1",
+      },
+      {
+        unit = "mesh-llm-mesh-llm-private-inference.service",
+        credential_name = "invite-aspen3",
+        scope = "shared",
+        artifact = "mesh-llm-mesh-llm-private-inference-invites",
+        file = "aspen3",
+      },
+      {
+        unit = "mesh-llm-mesh-llm-private-inference.service",
+        credential_name = "invite-britton-desktop",
+        scope = "shared",
+        artifact = "mesh-llm-mesh-llm-private-inference-invites",
+        file = "britton-desktop",
       },
       {
         unit = "tailscaled-autoconnect.service",
@@ -1181,8 +1205,11 @@ fun onix =>
       std.array.elem "onix-creds-agent" aspen2_host_instance_names,
       std.array.elem "onix-creds-agent" britton_mac_pro_host_instance_names,
 
-      # aspen1 primary Aspen Vault (Tailscale bind, CredentialSource ADT 'LocalFile, zero Clan vars)
-      std.string.contains "--listen 100.100.103.95:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault" aspen1_vault_svc.ExecStart,
+      # aspen1 primary Aspen Vault (standalone minimal-TCB aspen-vault serve, Tailscale bind, JSON-safe kek_file, zero Clan vars)
+      std.is_string (std.serialize 'Json aspen1_host_inventory.instances),
+      aspen1_vault_svc.ExecStart
+      == "%{expected_aspen_vault_bin} serve --listen 100.100.103.95:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+      aspen1_vault.host.packages == [expected_aspen_vault_store],
       aspen1_vault_svc.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
       !(std.record.has_field "artifacts" aspen1_vault),
       credentials.assert_no_dangling_credentials aspen1_vault,
@@ -1197,15 +1224,17 @@ fun onix =>
       credentials.assert_no_dangling_credentials aspen1_creds,
       credentials.assert_zero_clan_vars aspen1_creds,
 
-      # aspen2 local standby Aspen Vault (loopback bind, JSON-safe kek_file lowered to 'LocalFile ADT, zero Clan vars)
+      # aspen2 local standby Aspen Vault (standalone minimal-TCB aspen-vault serve, loopback bind, JSON-safe kek_file, zero Clan vars)
       std.is_string (std.serialize 'Json host_inventory.instances),
-      std.string.contains "--listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault" aspen2_vault_svc.ExecStart,
+      aspen2_vault_svc.ExecStart
+      == "%{expected_aspen_vault_bin} serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+      aspen2_vault.host.packages == [expected_aspen_vault_store],
       aspen2_vault_svc.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
       !(std.record.has_field "artifacts" aspen2_vault),
       credentials.assert_no_dangling_credentials aspen2_vault,
       credentials.assert_zero_clan_vars aspen2_vault,
 
-      # aspen2 onix-creds-agent (primary aspen1 Tailscale vault + local standby fallback, zero Clan vars)
+      # aspen2 onix-creds-agent (primary aspen1 Tailscale vault + local standby fallback, keyed mappings_map, zero Clan vars)
       aspen2_creds_cfg.machine_name == "aspen2",
       aspen2_creds_cfg.vault_endpoints == expected_vault_endpoints,
       aspen2_creds_cfg.mappings == expected_aspen2_mappings,
@@ -1215,25 +1244,29 @@ fun onix =>
       credentials.assert_no_dangling_credentials aspen2_creds,
       credentials.assert_zero_clan_vars aspen2_creds,
 
-      # Wave 24: aspen2's first migrated services bind LoadCredential=...:/run/onix-creds/socket
+      # Wave 24 + 25: aspen2's migrated services bind LoadCredential=...:/run/onix-creds/socket
       # with After/Wants=onix-creds-agent.socket and zero Clan vars/ artifacts
       check_socket_unit aspen2_kiln_agent "kiln-fleet-status-reporter.service" "iroh-key:/run/onix-creds/socket",
       check_socket_unit aspen2_tailscale "tailscaled-autoconnect.service" "tailscale-auth-key:/run/onix-creds/socket",
       check_socket_unit aspen2_users "user-password-brittonr.service" "user-password-hash:/run/onix-creds/socket",
+      check_socket_unit aspen2_mesh_llm "mesh-llm-mesh-llm-private-inference.service" "invite-aspen1:/run/onix-creds/socket",
+      check_socket_unit aspen2_mesh_llm "mesh-llm-mesh-llm-private-inference.service" "invite-aspen3:/run/onix-creds/socket",
+      check_socket_unit aspen2_mesh_llm "mesh-llm-mesh-llm-private-inference.service" "invite-britton-desktop:/run/onix-creds/socket",
+      !(std.record.has_field "mesh-llm-mesh-llm-private-inference-invites" aspen2_audit.merged_output.artifacts),
 
       # britton-mac-pro onix-creds-agent aligns with aspen1's aspen-vault listen_addr & stays zero Clan vars
       mac_pro_creds_cfg.vault_endpoints == expected_vault_endpoints,
       !(std.record.has_field "artifacts" mac_pro_creds),
       credentials.assert_zero_clan_vars mac_pro_creds,
 
-      # Full host credential audits pass: aspen1 untouched, aspen2 reduced (9 -> 7 artifacts, 17 -> 15 files),
+      # Full host credential audits pass: aspen1 untouched, aspen2 reduced (7 -> 6 artifacts, 15 -> 11 files),
       # britton-mac-pro stays zero Clan vars/
       aspen1_audit.passed,
       aspen1_audit.audited_artifacts == 24,
       aspen1_audit.audited_artifact_files == 32,
       aspen2_audit.passed,
-      aspen2_audit.audited_artifacts == 7,
-      aspen2_audit.audited_artifact_files == 15,
+      aspen2_audit.audited_artifacts == 6,
+      aspen2_audit.audited_artifact_files == 11,
       britton_mac_pro_audit.passed,
       britton_mac_pro_audit.zero_clan_vars_passed,
       britton_mac_pro_audit.audited_artifacts == 0,
