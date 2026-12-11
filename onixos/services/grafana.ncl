@@ -9,6 +9,7 @@
 # email templates (modules/grafana/package.nix, exposed as onix-core-grafana
 # by the sidecar grafana.nix).
 fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
   # settings.<section>.<key>, or the NixOS default when unset.
   let ini_value = fun settings section key fallback =>
     if std.record.has_field section settings
@@ -96,11 +97,43 @@ fun onix =>
           | { _ : Dyn }
           | priority -5
           = {},
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
     },
 
     impl = fun args =>
       let cfg = args.settings in
+      let is_socket = cfg.credentials_mode == 'socket in
+      let admin_password_cred =
+        credentials.bind_credential
+          cfg.credentials_mode
+          cfg.credentials_socket
+          "admin_password"
+          "/run/artifacts/grafana/admin_password"
+      in
+      let secret_key_cred =
+        credentials.bind_credential
+          cfg.credentials_mode
+          cfg.credentials_socket
+          "secret_key"
+          "/run/artifacts/grafana/secret_key"
+      in
+      let load_credentials = [admin_password_cred.directive, secret_key_cred.directive] in
+      let unit_ordering =
+        credentials.socket_unit_ordering
+          cfg.credentials_mode
+          "network-online.target"
+          "network-online.target"
+      in
       let grafana_package = args.packages.onix-core-grafana in
       let grafana_path = args.package_paths."onix-core-grafana" in
       let prometheus_datasource = {
@@ -158,7 +191,11 @@ fun onix =>
                 else
                   {}
               ),
-            artifact_wiring = [wire_secret "admin_password", wire_secret "secret_key"],
+            artifact_wiring =
+              if is_socket then
+                []
+              else
+                [wire_secret "admin_password", wire_secret "secret_key"],
             # NixOS renders the settings into an ini file and passes it with
             # -config; a host generation keeps it in /etc and hands the two
             # secrets to Grafana through its __FILE variables, as NixOS's
@@ -182,7 +219,12 @@ fun onix =>
               let ini_config = ini_sections ++ "\n" in
               let restart_input = ini_config ++ (if provisioned then std.serialize 'Yaml provision_config else "") in
               let http_port = ini_value cfg.settings "server" "http_port" 3000 in
-              let secrets = ["/run/artifacts/grafana/admin_password", "/run/artifacts/grafana/secret_key"] in
+              let secrets =
+                if is_socket then
+                  ["%d/admin_password", "%d/secret_key"]
+                else
+                  ["/run/artifacts/grafana/admin_password", "/run/artifacts/grafana/secret_key"]
+              in
               {
                 users.grafana = { group = "grafana", description = "Grafana service user" },
                 groups.grafana = {},
@@ -206,61 +248,63 @@ fun onix =>
                   ),
                 units."grafana.service" = {
                   sections = {
-                    Unit = {
-                      Description = "Grafana Service Daemon",
-                      After = "network-online.target",
-                      Wants = "network-online.target",
-                      X-Restart-Triggers = std.hash 'Sha256 restart_input,
-                    },
-                    Service = {
-                      Type = "simple",
-                      # NixOS links the package's conf and public into the data
-                      # directory and runs Grafana with that as its homepath; both
-                      # links are needed, because public carries the email templates.
-                      # Replaced, not linked into: after one boot the targets exist and
-                      # `ln -fs` would write a link inside them.
-                      ExecStartPre = "%{args.package_paths.bash}/bin/bash -c '%{args.package_paths.coreutils}/bin/rm -rf /var/lib/grafana/conf /var/lib/grafana/public && %{args.package_paths.coreutils}/bin/ln -s %{grafana_path}/share/grafana/conf /var/lib/grafana/conf && %{args.package_paths.coreutils}/bin/ln -s %{grafana_path}/share/grafana/public /var/lib/grafana/public'",
-                      ExecStart = "%{grafana_path}/bin/grafana server -homepath /var/lib/grafana -config /etc/grafana.ini",
-                      User = "grafana",
-                      Group = "grafana",
-                      WorkingDirectory = "/var/lib/grafana",
-                      StateDirectory = "grafana",
-                      RuntimeDirectory = "grafana",
-                      RuntimeDirectoryMode = "0755",
-                      Environment = [
-                        "GF_SECURITY_ADMIN_PASSWORD__FILE=%{std.array.first secrets}",
-                        "GF_SECURITY_SECRET_KEY__FILE=%{std.array.last secrets}",
-                        "GF_PATHS_PROVISIONING=/etc/grafana/provisioning",
-                      ],
-                      Restart = "on-failure",
-                      PrivateTmp = "true",
-                      ProtectHome = "true",
-                      ProtectSystem = "full",
-                      NoNewPrivileges = "true",
-                      UMask = "0027",
-                      RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
-                      CapabilityBoundingSet = if http_port < 1024 then ["CAP_NET_BIND_SERVICE"] else [""],
-                      AmbientCapabilities = if http_port < 1024 then ["CAP_NET_BIND_SERVICE"] else [],
-                      DeviceAllow = [""],
-                      LockPersonality = "true",
-                      PrivateDevices = "true",
-                      ProtectClock = "true",
-                      ProtectControlGroups = "true",
-                      ProtectHostname = "true",
-                      ProtectKernelLogs = "true",
-                      ProtectKernelModules = "true",
-                      ProtectKernelTunables = "true",
-                      ProtectProc = "invisible",
-                      RemoveIPC = "true",
-                      RestrictNamespaces = "true",
-                      RestrictRealtime = "true",
-                      RestrictSUIDSGID = "true",
-                      SystemCallArchitectures = "native",
-                      SystemCallFilter =
-                        ["@system-service", "~@privileged"]
-                        @ (if ini_value cfg.settings "server" "protocol" "http" == "socket" then ["@chown"] else []),
-                      X-RestartIfChanged = "true",
-                    },
+                    Unit =
+                      {
+                        Description = "Grafana Service Daemon",
+                        X-Restart-Triggers = std.hash 'Sha256 restart_input,
+                      }
+                      & unit_ordering,
+                    Service =
+                      {
+                        Type = "simple",
+                        # NixOS links the package's conf and public into the data
+                        # directory and runs Grafana with that as its homepath; both
+                        # links are needed, because public carries the email templates.
+                        # Replaced, not linked into: after one boot the targets exist and
+                        # `ln -fs` would write a link inside them.
+                        ExecStartPre = "%{args.package_paths.bash}/bin/bash -c '%{args.package_paths.coreutils}/bin/rm -rf /var/lib/grafana/conf /var/lib/grafana/public && %{args.package_paths.coreutils}/bin/ln -s %{grafana_path}/share/grafana/conf /var/lib/grafana/conf && %{args.package_paths.coreutils}/bin/ln -s %{grafana_path}/share/grafana/public /var/lib/grafana/public'",
+                        ExecStart = "%{grafana_path}/bin/grafana server -homepath /var/lib/grafana -config /etc/grafana.ini",
+                        User = "grafana",
+                        Group = "grafana",
+                        WorkingDirectory = "/var/lib/grafana",
+                        StateDirectory = "grafana",
+                        RuntimeDirectory = "grafana",
+                        RuntimeDirectoryMode = "0755",
+                        Environment = [
+                          "GF_SECURITY_ADMIN_PASSWORD__FILE=%{std.array.first secrets}",
+                          "GF_SECURITY_SECRET_KEY__FILE=%{std.array.last secrets}",
+                          "GF_PATHS_PROVISIONING=/etc/grafana/provisioning",
+                        ],
+                        Restart = "on-failure",
+                        PrivateTmp = "true",
+                        ProtectHome = "true",
+                        ProtectSystem = "full",
+                        NoNewPrivileges = "true",
+                        UMask = "0027",
+                        RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                        CapabilityBoundingSet = if http_port < 1024 then ["CAP_NET_BIND_SERVICE"] else [""],
+                        AmbientCapabilities = if http_port < 1024 then ["CAP_NET_BIND_SERVICE"] else [],
+                        DeviceAllow = [""],
+                        LockPersonality = "true",
+                        PrivateDevices = "true",
+                        ProtectClock = "true",
+                        ProtectControlGroups = "true",
+                        ProtectHostname = "true",
+                        ProtectKernelLogs = "true",
+                        ProtectKernelModules = "true",
+                        ProtectKernelTunables = "true",
+                        ProtectProc = "invisible",
+                        RemoveIPC = "true",
+                        RestrictNamespaces = "true",
+                        RestrictRealtime = "true",
+                        RestrictSUIDSGID = "true",
+                        SystemCallArchitectures = "native",
+                        SystemCallFilter =
+                          ["@system-service", "~@privileged"]
+                          @ (if ini_value cfg.settings "server" "protocol" "http" == "socket" then ["@chown"] else []),
+                        X-RestartIfChanged = "true",
+                      }
+                      & (if is_socket then { LoadCredential = load_credentials } else {}),
                   },
                   wanted_by = ["multi-user.target"],
                 },
@@ -273,22 +317,27 @@ fun onix =>
                   {}
               ),
           }
-          & onix.artifact_declaration {
-            name = "grafana",
-            files = {
-              admin_password = onix.artifact_file { owner = "grafana", group = "grafana", mode = "0400" },
-              secret_key = onix.artifact_file { owner = "grafana", group = "grafana", mode = "0400" },
-            },
-            prompts.admin_password.description = "Grafana admin password",
-            generator_script = m%"
-              cat "$prompts"/admin_password > "$out"/admin_password
-              # Generate a random secret key if not provided
-              if [ ! -f "$out"/secret_key ]; then
-                dd if=/dev/urandom bs=32 count=1 2>/dev/null | base64 > "$out"/secret_key
-              fi
-            "%,
-            description = "Grafana admin password and secret key for %{args.machine_name}",
-          },
+          & (
+            if is_socket then
+              {}
+            else
+              onix.artifact_declaration {
+                name = "grafana",
+                files = {
+                  admin_password = onix.artifact_file { owner = "grafana", group = "grafana", mode = "0400" },
+                  secret_key = onix.artifact_file { owner = "grafana", group = "grafana", mode = "0400" },
+                },
+                prompts.admin_password.description = "Grafana admin password",
+                generator_script = m%"
+                  cat "$prompts"/admin_password > "$out"/admin_password
+                  # Generate a random secret key if not provided
+                  if [ ! -f "$out"/secret_key ]; then
+                    dd if=/dev/urandom bs=32 count=1 2>/dev/null | base64 > "$out"/secret_key
+                  fi
+                "%,
+                description = "Grafana admin password and secret key for %{args.machine_name}",
+              }
+          ),
       },
 
     tests | not_exported =
@@ -301,7 +350,11 @@ fun onix =>
               role_name = 'server,
               settings = defaults & overrides,
               machine_name = "aspen2",
-              packages = { onix-core-grafana = "grafana-pkg" },
+              packages = {
+                onix-core-grafana = "grafana-pkg",
+                coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+                bash = "/nix/store/00000000000000000000000000000000-bash",
+              },
             }
           )
         ).output
@@ -310,6 +363,9 @@ fun onix =>
         output.nixos.services.grafana.provision.datasources.settings.datasources
       in
       let out = run {} in
+      let sock_out = run { credentials_mode = 'socket } in
+      let sock_custom_out = run { credentials_mode = 'socket, credentials_socket = "/run/custom-creds/agent.sock" } in
+      let sock_unit = sock_out.host.units."grafana.service" in
       let grafana = out.nixos.services.grafana in
       let prometheus = std.array.first (datasources_of out) in
       let artifact = out.artifacts.grafana in
@@ -364,6 +420,21 @@ fun onix =>
         (out.artifact_wiring |> std.array.map (fun wiring => wiring.nixos_option)) == ["services.grafana.settings.security.admin_password", "services.grafana.settings.security.secret_key"],
         out.artifact_wiring
         |> std.array.all (fun wiring => wiring.artifact == "grafana" && wiring.value == "$__file{__PATH__}"),
+        credentials.assert_no_dangling_credentials out,
+        # Socket mode: zero Clan vars artifacts, LoadCredential via onix-creds-agent.socket, %d/<cred> env paths.
+        !(std.record.has_field "artifacts" sock_out),
+        sock_out.artifact_wiring == [],
+        sock_unit.sections.Service.LoadCredential
+        == ["admin_password:/run/onix-creds/socket", "secret_key:/run/onix-creds/socket"],
+        sock_unit.sections.Unit.After == ["network-online.target", "onix-creds-agent.socket"],
+        sock_unit.sections.Unit.Wants == ["network-online.target", "onix-creds-agent.socket"],
+        std.array.elem "GF_SECURITY_ADMIN_PASSWORD__FILE=%d/admin_password" sock_unit.sections.Service.Environment,
+        std.array.elem "GF_SECURITY_SECRET_KEY__FILE=%d/secret_key" sock_unit.sections.Service.Environment,
+        credentials.assert_no_dangling_credentials sock_out,
+        credentials.assert_zero_clan_vars sock_out,
+        sock_custom_out.host.units."grafana.service".sections.Service.LoadCredential
+        == ["admin_password:/run/custom-creds/agent.sock", "secret_key:/run/custom-creds/agent.sock"],
+        credentials.assert_zero_clan_vars sock_custom_out,
       ]
       |> std.test.assert_all,
   }

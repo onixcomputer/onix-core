@@ -19,6 +19,7 @@
 # the hook runners were no-ops. Use borg-job-<name> and
 # `systemctl start borgbackup-job-<name>` directly.
 fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
   let shell_arg = fun word =>
     if std.string.is_match "^[A-Za-z0-9,._+:@%/-]+$" word then
       word
@@ -249,6 +250,16 @@ fun onix =>
           | Bool
           | priority -5
           = false,
+        credentials_mode
+          | doc "Credential delivery mode: 'artifact (Clan /run/artifacts/...) or 'socket (live onix-creds-agent AF_UNIX socket with zero Clan vars)."
+          | credentials.CredentialsMode
+          | default
+          = 'artifact,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when credentials_mode == 'socket."
+          | credentials.NonStoreSecretPath
+          | default
+          = "/run/onix-creds/socket",
       },
       roles.server = {
         address
@@ -373,6 +384,7 @@ fun onix =>
         server_impl args
       else
       let cfg = args.settings in
+      let is_socket = cfg.credentials_mode == 'socket in
       let server_host = if std.record.has_field "server_address" cfg then cfg.server_address else cfg.server in
       # clan-core: the server destination, then the external ones; an
       # external destination with the server's name replaces it.
@@ -466,12 +478,12 @@ fun onix =>
             nixos =
               { services.openssh.enable = true }
               & (if has_state then jobs else {}),
-            artifact_wiring = if has_state then wiring else [],
+            artifact_wiring = if has_state && !is_socket then wiring else [],
           }
           & (
             # NixOS renders each job from services.borgbackup.jobs; a host
             # generation spells the same borg invocations, with the passphrase and
-            # SSH key that the artifacts place under /run/artifacts/borgbackup.
+            # SSH key from /run/artifacts/borgbackup ('artifact) or onix-creds-agent.socket ('socket).
             if !has_state then
               {}
             else
@@ -480,11 +492,44 @@ fun onix =>
                 let p = args.package_paths in
                 let prefix = "%{args.machine_name}-%{job_name}" in
                 let local_repo = std.string.is_match "^(/|\\.)" dest.repo || !(std.string.contains ":" dest.repo) in
+                let repokey_cred =
+                  credentials.bind_credential
+                    cfg.credentials_mode
+                    cfg.credentials_socket
+                    "borgbackup.repokey"
+                    "/run/artifacts/borgbackup/borgbackup.repokey"
+                in
+                let ssh_cred =
+                  credentials.bind_credential
+                    cfg.credentials_mode
+                    cfg.credentials_socket
+                    "borgbackup.ssh"
+                    "/run/artifacts/borgbackup/borgbackup.ssh"
+                in
+                let repokey_path =
+                  if is_socket then
+                    "%d/borgbackup.repokey"
+                  else
+                    "/run/artifacts/borgbackup/borgbackup.repokey"
+                in
+                let ssh_path =
+                  if is_socket then
+                    "%d/borgbackup.ssh"
+                  else
+                    "/run/artifacts/borgbackup/borgbackup.ssh"
+                in
+                let load_credentials =
+                  [repokey_cred.directive]
+                  @ (if dest.wire_rsh then [ssh_cred.directive] else [])
+                in
+                let unit_ordering =
+                  credentials.socket_unit_ordering cfg.credentials_mode [] []
+                in
                 let environment = {
                   PATH = "%{p.borgbackup}/bin:%{p.openssh}/bin:%{p.networkmanager}/bin:%{p.coreutils}/bin:%{p.gnugrep}/bin",
                   BORG_REPO = dest.repo,
-                  BORG_PASSCOMMAND = "%{p.coreutils}/bin/cat /run/artifacts/borgbackup/borgbackup.repokey",
-                  BORG_RSH = std.string.replace "__PATH__" "/run/artifacts/borgbackup/borgbackup.ssh" dest.rsh,
+                  BORG_PASSCOMMAND = "%{p.coreutils}/bin/cat %{repokey_path}",
+                  BORG_RSH = std.string.replace "__PATH__" ssh_path dest.rsh,
                   BORG_RELOCATED_REPO_ACCESS_IS_OK = "yes",
                 }
                 in
@@ -514,24 +559,28 @@ fun onix =>
                   wrappers."borg-job-%{job_name}" = { source_file = "borgbackup/%{job_name}-command.sh", setuid = false },
                   units."borgbackup-job-%{job_name}.service" = {
                     sections = {
-                      Unit = {
-                        Description = "BorgBackup job %{job_name}",
-                        RequiresMountsFor = std.string.join " " backup_paths,
-                      },
-                      Service = {
-                        Type = "oneshot",
-                        User = "root",
-                        Group = "root",
-                        Environment = environment |> std.record.to_array |> std.array.map (fun entry => "%{entry.field}=%{entry.value}"),
-                        ExecStart = "%{p.systemd}/bin/systemd-inhibit --who=borgbackup --what=sleep --why='Scheduled backup' %{p.bash}/bin/bash /etc/borgbackup/%{job_name}.sh",
-                        CPUSchedulingPolicy = "idle",
-                        IOSchedulingClass = "idle",
-                        PrivateTmp = "true",
-                        ProtectSystem = "strict",
-                        ReadWritePaths = ["/root/.config/borg", "/root/.cache/borg"] @ (if local_repo then [dest.repo] else []),
-                        TimeoutStartSec = "infinity",
-                        TimeoutStopSec = "infinity",
-                      },
+                      Unit =
+                        {
+                          Description = "BorgBackup job %{job_name}",
+                          RequiresMountsFor = std.string.join " " backup_paths,
+                        }
+                        & (if is_socket then unit_ordering else {}),
+                      Service =
+                        {
+                          Type = "oneshot",
+                          User = "root",
+                          Group = "root",
+                          Environment = environment |> std.record.to_array |> std.array.map (fun entry => "%{entry.field}=%{entry.value}"),
+                          ExecStart = "%{p.systemd}/bin/systemd-inhibit --who=borgbackup --what=sleep --why='Scheduled backup' %{p.bash}/bin/bash /etc/borgbackup/%{job_name}.sh",
+                          CPUSchedulingPolicy = "idle",
+                          IOSchedulingClass = "idle",
+                          PrivateTmp = "true",
+                          ProtectSystem = "strict",
+                          ReadWritePaths = ["/root/.config/borg", "/root/.cache/borg"] @ (if local_repo then [dest.repo] else []),
+                          TimeoutStartSec = "infinity",
+                          TimeoutStopSec = "infinity",
+                        }
+                        & (if is_socket then { LoadCredential = load_credentials } else {}),
                     },
                   },
                   units."borgbackup-job-%{job_name}.timer" = {
@@ -556,20 +605,25 @@ fun onix =>
                   & (job_names |> std.array.map job_host |> std.array.fold_left (fun acc entry => acc & entry) {}),
               }
           )
-          & onix.artifact_declaration {
-            name = "borgbackup",
-            files = {
-              "borgbackup.ssh" = onix.artifact_file {},
-              "borgbackup.ssh.pub" = onix.artifact_file { secret = false },
-              "borgbackup.repokey" = onix.artifact_file {},
-            },
-            # Needs ssh-keygen and xkcdpass on PATH (Clan runtimeInputs).
-            generator_script = m%"
-              ssh-keygen -t ed25519 -N "" -C "" -f "$out"/borgbackup.ssh
-              xkcdpass -n 6 -d - > "$out"/borgbackup.repokey
-            "%,
-            description = "BorgBackup SSH key and repository passphrase for %{args.machine_name}",
-          },
+          & (
+            if is_socket then
+              {}
+            else
+              onix.artifact_declaration {
+                name = "borgbackup",
+                files = {
+                  "borgbackup.ssh" = onix.artifact_file {},
+                  "borgbackup.ssh.pub" = onix.artifact_file { secret = false },
+                  "borgbackup.repokey" = onix.artifact_file {},
+                },
+                # Needs ssh-keygen and xkcdpass on PATH (Clan runtimeInputs).
+                generator_script = m%"
+                  ssh-keygen -t ed25519 -N "" -C "" -f "$out"/borgbackup.ssh
+                  xkcdpass -n 6 -d - > "$out"/borgbackup.repokey
+                "%,
+                description = "BorgBackup SSH key and repository passphrase for %{args.machine_name}",
+              }
+          ),
       },
 
     tests | not_exported =
@@ -583,7 +637,15 @@ fun onix =>
               instance_name = "borgbackup",
               machine_name = "aspen2",
               settings = client & { server = "aspen1" } & overrides,
-              packages = { networkmanager = "networkmanager-pkg" },
+              packages = {
+                networkmanager = "networkmanager-pkg",
+                borgbackup = "/nix/store/00000000000000000000000000000000-borgbackup",
+                openssh = "/nix/store/00000000000000000000000000000000-openssh",
+                bash = "/nix/store/00000000000000000000000000000000-bash",
+                coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+                gnugrep = "/nix/store/00000000000000000000000000000000-gnugrep",
+                systemd = "/nix/store/00000000000000000000000000000000-systemd",
+              },
             }
           )
         ).output
@@ -597,6 +659,11 @@ fun onix =>
         exclude = ["*.pyc", "/var/log"],
       }
       in
+      let art_out = run extras in
+      let sock_out = run (extras & { credentials_mode = 'socket }) in
+      let sock_custom_out = run (extras & { credentials_mode = 'socket, credentials_socket = "/run/custom-creds/agent.sock" }) in
+      let sock_unit = sock_out.host.units."borgbackup-job-aspen1.service" in
+      let sock_env = std.string.join "\n" sock_unit.sections.Service.Environment in
       let more_state = run (extras & { state.db.folders = ["/var/backup/db", "/home"] }) in
       let offsite =
         run (
@@ -716,6 +783,27 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_server_settings_impl (plain_srv_cfg & { clients | force = { bad = { authorized_keys = ["ssh-ed25519 AAA\"injected"], authorized_keys_append_only = [], allow_sub_repos = true } } }))
           "no double quotes",
+
+        # Client role: 'artifact mode preserves borgbackup artifact declaration and /run/artifacts paths
+        std.record.has_field "borgbackup" art_out.artifacts,
+        credentials.assert_no_dangling_credentials art_out,
+
+        # Client role: 'socket mode binds LoadCredential via onix-creds-agent.socket, uses %d/<cred>, zero Clan vars
+        !(std.record.has_field "artifacts" sock_out),
+        sock_out.artifact_wiring == [],
+        sock_unit.sections.Service.LoadCredential
+        == ["borgbackup.repokey:/run/onix-creds/socket", "borgbackup.ssh:/run/onix-creds/socket"],
+        sock_unit.sections.Unit.After == ["onix-creds-agent.socket"],
+        sock_unit.sections.Unit.Wants == ["onix-creds-agent.socket"],
+        std.string.contains "%d/borgbackup.repokey" sock_env,
+        std.string.contains "%d/borgbackup.ssh" sock_env,
+        !(std.string.contains "/run/artifacts/" sock_env),
+        !(std.string.contains "/run/artifacts/" sock_out.host.files."borgbackup/aspen1-command.sh".text),
+        credentials.assert_no_dangling_credentials sock_out,
+        credentials.assert_zero_clan_vars sock_out,
+        sock_custom_out.host.units."borgbackup-job-aspen1.service".sections.Service.LoadCredential
+        == ["borgbackup.repokey:/run/custom-creds/agent.sock", "borgbackup.ssh:/run/custom-creds/agent.sock"],
+        credentials.assert_zero_clan_vars sock_custom_out,
       ]
       |> std.test.assert_all,
   }

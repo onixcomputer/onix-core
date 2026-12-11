@@ -504,8 +504,8 @@ fun onix =>
       roles.host = {
         machines = ["aspen1"],
         settings = {
-          # Standalone minimal-TCB aspen-vault binary pinned on aspen1 Harmonia (Wave 25).
-          aspen_vault_bin = "/nix/store/f2ygd75qypsdl43q73ccfl6zl9184c3x-aspen-vault-0.1.0-263b775cc/bin/aspen-vault",
+          # Standalone minimal-TCB Shamir + UKI-attested aspen-vault binary pinned on aspen1 Harmonia (Wave 27).
+          aspen_vault_bin = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235/bin/aspen-vault",
           listen_addr = "100.100.103.95:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so

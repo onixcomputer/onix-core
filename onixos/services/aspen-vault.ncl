@@ -113,6 +113,16 @@ fun onix =>
         |> std.contract.blame
     )
   in
+  let HostKeyPath = credentials.NonStoreSecretPath in
+  let pad3 = fun n =>
+    let s = std.to_string n in
+    if n < 10 then
+      "00%{s}"
+    else if n < 100 then
+      "0%{s}"
+    else
+      s
+  in
   let forbidden_inline_secret_fields = [
     "kek",
     "cluster_kek",
@@ -151,7 +161,10 @@ fun onix =>
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
     let has_aspen_vault_bin = std.record.has_field "aspen_vault_bin" cfg in
+    let has_kek_file = std.record.has_field "kek_file" cfg in
     let has_kek_source = std.record.has_field "kek_source" cfg in
+    let has_kek_shares = std.record.has_field "kek_shares" cfg in
+    let has_uki_policy = std.record.has_field "uki_policy_file" cfg in
     let has_iroh_source = std.record.has_field "iroh_key_source" cfg in
     let has_iroh_file = std.record.has_field "iroh_key_file" cfg in
     let has_iroh_key = has_iroh_source || has_iroh_file in
@@ -162,6 +175,36 @@ fun onix =>
         credentials.validate_credential_source cfg.kek_source
       else
         'Ok
+    in
+    let kek_shares_check =
+      if !has_kek_shares then
+        'Ok
+      else if !(std.is_array cfg.kek_shares) || std.array.length cfg.kek_shares < 2 then
+        'Error {
+          message = "aspen-vault kek_shares requires at least 2 share paths for threshold unsealing",
+        }
+      else
+        cfg.kek_shares
+        |> std.array.fold_left
+          (fun acc p =>
+            if acc != 'Ok then
+              acc
+            else if !(std.is_string p) then
+              'Error { message = "aspen-vault kek_shares entries must be string paths" }
+            else if std.string.contains "," p || std.string.is_match "[\\s\\n\\r]" p then
+              'Error { message = "aspen-vault kek_shares paths must not contain commas or whitespace" }
+            else if credentials.is_forbidden_secret_path p then
+              'Error { message = "aspen-vault kek_shares rejects raw /run/secrets paths" }
+            else if credentials.has_path_traversal p then
+              'Error { message = "aspen-vault kek_shares rejects path traversal '..'" }
+            else if !(credentials.is_valid_non_store_secret_path p) then
+              'Error {
+                message = "aspen-vault kek_shares must contain non-store absolute paths (rejects /nix/store and /run/secrets)",
+              }
+            else
+              'Ok
+          )
+          'Ok
     in
     let iroh_source_check =
       if has_iroh_source then
@@ -189,21 +232,37 @@ fun onix =>
       'Error {
         message = "aspen-vault state_dir must be a non-root, non-store absolute path without trailing '/' or /run/secrets",
       }
+    else if has_kek_shares && (has_kek_file || has_kek_source) then
+      'Error {
+        message = "aspen-vault kek_shares is mutually exclusive with kek_file and kek_source",
+      }
+    else if kek_shares_check != 'Ok then
+      kek_shares_check
     else if kek_source_check != 'Ok then
       kek_source_check
       |> match {
         'Error e => 'Error { message = "aspen-vault kek_source: %{e.message}" },
         'Ok => 'Ok,
       }
-    else if !has_kek_source && credentials.is_forbidden_secret_path cfg.kek_file then
+    else if !has_kek_source && !has_kek_shares && has_kek_file && credentials.is_forbidden_secret_path cfg.kek_file then
       'Error {
         message = "aspen-vault kek_file rejects raw /run/secrets paths; use a local non-store path such as /var/lib/aspen-vault/kek.key",
       }
-    else if !has_kek_source && credentials.has_path_traversal cfg.kek_file then
+    else if !has_kek_source && !has_kek_shares && has_kek_file && credentials.has_path_traversal cfg.kek_file then
       'Error { message = "aspen-vault kek_file rejects path traversal '..'" }
-    else if !has_kek_source && !(credentials.is_valid_non_store_secret_path cfg.kek_file) then
+    else if !has_kek_source && !has_kek_shares && has_kek_file && !(credentials.is_valid_non_store_secret_path cfg.kek_file) then
       'Error {
         message = "aspen-vault kek_file must be a non-store absolute path (rejects /nix/store and /run/secrets)",
+      }
+    else if has_uki_policy && credentials.is_forbidden_secret_path cfg.uki_policy_file then
+      'Error {
+        message = "aspen-vault uki_policy_file rejects raw /run/secrets paths",
+      }
+    else if has_uki_policy && credentials.has_path_traversal cfg.uki_policy_file then
+      'Error { message = "aspen-vault uki_policy_file rejects path traversal '..'" }
+    else if has_uki_policy && !(credentials.is_valid_non_store_secret_path cfg.uki_policy_file) then
+      'Error {
+        message = "aspen-vault uki_policy_file must be a non-store absolute path (rejects /nix/store and /run/secrets)",
       }
     else if iroh_source_check != 'Ok then
       iroh_source_check
@@ -291,13 +350,20 @@ fun onix =>
           | default
           = "127.0.0.1:8443",
         kek_file
-          | doc "Absolute non-store path to the 32-byte raw or 64-char hex Cluster KEK file (rejects /nix/store and /run/secrets)."
-          | credentials.NonStoreSecretPath
-          | default
-          = "/var/lib/aspen-vault/kek.key",
+          | doc "Optional absolute non-store path to the 32-byte raw or 64-char hex Cluster KEK file (defaults to /var/lib/aspen-vault/kek.key when kek_source and kek_shares are unset; mutually exclusive with kek_shares; rejects /nix/store and /run/secrets)."
+          | HostKeyPath
+          | optional,
         kek_source
-          | doc "Optional typed CredentialSource ADT ('LocalFile, 'Artifact, or 'Socket) for the Cluster KEK; takes precedence over kek_file when set."
+          | doc "Optional typed CredentialSource ADT ('LocalFile, 'Artifact, or 'Socket) for the Cluster KEK; takes precedence over kek_file when set (mutually exclusive with kek_shares)."
           | credentials.CredentialSource
+          | optional,
+        kek_shares
+          | doc "Optional JSON-serializable array of >= 2 absolute non-store paths to Shamir GF(256) KEK share JSON files (mutually exclusive with kek_file and kek_source; emits --kek-shares <p1>,<p2>,... and LoadCredential=kek-share-1:<p1> ...)."
+          | Array HostKeyPath
+          | optional,
+        uki_policy_file
+          | doc "Optional JSON-serializable absolute non-store path to an ApprovedUkiPolicy JSON file enforcing measured UKI BLAKE3 boot hashes per machine (emits --uki-policy <path>)."
+          | HostKeyPath
           | optional,
         state_dir
           | doc "Durable non-store directory storing encrypted envelopes, ACLs, revocations, and audit log."
@@ -352,11 +418,38 @@ fun onix =>
           'Error e => std.fail_with e.message,
         }
       in
+      let has_kek_file = std.record.has_field "kek_file" cfg in
+      let has_kek_source = std.record.has_field "kek_source" cfg in
+      let has_kek_shares = std.record.has_field "kek_shares" cfg in
+      let has_uki_policy = std.record.has_field "uki_policy_file" cfg in
+      let effective_kek_file =
+        if has_kek_file then
+          cfg.kek_file
+        else
+          "/var/lib/aspen-vault/kek.key"
+      in
+      let kek_share_entries =
+        if has_kek_shares then
+          std.array.generate
+            (fun i =>
+              let idx = i + 1 in
+              let share_path = std.array.at i cfg.kek_shares in
+              {
+                key = "01-kek-share-%{pad3 idx}",
+                source = credentials.source_from_path "kek-share-%{std.to_string idx}" share_path,
+              }
+            )
+            (std.array.length cfg.kek_shares)
+        else
+          []
+      in
       let resolved_kek_source =
-        if std.record.has_field "kek_source" cfg then
+        if has_kek_shares then
+          null
+        else if has_kek_source then
           cfg.kek_source | credentials.CredentialSource
         else
-          credentials.source_from_path "kek" cfg.kek_file
+          credentials.source_from_path "kek" effective_kek_file
       in
       let has_iroh_source = std.record.has_field "iroh_key_source" cfg in
       let has_iroh_file = std.record.has_field "iroh_key_file" cfg in
@@ -371,14 +464,32 @@ fun onix =>
       in
       let has_peer_map = std.record.has_field "peer_map_file" cfg in
       let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
+      let kek_credential_sources =
+        if has_kek_shares then
+          kek_share_entries
+          |> std.array.map (fun e => { field = e.key, value = e.source })
+          |> std.record.from_array
+        else
+          {
+            "01-kek" = resolved_kek_source,
+          }
+      in
       let credential_sources =
-        {
-          "01-kek" = resolved_kek_source,
-        }
+        kek_credential_sources
         & (if has_iroh_key then { "02-iroh-key" = resolved_iroh_source } else {})
       in
       let bound_sources = credentials.bind_sources onix credential_sources in
-      let kek_exec_path = exec_path_of resolved_kek_source in
+      let kek_cli_args =
+        if has_kek_shares then
+          let share_paths =
+            kek_share_entries
+            |> std.array.map (fun e => exec_path_of e.source)
+            |> std.string.join ","
+          in
+          ["--kek-shares", shell_arg share_paths]
+        else
+          ["--kek-file", shell_arg (exec_path_of resolved_kek_source)]
+      in
       let has_aspen_vault_bin = std.record.has_field "aspen_vault_bin" cfg in
       let exec_prefix =
         if has_aspen_vault_bin then
@@ -397,11 +508,13 @@ fun onix =>
         @ [
           "--listen",
           shell_arg cfg.listen_addr,
-          "--kek-file",
-          shell_arg kek_exec_path,
+        ]
+        @ kek_cli_args
+        @ [
           "--state-dir",
           shell_arg cfg.state_dir,
         ]
+        @ (if has_uki_policy then ["--uki-policy", shell_arg cfg.uki_policy_file] else [])
         @ (if has_iroh_key then ["--iroh-key-file", shell_arg (exec_path_of resolved_iroh_source)] else [])
         @ (if has_peer_map then ["--peer-map", shell_arg cfg.peer_map_file] else [])
         @ (if has_iroh_listen then ["--iroh-listen", shell_arg cfg.iroh_listen] else [])
@@ -413,8 +526,15 @@ fun onix =>
           ["network-online.target"]
           ["network-online.target"]
       in
+      let kek_ro_paths =
+        if has_kek_shares then
+          kek_share_entries |> std.array.flat_map (fun e => ro_paths_of cfg.state_dir e.source)
+        else
+          ro_paths_of cfg.state_dir resolved_kek_source
+      in
       let ro_paths =
-        (ro_paths_of cfg.state_dir resolved_kek_source)
+        kek_ro_paths
+        @ (if has_uki_policy && !(is_under_dir cfg.state_dir cfg.uki_policy_file) then [cfg.uki_policy_file] else [])
         @ (if has_iroh_key then ro_paths_of cfg.state_dir resolved_iroh_source else [])
         @ (if has_peer_map && !(is_under_dir cfg.state_dir cfg.peer_map_file) then [cfg.peer_map_file] else [])
       in
@@ -646,6 +766,19 @@ fun onix =>
       in
       let adt_socket_host = adt_socket_out.host | onix.host.HostOutput in
       let adt_socket_svc = adt_socket_host.units."aspen-vault.service" in
+      let shamir_uki_settings = {
+        aspen_vault_bin = standalone_bin,
+        listen_addr | force = "127.0.0.1:8443",
+        kek_shares = [
+          "/etc/aspen-vault/share-1.json",
+          "/etc/aspen-vault/share-3.json",
+        ],
+        uki_policy_file = "/etc/aspen-vault/uki-policy.json",
+      }
+      in
+      let shamir_uki_out = run_output "aspen2" shamir_uki_settings in
+      let shamir_uki_host = shamir_uki_out.host | onix.host.HostOutput in
+      let shamir_uki_svc = shamir_uki_host.units."aspen-vault.service" in
       let plain_cfg = {
         user = "aspen-vault",
         group = "aspen-vault",
@@ -657,6 +790,7 @@ fun onix =>
         tasks_max = 64,
       }
       in
+      let plain_cfg_no_kek = std.record.remove "kek_file" plain_cfg in
       let creds_agent_mod = (import "onix-creds-agent.ncl") onix in
       let paired_vault_out =
         run_output
@@ -806,11 +940,78 @@ fun onix =>
         credentials.assert_no_dangling_credentials standalone_iroh_out,
         credentials.assert_zero_clan_vars standalone_iroh_out,
 
+        # Positive: standalone minimal-TCB `aspen-vault serve` with 2-of-3 Shamir `kek_shares` + `uki_policy_file`
+        std.is_string (std.serialize 'Json shamir_uki_settings),
+        shamir_uki_svc.sections.Service.ExecStart
+        == "%{standalone_bin} serve --listen 127.0.0.1:8443 --kek-shares /etc/aspen-vault/share-1.json,/etc/aspen-vault/share-3.json --state-dir /var/lib/aspen-vault --uki-policy /etc/aspen-vault/uki-policy.json",
+        !(std.string.contains "--kek-file" shamir_uki_svc.sections.Service.ExecStart),
+        shamir_uki_svc.sections.Service.LoadCredential
+        == ["kek-share-1:/etc/aspen-vault/share-1.json", "kek-share-2:/etc/aspen-vault/share-3.json"],
+        shamir_uki_svc.sections.Service.ReadOnlyPaths
+        == ["/etc/aspen-vault/share-1.json", "/etc/aspen-vault/share-3.json", "/etc/aspen-vault/uki-policy.json"],
+        !(std.record.has_field "artifacts" shamir_uki_out),
+        credentials.assert_no_dangling_credentials shamir_uki_out,
+        credentials.assert_zero_clan_vars shamir_uki_out,
+
         # Positive: legacy `molten vault serve` mode preserves `molten` package and subcommand
         local_host.packages == [mock_pkgs.molten],
 
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg "aspen1"),
+        onix.testing.assert_ok (
+          _validate_settings_impl
+            (
+              plain_cfg_no_kek
+              & {
+                kek_shares = ["/etc/aspen-vault/share-1.json", "/etc/aspen-vault/share-3.json"],
+                uki_policy_file = "/etc/aspen-vault/uki-policy.json",
+              }
+            )
+            "aspen2"
+        ),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg_no_kek & { kek_shares = [] }) "aspen2")
+          "at least 2 share paths",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg_no_kek & { kek_shares = ["/etc/aspen-vault/share-1.json"] }) "aspen2")
+          "at least 2 share paths",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { kek_shares = ["/etc/aspen-vault/share-1.json", "/etc/aspen-vault/share-3.json"] }) "aspen2")
+          "mutually exclusive",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg_no_kek
+                & {
+                  kek_source = 'Socket { credential = "kek" },
+                  kek_shares = ["/etc/aspen-vault/share-1.json", "/etc/aspen-vault/share-3.json"],
+                }
+              )
+              "aspen2"
+          )
+          "mutually exclusive",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg_no_kek & { kek_shares = ["/etc/aspen-vault/share-1.json", "/nix/store/aaaa-share-2.json"] }) "aspen2")
+          "non-store absolute paths",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg_no_kek & { kek_shares = ["/etc/aspen-vault/share-1.json", "/run/secrets/share-2.json"] }) "aspen2")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg_no_kek & { kek_shares = ["/etc/aspen-vault/share-1.json", "/etc/aspen-vault/../shadow"] }) "aspen2")
+          "path traversal",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg_no_kek & { kek_shares = ["/etc/aspen-vault/share,1.json", "/etc/aspen-vault/share-2.json"] }) "aspen2")
+          "commas or whitespace",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { uki_policy_file = "/nix/store/aaaa-uki-policy.json" }) "aspen2")
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { uki_policy_file = "/run/secrets/uki-policy.json" }) "aspen2")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { uki_policy_file = "/etc/aspen-vault/../uki-policy.json" }) "aspen2")
+          "path traversal",
         onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { aspen_vault_bin = standalone_bin }) "aspen1"),
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { aspen_vault_bin = "/usr/bin/aspen-vault" }) "aspen1")

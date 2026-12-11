@@ -1023,6 +1023,50 @@ fun onix =>
           credentials_mode | force = 'socket,
         }
     in
+    let borgbackup_art =
+      eval_service
+        "borgbackup"
+        'client
+        "aspen2"
+        "borgbackup"
+        {
+          server = "aspen1",
+          state.system.folders = ["/home", "/var"],
+          credentials_mode | force = 'artifact,
+        }
+    in
+    let borgbackup_sock =
+      eval_service
+        "borgbackup"
+        'client
+        "aspen2"
+        "borgbackup"
+        {
+          server = "aspen1",
+          state.system.folders = ["/home", "/var"],
+          credentials_mode | force = 'socket,
+        }
+    in
+    let grafana_art =
+      eval_service
+        "grafana"
+        'server
+        "aspen2"
+        "grafana"
+        {
+          credentials_mode | force = 'artifact,
+        }
+    in
+    let grafana_sock =
+      eval_service
+        "grafana"
+        'server
+        "aspen2"
+        "grafana"
+        {
+          credentials_mode | force = 'socket,
+        }
+    in
     [
       # All 17 migrated services in 'socket mode: LoadCredential=<name>:/run/onix-creds/socket,
       # After/Wants=onix-creds-agent.socket, ZERO output.artifacts, and BOTH audits pass!
@@ -1067,6 +1111,15 @@ fun onix =>
       check_socket_unit mesh_llm_sock "mesh-llm-mesh-llm-private-inference.service" "invite-aspen2:/run/onix-creds/socket",
       check_socket_unit mesh_llm_sock "mesh-llm-mesh-llm-private-inference.service" "invite-aspen3:/run/onix-creds/socket",
       check_socket_unit mesh_llm_sock "mesh-llm-mesh-llm-private-inference.service" "invite-britton-desktop:/run/onix-creds/socket",
+      # Wave 27: borgbackup and grafana pass in BOTH 'artifact and 'socket modes!
+      std.record.has_field "borgbackup" borgbackup_art.artifacts,
+      credentials.assert_no_dangling_credentials borgbackup_art,
+      check_socket_unit borgbackup_sock "borgbackup-job-aspen1.service" "borgbackup.repokey:/run/onix-creds/socket",
+      check_socket_unit borgbackup_sock "borgbackup-job-aspen1.service" "borgbackup.ssh:/run/onix-creds/socket",
+      std.record.has_field "grafana" grafana_art.artifacts,
+      credentials.assert_no_dangling_credentials grafana_art,
+      check_socket_unit grafana_sock "grafana.service" "admin_password:/run/onix-creds/socket",
+      check_socket_unit grafana_sock "grafana.service" "secret_key:/run/onix-creds/socket",
     ]
     |> std.test.assert_all
   in
@@ -1143,16 +1196,46 @@ fun onix =>
     let aspen2_tailscale = eval_inventory_instance "aspen2" host_inventory "br-tailnet" "peer" in
     let aspen2_users = eval_inventory_instance "aspen2" host_inventory "user-brittonr" "default" in
     let aspen2_mesh_llm = eval_inventory_instance "aspen2" host_inventory "mesh-llm-private-inference" "default" in
+    let aspen2_borgbackup = eval_inventory_instance "aspen2" host_inventory "borgbackup" "client" in
+    let aspen2_grafana = eval_inventory_instance "aspen2" host_inventory "grafana" "server" in
     let mac_pro_creds = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "onix-creds-agent" "host" in
     let aspen1_creds_cfg = std.deserialize 'Json aspen1_creds.host.files."onix-creds-agent/config.json".text in
     let aspen2_creds_cfg = std.deserialize 'Json aspen2_creds.host.files."onix-creds-agent/config.json".text in
     let mac_pro_creds_cfg = std.deserialize 'Json mac_pro_creds.host.files."onix-creds-agent/config.json".text in
     let aspen1_vault_svc = aspen1_vault.host.units."aspen-vault.service".sections.Service in
     let aspen2_vault_svc = aspen2_vault.host.units."aspen-vault.service".sections.Service in
-    let expected_aspen_vault_store = "/nix/store/f2ygd75qypsdl43q73ccfl6zl9184c3x-aspen-vault-0.1.0-263b775cc" in
+    let expected_aspen_vault_store = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235" in
     let expected_aspen_vault_bin = "%{expected_aspen_vault_store}/bin/aspen-vault" in
     let expected_vault_endpoints = ["http://100.100.103.95:8443", "http://127.0.0.1:8443"] in
     let expected_aspen2_mappings = [
+      {
+        unit = "borgbackup-job-aspen1.service",
+        credential_name = "borgbackup.repokey",
+        scope = "machine:aspen2",
+        artifact = "borgbackup",
+        file = "borgbackup.repokey",
+      },
+      {
+        unit = "borgbackup-job-aspen1.service",
+        credential_name = "borgbackup.ssh",
+        scope = "machine:aspen2",
+        artifact = "borgbackup",
+        file = "borgbackup.ssh",
+      },
+      {
+        unit = "grafana.service",
+        credential_name = "admin_password",
+        scope = "machine:aspen2",
+        artifact = "grafana",
+        file = "admin_password",
+      },
+      {
+        unit = "grafana.service",
+        credential_name = "secret_key",
+        scope = "machine:aspen2",
+        artifact = "grafana",
+        file = "secret_key",
+      },
       {
         unit = "kiln-fleet-status-reporter.service",
         credential_name = "iroh-key",
@@ -1244,7 +1327,7 @@ fun onix =>
       credentials.assert_no_dangling_credentials aspen2_creds,
       credentials.assert_zero_clan_vars aspen2_creds,
 
-      # Wave 24 + 25: aspen2's migrated services bind LoadCredential=...:/run/onix-creds/socket
+      # Wave 24 + 25 + 27: aspen2's migrated services bind LoadCredential=...:/run/onix-creds/socket
       # with After/Wants=onix-creds-agent.socket and zero Clan vars/ artifacts
       check_socket_unit aspen2_kiln_agent "kiln-fleet-status-reporter.service" "iroh-key:/run/onix-creds/socket",
       check_socket_unit aspen2_tailscale "tailscaled-autoconnect.service" "tailscale-auth-key:/run/onix-creds/socket",
@@ -1252,21 +1335,30 @@ fun onix =>
       check_socket_unit aspen2_mesh_llm "mesh-llm-mesh-llm-private-inference.service" "invite-aspen1:/run/onix-creds/socket",
       check_socket_unit aspen2_mesh_llm "mesh-llm-mesh-llm-private-inference.service" "invite-aspen3:/run/onix-creds/socket",
       check_socket_unit aspen2_mesh_llm "mesh-llm-mesh-llm-private-inference.service" "invite-britton-desktop:/run/onix-creds/socket",
+      check_socket_unit aspen2_borgbackup "borgbackup-job-aspen1.service" "borgbackup.repokey:/run/onix-creds/socket",
+      check_socket_unit aspen2_borgbackup "borgbackup-job-aspen1.service" "borgbackup.ssh:/run/onix-creds/socket",
+      check_socket_unit aspen2_grafana "grafana.service" "admin_password:/run/onix-creds/socket",
+      check_socket_unit aspen2_grafana "grafana.service" "secret_key:/run/onix-creds/socket",
       !(std.record.has_field "mesh-llm-mesh-llm-private-inference-invites" aspen2_audit.merged_output.artifacts),
+      !(std.record.has_field "borgbackup" aspen2_audit.merged_output.artifacts),
+      !(std.record.has_field "grafana" aspen2_audit.merged_output.artifacts),
 
       # britton-mac-pro onix-creds-agent aligns with aspen1's aspen-vault listen_addr & stays zero Clan vars
       mac_pro_creds_cfg.vault_endpoints == expected_vault_endpoints,
       !(std.record.has_field "artifacts" mac_pro_creds),
       credentials.assert_zero_clan_vars mac_pro_creds,
 
-      # Full host credential audits pass: aspen1 untouched, aspen2 reduced (7 -> 6 artifacts, 15 -> 11 files),
+      # Full host credential audits pass: aspen1 untouched, aspen2 reduced to 4 non-service artifacts
+      # (berkeley-mono-font, initrd-ssh, openssh, openssh-ca — ZERO service secrets left in Clan vars/!),
       # britton-mac-pro stays zero Clan vars/
       aspen1_audit.passed,
       aspen1_audit.audited_artifacts == 24,
       aspen1_audit.audited_artifact_files == 32,
       aspen2_audit.passed,
-      aspen2_audit.audited_artifacts == 6,
-      aspen2_audit.audited_artifact_files == 11,
+      aspen2_audit.audited_artifacts == 4,
+      aspen2_audit.audited_artifact_files == 6,
+      (std.record.fields aspen2_audit.merged_output.artifacts |> std.array.sort std.string.compare)
+      == ["berkeley-mono-font", "initrd-ssh", "openssh", "openssh-ca"],
       britton_mac_pro_audit.passed,
       britton_mac_pro_audit.zero_clan_vars_passed,
       britton_mac_pro_audit.audited_artifacts == 0,

@@ -88,8 +88,8 @@ fun onix =>
       roles.host = {
         machines = ["aspen2"],
         settings = {
-          # Standalone minimal-TCB aspen-vault binary pinned on aspen1 Harmonia (Wave 25).
-          aspen_vault_bin = "/nix/store/f2ygd75qypsdl43q73ccfl6zl9184c3x-aspen-vault-0.1.0-263b775cc/bin/aspen-vault",
+          # Standalone minimal-TCB Shamir + UKI-attested aspen-vault binary pinned on aspen1 Harmonia (Wave 27).
+          aspen_vault_bin = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235/bin/aspen-vault",
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so
@@ -112,6 +112,34 @@ fun onix =>
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
           mappings_map = {
+            borgbackup_repokey = {
+              unit = "borgbackup-job-aspen1.service",
+              credential_name = "borgbackup.repokey",
+              scope = "machine:aspen2",
+              artifact = "borgbackup",
+              file = "borgbackup.repokey",
+            },
+            borgbackup_ssh = {
+              unit = "borgbackup-job-aspen1.service",
+              credential_name = "borgbackup.ssh",
+              scope = "machine:aspen2",
+              artifact = "borgbackup",
+              file = "borgbackup.ssh",
+            },
+            grafana_admin_password = {
+              unit = "grafana.service",
+              credential_name = "admin_password",
+              scope = "machine:aspen2",
+              artifact = "grafana",
+              file = "admin_password",
+            },
+            grafana_secret_key = {
+              unit = "grafana.service",
+              credential_name = "secret_key",
+              scope = "machine:aspen2",
+              artifact = "grafana",
+              file = "secret_key",
+            },
             kiln_fleet_iroh_key = {
               unit = "kiln-fleet-status-reporter.service",
               credential_name = "iroh-key",
@@ -216,6 +244,8 @@ fun onix =>
           user-brittonr.roles.default.settings = brittonr & { credentials_mode = 'socket },
           br-tailnet.roles.peer.settings.credentials_mode = 'socket,
           mesh-llm-private-inference.roles.default.machines.aspen2.settings.credentials_mode = 'socket,
+          borgbackup.roles.client.settings.credentials_mode = 'socket,
+          grafana.roles.server.settings.credentials_mode = 'socket,
         }
         & (import "instances.ncl")
         & aspen2_vault_instances,
