@@ -1510,6 +1510,26 @@ fun onix =>
       ],
     }
     in
+    let allowed_non_service_artifacts = [
+      "berkeley-mono-font",
+      "initrd-ssh",
+      "openssh",
+      "openssh-ca",
+    ]
+    in
+    let canary_required_watchdog_units = [
+      "systemd-networkd.service",
+      "sshd.service",
+      "onix-creds-agent.socket",
+      "aspen-vault.service",
+    ]
+    in
+    let canary_host_managed_watchdog_units = [
+      "sshd.service",
+      "onix-creds-agent.socket",
+      "aspen-vault.service",
+    ]
+    in
     let expected_aspen2_mappings = [
       {
         unit = "borgbackup-job-aspen1.service",
@@ -1728,14 +1748,39 @@ fun onix =>
       aspen2_audit.audited_artifact_files == 6,
       (std.record.fields aspen2_audit.merged_output.artifacts |> std.array.sort std.string.compare)
       == ["berkeley-mono-font", "initrd-ssh", "openssh", "openssh-ca"],
-      # Wave 29: aspen2 onix-watchdog policy readiness (all watched service units exist on aspen2;
-      # module instance activates once flake.lock bumps onix-modules >= Wave 25 81f16b2b)
+      # Wave 29 + Wave 31: aspen2 onix-watchdog policy readiness, zero-service-Clan-vars invariant,
+      # and exact required-unit / mapping-count alignment with `canary-cutover-aspen2.nu` Gates 3 & 5.
       std.is_string (std.serialize 'Json aspen2_watchdog_policy_preview),
-      std.record.has_field "sshd.service" aspen2_audit.merged_output.units,
-      std.record.has_field "onix-creds-agent.socket" aspen2_audit.merged_output.units,
-      std.record.has_field "aspen-vault.service" aspen2_audit.merged_output.units,
+      (
+        aspen1_audit.merged_output.artifacts
+        |> std.record.fields
+        |> std.array.all (fun art => std.array.elem art allowed_non_service_artifacts)
+      ),
+      (
+        aspen2_audit.merged_output.artifacts
+        |> std.record.fields
+        |> std.array.all (fun art => std.array.elem art allowed_non_service_artifacts)
+      ),
+      (
+        aspen2_watchdog_policy_preview.checks
+        |> std.array.filter (fun c => c.required)
+        |> std.array.map (fun c => c.unit)
+      )
+      == canary_required_watchdog_units,
+      (
+        canary_host_managed_watchdog_units
+        |> std.array.all (fun u =>
+          std.record.has_field u aspen2_audit.merged_output.units
+          && std.record.has_field u aspen1_audit.merged_output.units
+        )
+      ),
+      std.array.length aspen2_creds_cfg.mappings == 10,
+      std.array.length aspen1_creds_cfg.mappings == 34,
       aspen2_watchdog_policy_preview.grace_secs >= 10 && aspen2_watchdog_policy_preview.grace_secs <= 600,
       aspen2_watchdog_policy_preview.interval_secs <= aspen2_watchdog_policy_preview.grace_secs,
+      std.array.all
+        (fun c => c.timeout_secs > 0 && c.timeout_secs <= aspen2_watchdog_policy_preview.grace_secs)
+        aspen2_watchdog_policy_preview.checks,
       std.array.any (fun c => c.required) aspen2_watchdog_policy_preview.checks,
       britton_mac_pro_audit.passed,
       britton_mac_pro_audit.zero_clan_vars_passed,

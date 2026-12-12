@@ -113,3 +113,26 @@
 - **Orchestrate multi-step & multi-lab workflows in Lattice (`*.ncl`), not Python or Bash glue:** Whenever a workflow chains two or more stages, invokes multiple `OnixResearch/*-lab` or fleet binaries, fans out parallel checks/arms, or branches on pass/fail/promotion gates, author and run it as a typed **Lattice Nickel DAG (`*.ncl`)** via `lattice` (calling compiled Rust CLIs directly from Lattice nodes, using native `Condition`, `Merge(All)`, and `Merge(First)` edges) rather than writing sequential Python or Bash orchestrator scripts.
 - **Keep leaf helpers thin and atomic:** Python or shell scripts are strictly for single-node atomic compute/adapters (e.g., thin JSON formatting, GPU worker kernels, or single-stage unit logic), never for multi-stage pipeline orchestration, ad-hoc retry loops, or stringing together multiple lab tools.
 - **Fix Lattice upstream when orchestration hits a gap:** If a workflow cannot be expressed cleanly in Lattice (e.g., missing node policy, timeout/resume behavior, or conditional merge edge case), apply the **Cross-Repo Rising-Tide Mandate** — fix it upstream in `OnixResearch/lattice` with regression tests and merge to `main` instead of falling back to Python/Bash orchestration.
+
+## Operational Invariants & Gate Check Playbook
+
+- **Pinned Harmonia `aspen-vault` binaries (`aspen@834723235`, served at `http://100.100.103.95:5000`):**
+  - `x86_64-linux`: `/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235/bin/aspen-vault`
+  - `aarch64-linux`: `/nix/store/c1rylyzvyrkcghakgkhr5smn1fn0qc5x-aspen-vault-0.1.0-834723235-aarch64/bin/aspen-vault`
+- **Mandatory OnixOS gate check (always build locally):**
+  - `nix build .#checks.x86_64-linux.onixos-services --option builders '' --no-link`
+  - Evaluates all service inline `tests`, `CredentialSource` ADT contracts, `aspen2-catalog.lock.ncl` JSON export round-trip + fail-closed invariants, and full host credential audits across `aspen1`, `aspen2`, and `britton-mac-pro`.
+- **Zero-service-Clan-`vars/` fleet milestone (ratcheted in `onixos/tests.ncl`):**
+  - `aspen1`: `3` non-service artifacts (`initrd-ssh`, `openssh`, `openssh-ca`; `5` files; `34` `onix-creds-agent` socket mappings) — zero service secrets in Clan `vars/`.
+  - `aspen2`: `4` non-service artifacts (`berkeley-mono-font`, `initrd-ssh`, `openssh`, `openssh-ca`; `6` files; `10` `onix-creds-agent` socket mappings) — zero service secrets in Clan `vars/`.
+  - `britton-mac-pro`: `0` Clan `vars/` artifacts (`0` files).
+  - Do not regress any socket-migrated service back to `/run/artifacts/` or `/run/secrets/`.
+- **`aspen2` canary cutover sequence (`onixos/tools/canary-cutover-aspen2.nu`, Gates 1–5):**
+  - Dry-run by default; **NEVER** switch generations or pass `--apply` before Gate 2 (`vault_readiness`) and Gate 3 (`creds_agent_readiness`) report `ready_for_cutover == true` (`missing_count == 0` in `migrate-vars-to-vault.nu --verify-live --json`, `aspen-vault.service` active with `/var/lib/aspen-vault`, `onix-creds-agent.socket` active, and `onix-creds-agent check-config` returning `mappings == 10`).
+  - Gate 1 (`host_preflight`): live `/run/current-system` (`prev_gen`), SSH, Tailscale `Running`, Harmonia HTTP 200, read-only `/boot` snapshot.
+  - Gate 2 (`vault_readiness`): live `aspen-vault.service` + `/var/lib/aspen-vault` + `migrate-vars-to-vault.nu --verify-live --json`.
+  - Gate 3 (`creds_agent_readiness`): `onix-creds-agent.socket` active + `onix-creds-agent check-config` `mappings == 10`.
+  - Gate 4 (`canary_switch_plan`): prints bounded cutover plan (`60s` watchdog rollback window, required units `systemd-networkd.service`, `sshd.service`, `onix-creds-agent.socket`, `aspen-vault.service`); `--apply` refuses fail-closed unless Gates 1–3 ALL pass AND `--expected-generation <STORE_PATH>` is explicitly provided.
+  - Gate 5 (`watchdog_health_probe`): `nu onixos/tools/canary-cutover-aspen2.nu --probe-only --json` emits an exact Kiln Wave 30 `WatchdogHealthProbe` JSON object (`#[serde(deny_unknown_fields)]`) ready to pipe into `POST /v1/fleet/canary-plan`.
+- **`nickel export` JSON-serializable inventory constraint:**
+  - Host inventory files (`onixos/host/inventory.ncl`, `onixos/host/aspen1-inventory.ncl`, `onixos/host/britton-mac-pro-inventory.ncl`) MUST remain strictly JSON-serializable (`std.serialize 'Json instances` / `nickel export` / `onix build` `inventory_json_view`) — **never** place Nickel enum tags with payloads (e.g., `'LocalFile { ... }` or `'Socket { ... }`) directly inside inventory `instances`; pass plain strings/records (e.g., `kek_file`) at the inventory boundary and lift them into typed ADTs inside service modules (`onixos/services/*.ncl`).
