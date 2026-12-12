@@ -1820,6 +1820,135 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let aspen2_catalog_lock_json_export_tests =
+    let lock = import "host/aspen2-catalog.lock.ncl" in
+    let lock_json_text = std.serialize 'Json lock in
+    let exported = std.deserialize 'Json lock_json_text in
+    let store_path_re = "^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
+    let blake3_re = "^[0-9a-f]{64}$" in
+    let sri_hash_re = "^(sha256|blake3)-[A-Za-z0-9+/]{43}=$" in
+    let source_rev_re = "^[A-Za-z0-9._/@:+-]+$" in
+    let pkg_name_re = "^[A-Za-z0-9._+-]+$" in
+    let canonical_system = fun raw =>
+      if raw == "x86_64-linux" || raw == "X86_64Linux" then
+        "x86_64-linux"
+      else if raw == "aarch64-linux" || raw == "Aarch64Linux" then
+        "aarch64-linux"
+      else
+        ""
+    in
+    let validate_catalog_lock_json = fun lock_doc expected_system =>
+      let top_fields = std.record.fields lock_doc |> std.array.sort std.string.compare in
+      let expected_canon = canonical_system expected_system in
+      let doc_sys = if std.record.has_field "system" lock_doc && std.is_string lock_doc.system then canonical_system lock_doc.system else "" in
+      if top_fields != ["packages", "schema_version", "system"] then
+        'Error { message = "unexpected top-level catalog lock fields" }
+      else if lock_doc.schema_version != 1 then
+        'Error { message = "unsupported catalog lock schema_version (expected 1)" }
+      else if doc_sys == "" then
+        'Error { message = "unsupported catalog lock target system" }
+      else if doc_sys != expected_canon then
+        'Error { message = "cross-architecture mismatch: expected %{expected_canon}, found %{doc_sys}" }
+      else
+        let bad_entry =
+          std.record.to_array lock_doc.packages
+          |> std.array.fold_left
+            (fun acc pair =>
+              if acc != null then
+                acc
+              else
+                let name = pair.field in
+                let e = pair.value in
+                let e_sys = if std.record.has_field "system" e && std.is_string e.system then canonical_system e.system else "" in
+                if !(std.string.is_match pkg_name_re name) || std.string.contains ".." name then
+                  "invalid package name '%{name}'"
+                else if e_sys != expected_canon then
+                  "cross-architecture mismatch for package '%{name}'"
+                else if !(std.is_string e.store_path) || std.string.contains ".." e.store_path || !(std.string.is_match store_path_re e.store_path) then
+                  "invalid store_path for package '%{name}'"
+                else if !(std.is_string e.blake3) || !(std.string.is_match blake3_re e.blake3) then
+                  "invalid blake3 digest for package '%{name}'"
+                else if !(std.is_string e.source_rev) || std.string.contains ".." e.source_rev || !(std.string.is_match source_rev_re e.source_rev) then
+                  "invalid source_rev for package '%{name}'"
+                else if std.record.has_field "nar_hash" e && (!(std.is_string e.nar_hash) || !(std.string.is_match sri_hash_re e.nar_hash)) then
+                  "invalid nar_hash for package '%{name}'"
+                else
+                  null
+            )
+            null
+        in
+        if bad_entry != null then 'Error { message = bad_entry } else 'Ok
+    in
+    let count_unique = fun xs =>
+      let sorted = std.array.sort std.string.compare xs in
+      (
+        sorted
+        |> std.array.fold_left
+          (fun acc item =>
+            if acc.prev == item then acc else { prev = item, n = acc.n + 1 }
+          )
+          { prev = "", n = 0 }
+      ).n
+    in
+    let exported_entries = std.record.to_array exported.packages in
+    let store_paths = exported_entries |> std.array.map (fun p => p.value.store_path) in
+    let blake3_digests = exported_entries |> std.array.map (fun p => p.value.blake3) in
+    let tampered_blake3_doc =
+      std.record.update
+        "packages"
+        (
+          std.record.update
+            "aspen-vault"
+            (std.record.update "blake3" "zccfa1ba017dfc89f697944a0a186fa7ba7003db30b6b1a4df8f87cfbdb506c9" exported.packages."aspen-vault")
+            exported.packages
+        )
+        exported
+    in
+    let arch_mismatch_doc = std.record.update "system" "Aarch64Linux" exported in
+    let entry_arch_mismatch_doc =
+      std.record.update
+        "packages"
+        (
+          std.record.update
+            "aspen-vault"
+            (std.record.update "system" "Aarch64Linux" exported.packages."aspen-vault")
+            exported.packages
+        )
+        exported
+    in
+    let bad_schema_doc = std.record.update "schema_version" 2 exported in
+    let traversal_path_doc =
+      std.record.update
+        "packages"
+        (
+          std.record.update
+            "aspen-vault"
+            (std.record.update "store_path" "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-../escape" exported.packages."aspen-vault")
+            exported.packages
+        )
+        exported
+    in
+    [
+      # Positive: Nickel -> JSON export round-trip matches `onix build --catalog` (catalog_lock.rs v1)
+      std.is_string lock_json_text,
+      exported.schema_version == 1,
+      exported.system == "X86_64Linux",
+      std.array.length exported_entries == 19,
+      count_unique store_paths == 19,
+      count_unique blake3_digests == 19,
+      host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
+      == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
+      onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
+
+      # Negative: fail-closed catalog lock validation invariants
+      onix.testing.assert_error_contains (validate_catalog_lock_json tampered_blake3_doc "x86_64-linux") "invalid blake3 digest",
+      onix.testing.assert_error_contains (validate_catalog_lock_json arch_mismatch_doc "x86_64-linux") "cross-architecture mismatch",
+      onix.testing.assert_error_contains (validate_catalog_lock_json entry_arch_mismatch_doc "x86_64-linux") "cross-architecture mismatch",
+      onix.testing.assert_error_contains (validate_catalog_lock_json bad_schema_doc "x86_64-linux") "unsupported catalog lock schema_version",
+      onix.testing.assert_error_contains (validate_catalog_lock_json traversal_path_doc "x86_64-linux") "invalid store_path",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -1827,6 +1956,7 @@ fun onix =>
     socket_mode = socket_mode_tests,
     host_vault_wiring = host_vault_wiring_tests,
     aspen2_catalog_lock = aspen2_catalog_lock_tests,
+    aspen2_catalog_lock_json_export = aspen2_catalog_lock_json_export_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = aspen2_host_instance_names,
