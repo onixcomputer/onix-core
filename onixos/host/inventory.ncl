@@ -82,6 +82,12 @@ fun onix =>
   }
   in
   # Local standby Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars/).
+  # Post-switch boot health watchdog readiness (Wave 29): `OnixResearch/onixos`
+  # `modules/onix-watchdog.ncl` (added in Wave 25 `81f16b2b`) is verified live
+  # against `aspen2` via `--services <onixos@origin/main>/modules` (watching
+  # `sshd.service`, `systemd-networkd.service`, `onix-creds-agent.socket`, and
+  # `aspen-vault.service`). Keep the `onix-watchdog` instance out of this file
+  # until `flake.lock` bumps `onix-modules` from `332bfb09` to `>= 81f16b2b`.
   let aspen2_vault_instances = {
     aspen-vault = {
       service = "aspen-vault",

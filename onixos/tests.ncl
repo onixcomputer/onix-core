@@ -1190,9 +1190,16 @@ fun onix =>
   let host_vault_wiring_tests =
     let aspen1_vault = eval_inventory_instance "aspen1" aspen1_host_inventory "aspen-vault" "host" in
     let aspen1_creds = eval_inventory_instance "aspen1" aspen1_host_inventory "onix-creds-agent" "host" in
+    let aspen1_cloudflare = eval_inventory_instance "aspen1" aspen1_host_inventory "cloudflare-tunnel" "host" in
+    let aspen1_gdrive = eval_inventory_instance "aspen1" aspen1_host_inventory "gdrive-vault" "host" in
     let aspen1_harmonia = eval_inventory_instance "aspen1" aspen1_host_inventory "harmonia" "host" in
     let aspen1_kiln_cluster = eval_inventory_instance "aspen1" aspen1_host_inventory "kiln-fleet-cluster" "host" in
+    let aspen1_matrix = eval_inventory_instance "aspen1" aspen1_host_inventory "matrix-synapse" "host" in
+    let aspen1_radicle = eval_inventory_instance "aspen1" aspen1_host_inventory "radicle-node" "host" in
+    let aspen1_renews = eval_inventory_instance "aspen1" aspen1_host_inventory "renews-iroh" "host" in
+    let aspen1_searxng = eval_inventory_instance "aspen1" aspen1_host_inventory "searxng" "host" in
     let aspen1_slurm = eval_inventory_instance "aspen1" aspen1_host_inventory "slurm" "worker" in
+    let aspen1_swarm_news = eval_inventory_instance "aspen1" aspen1_host_inventory "swarm-news" "host" in
     let aspen1_tailscale = eval_inventory_instance "aspen1" aspen1_host_inventory "br-tailnet" "peer" in
     let aspen1_users = eval_inventory_instance "aspen1" aspen1_host_inventory "user-brittonr" "default" in
     let aspen1_vaultwarden = eval_inventory_instance "aspen1" aspen1_host_inventory "vaultwarden" "host" in
@@ -1215,6 +1222,104 @@ fun onix =>
     let expected_vault_endpoints = ["http://100.100.103.95:8443", "http://127.0.0.1:8443"] in
     let expected_aspen1_mappings = [
       {
+        unit = "cloudflared-tunnel-aspen1-services.service",
+        credential_name = "credentials.json",
+        scope = "machine:aspen1",
+        artifact = "cloudflare-tunnel-aspen1-services",
+        file = "credentials.json",
+      },
+      {
+        unit = "gdrive-backup-personal.service",
+        credential_name = "rclone-conf",
+        scope = "shared",
+        artifact = "gdrive-backup-personal",
+        file = "rclone-conf",
+      },
+      {
+        unit = "gdrive-backup-personal.service",
+        credential_name = "restic-password",
+        scope = "shared",
+        artifact = "gdrive-backup-personal",
+        file = "restic-password",
+      },
+      {
+        unit = "gdrive-backup-primary.service",
+        credential_name = "rclone-conf",
+        scope = "shared",
+        artifact = "gdrive-backup-primary",
+        file = "rclone-conf",
+      },
+      {
+        unit = "gdrive-backup-primary.service",
+        credential_name = "restic-password",
+        scope = "shared",
+        artifact = "gdrive-backup-primary",
+        file = "restic-password",
+      },
+      {
+        unit = "gdrive-vault-mount.service",
+        credential_name = "crypt-password",
+        scope = "shared",
+        artifact = "gdrive-vault",
+        file = "crypt-password",
+      },
+      {
+        unit = "gdrive-vault-mount.service",
+        credential_name = "crypt-salt",
+        scope = "shared",
+        artifact = "gdrive-vault",
+        file = "crypt-salt",
+      },
+      {
+        unit = "gdrive-vault-mount.service",
+        credential_name = "personal-rclone-conf",
+        scope = "shared",
+        artifact = "gdrive-backup-personal",
+        file = "rclone-conf",
+      },
+      {
+        unit = "gdrive-vault-mount.service",
+        credential_name = "primary-rclone-conf",
+        scope = "shared",
+        artifact = "gdrive-backup-primary",
+        file = "rclone-conf",
+      },
+      {
+        unit = "gdrive-vault-s3.service",
+        credential_name = "crypt-password",
+        scope = "shared",
+        artifact = "gdrive-vault",
+        file = "crypt-password",
+      },
+      {
+        unit = "gdrive-vault-s3.service",
+        credential_name = "crypt-salt",
+        scope = "shared",
+        artifact = "gdrive-vault",
+        file = "crypt-salt",
+      },
+      {
+        unit = "gdrive-vault-s3.service",
+        credential_name = "personal-rclone-conf",
+        scope = "shared",
+        artifact = "gdrive-backup-personal",
+        file = "rclone-conf",
+      },
+      {
+        unit = "gdrive-vault-s3.service",
+        credential_name = "primary-rclone-conf",
+        scope = "shared",
+        artifact = "gdrive-backup-primary",
+        file = "rclone-conf",
+      },
+      {
+        unit = "gdrive-vault-s3.service",
+        credential_name = "s3-secret-key",
+        scope = "shared",
+        artifact = "gdrive-vault",
+        file = "s3-secret-key",
+      },
+      {
         unit = "harmonia.service",
         credential_name = "sign-key-0",
         scope = "machine:aspen1",
@@ -1229,11 +1334,109 @@ fun onix =>
         file = "cluster.key",
       },
       {
+        unit = "matrix-synapse.service",
+        credential_name = "registration-shared-secret",
+        scope = "machine:aspen1",
+        artifact = "matrix-synapse",
+        file = "synapse-registration_shared_secret",
+      },
+      {
         unit = "munged.service",
         credential_name = "munge.key",
         scope = "shared",
         artifact = "slurm-munge-key",
         file = "munge.key",
+      },
+      {
+        unit = "radicle-node.service",
+        credential_name = "dev.radicle.node.public",
+        scope = "machine:aspen1",
+        artifact = "radicle-node-radicle-forge-bootstrap",
+        file = "node-public-key",
+      },
+      {
+        unit = "radicle-node.service",
+        credential_name = "dev.radicle.node.secret",
+        scope = "machine:aspen1",
+        artifact = "radicle-node-radicle-forge-bootstrap",
+        file = "node-private-key",
+      },
+      {
+        unit = "renews-iroh.service",
+        credential_name = "bot-ada-grok",
+        scope = "machine:aspen1",
+        artifact = "renews-bot-passwords",
+        file = "ada-grok",
+      },
+      {
+        unit = "renews-iroh.service",
+        credential_name = "bot-britton-grok",
+        scope = "machine:aspen1",
+        artifact = "renews-bot-passwords",
+        file = "britton-grok",
+      },
+      {
+        unit = "searxng.service",
+        credential_name = "kagi-env",
+        scope = "machine:aspen1",
+        artifact = "searxng-searxng-aspen1-kagi",
+        file = "env-file",
+      },
+      {
+        unit = "searxng.service",
+        credential_name = "searx-env",
+        scope = "machine:aspen1",
+        artifact = "searxng-searxng-aspen1",
+        file = "env-file",
+      },
+      {
+        unit = "searxng.service",
+        credential_name = "tidal-env",
+        scope = "machine:aspen1",
+        artifact = "searxng-searxng-aspen1-tidal",
+        file = "env-file",
+      },
+      {
+        unit = "swarm-news-dns.service",
+        credential_name = "api_token",
+        scope = "shared",
+        artifact = "cloudflare-cloudflare-brittonr",
+        file = "api_token",
+      },
+      {
+        unit = "swarm-news.service",
+        credential_name = "bot-aspen1",
+        scope = "shared",
+        artifact = "swarm-news-password-aspen1",
+        file = "password",
+      },
+      {
+        unit = "swarm-news.service",
+        credential_name = "bot-aspen3",
+        scope = "shared",
+        artifact = "swarm-news-password-aspen3",
+        file = "password",
+      },
+      {
+        unit = "swarm-news.service",
+        credential_name = "bot-britton-desktop",
+        scope = "shared",
+        artifact = "swarm-news-password-britton-desktop",
+        file = "password",
+      },
+      {
+        unit = "swarm-news.service",
+        credential_name = "bot-kiln",
+        scope = "shared",
+        artifact = "swarm-news-password-kiln",
+        file = "password",
+      },
+      {
+        unit = "swarm-news.service",
+        credential_name = "iroh-key",
+        scope = "machine:aspen1",
+        artifact = "swarm-news-server",
+        file = "secret-key",
       },
       {
         unit = "tailscaled-autoconnect.service",
@@ -1257,6 +1460,55 @@ fun onix =>
         file = "admin_token",
       },
     ]
+    in
+    let collect_socket_cred_keys = fun units_map =>
+      units_map
+      |> std.record.fields
+      |> std.array.sort std.string.compare
+      |> std.array.flat_map (fun u_name =>
+        let u = std.record.get u_name units_map in
+        if std.record.has_field "sections" u
+        && std.record.has_field "Service" u.sections
+        && std.record.has_field "LoadCredential" u.sections.Service then
+          let raw_lc = u.sections.Service.LoadCredential in
+          let lc_list = if std.is_array raw_lc then raw_lc else [raw_lc] in
+          lc_list
+          |> std.array.filter (fun item => std.string.is_match ":/run/onix-creds/socket$" item)
+          |> std.array.map (fun item =>
+            let cred_name = std.array.first (std.string.split ":" item) in
+            "%{u_name}/%{cred_name}"
+          )
+        else
+          []
+      )
+      |> std.array.sort std.string.compare
+    in
+    let aspen1_unit_socket_keys = collect_socket_cred_keys aspen1_audit.merged_output.units in
+    let aspen1_mapping_keys =
+      aspen1_creds_cfg.mappings
+      |> std.array.map (fun m => "%{m.unit}/%{m.credential_name}")
+      |> std.array.sort std.string.compare
+    in
+    let aspen2_unit_socket_keys = collect_socket_cred_keys aspen2_audit.merged_output.units in
+    let aspen2_mapping_keys =
+      aspen2_creds_cfg.mappings
+      |> std.array.map (fun m => "%{m.unit}/%{m.credential_name}")
+      |> std.array.sort std.string.compare
+    in
+    let aspen2_watchdog_policy_preview = {
+      schema_version = 1,
+      machine = "aspen2",
+      grace_secs = 90,
+      interval_secs = 15,
+      watchdog_bin = "/run/current-system/sw/bin/systemctl",
+      rollback_policy = { mode = "dry_run" },
+      checks = [
+        { name = "network", unit = "systemd-networkd.service", required = true, timeout_secs = 30, order = 10 },
+        { name = "sshd", unit = "sshd.service", required = true, timeout_secs = 30, order = 20 },
+        { name = "creds_agent", unit = "onix-creds-agent.socket", required = true, timeout_secs = 30, order = 30 },
+        { name = "aspen_vault", unit = "aspen-vault.service", required = true, timeout_secs = 30, order = 40 },
+      ],
+    }
     in
     let expected_aspen2_mappings = [
       {
@@ -1359,16 +1611,64 @@ fun onix =>
       credentials.assert_no_dangling_credentials aspen1_creds,
       credentials.assert_zero_clan_vars aspen1_creds,
 
-      # Wave 28: aspen1's first 6 services migrated to 'socket mode with zero Clan vars/ artifacts
+      # Wave 28 + Wave 29: ALL 13 socket-capable services on aspen1 migrated to 'socket mode
+      # with zero service Clan vars/ artifacts and 1-to-1 (unit, credential_name) mapping parity
+      check_socket_unit aspen1_cloudflare "cloudflared-tunnel-aspen1-services.service" "credentials.json:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-mount.service" "primary-rclone-conf:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-mount.service" "personal-rclone-conf:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-mount.service" "crypt-password:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-mount.service" "crypt-salt:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-s3.service" "primary-rclone-conf:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-s3.service" "personal-rclone-conf:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-s3.service" "crypt-password:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-s3.service" "crypt-salt:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-vault-s3.service" "s3-secret-key:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-backup-primary.service" "rclone-conf:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-backup-primary.service" "restic-password:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-backup-personal.service" "rclone-conf:/run/onix-creds/socket",
+      check_socket_unit aspen1_gdrive "gdrive-backup-personal.service" "restic-password:/run/onix-creds/socket",
       check_socket_unit aspen1_harmonia "harmonia.service" "sign-key-0:/run/onix-creds/socket",
       check_socket_unit aspen1_kiln_cluster "kiln-fleet.service" "cluster-key:/run/onix-creds/socket",
+      check_socket_unit aspen1_matrix "matrix-synapse.service" "registration-shared-secret:/run/onix-creds/socket",
+      check_socket_unit aspen1_radicle "radicle-node.service" "dev.radicle.node.secret:/run/onix-creds/socket",
+      check_socket_unit aspen1_radicle "radicle-node.service" "dev.radicle.node.public:/run/onix-creds/socket",
+      check_socket_unit aspen1_renews "renews-iroh.service" "bot-ada-grok:/run/onix-creds/socket",
+      check_socket_unit aspen1_renews "renews-iroh.service" "bot-britton-grok:/run/onix-creds/socket",
+      check_socket_unit aspen1_searxng "searxng.service" "searx-env:/run/onix-creds/socket",
+      check_socket_unit aspen1_searxng "searxng.service" "kagi-env:/run/onix-creds/socket",
+      check_socket_unit aspen1_searxng "searxng.service" "tidal-env:/run/onix-creds/socket",
       check_socket_unit aspen1_slurm "munged.service" "munge.key:/run/onix-creds/socket",
+      check_socket_unit aspen1_swarm_news "swarm-news.service" "iroh-key:/run/onix-creds/socket",
+      check_socket_unit aspen1_swarm_news "swarm-news.service" "bot-aspen1:/run/onix-creds/socket",
+      check_socket_unit aspen1_swarm_news "swarm-news.service" "bot-aspen3:/run/onix-creds/socket",
+      check_socket_unit aspen1_swarm_news "swarm-news.service" "bot-britton-desktop:/run/onix-creds/socket",
+      check_socket_unit aspen1_swarm_news "swarm-news.service" "bot-kiln:/run/onix-creds/socket",
+      check_socket_unit aspen1_swarm_news "swarm-news-dns.service" "api_token:/run/onix-creds/socket",
       check_socket_unit aspen1_tailscale "tailscaled-autoconnect.service" "tailscale-auth-key:/run/onix-creds/socket",
       check_socket_unit aspen1_users "user-password-brittonr.service" "user-password-hash:/run/onix-creds/socket",
       check_socket_unit aspen1_vaultwarden "vaultwarden.service" "admin_token:/run/onix-creds/socket",
-      !(std.record.has_field "nix-signing-key" aspen1_audit.merged_output.artifacts),
+      aspen1_unit_socket_keys == aspen1_mapping_keys,
+      std.array.length aspen1_mapping_keys == 34,
+      aspen2_unit_socket_keys == aspen2_mapping_keys,
+      std.array.length aspen2_mapping_keys == 10,
+      !(std.record.has_field "cloudflare-cloudflare-brittonr" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "gdrive-backup-personal" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "gdrive-backup-primary" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "gdrive-vault" aspen1_audit.merged_output.artifacts),
       !(std.record.has_field "kiln-fleet-cluster-key" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "matrix-synapse" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "nix-signing-key" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "radicle-node-radicle-forge-bootstrap" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "renews-bot-passwords" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "searxng-searxng-aspen1" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "searxng-searxng-aspen1-kagi" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "searxng-searxng-aspen1-tidal" aspen1_audit.merged_output.artifacts),
       !(std.record.has_field "slurm-munge-key" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "swarm-news-password-aspen1" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "swarm-news-password-aspen3" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "swarm-news-password-britton-desktop" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "swarm-news-password-kiln" aspen1_audit.merged_output.artifacts),
+      !(std.record.has_field "swarm-news-server" aspen1_audit.merged_output.artifacts),
       !(std.record.has_field "tailscale-br-tailnet" aspen1_audit.merged_output.artifacts),
       !(std.record.has_field "user-password-brittonr" aspen1_audit.merged_output.artifacts),
       !(std.record.has_field "vaultwarden-brittonr-vault" aspen1_audit.merged_output.artifacts),
@@ -1414,18 +1714,29 @@ fun onix =>
       !(std.record.has_field "artifacts" mac_pro_creds),
       credentials.assert_zero_clan_vars mac_pro_creds,
 
-      # Full host credential audits pass: aspen1 reduced from 24->18 artifacts (32->26 files)
-      # after migrating its first 6 services to 'socket mode, aspen2 reduced to 4 non-service artifacts
-      # (berkeley-mono-font, initrd-ssh, openssh, openssh-ca — ZERO service secrets left in Clan vars/!),
-      # britton-mac-pro stays zero Clan vars/
+      # Full host credential audits pass: aspen1 reduced from 24->18->3 non-service artifacts
+      # (32->26->5 files: initrd-ssh, openssh, openssh-ca — ZERO service secrets left in Clan vars/!),
+      # aspen2 stays at 4 non-service artifacts (berkeley-mono-font, initrd-ssh, openssh, openssh-ca —
+      # ZERO service secrets left in Clan vars/!), britton-mac-pro stays zero Clan vars/
       aspen1_audit.passed,
-      aspen1_audit.audited_artifacts == 18,
-      aspen1_audit.audited_artifact_files == 26,
+      aspen1_audit.audited_artifacts == 3,
+      aspen1_audit.audited_artifact_files == 5,
+      (std.record.fields aspen1_audit.merged_output.artifacts |> std.array.sort std.string.compare)
+      == ["initrd-ssh", "openssh", "openssh-ca"],
       aspen2_audit.passed,
       aspen2_audit.audited_artifacts == 4,
       aspen2_audit.audited_artifact_files == 6,
       (std.record.fields aspen2_audit.merged_output.artifacts |> std.array.sort std.string.compare)
       == ["berkeley-mono-font", "initrd-ssh", "openssh", "openssh-ca"],
+      # Wave 29: aspen2 onix-watchdog policy readiness (all watched service units exist on aspen2;
+      # module instance activates once flake.lock bumps onix-modules >= Wave 25 81f16b2b)
+      std.is_string (std.serialize 'Json aspen2_watchdog_policy_preview),
+      std.record.has_field "sshd.service" aspen2_audit.merged_output.units,
+      std.record.has_field "onix-creds-agent.socket" aspen2_audit.merged_output.units,
+      std.record.has_field "aspen-vault.service" aspen2_audit.merged_output.units,
+      aspen2_watchdog_policy_preview.grace_secs >= 10 && aspen2_watchdog_policy_preview.grace_secs <= 600,
+      aspen2_watchdog_policy_preview.interval_secs <= aspen2_watchdog_policy_preview.grace_secs,
+      std.array.any (fun c => c.required) aspen2_watchdog_policy_preview.checks,
       britton_mac_pro_audit.passed,
       britton_mac_pro_audit.zero_clan_vars_passed,
       britton_mac_pro_audit.audited_artifacts == 0,
