@@ -1823,45 +1823,49 @@ fun onix =>
         && std.array.length e.outputs > 0
       )
     in
-    let pinned_index_packages = [
-      "borgbackup",
-      "coreutils",
-      "fuse3",
-      "kiln",
-      "kiln-fleet",
-      "loki",
-      "mesh-llm",
-      "molten",
-      "nickel",
-      "nushell",
-      "onix",
-      "onix-core-grafana",
-      "onix-creds-agent",
-      "openssh",
-      "prometheus",
-      "systemd",
-      "tailscale",
-    ]
-    in
+    let aspen2_pkg_index_names = std.record.fields aspen2_pkg_index.packages in
     let index_parity_ok =
-      pinned_index_packages
+      aspen2_pkg_index_names
       |> std.array.all (fun name =>
         std.record.has_field name lock.packages
         && (std.record.get name lock.packages).store_path == std.record.get name aspen2_pkg_index.packages
       )
     in
+    let aspen2_service_pkg_keys =
+      host_inventory.instances
+      |> std.record.values
+      |> std.array.flat_map (fun inst_def =>
+        if !(std.record.has_field inst_def.service service_catalog) then
+          []
+        else
+          let mod = std.record.get inst_def.service service_catalog in
+          if std.record.has_field "packages" mod.interface then
+            mod.interface.packages |> std.array.map pkg_key
+          else
+            []
+      )
+    in
+    let aspen2_unit_packages_covered =
+      aspen2_service_pkg_keys
+      |> std.array.all (fun name => std.record.has_field name lock.packages)
+    in
     [
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 19,
+      std.array.length pkg_entries == 133,
+      std.array.length aspen2_pkg_index_names == 131,
       all_entries_valid,
       index_parity_ok,
+      std.array.length aspen2_service_pkg_keys > 0,
+      aspen2_unit_packages_covered,
       lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
       lock.packages.onix-creds-agent.store_path == "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
       lock.packages.kiln-fleet.store_path == "/nix/store/mwpks0d9z8x8wf0kg8ds3kd8bz5hzl1s-kiln-fleet-0.1.0-cda5e6fb",
       lock.packages.molten.store_path == "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
       lock.packages.mantle.store_path == "/nix/store/pjybs0vk76qnxhbql66dnlrwf5slmk6a-mantle-0.1.0",
+      lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
+      lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
     ]
     |> std.test.assert_all
   in
@@ -1978,9 +1982,9 @@ fun onix =>
       std.is_string lock_json_text,
       exported.schema_version == 1,
       exported.system == "X86_64Linux",
-      std.array.length exported_entries == 19,
-      count_unique store_paths == 19,
-      count_unique blake3_digests == 19,
+      std.array.length exported_entries == 133,
+      count_unique store_paths == 132,
+      count_unique blake3_digests == 132,
       host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
