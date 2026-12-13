@@ -1998,12 +1998,232 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let aspen1_catalog_lock_tests =
+    let lock = import "host/aspen1-catalog.lock.ncl" in
+    let aspen1_pkg_index = import "host/aspen1-packages.json" in
+    let store_path_re = "^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
+    let blake3_re = "^[0-9a-f]{64}$" in
+    let sri_hash_re = "^(sha256|blake3)-[A-Za-z0-9+/]{43}=$" in
+    let source_rev_re = "^[A-Za-z0-9._/@:+-]+$" in
+    let allowed_entry_fields = ["blake3", "nar_hash", "outputs", "source_rev", "store_path", "system"] in
+    let pkg_entries = std.record.to_array lock.packages in
+    let all_entries_valid =
+      pkg_entries
+      |> std.array.all (fun pair =>
+        let e = pair.value in
+        let fields_ok =
+          std.record.fields e
+          |> std.array.all (fun f => std.array.elem f allowed_entry_fields)
+        in
+        fields_ok
+        && std.is_string e.store_path
+        && !(std.string.contains ".." e.store_path)
+        && std.string.is_match store_path_re e.store_path
+        && std.is_string e.blake3
+        && std.string.is_match blake3_re e.blake3
+        && e.system == 'X86_64Linux
+        && std.is_string e.source_rev
+        && std.string.length e.source_rev > 0
+        && !(std.string.contains ".." e.source_rev)
+        && std.string.is_match source_rev_re e.source_rev
+        && std.is_string e.nar_hash
+        && std.string.is_match sri_hash_re e.nar_hash
+        && std.is_array e.outputs
+        && std.array.length e.outputs > 0
+      )
+    in
+    let aspen1_pkg_index_names = std.record.fields aspen1_pkg_index.packages in
+    let index_parity_ok =
+      aspen1_pkg_index_names
+      |> std.array.all (fun name =>
+        std.record.has_field name lock.packages
+        && (std.record.get name lock.packages).store_path == std.record.get name aspen1_pkg_index.packages
+      )
+    in
+    let aspen1_service_pkg_keys =
+      aspen1_host_inventory.instances
+      |> std.record.values
+      |> std.array.flat_map (fun inst_def =>
+        if !(std.record.has_field inst_def.service service_catalog) then
+          []
+        else
+          let mod = std.record.get inst_def.service service_catalog in
+          if std.record.has_field "packages" mod.interface then
+            mod.interface.packages |> std.array.map pkg_key
+          else
+            []
+      )
+    in
+    let aspen1_unit_packages_covered =
+      aspen1_service_pkg_keys
+      |> std.array.all (fun name => std.record.has_field name lock.packages)
+    in
+    [
+      (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
+      lock.schema_version == 1,
+      lock.system == 'X86_64Linux,
+      std.array.length pkg_entries == 152,
+      std.array.length aspen1_pkg_index_names == 150,
+      all_entries_valid,
+      index_parity_ok,
+      std.array.length aspen1_service_pkg_keys > 0,
+      aspen1_unit_packages_covered,
+      lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
+      lock.packages.onix-creds-agent.store_path == "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
+      lock.packages.kiln-fleet.store_path == "/nix/store/mwpks0d9z8x8wf0kg8ds3kd8bz5hzl1s-kiln-fleet-0.1.0-cda5e6fb",
+      lock.packages.molten.store_path == "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
+      lock.packages.mantle.store_path == "/nix/store/pjybs0vk76qnxhbql66dnlrwf5slmk6a-mantle-0.1.0",
+      lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
+      lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
+      lock.packages.harmonia.store_path == "/nix/store/xr5gs4vlcvjlnickfwr198fw7x2c86c3-harmonia-3.3.0",
+      lock.packages.postgresql.store_path == "/nix/store/yzkzb48wf1jj4b1hwg56ichrj9fqwj7a-postgresql-and-plugins-17.11",
+      lock.packages.renews.store_path == "/nix/store/s95z3k03kl3k8zqsyvh9l33jqxhniczq-renews-1.0.0",
+      lock.packages.iroh-news.store_path == "/nix/store/w4rkw5w4vh3yxqbj22c91vsbqhh54c0p-iroh-news-1.0.0",
+      lock.packages.vaultwarden.store_path == "/nix/store/b8z1x27m9mqmg0pm3bpq2fqbcaqdp3c5-vaultwarden-1.37.5",
+      lock.packages.radicle-node.store_path == "/nix/store/s2v6mkcgb2phqpmb5xq04hpwjf27v7zh-radicle-node-1.10.3",
+      lock.packages.matrix-synapse.store_path == "/nix/store/31zny2vakydpislz2wpmdav5vfi9n973-matrix-synapse-1.164.2",
+      lock.packages.slurm.store_path == "/nix/store/cr891p659wx8zv1mdyqj8qwsg0j88vq9-wrappedSlurm",
+      lock.packages.searxng.store_path == "/nix/store/0dvxn44nm30aqvkjnrkwwi7w5hzx13ln-python3-3.14.8-env",
+    ]
+    |> std.test.assert_all
+  in
+  let aspen1_catalog_lock_json_export_tests =
+    let lock = import "host/aspen1-catalog.lock.ncl" in
+    let lock_json_text = std.serialize 'Json lock in
+    let exported = std.deserialize 'Json lock_json_text in
+    let store_path_re = "^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
+    let blake3_re = "^[0-9a-f]{64}$" in
+    let sri_hash_re = "^(sha256|blake3)-[A-Za-z0-9+/]{43}=$" in
+    let source_rev_re = "^[A-Za-z0-9._/@:+-]+$" in
+    let pkg_name_re = "^[A-Za-z0-9._+-]+$" in
+    let canonical_system = fun raw =>
+      if raw == "x86_64-linux" || raw == "X86_64Linux" then
+        "x86_64-linux"
+      else if raw == "aarch64-linux" || raw == "Aarch64Linux" then
+        "aarch64-linux"
+      else
+        ""
+    in
+    let validate_catalog_lock_json = fun lock_doc expected_system =>
+      let top_fields = std.record.fields lock_doc |> std.array.sort std.string.compare in
+      let expected_canon = canonical_system expected_system in
+      let doc_sys = if std.record.has_field "system" lock_doc && std.is_string lock_doc.system then canonical_system lock_doc.system else "" in
+      if top_fields != ["packages", "schema_version", "system"] then
+        'Error { message = "unexpected top-level catalog lock fields" }
+      else if lock_doc.schema_version != 1 then
+        'Error { message = "unsupported catalog lock schema_version (expected 1)" }
+      else if doc_sys == "" then
+        'Error { message = "unsupported catalog lock target system" }
+      else if doc_sys != expected_canon then
+        'Error { message = "cross-architecture mismatch: expected %{expected_canon}, found %{doc_sys}" }
+      else
+        let bad_entry =
+          std.record.to_array lock_doc.packages
+          |> std.array.fold_left
+            (fun acc pair =>
+              if acc != null then
+                acc
+              else
+                let name = pair.field in
+                let e = pair.value in
+                let e_sys = if std.record.has_field "system" e && std.is_string e.system then canonical_system e.system else "" in
+                if !(std.string.is_match pkg_name_re name) || std.string.contains ".." name then
+                  "invalid package name '%{name}'"
+                else if e_sys != expected_canon then
+                  "cross-architecture mismatch for package '%{name}'"
+                else if !(std.is_string e.store_path) || std.string.contains ".." e.store_path || !(std.string.is_match store_path_re e.store_path) then
+                  "invalid store_path for package '%{name}'"
+                else if !(std.is_string e.blake3) || !(std.string.is_match blake3_re e.blake3) then
+                  "invalid blake3 digest for package '%{name}'"
+                else if !(std.is_string e.source_rev) || std.string.contains ".." e.source_rev || !(std.string.is_match source_rev_re e.source_rev) then
+                  "invalid source_rev for package '%{name}'"
+                else if std.record.has_field "nar_hash" e && (!(std.is_string e.nar_hash) || !(std.string.is_match sri_hash_re e.nar_hash)) then
+                  "invalid nar_hash for package '%{name}'"
+                else
+                  null
+            )
+            null
+        in
+        if bad_entry != null then 'Error { message = bad_entry } else 'Ok
+    in
+    let count_unique = fun xs =>
+      let sorted = std.array.sort std.string.compare xs in
+      (
+        sorted
+        |> std.array.fold_left
+          (fun acc item =>
+            if acc.prev == item then acc else { prev = item, n = acc.n + 1 }
+          )
+          { prev = "", n = 0 }
+      ).n
+    in
+    let exported_entries = std.record.to_array exported.packages in
+    let store_paths = exported_entries |> std.array.map (fun p => p.value.store_path) in
+    let blake3_digests = exported_entries |> std.array.map (fun p => p.value.blake3) in
+    let tampered_blake3_doc =
+      std.record.update
+        "packages"
+        (
+          std.record.update
+            "aspen-vault"
+            (std.record.update "blake3" "zccfa1ba017dfc89f697944a0a186fa7ba7003db30b6b1a4df8f87cfbdb506c9" exported.packages."aspen-vault")
+            exported.packages
+        )
+        exported
+    in
+    let arch_mismatch_doc = std.record.update "system" "Aarch64Linux" exported in
+    let entry_arch_mismatch_doc =
+      std.record.update
+        "packages"
+        (
+          std.record.update
+            "aspen-vault"
+            (std.record.update "system" "Aarch64Linux" exported.packages."aspen-vault")
+            exported.packages
+        )
+        exported
+    in
+    let bad_schema_doc = std.record.update "schema_version" 2 exported in
+    let traversal_path_doc =
+      std.record.update
+        "packages"
+        (
+          std.record.update
+            "aspen-vault"
+            (std.record.update "store_path" "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-../escape" exported.packages."aspen-vault")
+            exported.packages
+        )
+        exported
+    in
+    [
+      # Positive: Nickel -> JSON export round-trip matches `onix build --catalog` (catalog_lock.rs v1)
+      std.is_string lock_json_text,
+      exported.schema_version == 1,
+      exported.system == "X86_64Linux",
+      std.array.length exported_entries == 152,
+      count_unique store_paths == 151,
+      count_unique blake3_digests == 151,
+      aspen1_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
+      == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
+      onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
+
+      # Negative: fail-closed catalog lock validation invariants
+      onix.testing.assert_error_contains (validate_catalog_lock_json tampered_blake3_doc "x86_64-linux") "invalid blake3 digest",
+      onix.testing.assert_error_contains (validate_catalog_lock_json arch_mismatch_doc "x86_64-linux") "cross-architecture mismatch",
+      onix.testing.assert_error_contains (validate_catalog_lock_json entry_arch_mismatch_doc "x86_64-linux") "cross-architecture mismatch",
+      onix.testing.assert_error_contains (validate_catalog_lock_json bad_schema_doc "x86_64-linux") "unsupported catalog lock schema_version",
+      onix.testing.assert_error_contains (validate_catalog_lock_json traversal_path_doc "x86_64-linux") "invalid store_path",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
     host_vault_wiring = host_vault_wiring_tests,
+    aspen1_catalog_lock = aspen1_catalog_lock_tests,
+    aspen1_catalog_lock_json_export = aspen1_catalog_lock_json_export_tests,
     aspen2_catalog_lock = aspen2_catalog_lock_tests,
     aspen2_catalog_lock_json_export = aspen2_catalog_lock_json_export_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
