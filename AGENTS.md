@@ -148,6 +148,21 @@
       - Cold (parallel lowering, `75 -> 128` cache files): `12,379 ms`.
       - Warm (BLAKE3 cache hit, `128 -> 128` cache files): `8,494 ms` (`1.46x` faster than cold).
       - Bit-identical closure (cold == warm): `/nix/store/3vpaiw7pfq2pwiasmshxaghdgbiwjbl0-onixos-system-aspen1`.
+  - **Verified live zero-Nickel warm-cache benchmark on `aspen2` (`OnixResearch/onixos@19356a57`, Wave 36, caching inventory, backend-preselect, catalog `.ncl`, and unit lowering):**
+    - | Host | Mode | Wall Time | Speedup vs Wave 32 (`175,907 ms`) | Speedup vs Wave 34 Warm | `nickel` `execve`s (`strace`) | Cache Files | Bit-Identical Closure |
+      | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+      | `aspen2` (`38` units, `129` roots, `133` catalog pkgs) | Full Cold (steady-state Mantle store) | `17,954 ms` | `9.80x` | — | `61` | `0 -> 79` | `/nix/store/i1dwm61vf9jv6gjmm5fw34ddfqhi3b39-onixos-system-aspen2` |
+      | `aspen2` | Full Warm #1 / #2 | `10,522 ms` / `11,062 ms` | `16.72x` / `15.90x` | `1.06x` (`11,184 ms`) | **`0`** | `79 -> 79` | `/nix/store/i1dwm61vf9jv6gjmm5fw34ddfqhi3b39-onixos-system-aspen2` |
+      | `aspen2` | `--dry-run` Cold / Warm #1 / Warm #2 (pure eval+lowering) | `7,057 ms` / `37 ms` / `37 ms` | `4,754x` (warm) | **`190.7x`** vs dry-cold | **`0`** (warm) | `79 -> 79` | (planned, pre-Mantle) |
+      | `aspen1` (`37` units, `126` roots, `152` catalog pkgs) | Full Cold (steady-state Mantle store) | `14,462 ms` | `12.16x` | — | `49` | `0 -> 80` | `/nix/store/3vpaiw7pfq2pwiasmshxaghdgbiwjbl0-onixos-system-aspen1` |
+      | `aspen1` | Full Warm #1 / #2 | `7,183 ms` / `7,242 ms` | `24.49x` / `24.29x` | `1.18x` (`8,494 ms`) | **`0`** | `80 -> 80` | `/nix/store/3vpaiw7pfq2pwiasmshxaghdgbiwjbl0-onixos-system-aspen1` |
+      | `aspen1` | `--dry-run` Cold / Warm #1 / Warm #2 (pure eval+lowering) | `7,048 ms` / `43 ms` / `45 ms` | `4,091x` (warm) | **`163.9x`** vs dry-cold | **`0`** (warm) | `80 -> 80` | (planned, pre-Mantle) |
+    - First-ever uncached Mantle generation assembly (before Mantle's action-result cache held the generation): `83,763 ms` (`aspen2`), `46,391 ms` (`aspen1`).
+    - Zero-`nickel` warm profile (`strace -f -e trace=execve`): **`0` `nickel` subprocesses** on both `aspen2` and `aspen1` warm hits (`61 -> 0` and `49 -> 0`). The remaining `10.5s` (`aspen2`) / `7.2s` (`aspen1`) warm wall time is dominated by `76` (`aspen2`) / `79` (`aspen1`) sequential `mantle --nix-compat --json store info <root>` subprocesses inside `verify_complete_local_closure` (plus `1` `mantle store list`, `1` `mantle build --strict-hermetic --no-substitute`, and `1` `git rev-parse --verify HEAD`), while pure `onix` evaluation+lowering takes only `37 ms` (`aspen2`) / `43 ms` (`aspen1`).
+    - Fail-closed cache invalidation & tamper proofs (live on `aspen2`):
+      - Benign comment appended to a copy of `aspen2-catalog.lock.ncl`: invalidated only the catalog cache entry (`1` `nickel` `execve`), recomputed bit-identical `/nix/store/i1dwm61vf9jv6gjmm5fw34ddfqhi3b39-onixos-system-aspen2`, then hit warm (`0` `nickel` `execve`s) on the immediate rerun.
+      - Benign comment appended to a copy of `onixos/host/inventory.ncl`: invalidated inventory/preselect/dependent entries (`33` `nickel` `execve`s), recomputed bit-identical `/nix/store/i1dwm61vf9jv6gjmm5fw34ddfqhi3b39-onixos-system-aspen2`, then hit warm (`0` `nickel` `execve`s) on the immediate rerun.
+      - Tampered `aspen-vault` `blake3` digest in a copy of `aspen2-catalog.lock.ncl`: failed closed (`exit 1`, `invalid blake3 digest for package 'aspen-vault': 'TAMPERED_INVALID_BLAKE3_DIGEST' (expected 64 lowercase hexadecimal characters)`).
 - **Real-LAN Ed25519-authenticated QUIC FastCDC peer delta (`OnixResearch/mantle@8a50e9600`, Wave 35):**
   - Server (`aspen2`, `100.82.25.30:19474`) -> Client (`britton-desktop`, `100.110.43.11`) over ALPN `/onix/mantle-delta/1` (`--transport quic --endpoint-id <64-hex>`):
     - Ephemeral peer `endpoint_id`: `bc29662fc2b0d21ac13d7c2280d7a97db90f4ad9beca2f609917dd60cab21dcc`, `alpn`: `/onix/mantle-delta/1`.
