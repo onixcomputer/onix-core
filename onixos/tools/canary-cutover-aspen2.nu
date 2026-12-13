@@ -17,7 +17,9 @@
 #   Gate 5 (watchdog_health_probe): Emits an exact Kiln Wave 30 `WatchdogHealthProbe` JSON
 #                                  payload (`#[serde(deny_unknown_fields)]`-compatible) ready
 #                                  to pipe into `POST /v1/fleet/canary-plan` or push directly
-#                                  to `POST <URL>/v1/fleet/watchdog-probe` via `--report-kiln-url`.
+#                                  to `POST <URL>/v1/fleet/watchdog-probe` via `--report-kiln-url`,
+#                                  and optionally blocks until `kiln-fleet rollout-status --follow
+#                                  --host <machine> --until-settled` settles via `--await-kiln-settled`.
 #
 # Security & safety invariants:
 # - Dry-run by default; `--apply` is an explicit fail-closed opt-in.
@@ -41,6 +43,10 @@ const EXPECTED_BOOT_ENTRIES = [
 
 const MAX_WATCHDOG_FAILED_UNITS = 64
 const MAX_ROLLOUT_TOKEN_BYTES = 256
+const MIN_KILN_WAIT_INTERVAL_MS = 50
+const MAX_KILN_WAIT_INTERVAL_MS = 60000
+const MIN_KILN_WAIT_MAX_POLLS = 1
+const MAX_KILN_WAIT_MAX_POLLS = 10000
 const SCRIPT_DIR = (path self | path dirname)
 
 # Validate a Nix store generation path strictly (rejects traversal/metacharacters).
@@ -423,6 +429,119 @@ def post_watchdog_probe_to_kiln [
       response: null
       error: $safe_msg
     }
+  }
+}
+
+# Wait for Kiln rollout settlement via `kiln-fleet rollout-status --follow --host <machine>
+# --until-settled --interval-ms <ms> --max-polls <n> --server <url>`.
+# Uses `$env.KILN_FLEET_BIN?` (defaulting to `kiln-fleet`) and passes optional bearer auth via
+# `KILN_FLEET_TOKEN` env (never CLI args, never logged or echoed in output).
+def await_kiln_rollout_settled [
+  kiln_url: string
+  machine: string
+  kiln_token: string
+  interval_ms: int
+  max_polls: int
+  probe_report_ok: bool
+]: nothing -> record {
+  let base = ($kiln_url | str trim --right --char '/')
+  if not $probe_report_ok {
+    return {
+      ok: false
+      host: $machine
+      server: $base
+      exit_code: 1
+      settled: null
+      poll: null
+      cursor_seq: null
+      schema: null
+      lines_emitted: 0
+      interval_ms: $interval_ms
+      max_polls: $max_polls
+      error: "watchdog-probe POST failed; refusing to wait for Kiln rollout settlement"
+    }
+  }
+
+  let kiln_bin_raw = ($env | get -o KILN_FLEET_BIN | default "" | into string | str trim)
+  let kiln_bin = if ($kiln_bin_raw | is-not-empty) { $kiln_bin_raw } else { "kiln-fleet" }
+
+  let cli_token = ($kiln_token | str trim)
+  let env_token = ($env | get -o KILN_FLEET_TOKEN | default "" | into string | str trim)
+  let active_token = if ($cli_token | is-not-empty) { $cli_token } else { $env_token }
+
+  let args = [
+    "rollout-status"
+    "--follow"
+    "--host" $machine
+    "--until-settled"
+    "--interval-ms" ($interval_ms | into string)
+    "--max-polls" ($max_polls | into string)
+    "--server" $base
+  ]
+
+  let exec_res = (
+    try {
+      if ($active_token | is-not-empty) {
+        with-env { KILN_FLEET_TOKEN: $active_token } {
+          do { ^$kiln_bin ...$args } | complete
+        }
+      } else {
+        do { ^$kiln_bin ...$args } | complete
+      }
+    } catch {|err|
+      let raw_msg = ($err | get -o msg | default $"failed to invoke ($kiln_bin)" | into string)
+      {
+        exit_code: 127
+        stdout: ""
+        stderr: (redact_secret_token $raw_msg $active_token)
+      }
+    }
+  )
+
+  let parsed_lines = (
+    $exec_res.stdout
+    | lines
+    | each {|l| $l | str trim }
+    | where {|l| $l | is-not-empty }
+    | each {|l| parse_json_value $l }
+    | where {|v| ($v != null) and (($v | describe) | str starts-with "record") }
+  )
+  let final_rec = if ($parsed_lines | is-not-empty) {
+    $parsed_lines | last
+  } else {
+    null
+  }
+
+  let settled = if ($final_rec != null) { $final_rec | get -o settled | default null } else { null }
+  let poll = if ($final_rec != null) { $final_rec | get -o poll | default null } else { null }
+  let cursor_seq = if ($final_rec != null) { $final_rec | get -o cursor_seq | default null } else { null }
+  let schema = if ($final_rec != null) { $final_rec | get -o schema | default null } else { null }
+
+  let safe_stderr = (redact_secret_token ($exec_res.stderr | str trim) $active_token)
+  let ok = (($exec_res.exit_code == 0) and ($settled == "healthy"))
+  let error_msg = if $ok {
+    ""
+  } else if ($safe_stderr | is-not-empty) {
+    $safe_stderr
+  } else if ($exec_res.exit_code != 0) {
+    $"kiln-fleet rollout-status --until-settled exited with code ($exec_res.exit_code)"
+  } else {
+    $"kiln-fleet rollout-status did not settle healthy \(settled=($settled)\)"
+  }
+
+  {
+    ok: $ok
+    host: $machine
+    server: $base
+    exit_code: $exec_res.exit_code
+    settled: $settled
+    poll: $poll
+    cursor_seq: $cursor_seq
+    schema: $schema
+    lines_emitted: ($parsed_lines | length)
+    interval_ms: $interval_ms
+    max_polls: $max_polls
+    error: $error_msg
   }
 }
 
@@ -936,6 +1055,9 @@ def main [
   --ssh-timeout-secs: int = 10                       # Per-probe SSH ConnectTimeout in seconds (1..=60)
   --report-kiln-url: string = ""                     # Optional Kiln base URL to POST WatchdogHealthProbe to <URL>/v1/fleet/watchdog-probe
   --kiln-token: string = ""                          # Optional Kiln bearer token (falls back to $env.KILN_FLEET_TOKEN; never printed)
+  --await-kiln-settled                               # After reporting to --report-kiln-url, wait for `kiln-fleet rollout-status --follow --host <machine> --until-settled`
+  --kiln-wait-interval-ms: int = 500                 # Poll interval in ms for --await-kiln-settled (50..=60000)
+  --kiln-wait-max-polls: int = 20                    # Maximum polls for --await-kiln-settled (1..=10000)
   --dry-run                                          # Fail-closed dry-run (default when neither --apply nor --probe-only is set)
   --apply                                            # Explicit opt-in to execute canary cutover (requires Gates 1-3 PASS + --expected-generation)
   --probe-only                                       # Collect and emit only the Kiln Wave 30 WatchdogHealthProbe
@@ -965,22 +1087,41 @@ def main [
   if $ssh_timeout_secs < 1 or $ssh_timeout_secs > 60 {
     error make { msg: $"--ssh-timeout-secs must be between 1 and 60, got ($ssh_timeout_secs)" }
   }
+  if $kiln_wait_interval_ms < $MIN_KILN_WAIT_INTERVAL_MS or $kiln_wait_interval_ms > $MAX_KILN_WAIT_INTERVAL_MS {
+    error make { msg: $"--kiln-wait-interval-ms must be between ($MIN_KILN_WAIT_INTERVAL_MS) and ($MAX_KILN_WAIT_INTERVAL_MS), got ($kiln_wait_interval_ms)" }
+  }
+  if $kiln_wait_max_polls < $MIN_KILN_WAIT_MAX_POLLS or $kiln_wait_max_polls > $MAX_KILN_WAIT_MAX_POLLS {
+    error make { msg: $"--kiln-wait-max-polls must be between ($MIN_KILN_WAIT_MAX_POLLS) and ($MAX_KILN_WAIT_MAX_POLLS), got ($kiln_wait_max_polls)" }
+  }
   let clean_kiln_url = ($report_kiln_url | str trim)
   if ($clean_kiln_url | is-not-empty) and (not (is_valid_http_url $clean_kiln_url)) {
     error make { msg: $"--report-kiln-url must be a valid http:// or https:// URL, got '($clean_kiln_url)'" }
   }
+  if $await_kiln_settled and ($clean_kiln_url | is-empty) {
+    error make { msg: "--await-kiln-settled requires --report-kiln-url <URL>" }
+  }
 
   # Mode 1: `--probe-only` — emit exact Kiln Wave 30 WatchdogHealthProbe JSON
-  # (or `{ probe, kiln_report }` when `--report-kiln-url` is supplied).
+  # (or `{ probe, kiln_report[, kiln_settled] }` when `--report-kiln-url` is supplied).
   if $probe_only {
     let gate5 = (
       collect_watchdog_health_probe $host $machine $vault_url $expected_generation $watchdog_window_secs $ssh_timeout_secs
     )
     if ($clean_kiln_url | is-not-empty) {
       let kiln_report = (post_watchdog_probe_to_kiln $clean_kiln_url $gate5.probe $kiln_token)
-      let combined = {
+      let kiln_settled = if $await_kiln_settled {
+        await_kiln_rollout_settled $clean_kiln_url $machine $kiln_token $kiln_wait_interval_ms $kiln_wait_max_polls $kiln_report.ok
+      } else {
+        null
+      }
+      let base_combined = {
         probe: $gate5.probe
         kiln_report: $kiln_report
+      }
+      let combined = if ($kiln_settled != null) {
+        $base_combined | insert kiln_settled $kiln_settled
+      } else {
+        $base_combined
       }
       if $json {
         $combined | to json --indent 2 | print
@@ -990,6 +1131,14 @@ def main [
         print ""
         print "=== Kiln Watchdog Probe Push Report ==="
         print ($kiln_report | table --expand)
+        if ($kiln_settled != null) {
+          print ""
+          print "=== Kiln Rollout Settlement Report ==="
+          print ($kiln_settled | table --expand)
+        }
+      }
+      if ($kiln_settled != null) and (not $kiln_settled.ok) {
+        exit 1
       }
       return
     }
@@ -1018,6 +1167,12 @@ def main [
   # Optional Gate 5 push directly to Kiln `POST /v1/fleet/watchdog-probe`.
   let kiln_report = if ($clean_kiln_url | is-not-empty) {
     post_watchdog_probe_to_kiln $clean_kiln_url $gate5.probe $kiln_token
+  } else {
+    null
+  }
+  let kiln_settled = if $await_kiln_settled {
+    let report_ok = if ($kiln_report != null) { $kiln_report.ok } else { false }
+    await_kiln_rollout_settled $clean_kiln_url $machine $kiln_token $kiln_wait_interval_ms $kiln_wait_max_polls $report_ok
   } else {
     null
   }
@@ -1052,10 +1207,15 @@ def main [
       gate5_watchdog_health_probe: $gate5
     }
   }
-  let report = if ($kiln_report != null) {
+  let report_with_kiln = if ($kiln_report != null) {
     $base_report | insert probe $gate5.probe | insert kiln_report $kiln_report
   } else {
     $base_report
+  }
+  let report = if ($kiln_settled != null) {
+    $report_with_kiln | insert kiln_settled $kiln_settled
+  } else {
+    $report_with_kiln
   }
 
   if $json {
@@ -1078,6 +1238,11 @@ def main [
       print "=== Kiln Watchdog Probe Push Report ==="
       print ($kiln_report | table --expand)
     }
+    if ($kiln_settled != null) {
+      print ""
+      print "=== Kiln Rollout Settlement Report ==="
+      print ($kiln_settled | table --expand)
+    }
     if ($gate4.blocking_reasons | is-not-empty) {
       print ""
       print "Blocking reasons (fail-closed):"
@@ -1085,6 +1250,11 @@ def main [
         print $"  - ($r)"
       }
     }
+  }
+
+  # Fail closed if `--await-kiln-settled` did not settle healthy.
+  if ($kiln_settled != null) and (not $kiln_settled.ok) {
+    exit 1
   }
 
   # In `--apply` mode, exit non-zero on ANY fail-closed refusal or failed post-switch watchdog probe.
