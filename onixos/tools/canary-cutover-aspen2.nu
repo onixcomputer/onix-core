@@ -16,7 +16,8 @@
 #                                  `--expected-generation` is explicitly supplied.
 #   Gate 5 (watchdog_health_probe): Emits an exact Kiln Wave 30 `WatchdogHealthProbe` JSON
 #                                  payload (`#[serde(deny_unknown_fields)]`-compatible) ready
-#                                  to pipe into `POST /v1/fleet/canary-plan`.
+#                                  to pipe into `POST /v1/fleet/canary-plan` or push directly
+#                                  to `POST <URL>/v1/fleet/watchdog-probe` via `--report-kiln-url`.
 #
 # Security & safety invariants:
 # - Dry-run by default; `--apply` is an explicit fail-closed opt-in.
@@ -337,6 +338,90 @@ def query_vault_health_http [vault_url: string]: nothing -> record {
       status: 0
       sealed: true
       error: ($err | get -o msg | default "vault health HTTP request failed")
+    }
+  }
+}
+
+# Redact any occurrences of a bearer token from text before returning or printing.
+def redact_secret_token [text: string, token: string]: nothing -> string {
+  if ($token | is-empty) {
+    $text
+  } else {
+    $text | str replace --all $token "<redacted>"
+  }
+}
+
+# Validate an HTTP(S) base URL (bounded ASCII token with http:// or https:// scheme).
+def is_valid_http_url [raw: string]: nothing -> bool {
+  (is_bounded_ascii_token $raw) and ($raw =~ '^https?://[^/]+')
+}
+
+# POST a collected `WatchdogHealthProbe` record to Kiln `<URL>/v1/fleet/watchdog-probe`.
+# Resolves optional bearer auth from `--kiln-token` or `$env.KILN_FLEET_TOKEN` and NEVER
+# prints or returns the token in any field or error message.
+def post_watchdog_probe_to_kiln [
+  kiln_url: string
+  probe: record
+  kiln_token: string
+]: nothing -> record {
+  let base = ($kiln_url | str trim --right --char '/')
+  let url = $"($base)/v1/fleet/watchdog-probe"
+
+  let cli_token = ($kiln_token | str trim)
+  let env_token = ($env | get -o KILN_FLEET_TOKEN | default "" | into string | str trim)
+  let active_token = if ($cli_token | is-not-empty) { $cli_token } else { $env_token }
+  let has_auth = ($active_token | is-not-empty)
+
+  let headers = if $has_auth {
+    { "Authorization": $"Bearer ($active_token)" }
+  } else {
+    {}
+  }
+  let payload = ($probe | to json --raw)
+
+  try {
+    let resp = (
+      http post
+        --full
+        --allow-errors
+        --max-time 5sec
+        --content-type "application/json"
+        --headers $headers
+        $url
+        $payload
+    )
+    let code = ($resp | get -o status | default 0 | into int)
+    let raw_body = ($resp | get -o body | default null)
+    let parsed_json = (parse_json_value $raw_body)
+    let response_value = if ($parsed_json != null) {
+      if (($parsed_json | describe) == "string") {
+        redact_secret_token $parsed_json $active_token
+      } else {
+        $parsed_json
+      }
+    } else if ($raw_body != null) and (($raw_body | describe) == "string") {
+      let trimmed = ($raw_body | str trim)
+      if ($trimmed | is-empty) { null } else { redact_secret_token $trimmed $active_token }
+    } else {
+      null
+    }
+    let ok = (($code >= 200) and ($code < 300))
+    {
+      url: $url
+      ok: $ok
+      status: $code
+      response: $response_value
+      error: (if $ok { "" } else { $"Kiln watchdog-probe POST returned HTTP ($code)" })
+    }
+  } catch {|err|
+    let raw_msg = ($err | get -o msg | default "Kiln watchdog-probe HTTP request failed" | into string)
+    let safe_msg = (redact_secret_token $raw_msg $active_token)
+    {
+      url: $url
+      ok: false
+      status: 0
+      response: null
+      error: $safe_msg
     }
   }
 }
@@ -849,10 +934,12 @@ def main [
   --expected-mappings: int = 10                      # Expected onix-creds-agent mapping count for Gate 3
   --watchdog-window-secs: int = 60                   # Bounded watchdog rollback & probe freshness window (1..=600)
   --ssh-timeout-secs: int = 10                       # Per-probe SSH ConnectTimeout in seconds (1..=60)
+  --report-kiln-url: string = ""                     # Optional Kiln base URL to POST WatchdogHealthProbe to <URL>/v1/fleet/watchdog-probe
+  --kiln-token: string = ""                          # Optional Kiln bearer token (falls back to $env.KILN_FLEET_TOKEN; never printed)
   --dry-run                                          # Fail-closed dry-run (default when neither --apply nor --probe-only is set)
   --apply                                            # Explicit opt-in to execute canary cutover (requires Gates 1-3 PASS + --expected-generation)
   --probe-only                                       # Collect and emit only the Kiln Wave 30 WatchdogHealthProbe
-  --json                                             # Emit structured JSON (with --probe-only, emits exact WatchdogHealthProbe JSON)
+  --json                                             # Emit structured JSON (with --probe-only and no --report-kiln-url, emits exact WatchdogHealthProbe JSON)
 ] {
   if $dry_run and $apply {
     error make { msg: "cannot combine --dry-run and --apply" }
@@ -878,12 +965,34 @@ def main [
   if $ssh_timeout_secs < 1 or $ssh_timeout_secs > 60 {
     error make { msg: $"--ssh-timeout-secs must be between 1 and 60, got ($ssh_timeout_secs)" }
   }
+  let clean_kiln_url = ($report_kiln_url | str trim)
+  if ($clean_kiln_url | is-not-empty) and (not (is_valid_http_url $clean_kiln_url)) {
+    error make { msg: $"--report-kiln-url must be a valid http:// or https:// URL, got '($clean_kiln_url)'" }
+  }
 
-  # Mode 1: `--probe-only` — emit exact Kiln Wave 30 WatchdogHealthProbe JSON.
+  # Mode 1: `--probe-only` — emit exact Kiln Wave 30 WatchdogHealthProbe JSON
+  # (or `{ probe, kiln_report }` when `--report-kiln-url` is supplied).
   if $probe_only {
     let gate5 = (
       collect_watchdog_health_probe $host $machine $vault_url $expected_generation $watchdog_window_secs $ssh_timeout_secs
     )
+    if ($clean_kiln_url | is-not-empty) {
+      let kiln_report = (post_watchdog_probe_to_kiln $clean_kiln_url $gate5.probe $kiln_token)
+      let combined = {
+        probe: $gate5.probe
+        kiln_report: $kiln_report
+      }
+      if $json {
+        $combined | to json --indent 2 | print
+      } else {
+        print "=== Kiln Wave 30 WatchdogHealthProbe ==="
+        print ($gate5.probe | table --expand)
+        print ""
+        print "=== Kiln Watchdog Probe Push Report ==="
+        print ($kiln_report | table --expand)
+      }
+      return
+    }
     if $json {
       $gate5.probe | to json --indent 2 | print
     } else {
@@ -906,6 +1015,13 @@ def main [
     collect_watchdog_health_probe $host $machine $vault_url $expected_generation $watchdog_window_secs $ssh_timeout_secs
   )
 
+  # Optional Gate 5 push directly to Kiln `POST /v1/fleet/watchdog-probe`.
+  let kiln_report = if ($clean_kiln_url | is-not-empty) {
+    post_watchdog_probe_to_kiln $clean_kiln_url $gate5.probe $kiln_token
+  } else {
+    null
+  }
+
   # If `--apply` succeeded in switching, verify Gate 5 watchdog health immediately;
   # roll back automatically if Gate 5 fails.
   let post_apply_rollback = if ($mode == "apply") and $gate4.applied and (not $gate5.passed) and ($gate1.prev_gen != null) {
@@ -921,7 +1037,7 @@ def main [
     null
   }
 
-  let report = {
+  let base_report = {
     mode: $mode
     machine: $machine
     host: $host
@@ -935,6 +1051,11 @@ def main [
       gate4_canary_switch_plan: $gate4
       gate5_watchdog_health_probe: $gate5
     }
+  }
+  let report = if ($kiln_report != null) {
+    $base_report | insert probe $gate5.probe | insert kiln_report $kiln_report
+  } else {
+    $base_report
   }
 
   if $json {
@@ -952,6 +1073,11 @@ def main [
     print ""
     print "=== Gate 4 Bounded Cutover Plan ==="
     print ($gate4.plan | table --expand)
+    if ($kiln_report != null) {
+      print ""
+      print "=== Kiln Watchdog Probe Push Report ==="
+      print ($kiln_report | table --expand)
+    }
     if ($gate4.blocking_reasons | is-not-empty) {
       print ""
       print "Blocking reasons (fail-closed):"
