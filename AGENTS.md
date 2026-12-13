@@ -136,3 +136,15 @@
   - Gate 5 (`watchdog_health_probe`): `nu onixos/tools/canary-cutover-aspen2.nu --probe-only --json` emits an exact Kiln Wave 30 `WatchdogHealthProbe` JSON object (`#[serde(deny_unknown_fields)]`) ready to pipe into `POST /v1/fleet/canary-plan`.
 - **`nickel export` JSON-serializable inventory constraint:**
   - Host inventory files (`onixos/host/inventory.ncl`, `onixos/host/aspen1-inventory.ncl`, `onixos/host/britton-mac-pro-inventory.ncl`) MUST remain strictly JSON-serializable (`std.serialize 'Json instances` / `nickel export` / `onix build` `inventory_json_view`) — **never** place Nickel enum tags with payloads (e.g., `'LocalFile { ... }` or `'Socket { ... }`) directly inside inventory `instances`; pass plain strings/records (e.g., `kek_file`) at the inventory boundary and lift them into typed ADTs inside service modules (`onixos/services/*.ncl`).
+- **Zero-`package_index` Mantle host build with `--catalog` + BLAKE3 `--lowering-cache-dir` (`OnixResearch/onixos >= fb3eb520`):**
+  - Command (zero `*-packages.json` files and zero patches to `lib/substrates/onixos.ncl`, using native `package_index | optional`, bounded parallel unit lowering, and BLAKE3 disk cache):
+    - `onix build <machine> --inventory <inventory.ncl> --lib <onixos>/lib --services <onixos>/modules --services onixos/services --catalog onixos/host/<machine>-catalog.lock.ncl --lowering-cache-dir <cache-dir> --json`
+  - Verified live real-hardware timings on `aspen2` (32-core `x86_64-linux`, 62 GiB RAM, `OnixResearch/onixos@fb3eb520`, Wave 34):
+    - `aspen2` (`38` units, `129` store roots, `catalog_packages_applied: 133`, `onix-creds-agent check-config`: `mappings=10`):
+      - Cold (parallel lowering, `0 -> 75` cache files): `17,370 ms` (`10.13x` faster than Wave 32 sequential baseline `175,907 ms`).
+      - Warm (BLAKE3 cache hit, `75 -> 75` cache files): `11,184 ms` (`15.73x` faster than Wave 32 `175,907 ms`; `1.55x` faster than cold).
+      - Bit-identical closure (cold == warm): `/nix/store/i1dwm61vf9jv6gjmm5fw34ddfqhi3b39-onixos-system-aspen2`.
+    - `aspen1` (`37` units, `126` store roots, `catalog_packages_applied: 152`, `onix-creds-agent check-config`: `mappings=34`):
+      - Cold (parallel lowering, `75 -> 128` cache files): `12,379 ms`.
+      - Warm (BLAKE3 cache hit, `128 -> 128` cache files): `8,494 ms` (`1.46x` faster than cold).
+      - Bit-identical closure (cold == warm): `/nix/store/3vpaiw7pfq2pwiasmshxaghdgbiwjbl0-onixos-system-aspen1`.
