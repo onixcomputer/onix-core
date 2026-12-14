@@ -480,8 +480,19 @@ in
       # Cap the ZFS ARC at 10 GiB. Uncapped, it grew to most of the 60 GiB
       # and pushed services and builds into swap.
       "zfs.zfs_arc_max=10737418240"
+      # Disable OpenZFS block cloning (copy_file_range -> zfs_clone_range).
+      # On Linux 6.18.60 + zfs-kmod 2.4.4, cross-dataset copy_file_range from
+      # kache deadlocked write_inode_now/folio_wait_writeback against
+      # flush-zfs, pinning dirty pages above vm.dirty_ratio and wedging
+      # systemd-journald, sshd, and rex.
+      "zfs.zfs_bclone_enabled=0"
     ];
-    kernel.sysctl."kernel.perf_event_paranoid" = -1;
+    kernel.sysctl = {
+      "kernel.perf_event_paranoid" = -1;
+      # Allow emergency sync (16) + remount-ro (32) + immediate reboot (128)
+      # via SysRq if a kernel writeback hang blocks normal shutdown.
+      "kernel.sysrq" = 176;
+    };
     kernelPackages = pkgs.linuxPackages_6_18;
     kernelPatches = [
       {
@@ -1019,6 +1030,15 @@ in
   networking.hostId = "07e6df3e";
   boot.supportedFilesystems = [ "zfs" ];
   boot.zfs.extraPools = [ "datapool" ];
+
+  # Ensure zfs_bclone_enabled=0 applies immediately on switch (in addition to
+  # boot.kernelParams) so the running kernel is protected without a reboot.
+  systemd.tmpfiles.rules = [
+    "w /sys/module/zfs/parameters/zfs_bclone_enabled - - - - 0"
+  ];
+
+  # Keep Wake-on-LAN magic packets declaratively enabled on the wired NIC.
+  networking.interfaces.enp13s0.wakeOnLan.enable = true;
 
   # Put /tmp on the 4TB datapool instead of RAM-backed tmpfs, while keeping
   # classic scratch-directory semantics across boots.
