@@ -18856,16 +18856,16 @@
         "wasi-virt": "wasi-virt"
       },
       "locked": {
-        "lastModified": 1797297922,
-        "narHash": "sha256-HLYzwJiffLqX03a5R8HowsFsXMzRDcwmjSwSy1P8hys=",
+        "lastModified": 1797306721,
+        "narHash": "sha256-iVSvrRc9emeDs4f1HihaQwbeVDqzPgMQcV5R0UO3umk=",
         "ref": "refs/heads/main",
-        "rev": "759374cff5a77f8414e3109749b1a6bceae85894",
-        "revCount": 3775,
+        "rev": "53eaee5487b0d10ecc82b4f2de35193fe063d58f",
+        "revCount": 3776,
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       },
       "original": {
-        "rev": "759374cff5a77f8414e3109749b1a6bceae85894",
+        "rev": "53eaee5487b0d10ecc82b4f2de35193fe063d58f",
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       }

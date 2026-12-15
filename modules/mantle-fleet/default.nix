@@ -16,7 +16,8 @@ let
   };
   json = pkgs.formats.json { };
 
-  account = config.users.users.${fleet.user};
+  serviceUser = config.onix.mantleFleet.user;
+  account = config.users.users.${serviceUser};
   mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
   mantleRustcWrapperPkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.rustc-wrapper;
 
@@ -161,7 +162,7 @@ let
     cache_mode = "local-read-write";
     failure_mode = "fail-open";
     socket_path = mantleRustCacheSocket;
-    allowed_peer_uids = [ account.uid ];
+    allowed_peer_uids = config.onix.mantleFleet.allowedPeerUids;
     readable_roots = lib.sort builtins.lessThan [
       "${account.home}/git"
       "/nix/store"
@@ -256,7 +257,20 @@ let
   };
 in
 {
-  options.onix.mantleFleet.casHttp = {
+  options.onix.mantleFleet = {
+    user = lib.mkOption {
+      type = lib.types.str;
+      default = fleet.user;
+      description = "System or operator account owning Mantle state directories and running `mantle-rust-cache` / `mantle-cas-http`.";
+    };
+
+    allowedPeerUids = lib.mkOption {
+      type = lib.types.listOf lib.types.int;
+      default = [ account.uid ];
+      description = "Numeric Unix UIDs allowed to connect to the local `mantle-rust-cache` Unix-domain socket.";
+    };
+
+    casHttp = {
     enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -297,6 +311,7 @@ in
       type = lib.types.port;
       default = 7781;
       description = "UDP port for `mantle-cas-http.service` Iroh QUIC `/onix/mantle-cas/1` listener (opened only on `tailscale0`).";
+    };
     };
   };
 
@@ -374,16 +389,16 @@ in
     ];
 
     systemd.tmpfiles.rules = [
-      "d ${mantleRoot} 0755 ${fleet.user} ${account.group} -"
-      "d ${mantleStoreDir} 0755 ${fleet.user} ${account.group} -"
-      "d ${mantleCasDir} 0755 ${fleet.user} ${account.group} -"
-      "d ${mantleBundlesDir} 0755 ${fleet.user} ${account.group} -"
-      "d ${mantleStateDir} 0750 ${fleet.user} ${account.group} -"
-      "d ${mantleRustCacheStateDir} 0750 ${fleet.user} ${account.group} -"
-      "d ${mantleRustCacheReceiptsDir} 0750 ${fleet.user} ${account.group} -"
-      "d ${mantleWorkDir} 0750 ${fleet.user} ${account.group} -"
-      "d ${mantleRustCacheRuntimeDir} 0700 ${fleet.user} ${account.group} -"
-      "d ${kilnShipRuntimeDir} 0755 ${fleet.user} ${account.group} -"
+      "d ${mantleRoot} 0755 ${serviceUser} ${account.group} -"
+      "d ${mantleStoreDir} 0755 ${serviceUser} ${account.group} -"
+      "d ${mantleCasDir} 0755 ${serviceUser} ${account.group} -"
+      "d ${mantleBundlesDir} 0755 ${serviceUser} ${account.group} -"
+      "d ${mantleStateDir} 0750 ${serviceUser} ${account.group} -"
+      "d ${mantleRustCacheStateDir} 0750 ${serviceUser} ${account.group} -"
+      "d ${mantleRustCacheReceiptsDir} 0750 ${serviceUser} ${account.group} -"
+      "d ${mantleWorkDir} 0750 ${serviceUser} ${account.group} -"
+      "d ${mantleRustCacheRuntimeDir} 0700 ${serviceUser} ${account.group} -"
+      "d ${kilnShipRuntimeDir} 0755 ${serviceUser} ${account.group} -"
     ];
 
     systemd.services.mantle-rust-cache = {
@@ -393,7 +408,7 @@ in
       restartTriggers = [ rustCachePolicy ];
       serviceConfig = {
         Type = "simple";
-        User = fleet.user;
+        User = serviceUser;
         Group = account.group;
         RuntimeDirectory = mantleRustCacheRuntimeDirName;
         RuntimeDirectoryMode = "0700";
@@ -425,17 +440,27 @@ in
       };
     };
 
-    systemd.services.mantle-cas-http = lib.mkIf casHttpCfg.enable {
-      description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service";
-      after = [
-        "local-fs.target"
-        "network-online.target"
-      ];
-      wants = [ "network-online.target" ];
-      wantedBy = [ "multi-user.target" ];
+    systemd.services.mantle-cas-http =
+      let
+        usesTailscaleBind =
+          lib.hasPrefix "100." casHttpCfg.irohBindAddress
+          || lib.hasPrefix "100." casHttpCfg.bindAddress;
+      in
+      lib.mkIf casHttpCfg.enable {
+        description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service";
+        after = [
+          "local-fs.target"
+          "network-online.target"
+        ]
+        ++ lib.optional usesTailscaleBind "tailscaled.service";
+        wants = [
+          "network-online.target"
+        ]
+        ++ lib.optional usesTailscaleBind "tailscaled.service";
+        wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         Type = "simple";
-        User = fleet.user;
+        User = serviceUser;
         Group = account.group;
         ExecStart = lib.concatStringsSep " " [
           "${mantlePkg}/bin/mantle"

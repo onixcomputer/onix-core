@@ -1411,6 +1411,7 @@ in
     ../../inventory/tags/common/shared-nix.nix
     inputs.multiverse.nixosModules.default
     ../../modules/rex/shared.nix
+    ../../modules/mantle-fleet/default.nix
     ./mlx-serve.nix
   ];
   multiverse.lock = ../../multiverse.lock;
@@ -1918,11 +1919,18 @@ in
   # Maintenance sessions do not need a logind seat or user manager.
   systemd.services.sshd.environment.XDG_SESSION_CLASS = "none";
   users.groups = {
+    mantle-fleet = { };
     mlx-review = { };
     nix-builder = { };
   };
   users.users = {
     root.openssh.authorizedKeys.keys = [ "restrict ${operatorKey}" ];
+    mantle-fleet = {
+      isSystemUser = true;
+      uid = 989;
+      group = "mantle-fleet";
+      home = "/var/lib/kiln-mantle";
+    };
     mlx-review = {
       isSystemUser = true;
       group = "mlx-review";
@@ -1937,6 +1945,14 @@ in
       shell = pkgs.bashInteractive;
       openssh.authorizedKeys.keys = builderClientKeys;
     };
+  };
+  onix.mantleFleet = {
+    user = "mantle-fleet";
+    allowedPeerUids = [
+      0
+      989
+    ];
+    casHttp.irohBindAddress = "100.106.23.67";
   };
   clan.core.deployment.requireExplicitUpdate = true;
   # Match the existing install rather than generating a new Clan state version.
