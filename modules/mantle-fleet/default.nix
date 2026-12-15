@@ -99,6 +99,19 @@ let
         "rust-cache"
       ];
     }
+    {
+      host = "britton-mac-pro";
+      address = "100.106.23.67";
+      transport = "iroh-only";
+      cache_endpoint = "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47";
+      iroh_port = 7781;
+      role = "builder";
+      capabilities = [
+        "aarch64-linux"
+        "mantle-cas"
+        "rust-cache"
+      ];
+    }
   ];
 
   casPeersConfig = json.generate "kiln-mantle-cas-peers.json" {
@@ -129,6 +142,11 @@ let
       {
         host = "aspen2";
         address = "192.168.1.130";
+        role = "builder";
+      }
+      {
+        host = "britton-mac-pro";
+        address = "100.106.23.67";
         role = "builder";
       }
     ];
