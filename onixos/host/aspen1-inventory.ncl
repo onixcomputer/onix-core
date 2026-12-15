@@ -103,7 +103,9 @@ fun onix =>
         machines = ["aspen1"],
         settings = {
           scx_scheduler = "scx_bpfland",
-          static_addresses = [{ interface = "enp191s0", addresses = ["192.168.1.239/24"], gateway = "192.168.1.1" }],
+          # enp191s0 receives 192.168.1.239/24 via DHCP reservation (matching aspen2);
+          # keeping static_addresses empty prevents `RTNETLINK: File exists` at boot.
+          static_addresses = [],
         },
       },
     },
@@ -132,7 +134,10 @@ fun onix =>
       service = "host-policy",
       roles.host = {
         machines = ["aspen1"],
-        settings.ram_gb = 128,
+        settings = {
+          ram_gb = 128,
+          ttm_pages_limit = 26214400,
+        },
       },
     },
 

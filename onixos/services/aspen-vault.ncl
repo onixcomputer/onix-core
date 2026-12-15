@@ -519,12 +519,23 @@ fun onix =>
         @ (if has_peer_map then ["--peer-map", shell_arg cfg.peer_map_file] else [])
         @ (if has_iroh_listen then ["--iroh-listen", shell_arg cfg.iroh_listen] else [])
       in
+      let is_tailscale_socket_addr = fun addr =>
+        std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\." addr
+      in
+      let uses_tailscale_bind =
+        is_tailscale_socket_addr cfg.listen_addr
+        || (has_iroh_listen && is_tailscale_socket_addr cfg.iroh_listen)
+      in
+      let base_deps =
+        ["network-online.target"]
+        @ (if uses_tailscale_bind then ["tailscaled.service"] else [])
+      in
       let load_credentials = bound_sources.load_credentials in
       let unit_ordering =
         credentials.socket_unit_ordering
           (if bound_sources.needs_socket_unit then 'socket else 'artifact)
-          ["network-online.target"]
-          ["network-online.target"]
+          base_deps
+          base_deps
       in
       let kek_ro_paths =
         if has_kek_shares then
@@ -936,6 +947,8 @@ fun onix =>
         credentials.assert_zero_clan_vars standalone_out,
         standalone_iroh_svc.sections.Service.ExecStart
         == "%{standalone_bin} serve --listen 100.100.103.95:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault --iroh-key-file /etc/aspen-vault/iroh.key --peer-map /etc/aspen-vault/peers.json --iroh-listen 192.168.1.239:9422",
+        standalone_iroh_svc.sections.Unit.After == ["network-online.target", "tailscaled.service"],
+        standalone_iroh_svc.sections.Unit.Wants == ["network-online.target", "tailscaled.service"],
         standalone_iroh_host.packages == [standalone_store],
         credentials.assert_no_dangling_credentials standalone_iroh_out,
         credentials.assert_zero_clan_vars standalone_iroh_out,

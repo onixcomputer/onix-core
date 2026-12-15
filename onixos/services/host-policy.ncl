@@ -38,8 +38,9 @@ fun onix =>
           blacklist = ["ip_tables"],
           modprobe = [
             "options zswap enabled=1 compressor=lz4 zpool=z3fold",
-            # gpu-unified-memory overrides amd-gpu's 26214400-page limit.
-            "options ttm pages_limit=12582912",
+            # Default 12582912 pages (48 GiB); hosts with larger GPU unified memory
+            # (e.g. aspen1 at 100 GiB) override `ttm_pages_limit`.
+            "options ttm pages_limit=%{std.to_string cfg.ttm_pages_limit}",
           ],
         },
         files = {
@@ -139,7 +140,12 @@ fun onix =>
       roles.host = {
         ram_gb
           | doc "Physical RAM in GiB from machines/<host>/facter.json, passed to inventory/tags/perf-tuning/sysctl-defaults.ncl."
+          | std.number.PosNat,
+        ttm_pages_limit
+          | doc "AMD GPU TTM page limit written to /etc/modprobe.d (defaults to 12582912 pages / 48 GiB for aspen2)."
           | std.number.PosNat
+          | default
+          = 12582912,
       },
     },
 

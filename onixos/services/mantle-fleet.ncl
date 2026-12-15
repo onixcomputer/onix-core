@@ -194,6 +194,15 @@ fun onix =>
               role = "builder",
               capabilities = ["x86_64-linux", "mantle-cas", "rust-cache"],
             },
+            {
+              host = "britton-mac-pro",
+              address = "100.106.23.67",
+              transport = "iroh-only",
+              cache_endpoint = "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+              iroh_port = 7781,
+              role = "builder",
+              capabilities = ["aarch64-linux", "mantle-cas", "rust-cache"],
+            },
           ],
         builders
           | doc "Declarative fleet builders written to /etc/kiln/mantle-builders.json."
@@ -218,6 +227,11 @@ fun onix =>
             {
               host = "aspen2",
               address = "192.168.1.130",
+              role = "builder",
+            },
+            {
+              host = "britton-mac-pro",
+              address = "100.106.23.67",
               role = "builder",
             },
           ],
@@ -539,6 +553,8 @@ fun onix =>
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
         std.string.contains "\"kiln.mantle-cas-peers.v1\"" sample.files."kiln/mantle-cas-peers.json".text,
         std.string.contains "\"iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17\"" sample.files."kiln/mantle-cas-peers.json".text,
+        std.string.contains "\"iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47\"" sample.files."kiln/mantle-cas-peers.json".text,
+        std.string.contains "\"britton-mac-pro\"" sample.files."kiln/mantle-builders.json".text,
         std.string.contains "\"kiln.mantle-builders.v1\"" sample.files."kiln/mantle-builders.json".text,
         std.string.contains "\"kiln.mantle-projects.v1\"" sample.files."kiln/mantle-projects.json".text,
         std.string.contains "\"mantle-rustc-wrapper-policy-v1\"" sample.files."kiln/mantle-rust-cache-policy.json".text,
