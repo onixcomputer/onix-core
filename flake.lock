@@ -18283,16 +18283,16 @@
         "unikraft": "unikraft"
       },
       "locked": {
-        "lastModified": 1796874407,
-        "narHash": "sha256-l3JZyGzpvzlxuKkNUVkZVVKecXSYUhw51RtA4WyjIZU=",
+        "lastModified": 1797302095,
+        "narHash": "sha256-0GUXT4Y6RYLAiRZTNVykPxVbK5ao8Rw7vCpi7vdP8lI=",
         "ref": "refs/heads/main",
-        "rev": "4f30f5c946d6b568835fd9833172f74c2726865c",
-        "revCount": 1288,
+        "rev": "69fc525018aa953a99909a4535438ede4b554fd4",
+        "revCount": 1339,
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln.git"
       },
       "original": {
-        "rev": "4f30f5c946d6b568835fd9833172f74c2726865c",
+        "rev": "69fc525018aa953a99909a4535438ede4b554fd4",
         "type": "git",
         "url": "https://github.com/OnixResearch/kiln.git"
       }
@@ -18856,16 +18856,16 @@
         "wasi-virt": "wasi-virt"
       },
       "locked": {
-        "lastModified": 1796885229,
-        "narHash": "sha256-r1Yje9bYVcKxELoxDMvIh25U3GVcGyFvQuxxbv1MBV8=",
+        "lastModified": 1797297922,
+        "narHash": "sha256-HLYzwJiffLqX03a5R8HowsFsXMzRDcwmjSwSy1P8hys=",
         "ref": "refs/heads/main",
-        "rev": "8d7c6f5699ab7606a908f676e26aa56425b4ceac",
-        "revCount": 3725,
+        "rev": "759374cff5a77f8414e3109749b1a6bceae85894",
+        "revCount": 3775,
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       },
       "original": {
-        "rev": "8d7c6f5699ab7606a908f676e26aa56425b4ceac",
+        "rev": "759374cff5a77f8414e3109749b1a6bceae85894",
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       }

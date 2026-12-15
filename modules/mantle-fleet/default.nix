@@ -18,6 +18,7 @@ let
 
   account = config.users.users.${fleet.user};
   mantlePkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
+  mantleRustcWrapperPkg = inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.rustc-wrapper;
 
   mantleRoot = "/var/lib/kiln-mantle";
   storePrefix = "/mantle/store";
@@ -342,6 +343,7 @@ in
 
     environment.systemPackages = [
       mantlePkg
+      mantleRustcWrapperPkg
       pkgs.bubblewrap
       kilnShipSmoke
     ];
