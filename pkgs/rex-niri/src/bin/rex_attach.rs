@@ -410,12 +410,22 @@ async fn run_attach(cli: Cli) -> Result<()> {
         .map(str::to_owned)
         .unwrap_or(initial_label);
 
-    let explicit_block = cli.block.is_some();
-    let block_id = cli
+    let live_blocks = collect_view_block_ids(&attached.view);
+    let requested_block_live = cli
         .block
-        .or(created_block_id)
-        .or_else(|| collect_view_block_ids(&attached.view).into_iter().next())
-        .ok_or_else(|| anyhow::anyhow!("session {session_id} has no terminal block"))?;
+        .as_deref()
+        .is_some_and(|b| live_blocks.iter().any(|live| live == b));
+    let (block_id, explicit_block, used_stale_fallback) = if requested_block_live {
+        (cli.block.unwrap(), true, false)
+    } else if let Some(created) = created_block_id {
+        (created, false, false)
+    } else if let Some(first_live) = live_blocks.into_iter().next() {
+        (first_live, false, cli.block.is_some())
+    } else if let Some(explicit) = cli.block {
+        (explicit, true, false)
+    } else {
+        anyhow::bail!("session {session_id} has no terminal block");
+    };
 
     let effective_app_id = match cli
         .app_id
@@ -423,12 +433,12 @@ async fn run_attach(cli: Cli) -> Result<()> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        Some(explicit) => {
+        Some(explicit) if !used_stale_fallback => {
             validate_app_id(explicit)?;
             explicit.to_owned()
         }
-        None if explicit_block => block_app_id(&host_label, &session_label, &block_id),
-        None => app_id(&host_label, &session_label),
+        _ if explicit_block => block_app_id(&host_label, &session_label, &block_id),
+        _ => app_id(&host_label, &session_label),
     };
     let _pid_guard = PidFileGuard::create(&effective_app_id).ok();
 

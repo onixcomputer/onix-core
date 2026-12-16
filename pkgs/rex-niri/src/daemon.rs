@@ -55,6 +55,7 @@ use crate::validate::{
 use crate::wm::{
     MenuPickOutcome, WmBackend, command_on_path, confirm_dialog_async, copy_to_clipboard,
     detect_wm_backend, open_desktop_target, pick_menu_async, prompt_input_async,
+    run_omniwm_focus_watcher,
 };
 
 const SOCKET_SCAN_INTERVAL: Duration = Duration::from_secs(5);
@@ -3177,15 +3178,21 @@ pub async fn run_daemon() -> Result<()> {
     ));
     let iroh_pull_handle = tokio::spawn(iroh_sync_pull_worker(global_rx.clone()));
     let (focus_tx, mut focus_rx) = mpsc::unbounded_channel::<Option<String>>();
-    let focus_handle = if detect_wm_backend() == WmBackend::Niri {
-        Some(tokio::spawn(run_niri_focus_watcher(
+    let focus_handle = match detect_wm_backend() {
+        WmBackend::Niri => Some(tokio::spawn(run_niri_focus_watcher(
             Arc::clone(&ctx.focused_app_id),
             focus_tx,
             global_rx.clone(),
-        )))
-    } else {
-        drop(focus_tx);
-        None
+        ))),
+        WmBackend::OmniWm => Some(tokio::spawn(run_omniwm_focus_watcher(
+            Arc::clone(&ctx.focused_app_id),
+            focus_tx,
+            global_rx.clone(),
+        ))),
+        WmBackend::None => {
+            drop(focus_tx);
+            None
+        }
     };
 
     let port_mesh_handle = configured_port_mesh_port().map(|mesh_port| {
@@ -3271,8 +3278,9 @@ pub async fn run_daemon() -> Result<()> {
             Some(next_focus) = focus_rx.recv() => {
                 if let Some(app_id) = next_focus
                     && app_id.starts_with("rex.")
+                    && !signal_app_id(&app_id, libc::SIGUSR1)
                 {
-                    let _ = signal_app_id(&app_id, libc::SIGUSR1);
+                    let _ = signal_session_rex_attach(&[app_id], libc::SIGUSR1);
                 }
                 let next_gen = focus_gen_tx.borrow().wrapping_add(1);
                 let _ = focus_gen_tx.send(next_gen);
