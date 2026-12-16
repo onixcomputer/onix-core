@@ -20,9 +20,9 @@ use rex_niri::continuity::{
 };
 use rex_niri::desk::{build_desk_state, load_desk_state, plan_desk_restore, save_desk_state};
 use rex_niri::endpoint::{
-    MAX_UPLOAD_BYTES, RexEndpoint, connect_control, daemon_status_cache_path, fleet_dir,
-    list_fleet_sockets, local_hostname, local_socket_path, resolve_attach_endpoint,
-    upload_file_to_block,
+    MAX_UPLOAD_BYTES, RexEndpoint, connect_control, daemon_status_cache_path,
+    discover_remote_fleet_endpoints, fleet_dir, local_hostname, local_socket_path,
+    resolve_attach_endpoint_async, upload_file_to_block,
 };
 use rex_niri::migrate::{
     GitSyncPlan, MigratedConversation, detect_migratable_conversations, quiesce_source_blocks,
@@ -59,9 +59,10 @@ use rex_niri::validate::{
     validate_host_label, validate_open_url, validate_rex_id_token,
 };
 use rex_niri::wm::{
-    command_on_path, consume_window_into_column, copy_to_clipboard, find_wm_window_by_app_ids,
-    focus_wm_window, get_focused_wm_window, list_wm_windows, open_desktop_target,
-    pick_menu_blocking, prompt_input_async, send_notification, wm_window_rex_app_id,
+    WmBackend, command_on_path, consume_window_into_column, copy_to_clipboard, detect_wm_backend,
+    find_wm_window_by_app_ids, focus_wm_window, get_focused_wm_window, list_wm_windows,
+    open_desktop_target, pick_menu_blocking, prompt_input_async, send_notification,
+    wm_window_rex_app_id,
 };
 
 #[derive(Debug, Parser)]
@@ -201,6 +202,9 @@ struct PourArgs {
     /// Terminal emulator binary override for opening the poured tile.
     #[arg(long)]
     terminal: Option<String>,
+    /// Create the poured session on the target host without opening a local GUI terminal tile.
+    #[arg(long)]
+    no_open: bool,
 }
 
 impl PourArgs {
@@ -516,7 +520,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
     reject_leading_dash(session_arg.as_deref(), "session")?;
 
     let is_new_request = new_label.is_some();
-    let endpoint_res = resolve_attach_endpoint(None, Some(&canon_host));
+    let endpoint_res = resolve_attach_endpoint_async(None, Some(&canon_host)).await;
 
     // Resolve or pre-create the target session so app_id matches status.rs 100%.
     let (
@@ -819,7 +823,7 @@ fn match_focused_app_id_in_fleet(
 }
 
 async fn query_block_pwd(host: &str, session_id: &str, block_id: Option<&str>) -> Option<String> {
-    let (ep, _) = resolve_attach_endpoint(None, Some(host)).ok()?;
+    let (ep, _) = resolve_attach_endpoint_async(None, Some(host)).await.ok()?;
     let fut = async {
         let mut client = connect_control(
             &ep,
@@ -1001,7 +1005,7 @@ async fn run_beam(args: BeamArgs) -> Result<()> {
 
 async fn run_disown_all(args: DisownAllArgs) -> Result<()> {
     if args.handoff {
-        if let Ok((ep, _)) = resolve_attach_endpoint(None, Some("local"))
+        if let Ok((ep, _)) = resolve_attach_endpoint_async(None, Some("local")).await
             && let Ok(Err(err)) = tokio::time::timeout(
                 Duration::from_secs(3),
                 capture_and_save_host_snapshot("local", &ep),
@@ -1335,12 +1339,33 @@ struct PourPlan {
     source_closed: bool,
 }
 
+fn should_open_poured_tile(
+    no_open: bool,
+    explicit_terminal: bool,
+    wm_backend: WmBackend,
+    has_display: bool,
+) -> bool {
+    if no_open {
+        return false;
+    }
+    wm_backend != WmBackend::None || has_display || explicit_terminal
+}
+
+fn has_desktop_display_env() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
 async fn run_pour(args: PourArgs) -> Result<()> {
     reject_leading_dash(args.target_host.as_deref(), "TARGET_HOST")?;
     reject_leading_dash(args.source_host.as_deref(), "--source-host")?;
     reject_leading_dash(args.session.as_deref(), "--session")?;
 
     let effective_resume_programs = args.effective_resume_programs();
+    let env_rex_session = std::env::var("REX_SESSION")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
 
     let (src_host, src_session_query) = match (args.source_host.as_deref(), args.session.as_deref())
     {
@@ -1358,8 +1383,12 @@ async fn run_pour(args: PourArgs) -> Result<()> {
                 && fh == ch
             {
                 (ch, sid)
+            } else if ch == "local"
+                && let Some(env_sid) = env_rex_session.clone()
+            {
+                (ch, env_sid)
             } else {
-                let (ep, _) = resolve_attach_endpoint(None, Some(&ch))?;
+                let (ep, _) = resolve_attach_endpoint_async(None, Some(&ch)).await?;
                 let first = resolve_default_session(&ep).await?.ok_or_else(|| {
                     anyhow::anyhow!("no sessions found on source host {ch:?}; specify --session")
                 })?;
@@ -1367,10 +1396,15 @@ async fn run_pour(args: PourArgs) -> Result<()> {
             }
         }
         (None, None) => {
-            let (h, sid, _) = resolve_focused_rex_target().await.ok_or_else(|| {
-                anyhow::anyhow!("no focused rex.* window; specify --source-host and --session")
-            })?;
-            (h, sid)
+            if let Some((h, sid, _)) = resolve_focused_rex_target().await {
+                (h, sid)
+            } else if let Some(env_sid) = env_rex_session {
+                ("local".to_owned(), env_sid)
+            } else {
+                bail!(
+                    "no focused rex.* window and $REX_SESSION is unset; specify --source-host and --session"
+                );
+            }
         }
     };
 
@@ -1402,7 +1436,7 @@ async fn run_pour(args: PourArgs) -> Result<()> {
         bail!("specify TARGET_HOST, --auto, --need <CAP>, or --picker");
     };
 
-    let (src_ep, _) = resolve_attach_endpoint(None, Some(&src_host))?;
+    let (src_ep, _) = resolve_attach_endpoint_async(None, Some(&src_host)).await?;
     let mut src_client = connect_control(
         &src_ep,
         ClientKind::Other,
@@ -1565,7 +1599,7 @@ async fn run_pour(args: PourArgs) -> Result<()> {
         Vec::new()
     };
 
-    let (target_ep, _) = resolve_attach_endpoint(None, Some(&target_host))?;
+    let (target_ep, _) = resolve_attach_endpoint_async(None, Some(&target_host)).await?;
     let mut target_client = connect_control(
         &target_ep,
         ClientKind::Cli,
@@ -1623,17 +1657,25 @@ async fn run_pour(args: PourArgs) -> Result<()> {
     let _ = tokio::time::timeout(Duration::from_millis(150), target_client.close()).await;
     let (new_session_id, resumed_commands) = create_res?;
 
-    run_open(OpenArgs {
-        terminal: args.terminal,
-        block: None,
-        new: None,
-        cwd: None,
-        all_panes: pane_count > 1,
-        existing_only: true,
-        host: target_host.clone(),
-        session: Some(new_session_id.clone()),
-    })
-    .await?;
+    let should_open = should_open_poured_tile(
+        args.no_open,
+        args.terminal.is_some(),
+        detect_wm_backend(),
+        has_desktop_display_env(),
+    );
+    if should_open {
+        run_open(OpenArgs {
+            terminal: args.terminal,
+            block: None,
+            new: None,
+            cwd: None,
+            all_panes: pane_count > 1,
+            existing_only: true,
+            host: target_host.clone(),
+            session: Some(new_session_id.clone()),
+        })
+        .await?;
+    }
 
     // Live migration step 4: optional `--close-source` after target is created and resumed cleanly.
     let source_closed = if args.close_source
@@ -1675,6 +1717,7 @@ async fn run_pour(args: PourArgs) -> Result<()> {
                 "migrated_conversations": migrated_conversations,
                 "git_sync_plans": git_sync_plans,
                 "source_closed": source_closed,
+                "opened": should_open,
             }))?
         );
     } else {
@@ -1694,19 +1737,27 @@ async fn run_snapshot(args: SnapshotArgs) -> Result<()> {
     let mut targets: Vec<(String, RexEndpoint)> = Vec::new();
     if let Some(ref raw_host) = args.host {
         let host = canonicalize_host(raw_host)?;
-        let (ep, _) = resolve_attach_endpoint(None, Some(&host))?;
+        let (ep, _) = resolve_attach_endpoint_async(None, Some(&host)).await?;
         targets.push((host, ep));
     } else {
         let local_sock = local_socket_path();
         if local_sock.exists() {
             targets.push(("local".to_owned(), RexEndpoint::Unix(local_sock)));
         }
-        for (host, path) in list_fleet_sockets(&fleet_dir()) {
-            targets.push((host, RexEndpoint::Unix(path)));
+        let hostname = local_hostname();
+        for (host, _) in
+            discover_remote_fleet_endpoints(&fleet_dir(), &hostname, Duration::from_secs(2)).await
+        {
+            if let Ok((ep, _)) = resolve_attach_endpoint_async(None, Some(&host)).await {
+                targets.push((host, ep));
+            }
         }
     }
 
-    ensure!(!targets.is_empty(), "no Rex host sockets found to snapshot");
+    ensure!(
+        !targets.is_empty(),
+        "no Rex host sockets or tailnet endpoints found to snapshot"
+    );
 
     let mut saved = Vec::new();
     for (host, ep) in targets {
@@ -1778,6 +1829,11 @@ async fn run_upload(args: UploadArgs) -> Result<()> {
     reject_leading_dash(args.session.as_deref(), "--session")?;
     reject_leading_dash(args.block.as_deref(), "--block")?;
 
+    let env_rex_session = std::env::var("REX_SESSION")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+
     let (host, session_query, focused_block) = match (args.host.as_deref(), args.session.as_deref())
     {
         (Some(h), Some(s)) => (canonicalize_host(h)?, s.to_owned(), None),
@@ -1790,21 +1846,34 @@ async fn run_upload(args: UploadArgs) -> Result<()> {
         }
         (Some(h), None) => {
             let ch = canonicalize_host(h)?;
-            let (fh, sid, bid) = resolve_focused_rex_target()
-                .await
-                .ok_or_else(|| anyhow::anyhow!("no focused rex.* window; specify --session"))?;
-            ensure!(
-                fh == ch,
-                "focused window is on {fh:?}, not {ch:?}; specify --session explicitly"
-            );
-            (ch, sid, bid)
+            if let Some((fh, sid, bid)) = resolve_focused_rex_target().await {
+                ensure!(
+                    fh == ch,
+                    "focused window is on {fh:?}, not {ch:?}; specify --session explicitly"
+                );
+                (ch, sid, bid)
+            } else if ch == "local"
+                && let Some(env_sid) = env_rex_session
+            {
+                (ch, env_sid, None)
+            } else {
+                bail!("no focused rex.* window; specify --session");
+            }
         }
-        (None, None) => resolve_focused_rex_target().await.ok_or_else(|| {
-            anyhow::anyhow!("no focused rex.* window; specify --host and --session")
-        })?,
+        (None, None) => {
+            if let Some(hit) = resolve_focused_rex_target().await {
+                hit
+            } else if let Some(env_sid) = env_rex_session {
+                ("local".to_owned(), env_sid, None)
+            } else {
+                bail!(
+                    "no focused rex.* window and $REX_SESSION is unset; specify --host and --session"
+                );
+            }
+        }
     };
 
-    let (endpoint, _) = resolve_attach_endpoint(None, Some(&host))?;
+    let (endpoint, _) = resolve_attach_endpoint_async(None, Some(&host)).await?;
     let session_id = match quick_resolve_session(&endpoint, &session_query).await {
         Some(s) => s.session_id,
         None => session_query,
@@ -3300,5 +3369,37 @@ mod tests {
         h_404.await.unwrap();
         h_403.await.unwrap();
         h_ok.await.unwrap();
+    }
+
+    #[test]
+    fn headless_pour_skips_gui_open_and_parses_no_open_flag() {
+        assert!(!should_open_poured_tile(
+            false,
+            false,
+            WmBackend::None,
+            false
+        ));
+        assert!(should_open_poured_tile(
+            false,
+            false,
+            WmBackend::Niri,
+            false
+        ));
+        assert!(should_open_poured_tile(
+            false,
+            false,
+            WmBackend::OmniWm,
+            false
+        ));
+        assert!(should_open_poured_tile(false, false, WmBackend::None, true));
+        assert!(should_open_poured_tile(false, true, WmBackend::None, false));
+        assert!(!should_open_poured_tile(true, true, WmBackend::Niri, true));
+
+        assert!(matches!(
+            Cli::try_parse_from(["rex-niri", "pour", "britton-air", "--no-open", "--json"])
+                .unwrap()
+                .command,
+            Commands::Pour(p) if p.target_host.as_deref() == Some("britton-air") && p.no_open && p.json
+        ));
     }
 }

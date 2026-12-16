@@ -588,7 +588,7 @@ fn resolve_path_proxy_route(
     let Ok(port_num) = port_str.parse::<u16>() else {
         return MeshRoute::NotFound;
     };
-    if port_num == 0 || port_num == DEFAULT_PORT_MESH_PORT {
+    if port_num == 0 {
         return MeshRoute::NotFound;
     }
 
@@ -598,7 +598,8 @@ fn resolve_path_proxy_route(
     else {
         return MeshRoute::NotFound;
     };
-    if host.local && mesh_port.is_some_and(|mp| mp == port_num) {
+    let self_mesh_port = mesh_port.unwrap_or(DEFAULT_PORT_MESH_PORT);
+    if host.local && port_num == self_mesh_port {
         return MeshRoute::NotFound;
     }
     let Some(target) = find_host_port_target(host, port_num) else {
@@ -637,7 +638,7 @@ pub fn resolve_mesh_route(
     resolve_mesh_route_with_mesh_port(host_header, method, target, hosts, local_hostname, None)
 }
 
-fn resolve_mesh_route_with_mesh_port(
+pub fn resolve_mesh_route_with_mesh_port(
     host_header: Option<&str>,
     method: &str,
     target: &str,
@@ -732,8 +733,9 @@ fn resolve_mesh_route_with_mesh_port(
         return MeshRoute::NotFound;
     };
 
+    let self_mesh_port = mesh_port.unwrap_or(DEFAULT_PORT_MESH_PORT);
     if let Ok(port_num) = first.parse::<u16>() {
-        if port_num == 0 {
+        if port_num == 0 || (host.local && port_num == self_mesh_port) {
             return MeshRoute::NotFound;
         }
         return find_host_port_target(host, port_num).map_or(MeshRoute::NotFound, MeshRoute::Proxy);
@@ -743,7 +745,10 @@ fn resolve_mesh_route_with_mesh_port(
         let label_slug = sanitize_slug(&sess.label, "default");
         let id_slug = sanitize_slug(&sess.id, "default");
         if (label_slug == first || id_slug == first)
-            && let Some(port_info) = sess.ports.first()
+            && let Some(port_info) = sess
+                .ports
+                .iter()
+                .find(|p| !(host.local && p.port == self_mesh_port))
         {
             return MeshRoute::Proxy(MeshTarget {
                 host_name: host.name.clone(),
@@ -7055,5 +7060,119 @@ mod tests {
 
         let _ = stop_tx.send(true);
         srv.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn custom_port_mesh_port_18088_blocks_self_loop_and_allows_18080_and_formats_urls() {
+        let hosts = vec![
+            HostProbeResult {
+                name: "local".to_owned(),
+                local: true,
+                reachable: true,
+                sessions: vec![SessionStatus {
+                    id: "session:1".to_owned(),
+                    label: "traefik".to_owned(),
+                    status: "working".to_owned(),
+                    open_in_niri: false,
+                    niri_window_id: None,
+                    blocks: Vec::new(),
+                    attention_message: None,
+                    ports: vec![
+                        PortInfo {
+                            port: 18080,
+                            addr: "127.0.0.1".to_owned(),
+                            process: "traefik".to_owned(),
+                            mesh_url: None,
+                        },
+                        PortInfo {
+                            port: 18088,
+                            addr: "127.0.0.1".to_owned(),
+                            process: "rex-niri".to_owned(),
+                            mesh_url: None,
+                        },
+                    ],
+                }],
+                configured_remote_hosts: Vec::new(),
+            },
+            HostProbeResult {
+                name: "aspen1".to_owned(),
+                local: false,
+                reachable: true,
+                sessions: vec![SessionStatus {
+                    id: "session:2".to_owned(),
+                    label: "app".to_owned(),
+                    status: "idle".to_owned(),
+                    open_in_niri: false,
+                    niri_window_id: None,
+                    blocks: Vec::new(),
+                    attention_message: None,
+                    ports: vec![PortInfo {
+                        port: 18080,
+                        addr: "127.0.0.1".to_owned(),
+                        process: "app".to_owned(),
+                        mesh_url: None,
+                    }],
+                }],
+                configured_remote_hosts: Vec::new(),
+            },
+        ];
+
+        assert_eq!(parse_port_mesh_port(Some("18088")), Some(18088));
+
+        // Self-loop on configured mesh_port (18088) is blocked on both path and subdomain routes.
+        assert_eq!(
+            resolve_mesh_route_with_mesh_port(
+                Some("britton-desktop.bison-tailor.ts.net:7444"),
+                "GET",
+                "/p/local/18088/",
+                &hosts,
+                "britton-desktop",
+                Some(18088),
+            ),
+            MeshRoute::NotFound
+        );
+        assert_eq!(
+            resolve_mesh_route_with_mesh_port(
+                Some("18088.local.localhost:18088"),
+                "GET",
+                "/",
+                &hosts,
+                "britton-desktop",
+                Some(18088),
+            ),
+            MeshRoute::NotFound
+        );
+
+        // Port 18080 on local or remote is allowed when Port Mesh runs on 18088.
+        assert!(matches!(
+            resolve_mesh_route_with_mesh_port(
+                Some("britton-desktop.bison-tailor.ts.net:7444"),
+                "GET",
+                "/p/local/18080/",
+                &hosts,
+                "britton-desktop",
+                Some(18088),
+            ),
+            MeshRoute::PathProxy { ref target, .. } if target.port == 18080 && target.local
+        ));
+        assert!(matches!(
+            resolve_mesh_route_with_mesh_port(
+                Some("britton-desktop.bison-tailor.ts.net:7444"),
+                "GET",
+                "/p/aspen1/18080/",
+                &hosts,
+                "britton-desktop",
+                Some(18088),
+            ),
+            MeshRoute::PathProxy { ref target, .. } if target.port == 18080 && !target.local
+        ));
+
+        let ports_json = render_ports_json_with_base_url(&hosts, 18088, None);
+        assert_eq!(ports_json["mesh_port"], 18088);
+        assert_eq!(ports_json["local_url"], "http://127.0.0.1:18088");
+        assert_eq!(
+            ports_json["ports"][0]["mesh_url"],
+            "http://18080.local.localhost:18088"
+        );
     }
 }

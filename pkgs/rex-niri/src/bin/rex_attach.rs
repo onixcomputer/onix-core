@@ -16,7 +16,9 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
 use rex_niri::daemon::{daemon_keymap, handle_perform_payload_for_host, unsupported_call_reply};
-use rex_niri::endpoint::{RexEndpoint, connect_control, open_data_stream, resolve_attach_endpoint};
+use rex_niri::endpoint::{
+    RexEndpoint, connect_control, open_data_stream, resolve_attach_endpoint_async,
+};
 use rex_niri::pids::{PidFileGuard, validate_app_id};
 use rex_niri::resize::{
     ResizeScheduler, build_resize_request, in_post_resize_sync_window, is_sane_size,
@@ -335,7 +337,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
     let mut sigusr2 = signal(SignalKind::user_defined2())?;
 
     let (endpoint, host_label) =
-        resolve_attach_endpoint(cli.endpoint.as_deref(), cli.host.as_deref())?;
+        resolve_attach_endpoint_async(cli.endpoint.as_deref(), cli.host.as_deref()).await?;
 
     let mut client = connect_control(
         &endpoint,

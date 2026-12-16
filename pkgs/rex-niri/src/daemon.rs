@@ -26,9 +26,9 @@ use crate::continuity::{
     ContinuityStore, DevicePresence, MAX_CONTINUITY_CLIPBOARD_BYTES, MirroredNotification,
 };
 use crate::endpoint::{
-    RexEndpoint, connect_control, daemon_status_cache_path, download_bytes_stream_to_file,
-    fleet_dir, list_fleet_sockets, local_hostname, local_socket_path, resolve_attach_endpoint,
-    rex_open_dir, runtime_dir,
+    RexEndpoint, connect_control, daemon_status_cache_path, discover_remote_fleet_endpoints,
+    download_bytes_stream_to_file, fleet_dir, local_hostname, local_socket_path,
+    resolve_attach_endpoint_async, rex_open_dir, runtime_dir,
 };
 use crate::niri::{NiriWindow, get_focused_window, run_niri_focus_watcher};
 use crate::pids::{has_live_rex_attach_for_candidates, signal_app_id, signal_session_rex_attach};
@@ -40,7 +40,7 @@ use crate::snapshot::{HostSnapshot, capture_host_snapshot, save_host_snapshot};
 use crate::status::{
     HostProbeResult, PortInfo, SessionStatus, collect_view_block_ids, extract_ports_from_response,
     find_matching_session, merge_ports, now_epoch_ms, probe_session_status,
-    write_daemon_status_cache,
+    write_daemon_status_cache_with_mesh_port,
 };
 use crate::sync::{
     iroh_sync_enabled, iroh_sync_group, pull_state_via_iroh, push_snapshot_via_iroh,
@@ -423,7 +423,8 @@ async fn verify_focus_target_exists(
 ) -> std::result::Result<String, (&'static str, String)> {
     let resolved_ep = match endpoint {
         Some(ep) => ep.clone(),
-        None => resolve_attach_endpoint(None, Some(host_name))
+        None => resolve_attach_endpoint_async(None, Some(host_name))
+            .await
             .map(|(e, _)| e)
             .map_err(|e| ("unavailable", e.to_string()))?,
     };
@@ -501,7 +502,11 @@ async fn download_remote_file_to_local(
 ) -> Result<PathBuf> {
     let resolved_ep = match endpoint {
         Some(ep) => ep.clone(),
-        None => resolve_attach_endpoint(None, Some(host_name))?.0,
+        None => {
+            resolve_attach_endpoint_async(None, Some(host_name))
+                .await?
+                .0
+        }
     };
     let mut client = connect_control(
         &resolved_ep,
@@ -1936,7 +1941,11 @@ async fn cache_writer_worker(
             guard.values().cloned().collect()
         };
         if !snapshot.is_empty() {
-            let _ = write_daemon_status_cache(&cache_path, snapshot);
+            let _ = write_daemon_status_cache_with_mesh_port(
+                &cache_path,
+                snapshot,
+                configured_port_mesh_port(),
+            );
         }
     }
 }
@@ -1996,7 +2005,7 @@ async fn update_host_cache(ctx: &SharedDaemonCtx, entry: HostProbeResult) {
 
 async fn run_host_daemon(
     host_name: String,
-    sock_path: PathBuf,
+    endpoints: Vec<RexEndpoint>,
     ctx: SharedDaemonCtx,
     mut shutdown: watch::Receiver<bool>,
 ) {
@@ -2007,27 +2016,35 @@ async fn run_host_daemon(
         if *shutdown.borrow() {
             break;
         }
-        if !sock_path.exists() {
-            update_host_cache(
-                &ctx,
-                HostProbeResult {
-                    name: host_name.clone(),
-                    local: is_local,
-                    reachable: false,
-                    sessions: Vec::new(),
-                    configured_remote_hosts: Vec::new(),
-                },
-            )
-            .await;
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(2)) => continue,
-                _ = shutdown.changed() => break,
+        let mut any_attempted = false;
+        let mut long_lived = false;
+        let mut last_err: Option<anyhow::Error> = None;
+
+        for endpoint in &endpoints {
+            if *shutdown.borrow() {
+                break;
+            }
+            if let RexEndpoint::Unix(sock_path) = endpoint
+                && !sock_path.exists()
+            {
+                continue;
+            }
+            any_attempted = true;
+            let started = Instant::now();
+            let session_res = run_host_session(&host_name, endpoint, &ctx, &mut shutdown).await;
+            if started.elapsed() >= Duration::from_secs(30) {
+                long_lived = true;
+            }
+            if *shutdown.borrow() {
+                break;
+            }
+            match session_res {
+                Ok(()) => break,
+                Err(err) => {
+                    last_err = Some(err);
+                }
             }
         }
-
-        let started = Instant::now();
-        let endpoint = RexEndpoint::Unix(sock_path.clone());
-        let session_res = run_host_session(&host_name, &endpoint, &ctx, &mut shutdown).await;
 
         update_host_cache(
             &ctx,
@@ -2044,11 +2061,17 @@ async fn run_host_daemon(
         if *shutdown.borrow() {
             break;
         }
-        if let Err(err) = session_res {
+        if !any_attempted {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => continue,
+                _ = shutdown.changed() => break,
+            }
+        }
+        if let Some(err) = last_err {
             eprintln!("rex-niri daemon [{host_name}]: {err:#}");
         }
 
-        if started.elapsed() >= Duration::from_secs(30) {
+        if long_lived {
             backoff = Duration::from_secs(1);
         } else {
             backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
@@ -3179,8 +3202,13 @@ pub async fn run_daemon() -> Result<()> {
         })
     });
 
-    let mut workers: HashMap<String, (PathBuf, watch::Sender<bool>, tokio::task::JoinHandle<()>)> =
-        HashMap::new();
+    struct HostDaemonWorker {
+        endpoints: Vec<RexEndpoint>,
+        stop_tx: watch::Sender<bool>,
+        handle: tokio::task::JoinHandle<()>,
+    }
+
+    let mut workers: HashMap<String, HostDaemonWorker> = HashMap::new();
 
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -3190,36 +3218,53 @@ pub async fn run_daemon() -> Result<()> {
     loop {
         tokio::select! {
             _ = scan_tick.tick() => {
-                let mut desired: BTreeMap<String, PathBuf> = BTreeMap::new();
-                desired.insert("local".to_owned(), local_socket_path());
-                for (host, path) in list_fleet_sockets(&fleet_dir()) {
-                    desired.insert(host, path);
+                let mut desired: BTreeMap<String, Vec<RexEndpoint>> = BTreeMap::new();
+                let mut local_eps = vec![RexEndpoint::Unix(local_socket_path())];
+                if let Ok(env_ep) = std::env::var(rexrs::endpoint::SERVER_ENV)
+                    && !env_ep.trim().is_empty()
+                    && let Ok(parsed) = RexEndpoint::parse(&env_ep)
+                    && !local_eps.contains(&parsed)
+                {
+                    local_eps.push(parsed);
+                }
+                desired.insert("local".to_owned(), local_eps);
+
+                let hostname = local_hostname();
+                for (host, eps) in
+                    discover_remote_fleet_endpoints(&fleet_dir(), &hostname, Duration::from_secs(2))
+                        .await
+                {
+                    desired.insert(host, eps);
                 }
 
                 let existing: Vec<String> = workers.keys().cloned().collect();
                 for name in existing {
                     let keep = desired
                         .get(&name)
-                        .is_some_and(|p| workers.get(&name).is_some_and(|(cur, _, _)| cur == p));
-                    if !keep && let Some((_, stop_tx, handle)) = workers.remove(&name) {
-                        let _ = stop_tx.send(true);
-                        let _ = handle.await;
+                        .is_some_and(|eps| workers.get(&name).is_some_and(|w| &w.endpoints == eps));
+                    if !keep && let Some(worker) = workers.remove(&name) {
+                        let _ = worker.stop_tx.send(true);
+                        let _ = worker.handle.await;
                         let mut guard = ctx.fleet_cache.lock().await;
                         guard.remove(&name);
                         ctx.cache_notify.notify_one();
                     }
                 }
 
-                for (name, path) in desired {
+                for (name, eps) in desired {
                     if let std::collections::hash_map::Entry::Vacant(entry) = workers.entry(name) {
                         let (stop_tx, stop_rx) = watch::channel(false);
                         let handle = tokio::spawn(run_host_daemon(
                             entry.key().clone(),
-                            path.clone(),
+                            eps.clone(),
                             ctx.clone(),
                             stop_rx,
                         ));
-                        entry.insert((path, stop_tx, handle));
+                        entry.insert(HostDaemonWorker {
+                            endpoints: eps,
+                            stop_tx,
+                            handle,
+                        });
                     }
                 }
             }
@@ -3239,9 +3284,9 @@ pub async fn run_daemon() -> Result<()> {
 
     let _ = global_tx.send(true);
     drop(global_rx);
-    for (_, (_, stop_tx, handle)) in workers.drain() {
-        let _ = stop_tx.send(true);
-        let _ = handle.await;
+    for (_, worker) in workers.drain() {
+        let _ = worker.stop_tx.send(true);
+        let _ = worker.handle.await;
     }
     if let Some(handle) = port_mesh_handle {
         let _ = handle.await;

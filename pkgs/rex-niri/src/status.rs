@@ -12,14 +12,18 @@ use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
 use crate::endpoint::{
-    RexEndpoint, connect_control, daemon_status_cache_path, fleet_dir, list_fleet_sockets,
+    RexEndpoint, connect_control, connect_control_any, daemon_status_cache_path,
+    extract_direct_remote_endpoints, fetch_cli_hosts_registry, fleet_dir, list_fleet_sockets,
     local_hostname, local_socket_path,
 };
 use crate::niri::NiriWindow;
-use crate::port_mesh::{configured_port_mesh_port, format_mesh_url};
+use crate::port_mesh::{
+    DEFAULT_PORT_MESH_PORT, PORT_MESH_ENV, configured_port_mesh_port, format_mesh_url,
+    parse_port_mesh_port,
+};
 use crate::validate::{
     app_id, block_app_id, highest_program_state, is_local_host_label, normalize_program_state,
-    sanitize_ui_text, status_glyph,
+    sanitize_ui_text, status_glyph, strip_local_mdns_suffix, validate_host_label,
 };
 use crate::wm::{WmWindow, find_wm_window_by_app_ids, list_wm_windows};
 
@@ -106,6 +110,10 @@ pub struct HostProbeResult {
 struct DaemonStatusCache {
     updated_at_ms: u64,
     hosts: Vec<HostProbeResult>,
+    #[serde(default)]
+    mesh_port_configured: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mesh_port: Option<u16>,
 }
 
 pub fn now_epoch_ms() -> u64 {
@@ -117,12 +125,23 @@ pub fn now_epoch_ms() -> u64 {
 
 /// Atomically writes the daemon's cached fleet snapshot (`0600`) for instant `rex-niri status` reads.
 pub fn write_daemon_status_cache(path: &Path, hosts: Vec<HostProbeResult>) -> anyhow::Result<()> {
+    write_daemon_status_cache_with_mesh_port(path, hosts, configured_port_mesh_port())
+}
+
+/// Atomically writes the daemon's cached fleet snapshot (`0600`) together with its active Port Mesh port.
+pub fn write_daemon_status_cache_with_mesh_port(
+    path: &Path,
+    hosts: Vec<HostProbeResult>,
+    mesh_port: Option<u16>,
+) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let payload = DaemonStatusCache {
         updated_at_ms: now_epoch_ms(),
         hosts,
+        mesh_port_configured: true,
+        mesh_port,
     };
     let bytes = serde_json::to_vec(&payload)?;
     let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
@@ -138,14 +157,19 @@ pub fn write_daemon_status_cache(path: &Path, hosts: Vec<HostProbeResult>) -> an
     Ok(())
 }
 
-fn read_fresh_daemon_cache(path: &Path, max_age_ms: u64) -> Option<Vec<HostProbeResult>> {
+fn read_fresh_daemon_cache_full(path: &Path, max_age_ms: u64) -> Option<DaemonStatusCache> {
     let raw = std::fs::read(path).ok()?;
     let parsed: DaemonStatusCache = serde_json::from_slice(&raw).ok()?;
     let now = now_epoch_ms();
     if now.saturating_sub(parsed.updated_at_ms) > max_age_ms {
         return None;
     }
-    Some(parsed.hosts)
+    Some(parsed)
+}
+
+#[cfg(test)]
+fn read_fresh_daemon_cache(path: &Path, max_age_ms: u64) -> Option<Vec<HostProbeResult>> {
+    read_fresh_daemon_cache_full(path, max_age_ms).map(|c| c.hosts)
 }
 
 /// Collects fleet status concurrently within the default 900ms wall-clock budget.
@@ -158,6 +182,22 @@ pub async fn collect_fleet_status_with_timeout(overall_timeout_ms: u64) -> Fleet
     collect_fleet_status_with_options(overall_timeout_ms, false).await
 }
 
+/// Resolves effective Port Mesh port for `rex-niri status`:
+/// explicit `REX_NIRI_PORT_MESH_PORT` env wins; otherwise uses daemon-cached port if known;
+/// otherwise falls back to [`DEFAULT_PORT_MESH_PORT`].
+pub fn resolve_effective_status_mesh_port(
+    env_raw: Option<&str>,
+    cached_mesh_port: Option<Option<u16>>,
+) -> Option<u16> {
+    if let Some(raw) = env_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        return parse_port_mesh_port(Some(raw));
+    }
+    match cached_mesh_port {
+        Some(port) => port,
+        None => Some(DEFAULT_PORT_MESH_PORT),
+    }
+}
+
 /// Collects fleet status, using the fresh daemon cache unless `force_live` is set,
 /// while always querying Niri live for up-to-date window correlation.
 pub async fn collect_fleet_status_with_options(
@@ -166,63 +206,202 @@ pub async fn collect_fleet_status_with_options(
 ) -> FleetStatus {
     let overall_ms = overall_timeout_ms.max(100);
     let overall = Duration::from_millis(overall_ms);
-    let per_host = Duration::from_millis((overall_ms * 4 / 5).clamp(80, 700));
+    let per_host = Duration::from_millis((overall_ms * 4 / 5).clamp(80, overall_ms.min(5000)));
     let niri_budget = Duration::from_millis((overall_ms * 3 / 4).clamp(80, 650));
 
     let hostname = local_hostname();
+    let env_mesh_raw = std::env::var(PORT_MESH_ENV).ok();
 
     if !force_live
-        && let Some(cached_hosts) =
-            read_fresh_daemon_cache(&daemon_status_cache_path(), DAEMON_CACHE_MAX_AGE_MS)
+        && let Some(cached) =
+            read_fresh_daemon_cache_full(&daemon_status_cache_path(), DAEMON_CACHE_MAX_AGE_MS)
     {
         let windows = list_wm_windows(niri_budget).await;
-        return assemble_fleet_status_with_windows(cached_hosts, &windows, &hostname);
+        let cached_port = cached.mesh_port_configured.then_some(cached.mesh_port);
+        let effective_port =
+            resolve_effective_status_mesh_port(env_mesh_raw.as_deref(), cached_port);
+        return assemble_fleet_status_with_mesh_port(
+            cached.hosts,
+            &windows,
+            &hostname,
+            effective_port,
+        );
     }
 
-    let local_sock = local_socket_path();
+    let local_ep = if local_socket_path().exists() {
+        RexEndpoint::Unix(local_socket_path())
+    } else if let Ok(env_ep) = std::env::var(rexrs::endpoint::SERVER_ENV)
+        && !env_ep.trim().is_empty()
+        && let Ok(parsed) = RexEndpoint::parse(&env_ep)
+    {
+        parsed
+    } else {
+        RexEndpoint::Unix(local_socket_path())
+    };
     let fleet_socks = list_fleet_sockets(&fleet_dir());
 
     let niri_fut = list_wm_windows(niri_budget);
-    let hosts_fut = probe_all_hosts(local_sock, fleet_socks, overall, per_host);
+    let hosts_fut =
+        probe_all_hosts_with_endpoints(local_ep, fleet_socks, &hostname, overall, per_host, true);
 
     let (windows, probed) = tokio::join!(niri_fut, hosts_fut);
-    assemble_fleet_status_with_windows(probed, &windows, &hostname)
+    let effective_port = resolve_effective_status_mesh_port(env_mesh_raw.as_deref(), None);
+    assemble_fleet_status_with_mesh_port(probed, &windows, &hostname, effective_port)
 }
 
-async fn probe_all_hosts(
-    local_sock: PathBuf,
+async fn probe_all_hosts_with_endpoints(
+    local_ep: RexEndpoint,
     fleet_socks: Vec<(String, PathBuf)>,
+    local_host: &str,
     overall_budget: Duration,
     per_host_budget: Duration,
+    allow_cli_fallback: bool,
 ) -> Vec<HostProbeResult> {
     let mut set = JoinSet::new();
+    let (hosts_tx, mut hosts_rx) = tokio::sync::oneshot::channel::<Vec<(String, Vec<String>)>>();
+
     set.spawn(probe_single_host(
         "local".to_owned(),
         true,
-        local_sock,
+        vec![local_ep],
         per_host_budget,
+        Some(hosts_tx),
     ));
+
+    let mut queued_hosts: HashSet<String> = HashSet::new();
     for (name, sock) in fleet_socks {
-        set.spawn(probe_single_host(name, false, sock, per_host_budget));
+        queued_hosts.insert(strip_local_mdns_suffix(&name).to_ascii_lowercase());
+        set.spawn(probe_single_host(
+            name,
+            false,
+            vec![RexEndpoint::Unix(sock)],
+            per_host_budget,
+            None,
+        ));
     }
 
-    let mut results = Vec::new();
+    let mut results_by_name: BTreeMap<String, HostProbeResult> = BTreeMap::new();
+    let mut direct_fallbacks: HashMap<String, (String, Vec<RexEndpoint>)> = HashMap::new();
+    let mut probed_direct: HashSet<String> = HashSet::new();
+    let deadline = tokio::time::Instant::now() + overall_budget;
+    let mut hosts_rx_open = true;
+
+    let spawn_discovered_remotes =
+        |entries: Vec<(String, Vec<String>)>,
+         set: &mut JoinSet<HostProbeResult>,
+         queued_hosts: &mut HashSet<String>,
+         direct_fallbacks: &mut HashMap<String, (String, Vec<RexEndpoint>)>,
+         probed_direct: &mut HashSet<String>,
+         results_by_name: &BTreeMap<String, HostProbeResult>| {
+            let now = tokio::time::Instant::now();
+            let rem = deadline.saturating_duration_since(now);
+            if rem.is_zero() {
+                return;
+            }
+            let budget = per_host_budget.min(rem);
+            for (label, raw_eps) in entries {
+                if is_local_host_label(&label, local_host) || validate_host_label(&label).is_err() {
+                    continue;
+                }
+                let direct = extract_direct_remote_endpoints(&raw_eps);
+                if direct.is_empty() {
+                    continue;
+                }
+                let key = strip_local_mdns_suffix(&label).to_ascii_lowercase();
+                if !queued_hosts.contains(&key) {
+                    queued_hosts.insert(key.clone());
+                    probed_direct.insert(key);
+                    set.spawn(probe_single_host(label, false, direct, budget, None));
+                } else {
+                    // Already queued via Unix tunnel socket; if that socket already failed as
+                    // unreachable, immediately spawn a direct fallback probe now.
+                    let already_failed = results_by_name.values().any(|r| {
+                        !r.local
+                            && !r.reachable
+                            && strip_local_mdns_suffix(&r.name).eq_ignore_ascii_case(&key)
+                    });
+                    if already_failed && probed_direct.insert(key.clone()) {
+                        set.spawn(probe_single_host(label, false, direct, budget, None));
+                    } else {
+                        direct_fallbacks.insert(key, (label, direct));
+                    }
+                }
+            }
+        };
+
     let collect = async {
-        while let Some(joined) = set.join_next().await {
-            if let Ok(res) = joined {
-                results.push(res);
+        loop {
+            if set.is_empty() && !hosts_rx_open {
+                break;
+            }
+            tokio::select! {
+                biased;
+                res = &mut hosts_rx, if hosts_rx_open => {
+                    hosts_rx_open = false;
+                    let entries = match res {
+                        Ok(list) if !list.is_empty() => list,
+                        _ if allow_cli_fallback => {
+                            let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+                            let cli_budget = rem.min(Duration::from_millis(350));
+                            if cli_budget >= Duration::from_millis(50) {
+                                fetch_cli_hosts_registry(cli_budget).await
+                            } else {
+                                Vec::new()
+                            }
+                        }
+                        _ => Vec::new(),
+                    };
+                    spawn_discovered_remotes(
+                        entries,
+                        &mut set,
+                        &mut queued_hosts,
+                        &mut direct_fallbacks,
+                        &mut probed_direct,
+                        &results_by_name,
+                    );
+                }
+                joined = set.join_next(), if !set.is_empty() => {
+                    if let Some(Ok(res)) = joined {
+                        let norm_key = strip_local_mdns_suffix(&res.name).to_ascii_lowercase();
+                        if !res.local
+                            && !res.reachable
+                            && let Some((fallback_label, direct_eps)) = direct_fallbacks.remove(&norm_key)
+                            && probed_direct.insert(norm_key.clone())
+                        {
+                            let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+                            if !rem.is_zero() {
+                                set.spawn(probe_single_host(
+                                    fallback_label,
+                                    false,
+                                    direct_eps,
+                                    per_host_budget.min(rem),
+                                    None,
+                                ));
+                            }
+                        }
+                        let existing_reachable = results_by_name
+                            .get(&res.name)
+                            .is_some_and(|cur| cur.reachable);
+                        if res.reachable || !existing_reachable {
+                            results_by_name.insert(res.name.clone(), res);
+                        }
+                    }
+                }
             }
         }
     };
-    let _ = tokio::time::timeout(overall_budget, collect).await;
-    results
+    let _ = tokio::time::timeout_at(deadline, collect).await;
+    results_by_name.into_values().collect()
 }
+
+type DiscoveredHostList = Vec<(String, Vec<String>)>;
 
 async fn probe_single_host(
     name: String,
     local: bool,
-    sock_path: PathBuf,
+    endpoints: Vec<RexEndpoint>,
     per_host_budget: Duration,
+    hosts_tx: Option<tokio::sync::oneshot::Sender<DiscoveredHostList>>,
 ) -> HostProbeResult {
     let empty = HostProbeResult {
         name: name.clone(),
@@ -232,17 +411,23 @@ async fn probe_single_host(
         configured_remote_hosts: Vec::new(),
     };
 
-    if !sock_path.exists() {
+    if endpoints.is_empty() {
         return empty;
     }
 
     let deadline = tokio::time::Instant::now() + per_host_budget;
-    let connect_budget = (per_host_budget / 2).max(Duration::from_millis(120));
-    let endpoint = RexEndpoint::Unix(sock_path);
+    let has_remote_ws = endpoints
+        .iter()
+        .any(|ep| matches!(ep, RexEndpoint::WebSocket(_)));
+    let connect_budget = if has_remote_ws {
+        (per_host_budget * 2 / 3).max(Duration::from_millis(200))
+    } else {
+        (per_host_budget / 2).max(Duration::from_millis(120))
+    };
 
     let init_res = tokio::time::timeout(connect_budget, async {
-        let mut client = connect_control(
-            &endpoint,
+        let (mut client, _) = connect_control_any(
+            &endpoints,
             ClientKind::Other,
             "rex-niri-status",
             connect_budget,
@@ -250,14 +435,25 @@ async fn probe_single_host(
         .await?;
 
         let attached = client.call(session::AttachAll::new("session")).await?;
-        let configured_remote_hosts = if local {
+        let (configured_remote_hosts, raw_host_entries) = if local {
             match client.call(hosts::List::new()).await {
-                Ok(resp) => resp.hosts.into_iter().map(|h| h.label).collect(),
-                Err(_) => Vec::new(),
+                Ok(resp) => {
+                    let labels: Vec<String> = resp.hosts.iter().map(|h| h.label.clone()).collect();
+                    let pairs: Vec<(String, Vec<String>)> = resp
+                        .hosts
+                        .into_iter()
+                        .map(|h| (h.label, h.endpoints))
+                        .collect();
+                    (labels, pairs)
+                }
+                Err(_) => (Vec::new(), Vec::new()),
             }
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
+        if let Some(tx) = hosts_tx {
+            let _ = tx.send(raw_host_entries);
+        }
         Ok::<_, anyhow::Error>((client, attached.sessions, configured_remote_hosts))
     })
     .await;
@@ -596,7 +792,20 @@ pub fn assemble_fleet_status_with_windows(
     windows: &[WmWindow],
     local_hostname: &str,
 ) -> FleetStatus {
-    let mesh_port = configured_port_mesh_port();
+    assemble_fleet_status_with_mesh_port(
+        probed,
+        windows,
+        local_hostname,
+        configured_port_mesh_port(),
+    )
+}
+
+pub fn assemble_fleet_status_with_mesh_port(
+    probed: Vec<HostProbeResult>,
+    windows: &[WmWindow],
+    local_hostname: &str,
+    mesh_port: Option<u16>,
+) -> FleetStatus {
     let mut by_name: BTreeMap<String, HostProbeResult> = BTreeMap::new();
     let mut configured = Vec::new();
     for item in probed {
@@ -604,10 +813,11 @@ pub fn assemble_fleet_status_with_windows(
         by_name.insert(item.name.clone(), item);
     }
     for remote in configured {
-        if !remote.is_empty()
-            && !is_local_host_label(&remote, local_hostname)
-            && !by_name.contains_key(&remote)
-        {
+        let already_present = by_name.keys().any(|k| {
+            k.eq_ignore_ascii_case(&remote)
+                || strip_local_mdns_suffix(k).eq_ignore_ascii_case(strip_local_mdns_suffix(&remote))
+        });
+        if !remote.is_empty() && !is_local_host_label(&remote, local_hostname) && !already_present {
             by_name.insert(
                 remote.clone(),
                 HostProbeResult {
@@ -656,9 +866,16 @@ pub fn assemble_fleet_status_with_windows(
                 matched_window_ids.insert(win.id);
             }
 
-            if let Some(mp) = mesh_port {
-                for p in &mut sess.ports {
-                    p.mesh_url = Some(format_mesh_url(&host.name, p.port, mp));
+            match mesh_port {
+                Some(mp) => {
+                    for p in &mut sess.ports {
+                        p.mesh_url = Some(format_mesh_url(&host.name, p.port, mp));
+                    }
+                }
+                None => {
+                    for p in &mut sess.ports {
+                        p.mesh_url = None;
+                    }
                 }
             }
 
@@ -976,5 +1193,191 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn status_mesh_port_respects_custom_port_and_daemon_cache() {
+        assert_eq!(
+            resolve_effective_status_mesh_port(Some("18088"), None),
+            Some(18088)
+        );
+        assert_eq!(
+            resolve_effective_status_mesh_port(Some("0"), Some(Some(18088))),
+            None
+        );
+        assert_eq!(
+            resolve_effective_status_mesh_port(None, Some(Some(18088))),
+            Some(18088)
+        );
+        assert_eq!(resolve_effective_status_mesh_port(None, Some(None)), None);
+        assert_eq!(resolve_effective_status_mesh_port(None, None), Some(18080));
+
+        let probed = vec![HostProbeResult {
+            name: "local".to_owned(),
+            local: true,
+            reachable: true,
+            sessions: vec![SessionStatus {
+                id: "session:1".to_owned(),
+                label: "web".to_owned(),
+                status: "working".to_owned(),
+                open_in_niri: false,
+                niri_window_id: None,
+                blocks: Vec::new(),
+                attention_message: None,
+                ports: vec![PortInfo {
+                    port: 3000,
+                    addr: "127.0.0.1".to_owned(),
+                    process: "vite".to_owned(),
+                    mesh_url: Some("http://3000.local.localhost:18080".to_owned()),
+                }],
+            }],
+            configured_remote_hosts: vec!["britton-air".to_owned()],
+        }];
+
+        let fleet_18088 = assemble_fleet_status_with_mesh_port(
+            probed.clone(),
+            &[],
+            "britton-desktop",
+            Some(18088),
+        );
+        assert_eq!(
+            fleet_18088.hosts[0].sessions[0].ports[0]
+                .mesh_url
+                .as_deref(),
+            Some("http://3000.local.localhost:18088")
+        );
+
+        let fleet_disabled =
+            assemble_fleet_status_with_mesh_port(probed.clone(), &[], "britton-desktop", None);
+        assert_eq!(fleet_disabled.hosts[0].sessions[0].ports[0].mesh_url, None);
+
+        // Daemon cache persists custom mesh_port (18088) across CLI invocations.
+        let tmp = tempfile::tempdir().unwrap();
+        let cache_path = tmp.path().join("daemon-status.json");
+        write_daemon_status_cache_with_mesh_port(&cache_path, probed, Some(18088)).unwrap();
+        let loaded = read_fresh_daemon_cache_full(&cache_path, 60_000).unwrap();
+        assert!(loaded.mesh_port_configured);
+        assert_eq!(loaded.mesh_port, Some(18088));
+    }
+
+    #[tokio::test]
+    async fn probes_remote_hosts_from_hosts_list_without_ssh_sockets_and_recovers_stale_sock() {
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::{Value, json};
+        use tokio_tungstenite::tungstenite::Message;
+
+        async fn spawn_mock_rex(
+            sessions_json: Value,
+            hosts_json: Value,
+        ) -> (String, tokio::task::JoinHandle<()>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let handle = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut ws = tokio_tungstenite::accept_hdr_async(
+                    stream,
+                    |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                     mut resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                        let proto = req.headers().get("Sec-WebSocket-Protocol").unwrap().clone();
+                        resp.headers_mut().insert("Sec-WebSocket-Protocol", proto);
+                        Ok(resp)
+                    },
+                )
+                .await
+                .unwrap();
+                let _hello = ws.next().await.unwrap().unwrap();
+                ws.send(Message::text(
+                    json!({
+                        "type": "welcome",
+                        "protocol": "rex.control.v1",
+                        "limits": { "max_message_bytes": 1048576 },
+                        "client": { "id": "client:probe", "reconnect_token": "tok" },
+                        "api_revision": 31,
+                        "api_server_revision": 31
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+                while let Some(Ok(Message::Text(txt))) = ws.next().await {
+                    let req: Value = serde_json::from_str(txt.as_str()).unwrap();
+                    let id = req["id"].as_str().unwrap().to_owned();
+                    let payload = match req["method"].as_str().unwrap_or("") {
+                        "session.attach_all" => json!({ "sessions": sessions_json }),
+                        "hosts.list" => json!({ "hosts": hosts_json, "hash": "mock-hash" }),
+                        "session.view" => json!({ "revision": 1, "windows": [] }),
+                        _ => json!({}),
+                    };
+                    ws.send(Message::text(
+                        json!({
+                            "type": "response",
+                            "id": id,
+                            "seq": 1,
+                            "payload": payload,
+                        })
+                        .to_string(),
+                    ))
+                    .await
+                    .unwrap();
+                }
+            });
+            (format!("http://{addr}"), handle)
+        }
+
+        let (aspen3_url, aspen3_srv) = spawn_mock_rex(
+            json!([{ "session_id": "session:a3", "label": "noble" }]),
+            json!([]),
+        )
+        .await;
+        let (air_url, air_srv) = spawn_mock_rex(
+            json!([{ "session_id": "session:air", "label": "macos-dev" }]),
+            json!([]),
+        )
+        .await;
+        let (local_url, local_srv) = spawn_mock_rex(
+            json!([{ "session_id": "session:loc", "label": "workday" }]),
+            json!([
+                { "id": "h1", "label": "aspen3", "endpoints": [aspen3_url] },
+                { "id": "h2", "label": "britton-air", "endpoints": [air_url] }
+            ]),
+        )
+        .await;
+
+        // `aspen3` has NO socket at all (like britton-desktop); `britton-air` has a stale socket
+        // file that fails to connect and must automatically fall back to its direct endpoint.
+        let tmp = tempfile::tempdir().unwrap();
+        let stale_air_sock = tmp.path().join("britton-air.sock");
+        std::fs::write(&stale_air_sock, b"").unwrap();
+
+        let probed = probe_all_hosts_with_endpoints(
+            RexEndpoint::parse(&local_url).unwrap(),
+            vec![("britton-air".to_owned(), stale_air_sock)],
+            "britton-desktop",
+            Duration::from_secs(3),
+            Duration::from_secs(2),
+            false,
+        )
+        .await;
+
+        let fleet =
+            assemble_fleet_status_with_mesh_port(probed, &[], "britton-desktop", Some(18088));
+        assert_eq!(fleet.total_hosts, 3);
+        assert_eq!(fleet.reachable_hosts, 3);
+        assert!(
+            fleet
+                .hosts
+                .iter()
+                .any(|h| h.name == "aspen3" && h.reachable && h.sessions.len() == 1)
+        );
+        assert!(
+            fleet
+                .hosts
+                .iter()
+                .any(|h| h.name == "britton-air" && h.reachable && h.sessions.len() == 1)
+        );
+
+        local_srv.await.unwrap();
+        aspen3_srv.await.unwrap();
+        air_srv.await.unwrap();
     }
 }
