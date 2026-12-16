@@ -26960,11 +26960,11 @@
         "tf-ncl": "tf-ncl_2"
       },
       "locked": {
-        "lastModified": 1797386178,
-        "narHash": "sha256-2qOwdTzbwTIuDWcoFTd8eG3O9JSHliJt2oVdBlqbBn4=",
+        "lastModified": 1797439659,
+        "narHash": "sha256-FylU2C1AAVbh0Cvw5VZ3qChnxXjd8SSUk0lF92HM7Yk=",
         "ref": "refs/heads/main",
-        "rev": "e79cf235af8c67673ec76281b1cd344d222bfcc0",
-        "revCount": 2309,
+        "rev": "e1eca72bb5c90780ce2081a827cca181e3a129ff",
+        "revCount": 2311,
         "type": "git",
         "url": "ssh://git@github.com/onixcomputer/OnixOS.git"
       },

@@ -112,10 +112,10 @@ fun onix =>
             "tun",
             "zram",
           ],
-          # Wired 10GbE (end0/end1) and USB Ethernet (enu1u4) stay primary via
+          # Wired 10GbE (end0/end1/enp*) and USB Ethernet (enu*) stay primary via
           # networkd DHCP (default metric 1024); backup Wi-Fi wld0 is configured
           # by wpa-supplicant with route_metric = 1025.
-          dhcp_match = ["end0", "end1", "enu*"],
+          dhcp_match = ["en*", "eth*"],
           nss_hosts = ["mymachines", "mdns4_minimal", "[NOTFOUND=return]", "resolve", "[!UNAVAIL=return]", "files", "myhostname", "dns"],
           root_authorized_keys = host_root_keys,
         },
