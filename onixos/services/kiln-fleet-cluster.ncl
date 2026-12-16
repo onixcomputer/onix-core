@@ -391,6 +391,7 @@ fun onix =>
             iroh_peers = all_iroh_peers,
             peers = {},
             operators = [cfg.preferred_leader],
+            tailscale = "/run/current-system/sw/bin/tailscale",
             authority_operator = cfg.authority_operator,
             implementer = {
               database = "%{cfg.state_dir}/implementation.sqlite",
@@ -640,6 +641,8 @@ fun onix =>
         cfg_a1.listen == ["127.0.0.1:8096"],
         cfg_a1.iroh_listen == true,
         cfg_a1.iroh_bind_addr == "192.168.1.239:9421",
+        cfg_a1.peers == {},
+        cfg_a1.tailscale == "/run/current-system/sw/bin/tailscale",
         cfg_a1.dispatch.enabled == false,
         cfg_a3.listen == ["127.0.0.1:8095"],
         cfg_a3.iroh_bind_addr == "192.168.1.132:9421",
