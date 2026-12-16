@@ -483,7 +483,7 @@ fun onix =>
       let node_load_credentials =
         [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "dev.radicle.node.secret" cfg.private_key_path).directive]
         @ (
-          if pubkey_from_socket then
+          if is_socket_mode && credentials.is_artifact_path cfg.public_key_path then
             [(credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "dev.radicle.node.public" cfg.public_key_path).directive]
           else
             []

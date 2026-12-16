@@ -254,6 +254,7 @@ fun onix =>
         settings = {
           node_id = "node:aspen1",
           state_dir = "/var/lib/molten",
+          unclean_restart = 'classify,
           source_trust_public_key = "molten-source-signer-1:elsd9Ov4F0QziSXJt/I4k9r8p2IcfZddTS1Nmll8Sws=",
           source_trust_selection = {
             binding_ref = "blake3:007703c2007e3706de26d2f77ef5721ac3db1f3e6bd39f364badf363ff3ae9fa",
@@ -467,6 +468,7 @@ fun onix =>
       roles.host = {
         machines = ["aspen1"],
         settings = {
+          public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQ+KJ+eom0pj3nC4ZfHgz2366xYlprolTuOc22xVoSj radicle@aspen1",
           httpd_enabled = true,
           reconcile_policy = true,
           credentials_mode = 'socket,

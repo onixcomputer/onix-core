@@ -2071,7 +2071,7 @@ fun onix =>
       lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
       lock.packages.onix-creds-agent.store_path == "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
       lock.packages.kiln-fleet.store_path == "/nix/store/mwpks0d9z8x8wf0kg8ds3kd8bz5hzl1s-kiln-fleet-0.1.0-cda5e6fb",
-      lock.packages.molten.store_path == "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
+      lock.packages.molten.store_path == "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2",
       lock.packages.mantle.store_path == "/nix/store/pjybs0vk76qnxhbql66dnlrwf5slmk6a-mantle-0.1.0",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,

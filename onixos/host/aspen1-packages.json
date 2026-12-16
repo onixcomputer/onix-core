@@ -140,7 +140,7 @@
     "wpa_supplicant": "/nix/store/r2773hca7riz9xdpfm0hknj1sn5hk70d-wpa_supplicant-2.12",
     "xz": "/nix/store/nflpm51il93hxh2rba6dvz59kaff0i7v-xz-5.8.4-bin",
     "zram-generator": "/nix/store/5k9x9nvcnfhcz4gp9y2m8686bqywzjwj-zram-generator-1.2.1",
-    "molten": "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
+    "molten": "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2",
     "herdr-core": "/nix/store/vvgdsbpifc90gjb6sz75zhhfwr072rr3-herdr-core-0.1.19",
     "nix": "/nix/store/23zk8sgzamrbmj1fday15szf7f2279s8-nix-2.34.7",
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",

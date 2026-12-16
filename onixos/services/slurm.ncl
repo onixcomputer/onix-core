@@ -533,8 +533,8 @@ fun onix =>
                 },
                 Service = {
                   Type = "simple",
-                  User = cfg.slurm_user,
-                  Group = cfg.slurm_group,
+                  # slurmd must run as root to launch job steps as arbitrary users
+                  # and create transient slurmstepd systemd cgroup scopes via D-Bus.
                   RuntimeDirectory = "slurm",
                   RuntimeDirectoryMode = "0755",
                   RuntimeDirectoryPreserve = "yes",
@@ -756,8 +756,8 @@ fun onix =>
         !(std.record.has_field "slurmctld.service" aspen1.units),
         aspen1.units."munged.service".sections.Service.User == "munge",
         std.string.contains "--foreground --key-file /etc/munge/munge.key" aspen1.units."munged.service".sections.Service.ExecStart,
-        aspen1.units."slurmd.service".sections.Service.User == "slurm",
-        aspen1.units."slurmd.service".sections.Service.Group == "slurm",
+        !(std.record.has_field "User" aspen1.units."slurmd.service".sections.Service),
+        !(std.record.has_field "Group" aspen1.units."slurmd.service".sections.Service),
         std.string.contains "slurmd -D -f /etc/slurm/slurm.conf" aspen1.units."slurmd.service".sections.Service.ExecStart,
         std.string.contains "SlurmctldHost=britton-desktop(192.168.1.252)" slurm_conf,
         std.string.contains "NodeName=aspen1 NodeAddr=192.168.1.239 CPUs=32 RealMemory=98304 Gres=gpu:amd:1 State=UNKNOWN" slurm_conf,
