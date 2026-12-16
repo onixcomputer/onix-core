@@ -3038,6 +3038,7 @@ mod tests {
             hosts: vec![
                 HostStatus {
                     name: "local".to_owned(),
+                    host_id: None,
                     local: true,
                     reachable: true,
                     sessions: vec![SessionStatus {
@@ -3053,6 +3054,7 @@ mod tests {
                 },
                 HostStatus {
                     name: "aspen1".to_owned(),
+                    host_id: None,
                     local: false,
                     reachable: true,
                     sessions: vec![SessionStatus {
@@ -3086,6 +3088,7 @@ mod tests {
         let fleet = FleetStatus {
             hosts: vec![HostStatus {
                 name: "local".to_owned(),
+                host_id: None,
                 local: true,
                 reachable: true,
                 sessions: vec![SessionStatus {

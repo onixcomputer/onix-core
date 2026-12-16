@@ -231,6 +231,7 @@ pub enum MeshRoute {
     Icon,
     ServiceWorker,
     ActionBeam,
+    ActionDisownAll,
     ActionDeskSave,
     ActionDeskRestore,
     ActionInput,
@@ -240,6 +241,7 @@ pub enum MeshRoute {
     ActionTeleport,
     ActionTranscribe,
     ActionTheme,
+    ActionVoiceDispatch,
     Proxy(MeshTarget),
     PathProxy {
         target: MeshTarget,
@@ -321,6 +323,7 @@ pub struct ParsedHttpHead {
     pub referer: Option<String>,
     pub rex_cockpit: Option<String>,
     pub rex_client: Option<String>,
+    pub content_type: Option<String>,
     pub content_length: Option<usize>,
 }
 
@@ -343,6 +346,7 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
     let mut referer = None;
     let mut rex_cockpit = None;
     let mut rex_client = None;
+    let mut content_type = None;
     let mut content_length = None;
     for line in lines {
         if line.is_empty() {
@@ -366,6 +370,8 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
             } else if name.eq_ignore_ascii_case("x-rex-client") {
                 ensure!(rex_client.is_none(), "duplicate X-Rex-Client header");
                 rex_client = Some(val.to_owned());
+            } else if name.eq_ignore_ascii_case("content-type") {
+                content_type = Some(val.to_owned());
             } else if name.eq_ignore_ascii_case("content-length") {
                 ensure!(content_length.is_none(), "duplicate Content-Length header");
                 ensure!(
@@ -388,6 +394,7 @@ pub fn parse_http_head(head_bytes: &[u8]) -> Result<ParsedHttpHead> {
         referer,
         rex_cockpit,
         rex_client,
+        content_type,
         content_length,
     })
 }
@@ -693,6 +700,7 @@ pub fn resolve_mesh_route_with_mesh_port(
                 "/api/continuity/drop" => return MeshRoute::ContinuityDropPost,
                 "/api/continuity/drop-ack" => return MeshRoute::ContinuityDropAckPost,
                 "/api/action/beam" => return MeshRoute::ActionBeam,
+                "/api/action/disown-all" => return MeshRoute::ActionDisownAll,
                 "/api/action/desk-save" => return MeshRoute::ActionDeskSave,
                 "/api/action/desk-restore" => return MeshRoute::ActionDeskRestore,
                 "/api/action/input" => return MeshRoute::ActionInput,
@@ -702,6 +710,7 @@ pub fn resolve_mesh_route_with_mesh_port(
                 "/api/action/teleport" => return MeshRoute::ActionTeleport,
                 "/api/action/transcribe" => return MeshRoute::ActionTranscribe,
                 "/api/action/theme" => return MeshRoute::ActionTheme,
+                "/api/action/voice-dispatch" => return MeshRoute::ActionVoiceDispatch,
                 _ => {}
             }
         }
@@ -921,19 +930,29 @@ fn render_status_json_with_theme(
             .filter(|s| matches!(s.status.as_str(), "blocked" | "error"))
             .count();
         attention_count += host_attention;
-        host_rows.push(json!({
+        let host_id = host.host_id.as_deref().filter(|s| !s.trim().is_empty());
+        let mut host_row = json!({
             "name": host.name,
             "local": host.local,
             "reachable": host.reachable,
             "session_count": host.sessions.len(),
             "attention_count": host_attention,
-        }));
+        });
+        if let Some(hid) = host_id {
+            host_row["host_id"] = json!(hid);
+        }
+        host_rows.push(host_row);
         if !host.reachable {
             continue;
         }
         for sess in &host.sessions {
             let rank = session_status_rank(&sess.status);
             let port_nums: Vec<u16> = sess.ports.iter().map(|p| p.port).collect();
+            let first_block_id = sess
+                .blocks
+                .first()
+                .map(|b| b.id.as_str())
+                .filter(|s| !s.is_empty());
             let mut row = json!({
                 "host": host.name,
                 "local": host.local,
@@ -944,6 +963,12 @@ fn render_status_json_with_theme(
                 "block_count": sess.blocks.len(),
                 "ports": port_nums,
             });
+            if let Some(hid) = host_id {
+                row["host_id"] = json!(hid);
+            }
+            if let Some(bid) = first_block_id {
+                row["block_id"] = json!(bid);
+            }
             if let Some(msg) = sess.attention_message.as_deref().filter(|m| !m.is_empty()) {
                 row["attention_message"] = json!(msg);
             }
@@ -1997,6 +2022,12 @@ fn default_drop_notify(drop: &FileDropRecord) {
     });
 }
 
+type DisownExecutor = Arc<dyn Fn() -> usize + Send + Sync>;
+
+fn default_disown_all() -> usize {
+    crate::pids::signal_all_rex_attach(libc::SIGUSR2)
+}
+
 fn spawn_rex_niri_action(action: MeshAction) -> Result<()> {
     let exe = std::env::current_exe()
         .ok()
@@ -2009,7 +2040,11 @@ fn spawn_rex_niri_action(action: MeshAction) -> Result<()> {
     let mut cmd = std::process::Command::new(exe);
     match action {
         MeshAction::Beam { host, session_id } => {
-            cmd.args(["open", &host, &session_id]);
+            if detect_wm_backend() == WmBackend::None {
+                cmd.args(["beam", "--host", &host, &session_id]);
+            } else {
+                cmd.args(["open", &host, &session_id]);
+            }
         }
         MeshAction::DeskSave => {
             cmd.args(["desk", "save"]);
@@ -2305,6 +2340,12 @@ async fn handle_mesh_connection(
     theme_config: ThemeSyncConfig,
     theme_tx: broadcast::Sender<ThemeState>,
     theme_lock: Arc<Mutex<()>>,
+}
+
+    tunnel_pool: Arc<Mutex<TunnelPool>>,
+    shutdown: watch::Receiver<bool>,
+    action_executor: ActionExecutor,
+    disown_executor: DisownExecutor,
 ) -> Result<()> {
     let _ = client.set_nodelay(true);
     let mut buf = Vec::with_capacity(4096);
@@ -3773,6 +3814,41 @@ async fn handle_mesh_connection(
             )
             .await?;
         }
+        MeshRoute::ActionDisownAll => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let _ = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                MAX_ACTION_BODY_BYTES,
+            )
+            .await;
+            let disowned = disown_executor();
+            let body = serde_json::to_vec(&json!({
+                "ok": true,
+                "disowned": disowned,
+            }))?;
+            write_http_response(
+                &mut client,
+                "200 OK",
+                "application/json; charset=utf-8",
+                &body,
+                send_body,
+            )
+            .await?;
+        }
         MeshRoute::ActionDeskSave | MeshRoute::ActionDeskRestore => {
             if !validate_action_post(&parsed) {
                 let body = serde_json::to_vec(&json!({
@@ -3870,13 +3946,14 @@ async fn handle_mesh_connection(
                 .await?;
                 return Ok(());
             };
-            let (Some(host_req), Some(sess_req), Some(action_req)) = (
+            let text_req = req_val.get("text").and_then(Value::as_str);
+            let explicit_action = req_val.get("action").and_then(Value::as_str);
+            let (Some(host_req), Some(sess_req)) = (
                 req_val.get("host").and_then(Value::as_str),
                 req_val.get("session").and_then(Value::as_str),
-                req_val.get("action").and_then(Value::as_str),
             ) else {
                 let body = serde_json::to_vec(
-                    &json!({ "ok": false, "error": "missing host, session, or action" }),
+                    &json!({ "ok": false, "error": "missing host or session" }),
                 )?;
                 write_http_response(
                     &mut client,
@@ -3887,6 +3964,41 @@ async fn handle_mesh_connection(
                 )
                 .await?;
                 return Ok(());
+            };
+            let (action_req, effective_text, press_enter) = match explicit_action {
+                Some(act) => (
+                    act,
+                    text_req,
+                    req_val
+                        .get("enter")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                ),
+                None => match text_req {
+                    Some("\x03") => ("interrupt", None, false),
+                    Some(raw_text) => {
+                        let default_enter = !raw_text.ends_with('\r');
+                        let enter = req_val
+                            .get("enter")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(default_enter);
+                        ("text", Some(raw_text), enter)
+                    }
+                    None => {
+                        let body = serde_json::to_vec(
+                            &json!({ "ok": false, "error": "missing host, session, or action" }),
+                        )?;
+                        write_http_response(
+                            &mut client,
+                            "400 Bad Request",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    }
+                },
             };
             let Some((matched_host, matched_sess)) =
                 find_reachable_session(&hosts, host_req, sess_req, &hostname)
@@ -3904,12 +4016,8 @@ async fn handle_mesh_connection(
                 .await?;
                 return Ok(());
             };
-            let text_req = req_val.get("text").and_then(Value::as_str);
-            let press_enter = req_val
-                .get("enter")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            if let Err(err) = cockpit_rpc::resolve_input_payload(action_req, text_req, press_enter)
+            if let Err(err) =
+                cockpit_rpc::resolve_input_payload(action_req, effective_text, press_enter)
             {
                 let body =
                     serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
@@ -3927,7 +4035,7 @@ async fn handle_mesh_connection(
                 &matched_host.name,
                 &matched_sess.id,
                 action_req,
-                text_req,
+                effective_text,
                 press_enter,
             )
             .await
@@ -4147,7 +4255,10 @@ async fn handle_mesh_connection(
                     .get("decision_id")
                     .or_else(|| req_val.get("decision"))
                     .and_then(Value::as_str),
-                req_val.get("text").and_then(Value::as_str),
+                req_val
+                    .get("text")
+                    .or_else(|| req_val.get("answer"))
+                    .and_then(Value::as_str),
             ) else {
                 let body = serde_json::to_vec(
                     &json!({ "ok": false, "error": "missing decision_id or text" }),
@@ -4493,59 +4604,104 @@ async fn handle_mesh_connection(
                 .await?;
                 return Ok(());
             };
-            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
-                let body =
-                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
-                write_http_response(
-                    &mut client,
-                    "400 Bad Request",
-                    "application/json; charset=utf-8",
-                    &body,
-                    send_body,
-                )
-                .await?;
-                return Ok(());
+            let raw_ct = parsed
+                .content_type
+                .as_deref()
+                .map(|ct| {
+                    ct.split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase()
+                })
+                .unwrap_or_default();
+            let is_raw_audio = raw_ct.starts_with("audio/") || raw_ct == "application/octet-stream";
+
+            let (audio, filename, content_type) = if is_raw_audio {
+                if body_bytes.is_empty() {
+                    let body = serde_json::to_vec(
+                        &json!({ "ok": false, "error": "empty audio payload" }),
+                    )?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+                let fname = match raw_ct.as_str() {
+                    "audio/mp4" | "audio/m4a" | "audio/x-m4a" | "audio/aac" => "voice.m4a",
+                    "audio/ogg" => "voice.ogg",
+                    "audio/wav" | "audio/x-wav" => "voice.wav",
+                    "audio/mpeg" => "voice.mp3",
+                    "audio/webm" => "voice.webm",
+                    _ => "voice.bin",
+                };
+                (body_bytes, fname.to_owned(), raw_ct)
+            } else {
+                let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                };
+                let Some(b64) = req_val.get("audio_base64").and_then(Value::as_str) else {
+                    let body = serde_json::to_vec(
+                        &json!({ "ok": false, "error": "missing audio_base64" }),
+                    )?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                };
+                let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(b64.trim())
+                else {
+                    let body = serde_json::to_vec(
+                        &json!({ "ok": false, "error": "invalid base64 audio" }),
+                    )?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                };
+                let fname = req_val
+                    .get("filename")
+                    .and_then(Value::as_str)
+                    .unwrap_or("voice.webm")
+                    .to_owned();
+                let ct = req_val
+                    .get("content_type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("audio/webm")
+                    .to_owned();
+                (decoded, fname, ct)
             };
-            let Some(b64) = req_val.get("audio_base64").and_then(Value::as_str) else {
-                let body =
-                    serde_json::to_vec(&json!({ "ok": false, "error": "missing audio_base64" }))?;
-                write_http_response(
-                    &mut client,
-                    "400 Bad Request",
-                    "application/json; charset=utf-8",
-                    &body,
-                    send_body,
-                )
-                .await?;
-                return Ok(());
-            };
-            let Ok(audio) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
-                let body =
-                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid base64 audio" }))?;
-                write_http_response(
-                    &mut client,
-                    "400 Bad Request",
-                    "application/json; charset=utf-8",
-                    &body,
-                    send_body,
-                )
-                .await?;
-                return Ok(());
-            };
-            let filename = req_val
-                .get("filename")
-                .and_then(Value::as_str)
-                .unwrap_or("voice.webm");
-            let content_type = req_val
-                .get("content_type")
-                .and_then(Value::as_str)
-                .unwrap_or("audio/webm");
             let model = configured_speaches_model();
             match cockpit_rpc::transcribe_audio_via_speaches(
                 &speaches_url,
                 &model,
-                filename,
-                content_type,
+                &filename,
+                &content_type,
                 &audio,
             )
             .await
@@ -4693,6 +4849,531 @@ async fn handle_mesh_connection(
             )
             .await?;
         }
+        MeshRoute::ActionVoiceDispatch => {
+            if !validate_action_post(&parsed) {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "CSRF validation failed" }))?;
+                write_http_response(
+                    &mut client,
+                    "403 Forbidden",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            }
+            let Ok(body_bytes) = read_bounded_request_body(
+                &mut client,
+                &buf[head_end..],
+                parsed.content_length,
+                16 * 1024,
+            )
+            .await
+            else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "invalid or oversized body" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Ok(req_val) = serde_json::from_slice::<Value>(&body_bytes) else {
+                let body =
+                    serde_json::to_vec(&json!({ "ok": false, "error": "invalid JSON body" }))?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let Some(raw_text) = req_val.get("text").and_then(Value::as_str) else {
+                let body = serde_json::to_vec(
+                    &json!({ "ok": false, "error": "missing string field 'text'" }),
+                )?;
+                write_http_response(
+                    &mut client,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    &body,
+                    send_body,
+                )
+                .await?;
+                return Ok(());
+            };
+            let cmd = match cockpit_rpc::parse_voice_command(raw_text) {
+                Ok(c) => c,
+                Err(err) => {
+                    let body =
+                        serde_json::to_vec(&json!({ "ok": false, "error": format!("{err:#}") }))?;
+                    write_http_response(
+                        &mut client,
+                        "400 Bad Request",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            };
+
+            match cmd {
+                cockpit_rpc::VoiceCommand::Disown => {
+                    let disowned = disown_executor();
+                    let body = serde_json::to_vec(&json!({
+                        "ok": true,
+                        "intent": "disown",
+                        "disowned": disowned,
+                        "summary": format!("Disowned {disowned} desktop tile(s)"),
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                cockpit_rpc::VoiceCommand::Beam { target } => {
+                    let Some((matched_host, matched_sess)) =
+                        cockpit_rpc::select_voice_target_session(
+                            &hosts,
+                            target.as_deref(),
+                            cockpit_rpc::VoiceTargetMode::AttentionOrAny,
+                            &hostname,
+                        )
+                    else {
+                        let body = serde_json::to_vec(&json!({
+                            "ok": false,
+                            "error": "no matching session to beam"
+                        }))?;
+                        write_http_response(
+                            &mut client,
+                            "404 Not Found",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    let action = MeshAction::Beam {
+                        host: matched_host.name.clone(),
+                        session_id: matched_sess.id.clone(),
+                    };
+                    if let Err(err) = action_executor(action) {
+                        let body = serde_json::to_vec(
+                            &json!({ "ok": false, "error": format!("{err:#}") }),
+                        )?;
+                        write_http_response(
+                            &mut client,
+                            "500 Internal Server Error",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    }
+                    let body = serde_json::to_vec(&json!({
+                        "ok": true,
+                        "intent": "beam",
+                        "host": matched_host.name,
+                        "session_id": matched_sess.id,
+                        "session_label": matched_sess.label,
+                        "summary": format!("Beamed {}/{} to desk", matched_host.name, matched_sess.label),
+                    }))?;
+                    write_http_response(
+                        &mut client,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        &body,
+                        send_body,
+                    )
+                    .await?;
+                }
+                cockpit_rpc::VoiceCommand::Spawn { agent, repo, host } => {
+                    let (cwd, label) = cockpit_rpc::resolve_voice_spawn_repo_cwd(
+                        repo.as_deref(),
+                        host.as_deref(),
+                        &hostname,
+                    );
+                    match cockpit_rpc::spawn_liquid_session(
+                        host.as_deref(),
+                        &agent,
+                        cwd.as_deref(),
+                        label.as_deref(),
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(mut res) => {
+                            res["intent"] = json!("spawn");
+                            let target_h = res
+                                .get("host")
+                                .and_then(Value::as_str)
+                                .unwrap_or("local")
+                                .to_owned();
+                            res["summary"] = json!(format!("Spawned {agent} on {target_h}"));
+                            let body = serde_json::to_vec(&res)?;
+                            write_http_response(
+                                &mut client,
+                                "200 OK",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                        Err(err) => {
+                            let body = serde_json::to_vec(
+                                &json!({ "ok": false, "error": format!("{err:#}") }),
+                            )?;
+                            write_http_response(
+                                &mut client,
+                                "502 Bad Gateway",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                cockpit_rpc::VoiceCommand::Approve { target } => {
+                    let Some((matched_host, matched_sess)) =
+                        cockpit_rpc::select_voice_target_session(
+                            &hosts,
+                            target.as_deref(),
+                            cockpit_rpc::VoiceTargetMode::BlockedOrError,
+                            &hostname,
+                        )
+                    else {
+                        let body = serde_json::to_vec(&json!({
+                            "ok": false,
+                            "error": "no matching blocked or error session to approve"
+                        }))?;
+                        write_http_response(
+                            &mut client,
+                            "404 Not Found",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    match cockpit_rpc::send_session_input(
+                        &matched_host.name,
+                        &matched_sess.id,
+                        "approve",
+                        None,
+                        true,
+                    )
+                    .await
+                    {
+                        Ok(mut res) => {
+                            res["intent"] = json!("approve");
+                            res["session_label"] = json!(matched_sess.label);
+                            res["summary"] = json!(format!(
+                                "Approved {}/{}",
+                                matched_host.name, matched_sess.label
+                            ));
+                            let body = serde_json::to_vec(&res)?;
+                            write_http_response(
+                                &mut client,
+                                "200 OK",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                        Err(err) => {
+                            let body = serde_json::to_vec(
+                                &json!({ "ok": false, "error": format!("{err:#}") }),
+                            )?;
+                            write_http_response(
+                                &mut client,
+                                "502 Bad Gateway",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                cockpit_rpc::VoiceCommand::Deny { target } => {
+                    let Some((matched_host, matched_sess)) =
+                        cockpit_rpc::select_voice_target_session(
+                            &hosts,
+                            target.as_deref(),
+                            cockpit_rpc::VoiceTargetMode::BlockedOrError,
+                            &hostname,
+                        )
+                    else {
+                        let body = serde_json::to_vec(&json!({
+                            "ok": false,
+                            "error": "no matching blocked or error session to deny"
+                        }))?;
+                        write_http_response(
+                            &mut client,
+                            "404 Not Found",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    match cockpit_rpc::send_session_input(
+                        &matched_host.name,
+                        &matched_sess.id,
+                        "deny",
+                        None,
+                        true,
+                    )
+                    .await
+                    {
+                        Ok(mut res) => {
+                            res["intent"] = json!("deny");
+                            res["session_label"] = json!(matched_sess.label);
+                            res["summary"] = json!(format!(
+                                "Denied {}/{}",
+                                matched_host.name, matched_sess.label
+                            ));
+                            let body = serde_json::to_vec(&res)?;
+                            write_http_response(
+                                &mut client,
+                                "200 OK",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                        Err(err) => {
+                            let body = serde_json::to_vec(
+                                &json!({ "ok": false, "error": format!("{err:#}") }),
+                            )?;
+                            write_http_response(
+                                &mut client,
+                                "502 Bad Gateway",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                cockpit_rpc::VoiceCommand::Interrupt { target } => {
+                    let Some((matched_host, matched_sess)) =
+                        cockpit_rpc::select_voice_target_session(
+                            &hosts,
+                            target.as_deref(),
+                            cockpit_rpc::VoiceTargetMode::Interruptible,
+                            &hostname,
+                        )
+                    else {
+                        let body = serde_json::to_vec(&json!({
+                            "ok": false,
+                            "error": "no matching active session to interrupt"
+                        }))?;
+                        write_http_response(
+                            &mut client,
+                            "404 Not Found",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    match cockpit_rpc::send_session_input(
+                        &matched_host.name,
+                        &matched_sess.id,
+                        "interrupt",
+                        None,
+                        false,
+                    )
+                    .await
+                    {
+                        Ok(mut res) => {
+                            res["intent"] = json!("interrupt");
+                            res["session_label"] = json!(matched_sess.label);
+                            res["summary"] = json!(format!(
+                                "Interrupted {}/{}",
+                                matched_host.name, matched_sess.label
+                            ));
+                            let body = serde_json::to_vec(&res)?;
+                            write_http_response(
+                                &mut client,
+                                "200 OK",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                        Err(err) => {
+                            let body = serde_json::to_vec(
+                                &json!({ "ok": false, "error": format!("{err:#}") }),
+                            )?;
+                            write_http_response(
+                                &mut client,
+                                "502 Bad Gateway",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                cockpit_rpc::VoiceCommand::Tell { target, message } => {
+                    let Some((matched_host, matched_sess)) =
+                        cockpit_rpc::select_voice_target_session(
+                            &hosts,
+                            Some(&target),
+                            cockpit_rpc::VoiceTargetMode::NamedOnly,
+                            &hostname,
+                        )
+                    else {
+                        let body = serde_json::to_vec(&json!({
+                            "ok": false,
+                            "error": format!("session {target:?} not found in reachable fleet")
+                        }))?;
+                        write_http_response(
+                            &mut client,
+                            "404 Not Found",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    match cockpit_rpc::send_session_input(
+                        &matched_host.name,
+                        &matched_sess.id,
+                        "text",
+                        Some(&message),
+                        true,
+                    )
+                    .await
+                    {
+                        Ok(mut res) => {
+                            res["intent"] = json!("tell");
+                            res["session_label"] = json!(matched_sess.label);
+                            res["summary"] = json!(format!(
+                                "Sent message to {}/{}",
+                                matched_host.name, matched_sess.label
+                            ));
+                            let body = serde_json::to_vec(&res)?;
+                            write_http_response(
+                                &mut client,
+                                "200 OK",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                        Err(err) => {
+                            let body = serde_json::to_vec(
+                                &json!({ "ok": false, "error": format!("{err:#}") }),
+                            )?;
+                            write_http_response(
+                                &mut client,
+                                "502 Bad Gateway",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                cockpit_rpc::VoiceCommand::FallbackInput { text } => {
+                    let Some((matched_host, matched_sess)) =
+                        cockpit_rpc::select_voice_target_session(
+                            &hosts,
+                            None,
+                            cockpit_rpc::VoiceTargetMode::BlockedOnly,
+                            &hostname,
+                        )
+                    else {
+                        let body = serde_json::to_vec(&json!({
+                            "ok": false,
+                            "error": "no blocked session; prefix with 'tell <session> ...' or 'spawn ...'"
+                        }))?;
+                        write_http_response(
+                            &mut client,
+                            "404 Not Found",
+                            "application/json; charset=utf-8",
+                            &body,
+                            send_body,
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    match cockpit_rpc::send_session_input(
+                        &matched_host.name,
+                        &matched_sess.id,
+                        "text",
+                        Some(&text),
+                        true,
+                    )
+                    .await
+                    {
+                        Ok(mut res) => {
+                            res["intent"] = json!("fallback");
+                            res["session_label"] = json!(matched_sess.label);
+                            res["summary"] = json!(format!(
+                                "Sent instruction to {}/{}",
+                                matched_host.name, matched_sess.label
+                            ));
+                            let body = serde_json::to_vec(&res)?;
+                            write_http_response(
+                                &mut client,
+                                "200 OK",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                        Err(err) => {
+                            let body = serde_json::to_vec(
+                                &json!({ "ok": false, "error": format!("{err:#}") }),
+                            )?;
+                            write_http_response(
+                                &mut client,
+                                "502 Bad Gateway",
+                                "application/json; charset=utf-8",
+                                &body,
+                                send_body,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+            }
+        }
         MeshRoute::Redirect(location) => {
             write_redirect_response(&mut client, &location, send_body).await?;
         }
@@ -4805,6 +5486,7 @@ pub async fn serve_port_mesh_listener(
         Arc::new(spawn_rex_niri_action),
         Arc::new(default_drop_notify),
         ThemeSyncConfig::default(),
+        Arc::new(default_disown_all),
     )
     .await
 }
@@ -4826,6 +5508,7 @@ pub async fn serve_port_mesh_listener_with_continuity(
         Arc::new(spawn_rex_niri_action),
         Arc::new(default_drop_notify),
         ThemeSyncConfig::default(),
+        Arc::new(default_disown_all),
     )
     .await
 }
@@ -4864,6 +5547,7 @@ async fn serve_port_mesh_listener_with_options(
         action_executor,
         Arc::new(|_| {}),
         theme_config,
+        Arc::new(default_disown_all),
     )
     .await
 }
@@ -4878,6 +5562,11 @@ async fn serve_port_mesh_listener_with_hooks(
     action_executor: ActionExecutor,
     drop_notify: DropNotifyCallback,
     theme_config: ThemeSyncConfig,
+}
+
+    mut shutdown: watch::Receiver<bool>,
+    action_executor: ActionExecutor,
+    disown_executor: DisownExecutor,
 ) -> Result<()> {
     let mesh_port = listener.local_addr()?.port();
     let tunnel_pool = Arc::new(Mutex::new(TunnelPool::default()));
@@ -4901,6 +5590,7 @@ async fn serve_port_mesh_listener_with_hooks(
                         let cfg = theme_config.clone();
                         let tx = theme_tx.clone();
                         let tlock = Arc::clone(&theme_lock);
+                        let disown = Arc::clone(&disown_executor);
                         tokio::spawn(async move {
                             let _ = handle_mesh_connection(
                                 stream,
@@ -4915,6 +5605,7 @@ async fn serve_port_mesh_listener_with_hooks(
                                 cfg,
                                 tx,
                                 tlock,
+                                disown,
                             )
                             .await;
                         });
@@ -4998,12 +5689,13 @@ pub async fn run_port_mesh_with_continuity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::status::{PortInfo, SessionStatus};
+    use crate::status::{BlockStatus, PortInfo, SessionStatus};
 
     fn sample_hosts() -> Vec<HostProbeResult> {
         vec![
             HostProbeResult {
                 name: "local".to_owned(),
+                host_id: Some("host:local-bd".to_owned()),
                 local: true,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -5012,7 +5704,13 @@ mod tests {
                     status: "working".to_owned(),
                     open_in_niri: false,
                     niri_window_id: None,
-                    blocks: Vec::new(),
+                    blocks: vec![BlockStatus {
+                        id: "block:local-1".to_owned(),
+                        title: "vite".to_owned(),
+                        status: "working".to_owned(),
+                        open_in_niri: false,
+                        niri_window_id: None,
+                    }],
                     attention_message: None,
                     ports: vec![PortInfo {
                         port: 3000,
@@ -5025,6 +5723,7 @@ mod tests {
             },
             HostProbeResult {
                 name: "aspen1".to_owned(),
+                host_id: Some("host:aspen1-id".to_owned()),
                 local: false,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -5165,6 +5864,7 @@ mod tests {
             "local".to_owned(),
             HostProbeResult {
                 name: "local".to_owned(),
+                host_id: None,
                 local: true,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -5625,6 +6325,7 @@ mod tests {
             "local".to_owned(),
             HostProbeResult {
                 name: "local".to_owned(),
+                host_id: None,
                 local: true,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -5877,6 +6578,7 @@ mod tests {
         });
         hosts.push(HostProbeResult {
             name: "britton-air".to_owned(),
+            host_id: None,
             local: false,
             reachable: false,
             sessions: Vec::new(),
@@ -5922,6 +6624,7 @@ mod tests {
             referer: None,
             rex_cockpit: cockpit.map(str::to_owned),
             rex_client: None,
+            content_type: None,
             content_length: Some(2),
         };
 
@@ -6198,6 +6901,7 @@ mod tests {
             "offline-host".to_owned(),
             HostProbeResult {
                 name: "offline-host".to_owned(),
+                host_id: None,
                 local: false,
                 reachable: false,
                 sessions: vec![SessionStatus {
@@ -6358,6 +7062,7 @@ mod tests {
             "local".to_owned(),
             HostProbeResult {
                 name: "local".to_owned(),
+                host_id: None,
                 local: true,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -7067,6 +7772,7 @@ mod tests {
         let hosts = vec![
             HostProbeResult {
                 name: "local".to_owned(),
+                host_id: None,
                 local: true,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -7096,6 +7802,7 @@ mod tests {
             },
             HostProbeResult {
                 name: "aspen1".to_owned(),
+                host_id: None,
                 local: false,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -7174,5 +7881,245 @@ mod tests {
             ports_json["ports"][0]["mesh_url"],
             "http://18080.local.localhost:18088"
         );
+    }
+
+    #[test]
+    fn status_json_includes_host_id_and_session_block_id() {
+        let hosts = sample_hosts();
+        let status = render_status_json_with_base_url(
+            &hosts,
+            18088,
+            Some("https://britton-desktop.bison-tailor.ts.net:7444"),
+        );
+        assert_eq!(status["hosts"][0]["name"], "local");
+        assert_eq!(status["hosts"][0]["host_id"], "host:local-bd");
+        assert_eq!(status["hosts"][1]["name"], "aspen1");
+        assert_eq!(status["hosts"][1]["host_id"], "host:aspen1-id");
+
+        // `web-app` is working (rank 2), `api` is idle (rank 4).
+        assert_eq!(status["sessions"][0]["id"], "session:1");
+        assert_eq!(status["sessions"][0]["host_id"], "host:local-bd");
+        assert_eq!(status["sessions"][0]["block_id"], "block:local-1");
+        assert_eq!(status["sessions"][1]["id"], "session:2");
+        assert_eq!(status["sessions"][1]["host_id"], "host:aspen1-id");
+        assert!(status["sessions"][1].get("block_id").is_none());
+    }
+
+    #[test]
+    fn csrf_allows_native_rex_bridge_without_origin_and_blocks_cross_site_origins() {
+        let mk_bridge =
+            |host: Option<&str>, origin: Option<&str>, referer: Option<&str>| ParsedHttpHead {
+                method: "POST".to_owned(),
+                target: "/api/action/disown-all".to_owned(),
+                host: host.map(str::to_owned),
+                origin: origin.map(str::to_owned),
+                referer: referer.map(str::to_owned),
+                rex_cockpit: None,
+                rex_client: Some("rex-bridge".to_owned()),
+                content_type: Some("application/json".to_owned()),
+                content_length: Some(2),
+            };
+
+        // Native Android `HttpURLConnection` sends `X-Rex-Client: rex-bridge` and no Origin/Referer.
+        assert!(validate_action_post(&mk_bridge(
+            Some("britton-desktop.bison-tailor.ts.net:7444"),
+            None,
+            None,
+        )));
+        assert!(validate_action_post(&mk_bridge(
+            Some("127.0.0.1:18088"),
+            None,
+            None,
+        )));
+        // Same-origin Origin with X-Rex-Client is also allowed.
+        assert!(validate_action_post(&mk_bridge(
+            Some("britton-desktop.bison-tailor.ts.net:7444"),
+            Some("https://britton-desktop.bison-tailor.ts.net:7444"),
+            None,
+        )));
+
+        // Cross-site browser Origin is ALWAYS rejected even if X-Rex-Client is set.
+        assert!(!validate_action_post(&mk_bridge(
+            Some("britton-desktop.bison-tailor.ts.net:7444"),
+            Some("https://evil.example.com"),
+            None,
+        )));
+        assert!(!validate_action_post(&mk_bridge(
+            Some("127.0.0.1:18088"),
+            Some("http://127.0.0.1:9999"),
+            None,
+        )));
+        // Missing Origin + present Referer is rejected to prevent browser bypasses.
+        assert!(!validate_action_post(&mk_bridge(
+            Some("britton-desktop.bison-tailor.ts.net:7444"),
+            None,
+            Some("https://evil.example.com/page"),
+        )));
+        // Disallowed Host header is rejected even with X-Rex-Client.
+        assert!(!validate_action_post(&mk_bridge(
+            Some("evil.example.com"),
+            None,
+            None,
+        )));
+    }
+
+    #[tokio::test]
+    async fn android_companion_disown_clipboard_and_voice_dispatch_endpoints() {
+        let mut map = BTreeMap::new();
+        for h in sample_hosts() {
+            map.insert(h.name.clone(), h);
+        }
+        let cache = Arc::new(Mutex::new(map));
+        let clipboard = Arc::new(Mutex::new(SharedClipboardState::default()));
+        let recorded = Arc::new(std::sync::Mutex::new(Vec::<MeshAction>::new()));
+        let rec_clone = Arc::clone(&recorded);
+        let executor: ActionExecutor = Arc::new(move |act| {
+            rec_clone.lock().unwrap().push(act);
+            Ok(())
+        });
+        let disown_calls = Arc::new(AtomicUsize::new(0));
+        let disown_clone = Arc::clone(&disown_calls);
+        let disown_exec: DisownExecutor = Arc::new(move || {
+            disown_clone.fetch_add(1, Ordering::AcqRel);
+            3
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let srv = tokio::spawn(serve_port_mesh_listener_with_hooks(
+            listener,
+            cache,
+            Arc::clone(&clipboard),
+            stop_rx,
+            executor,
+            disown_exec,
+        ));
+
+        let send = |req: String| async move {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).await.unwrap();
+            out
+        };
+
+        // 1. POST /api/action/disown-all with X-Rex-Client: rex-bridge (no Origin) succeeds.
+        let r_disown = send(format!(
+            "POST /api/action/disown-all HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: 2\r\n\r\n{{}}"
+        ))
+        .await;
+        assert!(r_disown.starts_with("HTTP/1.1 200 OK"), "{r_disown}");
+        let (_, b_disown) = r_disown.split_once("\r\n\r\n").unwrap();
+        let v_disown: Value = serde_json::from_str(b_disown).unwrap();
+        assert_eq!(v_disown["ok"], true);
+        assert_eq!(v_disown["disowned"], 3);
+        assert_eq!(disown_calls.load(Ordering::Acquire), 1);
+
+        // 2. Cross-site Origin on disown-all is rejected with 403.
+        let r_csrf = send(format!(
+            "POST /api/action/disown-all HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\nX-Rex-Client: rex-bridge\r\nContent-Length: 2\r\n\r\n{{}}"
+        ))
+        .await;
+        assert!(r_csrf.starts_with("HTTP/1.1 403 Forbidden"), "{r_csrf}");
+
+        // 3. GET /api/clipboard initially empty, POST updates it, GET returns updated buffer.
+        let r_clip0 = send(format!(
+            "GET /api/clipboard HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        ))
+        .await;
+        assert!(r_clip0.starts_with("HTTP/1.1 200 OK"), "{r_clip0}");
+        let (_, b_clip0) = r_clip0.split_once("\r\n\r\n").unwrap();
+        let v_clip0: Value = serde_json::from_str(b_clip0).unwrap();
+        assert_eq!(v_clip0["text"], "");
+        assert_eq!(v_clip0["updated_ms"], 0);
+
+        let clip_body = r#"{"text":"hello from pixel"}"#;
+        let r_clip_post = send(format!(
+            "POST /api/clipboard HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{clip_body}",
+            clip_body.len()
+        ))
+        .await;
+        assert!(r_clip_post.starts_with("HTTP/1.1 200 OK"), "{r_clip_post}");
+        let (_, b_clip_post) = r_clip_post.split_once("\r\n\r\n").unwrap();
+        let v_clip_post: Value = serde_json::from_str(b_clip_post).unwrap();
+        assert_eq!(v_clip_post["ok"], true);
+        assert_eq!(v_clip_post["bytes"], 16);
+        assert!(v_clip_post["updated_ms"].as_u64().unwrap() > 0);
+
+        let r_clip1 = send(format!(
+            "GET /api/clipboard HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        ))
+        .await;
+        let (_, b_clip1) = r_clip1.split_once("\r\n\r\n").unwrap();
+        let v_clip1: Value = serde_json::from_str(b_clip1).unwrap();
+        assert_eq!(v_clip1["text"], "hello from pixel");
+        assert_eq!(v_clip1["updated_ms"], v_clip_post["updated_ms"]);
+
+        // Oversized clipboard (> 256 KiB) is rejected cleanly.
+        let huge_text = "x".repeat(MAX_MESH_CLIPBOARD_BYTES + 1);
+        let huge_body = serde_json::to_string(&json!({ "text": huge_text })).unwrap();
+        let r_clip_huge = send(format!(
+            "POST /api/clipboard HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{huge_body}",
+            huge_body.len()
+        ))
+        .await;
+        assert!(
+            r_clip_huge.starts_with("HTTP/1.1 400 Bad Request"),
+            "{r_clip_huge}"
+        );
+
+        // 4. POST /api/action/voice-dispatch: disown, beam, and fallback with no blocked session.
+        let v_disown_body = r#"{"text":"disown"}"#;
+        let r_vd = send(format!(
+            "POST /api/action/voice-dispatch HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{v_disown_body}",
+            v_disown_body.len()
+        ))
+        .await;
+        assert!(r_vd.starts_with("HTTP/1.1 200 OK"), "{r_vd}");
+        let (_, b_vd) = r_vd.split_once("\r\n\r\n").unwrap();
+        let j_vd: Value = serde_json::from_str(b_vd).unwrap();
+        assert_eq!(j_vd["ok"], true);
+        assert_eq!(j_vd["intent"], "disown");
+        assert_eq!(j_vd["disowned"], 3);
+
+        let v_beam_body = r#"{"text":"beam api"}"#;
+        let r_vb = send(format!(
+            "POST /api/action/voice-dispatch HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{v_beam_body}",
+            v_beam_body.len()
+        ))
+        .await;
+        assert!(r_vb.starts_with("HTTP/1.1 200 OK"), "{r_vb}");
+        let (_, b_vb) = r_vb.split_once("\r\n\r\n").unwrap();
+        let j_vb: Value = serde_json::from_str(b_vb).unwrap();
+        assert_eq!(j_vb["ok"], true);
+        assert_eq!(j_vb["intent"], "beam");
+        assert_eq!(j_vb["host"], "aspen1");
+        assert_eq!(j_vb["session_id"], "session:2");
+        assert_eq!(
+            recorded.lock().unwrap().as_slice(),
+            &[MeshAction::Beam {
+                host: "aspen1".to_owned(),
+                session_id: "session:2".to_owned()
+            }]
+        );
+
+        let v_fb_body = r#"{"text":"fix the compiler error"}"#;
+        let r_vfb = send(format!(
+            "POST /api/action/voice-dispatch HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Rex-Client: rex-bridge\r\nContent-Length: {}\r\n\r\n{v_fb_body}",
+            v_fb_body.len()
+        ))
+        .await;
+        assert!(r_vfb.starts_with("HTTP/1.1 404 Not Found"), "{r_vfb}");
+        let (_, b_vfb) = r_vfb.split_once("\r\n\r\n").unwrap();
+        let j_vfb: Value = serde_json::from_str(b_vfb).unwrap();
+        assert_eq!(j_vfb["ok"], false);
+        assert_eq!(
+            j_vfb["error"],
+            "no blocked session; prefix with 'tell <session> ...' or 'spawn ...'"
+        );
+
+        let _ = stop_tx.send(true);
+        srv.await.unwrap().unwrap();
     }
 }

@@ -155,28 +155,58 @@ pub fn build_beam_endpoint_candidates(
     build_beam_endpoint_candidates_from_endpoints(target, local_ep, converted, local_host)
 }
 
+/// Returns true if `(kind, name, platform)` metadata identifies a verified mobile / non-desktop
+/// client (`Rhubarb`, `Chompy`, Android/iOS/iPadOS apps), while explicitly excluding desktop/CLI
+/// clients (`rex-niri`, `rex-attach`, `rex` CLI).
+pub fn is_non_desktop_mobile_client_info(
+    kind: Option<&str>,
+    name: Option<&str>,
+    platform: Option<&str>,
+) -> bool {
+    let norm_name = name.map(|s| s.trim().to_ascii_lowercase());
+    let norm_kind = kind.map(|s| s.trim().to_ascii_lowercase());
+    if let Some(n) = norm_name.as_deref() {
+        if matches!(
+            n,
+            "rex-niri"
+                | "rex-attach"
+                | "rex-niri-beam"
+                | "rex-niri-status"
+                | "rex-niri-clipboard"
+                | "rex-niri-cockpit-peek"
+                | "rex-niri-cockpit-input"
+                | "rex-niri-cockpit-spawn"
+                | "rex-niri-cockpit-teleport-src"
+        ) {
+            return false;
+        }
+        if n == "rex" && norm_kind.as_deref() == Some("cli") {
+            return false;
+        }
+        if n.contains("rhubarb") || n.contains("chompy") || matches!(n, "rex-ios" | "rex-android") {
+            return true;
+        }
+    }
+    if let Some(raw_platform) = platform {
+        let p = raw_platform.trim().to_ascii_lowercase();
+        if matches!(p.as_str(), "android" | "ios" | "ipados") {
+            return true;
+        }
+    }
+    false
+}
+
 /// Returns true if `client` is a known mobile / non-desktop client (`Rhubarb`, `Chompy`,
 /// Android/iOS apps) that must never be mistaken for a desktop Niri/OmniWM focus bridge.
 pub fn is_non_desktop_mobile_client(c: &client::Client) -> bool {
     let Some(info) = c.info.as_ref() else {
         return false;
     };
-    if let Some(platform) = info.platform.as_deref() {
-        let p = platform.trim().to_ascii_lowercase();
-        if matches!(p.as_str(), "android" | "ios" | "ipados") {
-            return true;
-        }
-    }
-    if let Some(name) = info.name.as_deref() {
-        let n = name.trim().to_ascii_lowercase();
-        if n.contains("rhubarb")
-            || n.contains("chompy")
-            || matches!(n.as_str(), "rex-ios" | "rex-android")
-        {
-            return true;
-        }
-    }
-    false
+    is_non_desktop_mobile_client_info(
+        info.kind.as_deref(),
+        info.name.as_deref(),
+        info.platform.as_deref(),
+    )
 }
 
 /// Returns true if the session to beam lives on the same Rex server as `candidate`,
@@ -695,6 +725,43 @@ mod tests {
         assert!(is_non_desktop_mobile_client(&rhubarb));
         assert!(is_non_desktop_mobile_client(&chompy));
         assert!(!is_non_desktop_mobile_client(&air_daemon));
+
+        // Explicit negative guards for desktop/CLI clients even if platform metadata is unusual.
+        assert!(!is_non_desktop_mobile_client_info(
+            Some("app"),
+            Some("rex-niri"),
+            Some("linux")
+        ));
+        assert!(!is_non_desktop_mobile_client_info(
+            Some("cli"),
+            Some("rex-attach"),
+            Some("linux")
+        ));
+        assert!(!is_non_desktop_mobile_client_info(
+            Some("cli"),
+            Some("rex"),
+            Some("android")
+        ));
+        assert!(!is_non_desktop_mobile_client_info(
+            None,
+            Some("rex"),
+            Some("linux")
+        ));
+        assert!(is_non_desktop_mobile_client_info(
+            Some("app"),
+            Some("Chompy"),
+            Some("android")
+        ));
+        assert!(is_non_desktop_mobile_client_info(
+            Some("app"),
+            Some("Rhubarb"),
+            None
+        ));
+        assert!(is_non_desktop_mobile_client_info(
+            Some("app"),
+            Some("RexMobile"),
+            Some("ipados")
+        ));
 
         let clients = vec![android_app, ios_app, rhubarb, chompy, air_daemon];
         // Targeting `britton-air` strictly matches `britton-air.local` while excluding all mobile clients.

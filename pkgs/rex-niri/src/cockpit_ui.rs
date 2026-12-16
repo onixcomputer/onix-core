@@ -1287,6 +1287,7 @@ mod tests {
         vec![
             HostProbeResult {
                 name: "local".to_owned(),
+                host_id: Some("host:local".to_owned()),
                 local: true,
                 reachable: true,
                 sessions: vec![
@@ -1320,6 +1321,7 @@ mod tests {
             },
             HostProbeResult {
                 name: "aspen1".to_owned(),
+                host_id: Some("host:aspen1".to_owned()),
                 local: false,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -1341,6 +1343,7 @@ mod tests {
             },
             HostProbeResult {
                 name: "britton-air".to_owned(),
+                host_id: None,
                 local: false,
                 reachable: false,
                 sessions: Vec::new(),

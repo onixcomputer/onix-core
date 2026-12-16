@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rexrs::ClientKind;
-use rexrs::api::{BlockMethod, hosts, session, terminal};
+use rexrs::api::{BlockMethod, hosts, server, session, terminal};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
@@ -44,6 +44,8 @@ pub struct FleetStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HostStatus {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
     pub local: bool,
     pub reachable: bool,
     pub sessions: Vec<SessionStatus>,
@@ -99,6 +101,8 @@ pub struct BlockedAlert {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostProbeResult {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
     pub local: bool,
     pub reachable: bool,
     pub sessions: Vec<SessionStatus>,
@@ -405,6 +409,7 @@ async fn probe_single_host(
 ) -> HostProbeResult {
     let empty = HostProbeResult {
         name: name.clone(),
+        host_id: None,
         local,
         reachable: false,
         sessions: Vec::new(),
@@ -435,6 +440,13 @@ async fn probe_single_host(
         .await?;
 
         let attached = client.call(session::AttachAll::new("session")).await?;
+        let host_id = client
+            .call(server::Status::new())
+            .await
+            .ok()
+            .and_then(|st| st.host_id)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
         let (configured_remote_hosts, raw_host_entries) = if local {
             match client.call(hosts::List::new()).await {
                 Ok(resp) => {
@@ -454,11 +466,11 @@ async fn probe_single_host(
         if let Some(tx) = hosts_tx {
             let _ = tx.send(raw_host_entries);
         }
-        Ok::<_, anyhow::Error>((client, attached.sessions, configured_remote_hosts))
+        Ok::<_, anyhow::Error>((client, attached.sessions, configured_remote_hosts, host_id))
     })
     .await;
 
-    let Ok(Ok((mut client, raw_sessions, configured_remote_hosts))) = init_res else {
+    let Ok(Ok((mut client, raw_sessions, configured_remote_hosts, host_id))) = init_res else {
         return empty;
     };
 
@@ -498,6 +510,7 @@ async fn probe_single_host(
     let _ = tokio::time::timeout(Duration::from_millis(80), client.close()).await;
     HostProbeResult {
         name,
+        host_id,
         local,
         reachable: true,
         sessions,
@@ -822,6 +835,7 @@ pub fn assemble_fleet_status_with_mesh_port(
                 remote.clone(),
                 HostProbeResult {
                     name: remote,
+                    host_id: None,
                     local: false,
                     reachable: false,
                     sessions: Vec::new(),
@@ -915,6 +929,7 @@ pub fn assemble_fleet_status_with_mesh_port(
         }
         out_hosts.push(HostStatus {
             name: host.name,
+            host_id: host.host_id,
             local: host.local,
             reachable: host.reachable,
             sessions: host.sessions,
@@ -999,6 +1014,7 @@ mod tests {
         let probed = vec![
             HostProbeResult {
                 name: "local".to_owned(),
+                host_id: Some("host:local-uuid".to_owned()),
                 local: true,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -1033,6 +1049,7 @@ mod tests {
             },
             HostProbeResult {
                 name: "instantfill-vm".to_owned(),
+                host_id: Some("host:vm-uuid".to_owned()),
                 local: false,
                 reachable: true,
                 sessions: vec![SessionStatus {
@@ -1070,6 +1087,9 @@ mod tests {
         assert_eq!(fleet.open_windows, 2);
         assert_eq!(fleet.attention_count, 1);
         assert_eq!(fleet.hosts[0].name, "local");
+        assert_eq!(fleet.hosts[0].host_id.as_deref(), Some("host:local-uuid"));
+        assert_eq!(fleet.hosts[1].host_id.as_deref(), Some("host:vm-uuid"));
+        assert_eq!(fleet.hosts[2].host_id, None);
         assert!(fleet.hosts[0].sessions[0].open_in_niri);
         assert_eq!(fleet.hosts[0].sessions[0].niri_window_id, Some(42));
         assert!(fleet.hosts[0].sessions[0].blocks[1].open_in_niri);
@@ -1214,6 +1234,7 @@ mod tests {
 
         let probed = vec![HostProbeResult {
             name: "local".to_owned(),
+            host_id: Some("host:bd".to_owned()),
             local: true,
             reachable: true,
             sessions: vec![SessionStatus {
