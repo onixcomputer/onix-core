@@ -10,6 +10,8 @@
   xdg-utils,
   wl-clipboard,
   choose-gui ? null,
+  defaultTerminal ? null,
+  extraSuffixDeps ? [ ],
 }:
 let
   prefixDeps =
@@ -23,7 +25,7 @@ let
     ++ lib.optionals (stdenv.hostPlatform.isDarwin && choose-gui != null) [
       choose-gui
     ];
-  suffixDeps = lib.optionals stdenv.hostPlatform.isDarwin [ openssh ];
+  suffixDeps = lib.optionals stdenv.hostPlatform.isDarwin [ openssh ] ++ extraSuffixDeps;
 in
 rustPlatform.buildRustPackage {
   pname = "rex-niri";
@@ -39,7 +41,12 @@ rustPlatform.buildRustPackage {
     for bin in rex-niri rex-attach; do
       wrapProgram "$out/bin/$bin" \
         --prefix PATH : "${lib.makeBinPath prefixDeps}" \
-        ${lib.optionalString (suffixDeps != [ ]) ''--suffix PATH : "${lib.makeBinPath suffixDeps}"''}
+        ${lib.optionalString (suffixDeps != [ ]) ''--suffix PATH : "${lib.makeBinPath suffixDeps}"''} \
+        ${
+          lib.optionalString (
+            defaultTerminal != null
+          ) ''--set-default REX_NIRI_TERMINAL ${lib.escapeShellArg defaultTerminal}''
+        }
     done
   '';
 

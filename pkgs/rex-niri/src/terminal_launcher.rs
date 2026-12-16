@@ -105,13 +105,31 @@ fn resolve_sibling_bin(name: &str) -> String {
     name.to_owned()
 }
 
-/// Builds a terminal launch command with Wayland `app_id` flags or `$REX_NIRI_TERM_CMD`.
+/// Builds a terminal launch command with Wayland `app_id` flags (Linux), macOS `.app` / non-Wayland launch, or `$REX_NIRI_TERM_CMD`.
 pub fn build_terminal_command(
     terminal: &str,
     term_cmd_template: Option<&str>,
     app_id: &str,
     rex_attach_bin: &str,
     attach_args: &[String],
+) -> Result<LaunchCommand> {
+    build_terminal_command_for_os(
+        terminal,
+        term_cmd_template,
+        app_id,
+        rex_attach_bin,
+        attach_args,
+        cfg!(target_os = "macos"),
+    )
+}
+
+pub fn build_terminal_command_for_os(
+    terminal: &str,
+    term_cmd_template: Option<&str>,
+    app_id: &str,
+    rex_attach_bin: &str,
+    attach_args: &[String],
+    is_macos: bool,
 ) -> Result<LaunchCommand> {
     if let Some(template) = term_cmd_template.map(str::trim).filter(|s| !s.is_empty()) {
         return build_from_template(template, app_id, rex_attach_bin, attach_args);
@@ -124,6 +142,20 @@ pub fn build_terminal_command(
         "terminal name {term_trimmed:?} must not start with '-'"
     );
 
+    if is_macos && term_trimmed.ends_with(".app") {
+        let mut args = vec![
+            "-na".to_owned(),
+            term_trimmed.to_owned(),
+            "--args".to_owned(),
+            rex_attach_bin.to_owned(),
+        ];
+        args.extend(attach_args.iter().cloned());
+        return Ok(LaunchCommand {
+            program: "/usr/bin/open".to_owned(),
+            args,
+        });
+    }
+
     let base_name = PathBuf::from(term_trimmed)
         .file_name()
         .and_then(|n| n.to_str())
@@ -133,8 +165,10 @@ pub fn build_terminal_command(
     let mut args = Vec::new();
     match base_name.as_str() {
         "kitty" => {
-            args.push("--app-id".to_owned());
-            args.push(app_id.to_owned());
+            if !is_macos {
+                args.push("--app-id".to_owned());
+                args.push(app_id.to_owned());
+            }
         }
         "rio" => {
             args.push("--app-id".to_owned());
@@ -142,21 +176,27 @@ pub fn build_terminal_command(
             args.push("-e".to_owned());
         }
         "ghostty" => {
-            args.push(format!("--class={app_id}"));
+            if !is_macos {
+                args.push(format!("--class={app_id}"));
+            }
             args.push("-e".to_owned());
         }
         "foot" | "footclient" => {
             args.push(format!("--app-id={app_id}"));
         }
         "alacritty" => {
-            args.push("--class".to_owned());
-            args.push(app_id.to_owned());
+            if !is_macos {
+                args.push("--class".to_owned());
+                args.push(app_id.to_owned());
+            }
             args.push("-e".to_owned());
         }
         "wezterm" => {
             args.push("start".to_owned());
-            args.push("--class".to_owned());
-            args.push(app_id.to_owned());
+            if !is_macos {
+                args.push("--class".to_owned());
+                args.push(app_id.to_owned());
+            }
             args.push("--".to_owned());
         }
         _ => {
@@ -261,12 +301,13 @@ mod tests {
             "redox".to_owned(),
         ];
 
-        let kitty = build_terminal_command(
+        let kitty = build_terminal_command_for_os(
             "kitty",
             None,
             "rex.aspen1.redox",
             "rex-attach",
             &attach_args,
+            false,
         )
         .unwrap();
         assert_eq!(kitty.program, "kitty");
@@ -283,12 +324,13 @@ mod tests {
             ]
         );
 
-        let ghostty = build_terminal_command(
+        let ghostty = build_terminal_command_for_os(
             "/usr/bin/ghostty",
             None,
             "rex.aspen1.redox",
             "rex-attach",
             &attach_args,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -304,9 +346,15 @@ mod tests {
             ]
         );
 
-        let foot =
-            build_terminal_command("foot", None, "rex.aspen1.redox", "rex-attach", &attach_args)
-                .unwrap();
+        let foot = build_terminal_command_for_os(
+            "foot",
+            None,
+            "rex.aspen1.redox",
+            "rex-attach",
+            &attach_args,
+            false,
+        )
+        .unwrap();
         assert_eq!(
             foot.args,
             vec![
@@ -319,12 +367,13 @@ mod tests {
             ]
         );
 
-        let alacritty = build_terminal_command(
+        let alacritty = build_terminal_command_for_os(
             "alacritty",
             None,
             "rex.aspen1.redox",
             "rex-attach",
             &attach_args,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -341,12 +390,13 @@ mod tests {
             ]
         );
 
-        let wezterm = build_terminal_command(
+        let wezterm = build_terminal_command_for_os(
             "wezterm",
             None,
             "rex.aspen1.redox",
             "rex-attach",
             &attach_args,
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -364,12 +414,13 @@ mod tests {
             ]
         );
 
-        let rio = build_terminal_command(
+        let rio = build_terminal_command_for_os(
             "/nix/store/hash-rio/bin/rio",
             None,
             "rex.aspen1.redox",
             "rex-attach",
             &attach_args,
+            false,
         )
         .unwrap();
         assert_eq!(rio.program, "/nix/store/hash-rio/bin/rio");
@@ -387,17 +438,73 @@ mod tests {
             ]
         );
 
-        let fallback = build_terminal_command(
+        let fallback = build_terminal_command_for_os(
             "xterm",
             None,
             "rex.aspen1.redox",
             "rex-attach",
             &attach_args,
+            false,
         )
         .unwrap();
         assert_eq!(
             fallback.args,
             vec!["-e", "rex-attach", "--host", "aspen1", "--session", "redox"]
+        );
+    }
+
+    #[test]
+    fn builds_macos_kitty_and_app_bundle_commands() {
+        let attach_args = vec![
+            "--host".to_owned(),
+            "britton-desktop".to_owned(),
+            "--session".to_owned(),
+            "kiln".to_owned(),
+        ];
+
+        let kitty_bin = build_terminal_command_for_os(
+            "/nix/store/x-kitty/bin/kitty",
+            None,
+            "rex.britton-desktop.kiln",
+            "/nix/store/y-rex-niri/bin/rex-attach",
+            &attach_args,
+            true,
+        )
+        .unwrap();
+        assert_eq!(kitty_bin.program, "/nix/store/x-kitty/bin/kitty");
+        assert_eq!(
+            kitty_bin.args,
+            vec![
+                "/nix/store/y-rex-niri/bin/rex-attach",
+                "--host",
+                "britton-desktop",
+                "--session",
+                "kiln"
+            ]
+        );
+
+        let kitty_app = build_terminal_command_for_os(
+            "/nix/store/x-kitty/Applications/kitty.app",
+            None,
+            "rex.britton-desktop.kiln",
+            "/nix/store/y-rex-niri/bin/rex-attach",
+            &attach_args,
+            true,
+        )
+        .unwrap();
+        assert_eq!(kitty_app.program, "/usr/bin/open");
+        assert_eq!(
+            kitty_app.args,
+            vec![
+                "-na",
+                "/nix/store/x-kitty/Applications/kitty.app",
+                "--args",
+                "/nix/store/y-rex-niri/bin/rex-attach",
+                "--host",
+                "britton-desktop",
+                "--session",
+                "kiln"
+            ]
         );
     }
 

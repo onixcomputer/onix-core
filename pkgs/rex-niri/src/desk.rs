@@ -290,18 +290,21 @@ mod tests {
         let windows = vec![
             WmWindow {
                 id: 10,
+                wm_id: "10".to_owned(),
                 app_id: Some("rex.local.redox".to_owned()),
                 title: None,
                 is_focused: true,
             },
             WmWindow {
                 id: 99,
+                wm_id: "99".to_owned(),
                 app_id: Some("firefox".to_owned()),
                 title: None,
                 is_focused: false,
             },
             WmWindow {
                 id: 11,
+                wm_id: "11".to_owned(),
                 app_id: Some("rex.aspen1.kiln".to_owned()),
                 title: None,
                 is_focused: false,
@@ -330,6 +333,7 @@ mod tests {
         let fleet = sample_fleet();
         let windows = vec![WmWindow {
             id: 21,
+            wm_id: "ow_21".to_owned(),
             app_id: Some("net.kovidgoyal.kitty".to_owned()),
             title: Some("● [aspen1] kiln — cargo check".to_owned()),
             is_focused: true,

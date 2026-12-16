@@ -60,7 +60,7 @@ use rex_niri::validate::{
 };
 use rex_niri::wm::{
     WmBackend, command_on_path, consume_window_into_column, copy_to_clipboard, detect_wm_backend,
-    find_wm_window_by_app_ids, focus_wm_window, get_focused_wm_window, list_wm_windows,
+    find_wm_window_by_app_ids, focus_wm_window_ref, get_focused_wm_window, list_wm_windows,
     open_desktop_target, pick_menu_blocking, prompt_input_async, send_notification,
     wm_window_rex_app_id,
 };
@@ -649,7 +649,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
         let terminal = select_terminal(args.terminal.as_deref());
         let term_cmd_template = std::env::var("REX_NIRI_TERM_CMD").ok();
         let rex_attach_bin = resolve_rex_attach_bin();
-        let mut anchor_window_id: Option<u64> = None;
+        let mut anchor_window: Option<rex_niri::wm::WmWindow> = None;
 
         for (idx, blk_id) in block_ids.iter().enumerate() {
             let blk_target_app_id = block_app_id(&canon_host, &slug_source, blk_id);
@@ -667,19 +667,19 @@ async fn run_open(args: OpenArgs) -> Result<()> {
             }
 
             if let Some(win) = find_wm_window_by_app_ids(&windows, &blk_candidates) {
-                if anchor_window_id.is_none() {
-                    anchor_window_id = Some(win.id);
+                if anchor_window.is_none() {
+                    anchor_window = Some(win.clone());
                 }
                 if idx == 0 {
-                    let _ = focus_wm_window(win.id).await;
+                    let _ = focus_wm_window_ref(win).await;
                 }
                 continue;
             }
 
             if idx >= 1
-                && let Some(anchor_id) = anchor_window_id
+                && let Some(ref anchor) = anchor_window
             {
-                let _ = focus_wm_window(anchor_id).await;
+                let _ = focus_wm_window_ref(anchor).await;
             }
 
             let attach = AttachInvocation {
@@ -706,18 +706,18 @@ async fn run_open(args: OpenArgs) -> Result<()> {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 let polled = list_wm_windows(Duration::from_millis(300)).await;
                 if let Some(w) = find_wm_window_by_app_ids(&polled, &blk_candidates) {
-                    mapped_win = Some(w.id);
+                    mapped_win = Some(w.clone());
                     windows = polled;
                     break;
                 }
             }
 
-            if anchor_window_id.is_none() {
-                anchor_window_id = mapped_win;
+            if anchor_window.is_none() {
+                anchor_window = mapped_win;
             } else if idx >= 1
-                && let Some(anchor_id) = anchor_window_id
+                && let Some(ref anchor) = anchor_window
             {
-                let _ = focus_wm_window(anchor_id).await;
+                let _ = focus_wm_window_ref(anchor).await;
                 let _ = consume_window_into_column().await;
             }
         }
@@ -727,7 +727,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
     if !window_candidates.is_empty() {
         let windows = list_wm_windows(Duration::from_millis(600)).await;
         if let Some(win) = find_wm_window_by_app_ids(&windows, &window_candidates) {
-            focus_wm_window(win.id).await?;
+            focus_wm_window_ref(win).await?;
             return Ok(());
         }
     }

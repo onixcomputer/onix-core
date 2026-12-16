@@ -33,6 +33,7 @@ pub enum WmBackend {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WmWindow {
     pub id: u64,
+    pub wm_id: String,
     pub app_id: Option<String>,
     pub title: Option<String>,
     pub is_focused: bool,
@@ -42,6 +43,7 @@ impl From<NiriWindow> for WmWindow {
     fn from(w: NiriWindow) -> Self {
         Self {
             id: w.id,
+            wm_id: w.id.to_string(),
             app_id: w.app_id,
             title: w.title,
             is_focused: w.is_focused,
@@ -94,6 +96,22 @@ pub fn detect_wm_backend_with(
     }
 }
 
+/// Resolves `omniwmctl` on `PATH` or at standard nix-darwin system paths.
+fn resolve_omniwmctl_bin() -> Option<String> {
+    if command_on_path("omniwmctl") {
+        return Some("omniwmctl".to_owned());
+    }
+    for fallback in [
+        "/run/current-system/sw/bin/omniwmctl",
+        "/opt/homebrew/bin/omniwmctl",
+    ] {
+        if is_executable_file(Path::new(fallback)) {
+            return Some(fallback.to_owned());
+        }
+    }
+    None
+}
+
 /// Auto-detects the active window manager backend for the current host.
 pub fn detect_wm_backend() -> WmBackend {
     let is_linux = cfg!(target_os = "linux");
@@ -101,7 +119,7 @@ pub fn detect_wm_backend() -> WmBackend {
     let has_niri_socket = is_linux
         && (std::env::var_os("NIRI_SOCKET").is_some_and(|v| !v.is_empty())
             || discover_niri_socket_in(&runtime_dir()).is_some());
-    let has_omniwmctl = is_macos && command_on_path("omniwmctl");
+    let has_omniwmctl = is_macos && resolve_omniwmctl_bin().is_some();
     detect_wm_backend_with(is_linux, is_macos, has_niri_socket, has_omniwmctl)
 }
 
@@ -123,12 +141,32 @@ pub fn parse_omniwm_windows(bytes: &[u8]) -> Vec<WmWindow> {
 
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-        let Some(id) = item
+        let raw_id = item
             .get("id")
-            .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok()))
-        else {
+            .and_then(|v| {
+                v.as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or_else(|| v.as_u64().map(|n| n.to_string()))
+            })
+            .or_else(|| {
+                item.get("windowId")
+                    .or_else(|| item.get("window_id"))
+                    .and_then(|v| v.as_u64().map(|n| n.to_string()))
+            });
+        let Some(wm_id) = raw_id else {
             continue;
         };
+        let id = item
+            .get("windowId")
+            .or_else(|| item.get("window_id"))
+            .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok()))
+            .or_else(|| {
+                item.get("id")
+                    .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok()))
+            })
+            .unwrap_or(0);
         let app_id = item
             .get("app_id")
             .or_else(|| item.get("appId"))
@@ -148,6 +186,7 @@ pub fn parse_omniwm_windows(bytes: &[u8]) -> Vec<WmWindow> {
             .unwrap_or(false);
         out.push(WmWindow {
             id,
+            wm_id,
             app_id,
             title,
             is_focused,
@@ -165,9 +204,12 @@ pub async fn list_wm_windows(timeout: Duration) -> Vec<WmWindow> {
             .map(WmWindow::from)
             .collect(),
         WmBackend::OmniWm => {
+            let Some(omniwmctl) = resolve_omniwmctl_bin() else {
+                return Vec::new();
+            };
             let Ok(Ok(output)) = tokio::time::timeout(
                 timeout,
-                Command::new("omniwmctl")
+                Command::new(omniwmctl)
                     .args(["query", "windows", "--json"])
                     .stdin(Stdio::null())
                     .stdout(Stdio::piped())
@@ -199,15 +241,31 @@ pub async fn get_focused_wm_window(timeout: Duration) -> Option<WmWindow> {
     }
 }
 
-/// Focuses a window by ID on the active WM backend.
+/// Focuses a window by numeric ID on the active WM backend.
 pub async fn focus_wm_window(id: u64) -> Result<()> {
+    focus_wm_window_handle(id, &id.to_string()).await
+}
+
+/// Focuses a [`WmWindow`] on the active WM backend (using opaque `wm_id` for OmniWM and numeric `id` for Niri).
+pub async fn focus_wm_window_ref(win: &WmWindow) -> Result<()> {
+    let handle = if win.wm_id.is_empty() {
+        win.id.to_string()
+    } else {
+        win.wm_id.clone()
+    };
+    focus_wm_window_handle(win.id, &handle).await
+}
+
+async fn focus_wm_window_handle(id: u64, wm_id: &str) -> Result<()> {
     match detect_wm_backend() {
         WmBackend::Niri => focus_window(id).await,
         WmBackend::OmniWm => {
+            let omniwmctl = resolve_omniwmctl_bin()
+                .ok_or_else(|| anyhow::anyhow!("omniwmctl executable not found"))?;
             let output = tokio::time::timeout(
                 Duration::from_secs(2),
-                Command::new("omniwmctl")
-                    .args(["window", "focus", &id.to_string()])
+                Command::new(omniwmctl)
+                    .args(["window", "focus", wm_id])
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::piped())
@@ -217,7 +275,7 @@ pub async fn focus_wm_window(id: u64) -> Result<()> {
             .context("omniwmctl window focus timed out")??;
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                bail!("omniwmctl window focus {id} failed: {}", stderr.trim());
+                bail!("omniwmctl window focus {wm_id} failed: {}", stderr.trim());
             }
             Ok(())
         }
@@ -771,18 +829,39 @@ mod tests {
 
     #[test]
     fn omniwm_cocoa_windows_correlate_via_osc2_title_and_choose_parses() {
-        let windows = vec![WmWindow {
-            id: 77,
-            app_id: Some("net.kovidgoyal.kitty".to_owned()),
-            title: Some("● [aspen1] redox — cargo test".to_owned()),
-            is_focused: true,
-        }];
+        let opaque_json = r#"{
+            "result": {
+                "payload": {
+                    "windows": [
+                        {
+                            "id": "ow_QzgyNzBFNjQtQkRGOS00MDlELThBNDYtRTZBNEY1QTg5MDI1OjU5MDoyMQ",
+                            "windowId": 21,
+                            "app": { "bundleId": "net.kovidgoyal.kitty", "name": "kitty" },
+                            "title": "● [aspen1] redox — cargo test",
+                            "isFocused": true
+                        }
+                    ]
+                }
+            }
+        }"#
+        .as_bytes();
+        let windows = parse_omniwm_windows(opaque_json);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].id, 21);
+        assert_eq!(
+            windows[0].wm_id,
+            "ow_QzgyNzBFNjQtQkRGOS00MDlELThBNDYtRTZBNEY1QTg5MDI1OjU5MDoyMQ"
+        );
         assert_eq!(
             wm_window_rex_app_id(&windows[0]).as_deref(),
             Some("rex.aspen1.redox")
         );
         let hit = find_wm_window_by_app_ids(&windows, &["rex.aspen1.redox".to_owned()]).unwrap();
-        assert_eq!(hit.id, 77);
+        assert_eq!(hit.id, 21);
+        assert_eq!(
+            hit.wm_id,
+            "ow_QzgyNzBFNjQtQkRGOS00MDlELThBNDYtRTZBNEY1QTg5MDI1OjU5MDoyMQ"
+        );
 
         let rows = vec!["first".to_owned(), "second".to_owned()];
         assert_eq!(
