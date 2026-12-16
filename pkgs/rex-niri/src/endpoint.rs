@@ -287,6 +287,66 @@ impl AsyncWrite for TokioStreamWrapper {
     }
 }
 
+const TCP_KEEPALIVE_IDLE_SECS: libc::c_int = 15;
+const TCP_KEEPALIVE_INTERVAL_SECS: libc::c_int = 5;
+const TCP_KEEPALIVE_PROBE_COUNT: libc::c_int = 3;
+
+/// Enables OS-level TCP keepalive probes on `tcp` so half-open sockets (e.g. after
+/// laptop sleep/wake or Tailscale DERP/WireGuard churn) fail promptly instead of
+/// remaining wedged in `ESTABLISHED`.
+pub(crate) fn configure_tcp_keepalive(tcp: &TcpStream) {
+    use std::os::fd::AsRawFd;
+    let fd = tcp.as_raw_fd();
+    let enable: libc::c_int = 1;
+    let idle = TCP_KEEPALIVE_IDLE_SECS;
+    let interval = TCP_KEEPALIVE_INTERVAL_SECS;
+    let count = TCP_KEEPALIVE_PROBE_COUNT;
+    // SAFETY: `fd` is a valid open TCP socket descriptor owned by `tcp`, and every
+    // pointer/size pair refers to an initialized `libc::c_int`.
+    unsafe {
+        let _ = libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_KEEPALIVE,
+            (&enable as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
+        #[cfg(target_os = "macos")]
+        let _ = libc::setsockopt(
+            fd,
+            libc::IPPROTO_TCP,
+            libc::TCP_KEEPALIVE,
+            (&idle as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
+        #[cfg(target_os = "linux")]
+        let _ = libc::setsockopt(
+            fd,
+            libc::IPPROTO_TCP,
+            libc::TCP_KEEPIDLE,
+            (&idle as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let _ = libc::setsockopt(
+                fd,
+                libc::IPPROTO_TCP,
+                libc::TCP_KEEPINTVL,
+                (&interval as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            );
+            let _ = libc::setsockopt(
+                fd,
+                libc::IPPROTO_TCP,
+                libc::TCP_KEEPCNT,
+                (&count as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            );
+        }
+    }
+}
+
 /// Opens a raw WebSocket connection to `endpoint` at `path` negotiating `subprotocol`.
 pub async fn open_websocket(
     endpoint: &RexEndpoint,
@@ -317,6 +377,7 @@ pub async fn open_websocket(
                 .await
                 .with_context(|| format!("failed to connect to {host}:{port}"))?;
             let _ = tcp.set_nodelay(true);
+            configure_tcp_keepalive(&tcp);
             Box::new(TokioStreamWrapper(Box::new(tcp)))
         }
     };
@@ -1069,5 +1130,58 @@ mod tests {
             ),
             PathBuf::from("/run/user/1000/rex/server.sock")
         );
+    }
+
+    #[tokio::test]
+    async fn configure_tcp_keepalive_enables_kernel_keepalive_options() {
+        use std::os::fd::AsRawFd;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let accept = tokio::spawn(async move { listener.accept().await.unwrap() });
+        let client = TcpStream::connect(addr).await.unwrap();
+        let _server = accept.await.unwrap();
+
+        configure_tcp_keepalive(&client);
+
+        let getsock_int = |level: libc::c_int, opt: libc::c_int| -> libc::c_int {
+            let mut val: libc::c_int = 0;
+            let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+            // SAFETY: `client` holds a valid socket fd; `val` and `len` match `c_int`.
+            let rc = unsafe {
+                libc::getsockopt(
+                    client.as_raw_fd(),
+                    level,
+                    opt,
+                    (&mut val as *mut libc::c_int).cast(),
+                    &mut len,
+                )
+            };
+            assert_eq!(rc, 0, "getsockopt({level}, {opt}) failed");
+            val
+        };
+
+        assert_ne!(getsock_int(libc::SOL_SOCKET, libc::SO_KEEPALIVE), 0);
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            getsock_int(libc::IPPROTO_TCP, libc::TCP_KEEPIDLE),
+            TCP_KEEPALIVE_IDLE_SECS
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            getsock_int(libc::IPPROTO_TCP, libc::TCP_KEEPALIVE),
+            TCP_KEEPALIVE_IDLE_SECS
+        );
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            assert_eq!(
+                getsock_int(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL),
+                TCP_KEEPALIVE_INTERVAL_SECS
+            );
+            assert_eq!(
+                getsock_int(libc::IPPROTO_TCP, libc::TCP_KEEPCNT),
+                TCP_KEEPALIVE_PROBE_COUNT
+            );
+        }
     }
 }

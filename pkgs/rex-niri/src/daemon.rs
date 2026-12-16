@@ -10,11 +10,11 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use rexrs::ClientKind;
-use rexrs::api::{BlockMethod, client, hosts, session, terminal};
+use rexrs::api::{BlockMethod, client, hosts, server, session, terminal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -2170,29 +2170,174 @@ impl HostSessionState {
     }
 }
 
+const HOST_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const HOST_RPC_TIMEOUT: Duration = Duration::from_secs(5);
+const HOST_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const HOST_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(15);
+const HOST_LIVENESS_INTERVAL: Duration = Duration::from_secs(20);
+const HOST_LIVENESS_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy)]
+struct HostSessionTiming {
+    connect_timeout: Duration,
+    rpc_timeout: Duration,
+    probe_timeout: Duration,
+    snapshot_timeout: Duration,
+    liveness_interval: Duration,
+    liveness_timeout: Duration,
+}
+
+impl Default for HostSessionTiming {
+    fn default() -> Self {
+        Self {
+            connect_timeout: HOST_CONNECT_TIMEOUT,
+            rpc_timeout: HOST_RPC_TIMEOUT,
+            probe_timeout: HOST_PROBE_TIMEOUT,
+            snapshot_timeout: HOST_SNAPSHOT_TIMEOUT,
+            liveness_interval: HOST_LIVENESS_INTERVAL,
+            liveness_timeout: HOST_LIVENESS_TIMEOUT,
+        }
+    }
+}
+
+fn is_fatal_control_error(err: &rexrs::Error) -> bool {
+    matches!(
+        err,
+        rexrs::Error::Transport(_)
+            | rexrs::Error::Closed { .. }
+            | rexrs::Error::TimedOut
+            | rexrs::Error::Protocol(_)
+    )
+}
+
+fn should_probe_liveness(
+    last_activity: Instant,
+    last_activity_wall: SystemTime,
+    interval: Duration,
+    now_mono: Instant,
+    now_wall: SystemTime,
+) -> bool {
+    let mono_idle = now_mono.saturating_duration_since(last_activity) >= interval;
+    let wall_jumped = match now_wall.duration_since(last_activity_wall) {
+        Ok(elapsed) => elapsed >= interval,
+        Err(_) => true,
+    };
+    mono_idle || wall_jumped
+}
+
+async fn call_bounded<M: rexrs::api::Method>(
+    client: &mut rexrs::AsyncRexClient<crate::endpoint::WsTransport>,
+    request: M,
+    timeout: Duration,
+    op: &str,
+) -> Result<M::Response> {
+    tokio::time::timeout(timeout, client.call(request))
+        .await
+        .with_context(|| format!("{op} timed out after {timeout:?}"))?
+        .with_context(|| format!("{op} failed"))
+}
+
+async fn call_optional_bounded<M: rexrs::api::Method>(
+    client: &mut rexrs::AsyncRexClient<crate::endpoint::WsTransport>,
+    request: M,
+    timeout: Duration,
+    op: &str,
+) -> Result<Option<M::Response>> {
+    match tokio::time::timeout(timeout, client.call(request)).await {
+        Ok(Ok(resp)) => Ok(Some(resp)),
+        Ok(Err(err)) if !is_fatal_control_error(&err) => Ok(None),
+        Ok(Err(err)) => Err(err).with_context(|| format!("{op} failed")),
+        Err(_) => bail!("{op} timed out after {timeout:?}"),
+    }
+}
+
+async fn capture_and_persist_snapshot_bounded(
+    client: &mut rexrs::AsyncRexClient<crate::endpoint::WsTransport>,
+    host_name: &str,
+    timeout: Duration,
+    phase: &str,
+) -> Result<()> {
+    match tokio::time::timeout(timeout, capture_host_snapshot(client, host_name)).await {
+        Ok(Ok(snap)) => {
+            if !snap.sessions.is_empty()
+                && save_host_snapshot(&snap).is_ok()
+                && host_name == "local"
+            {
+                spawn_iroh_snapshot_push(snap);
+            }
+            Ok(())
+        }
+        Ok(Err(err)) => {
+            if err.chain().any(|cause| {
+                cause
+                    .downcast_ref::<rexrs::Error>()
+                    .is_some_and(is_fatal_control_error)
+            }) {
+                Err(err).with_context(|| format!("{phase} capture_host_snapshot failed"))
+            } else {
+                Ok(())
+            }
+        }
+        Err(_) => bail!("{phase} capture_host_snapshot timed out after {timeout:?}"),
+    }
+}
+
 async fn run_host_session(
     host_name: &str,
     endpoint: &RexEndpoint,
     ctx: &SharedDaemonCtx,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<()> {
+    run_host_session_with_timing(
+        host_name,
+        endpoint,
+        ctx,
+        shutdown,
+        HostSessionTiming::default(),
+    )
+    .await
+}
+
+async fn run_host_session_with_timing(
+    host_name: &str,
+    endpoint: &RexEndpoint,
+    ctx: &SharedDaemonCtx,
+    shutdown: &mut watch::Receiver<bool>,
+    timing: HostSessionTiming,
+) -> Result<()> {
     let is_local = host_name == "local";
     let mut client = connect_control(
         endpoint,
         ClientKind::App,
         "rex-niri",
-        Duration::from_secs(5),
+        timing.connect_timeout,
     )
     .await?;
-    let attached = client.call(session::AttachAll::new("all")).await?;
-    let _ = client.call(daemon_keymap()).await;
+    let attached = call_bounded(
+        &mut client,
+        session::AttachAll::new("all"),
+        timing.rpc_timeout,
+        "session.attach_all",
+    )
+    .await?;
+    let _ = call_optional_bounded(
+        &mut client,
+        daemon_keymap(),
+        timing.rpc_timeout,
+        "client.keymap",
+    )
+    .await?;
 
     let configured_remote_hosts = if is_local {
-        client
-            .call(hosts::List::new())
-            .await
-            .map(|r| r.hosts.into_iter().map(|h| h.label).collect())
-            .unwrap_or_default()
+        call_optional_bounded(
+            &mut client,
+            hosts::List::new(),
+            timing.rpc_timeout,
+            "hosts.list",
+        )
+        .await?
+        .map(|r| r.hosts.into_iter().map(|h| h.label).collect())
+        .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -2211,7 +2356,17 @@ async fn run_host_session(
         } else {
             s.label
         };
-        let probe = probe_session_status(&mut client, &s.session_id).await;
+        let probe = tokio::time::timeout(
+            timing.probe_timeout,
+            probe_session_status(&mut client, &s.session_id),
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "initial probe_session_status({}) timed out after {:?}",
+                s.session_id, timing.probe_timeout
+            )
+        })?;
         for (bid, ports) in probe.block_ports {
             state.block_ports.insert((s.session_id.clone(), bid), ports);
         }
@@ -2233,13 +2388,8 @@ async fn run_host_session(
     update_host_cache(ctx, state.to_probe_result(host_name)).await;
     ctx.noctalia_notify.notify_one();
 
-    if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
-        && !snap.sessions.is_empty()
-        && save_host_snapshot(&snap).is_ok()
-        && host_name == "local"
-    {
-        spawn_iroh_snapshot_push(snap);
-    }
+    capture_and_persist_snapshot_bounded(&mut client, host_name, timing.snapshot_timeout, "initial")
+        .await?;
 
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<DaemonMsg>();
     let mut active_prompts: HashMap<String, oneshot::Sender<()>> = HashMap::new();
@@ -2250,11 +2400,21 @@ async fn run_host_session(
     let mut snapshot_dirty = false;
     let mut snapshot_tick = tokio::time::interval(SNAPSHOT_INTERVAL);
     snapshot_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    snapshot_tick.tick().await;
     let mut snapshot_debounce = tokio::time::interval(Duration::from_secs(1));
     snapshot_debounce.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut liveness_tick = tokio::time::interval(timing.liveness_interval);
+    liveness_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    liveness_tick.tick().await;
+    let mut last_activity = Instant::now();
+    let mut last_activity_wall = SystemTime::now();
 
     loop {
-        while let Some(ev) = client.drain_events().next() {
+        // Dropping a partially consumed drain discards the rest of the batch,
+        // including session_destroyed events queued during status probes.
+        for ev in client.drain_events() {
+            last_activity = Instant::now();
+            last_activity_wall = SystemTime::now();
             let mut cache_dirty = false;
             if matches!(
                 ev.name.as_str(),
@@ -2284,7 +2444,19 @@ async fn run_host_session(
         if !pending_session_refresh.is_empty() {
             let to_refresh = std::mem::take(&mut pending_session_refresh);
             for sid in to_refresh {
-                let probe = probe_session_status(&mut client, &sid).await;
+                let probe = tokio::time::timeout(
+                    timing.probe_timeout,
+                    probe_session_status(&mut client, &sid),
+                )
+                .await
+                .with_context(|| {
+                    format!(
+                        "refresh probe_session_status({sid}) timed out after {:?}",
+                        timing.probe_timeout
+                    )
+                })?;
+                last_activity = Instant::now();
+                last_activity_wall = SystemTime::now();
                 state.block_ports.retain(|(s, _), _| s != &sid);
                 for (bid, ports) in probe.block_ports {
                     state.block_ports.insert((sid.clone(), bid), ports);
@@ -2309,6 +2481,8 @@ async fn run_host_session(
         tokio::select! {
             ev_res = client.next_event() => {
                 let ev = ev_res?;
+                last_activity = Instant::now();
+                last_activity_wall = SystemTime::now();
                 let mut cache_dirty = false;
                 if matches!(
                     ev.name.as_str(),
@@ -2336,41 +2510,80 @@ async fn run_host_session(
             Ok(()) = focus_gen_rx.changed() => {
                 yield_check_all = true;
             }
+            _ = liveness_tick.tick() => {
+                if should_probe_liveness(
+                    last_activity,
+                    last_activity_wall,
+                    timing.liveness_interval,
+                    Instant::now(),
+                    SystemTime::now(),
+                ) {
+                    call_bounded(
+                        &mut client,
+                        server::Version::new(),
+                        timing.liveness_timeout,
+                        "liveness probe (server.version)",
+                    )
+                    .await?;
+                    last_activity = Instant::now();
+                    last_activity_wall = SystemTime::now();
+                }
+            }
             _ = snapshot_tick.tick() => {
                 snapshot_dirty = false;
-                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
-                    && !snap.sessions.is_empty()
-                    && save_host_snapshot(&snap).is_ok()
-                    && host_name == "local"
-                {
-                    spawn_iroh_snapshot_push(snap);
-                }
+                capture_and_persist_snapshot_bounded(
+                    &mut client,
+                    host_name,
+                    timing.snapshot_timeout,
+                    "periodic",
+                )
+                .await?;
+                last_activity = Instant::now();
+                last_activity_wall = SystemTime::now();
             }
             _ = snapshot_debounce.tick(), if snapshot_dirty => {
                 snapshot_dirty = false;
-                if let Ok(snap) = capture_host_snapshot(&mut client, host_name).await
-                    && !snap.sessions.is_empty()
-                    && save_host_snapshot(&snap).is_ok()
-                    && host_name == "local"
-                {
-                    spawn_iroh_snapshot_push(snap);
-                }
+                capture_and_persist_snapshot_bounded(
+                    &mut client,
+                    host_name,
+                    timing.snapshot_timeout,
+                    "debounced",
+                )
+                .await?;
+                last_activity = Instant::now();
+                last_activity_wall = SystemTime::now();
             }
             Some(msg) = reply_rx.recv() => {
                 match msg {
                     DaemonMsg::Reply(reply) => {
-                        let _ = client.call(reply).await;
+                        call_optional_bounded(
+                            &mut client,
+                            reply,
+                            timing.rpc_timeout,
+                            "client.reply",
+                        )
+                        .await?;
+                        last_activity = Instant::now();
+                        last_activity_wall = SystemTime::now();
                     }
                     DaemonMsg::PromptFinished { call_id, reply } => {
                         active_prompts.remove(&call_id);
                         if let Some(reply) = reply {
-                            let _ = client.call(reply).await;
+                            call_optional_bounded(
+                                &mut client,
+                                reply,
+                                timing.rpc_timeout,
+                                "client.reply (prompt)",
+                            )
+                            .await?;
+                            last_activity = Instant::now();
+                            last_activity_wall = SystemTime::now();
                         }
                     }
                 }
             }
             _ = shutdown.changed() => {
-                let _ = client.close().await;
+                let _ = tokio::time::timeout(Duration::from_millis(200), client.close()).await;
                 return Ok(());
             }
         }
@@ -3784,5 +3997,309 @@ mod tests {
         assert!(clipped.len() <= MAX_CONTINUITY_CLIPBOARD_BYTES);
         assert!(!clipped.contains('\u{FFFD}'));
         assert!(huge.starts_with(&clipped));
+    }
+
+    fn test_daemon_ctx() -> SharedDaemonCtx {
+        let (focus_gen_tx, _) = watch::channel(0u64);
+        SharedDaemonCtx {
+            notify_state: Arc::new(Mutex::new(NotifyState::new())),
+            noctalia_notify: Arc::new(Notify::new()),
+            fuzzel_lock: Arc::new(Semaphore::new(1)),
+            fleet_cache: Arc::new(Mutex::new(BTreeMap::new())),
+            cache_notify: Arc::new(Notify::new()),
+            focused_app_id: Arc::new(Mutex::new(None)),
+            focus_gen_tx,
+            clipboard_slot: Arc::new(Mutex::new(None)),
+            clipboard_state: Arc::new(Mutex::new(SharedClipboardState::default())),
+            clipboard_notify: Arc::new(Notify::new()),
+        }
+    }
+
+    #[test]
+    fn should_probe_liveness_triggers_on_monotonic_idle_and_wall_clock_jumps() {
+        let interval = Duration::from_secs(20);
+        let mono0 = Instant::now();
+        let wall0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+        // Fresh activity on both clocks: no probe needed.
+        assert!(!should_probe_liveness(
+            mono0,
+            wall0,
+            interval,
+            mono0 + Duration::from_secs(5),
+            wall0 + Duration::from_secs(5),
+        ));
+
+        // Monotonic clock idle >= interval: probe.
+        assert!(should_probe_liveness(
+            mono0,
+            wall0,
+            interval,
+            mono0 + Duration::from_secs(20),
+            wall0 + Duration::from_secs(5),
+        ));
+
+        // Sleep/wake scenario: macOS monotonic clock barely moved while wall clock jumped.
+        assert!(should_probe_liveness(
+            mono0,
+            wall0,
+            interval,
+            mono0 + Duration::from_secs(2),
+            wall0 + Duration::from_secs(600),
+        ));
+
+        // Wall clock stepped backwards: probe defensively.
+        assert!(should_probe_liveness(
+            mono0,
+            wall0,
+            interval,
+            mono0 + Duration::from_secs(1),
+            wall0 - Duration::from_secs(5),
+        ));
+    }
+
+    async fn accept_control_ws(
+        listener: &tokio::net::TcpListener,
+    ) -> tokio_tungstenite::WebSocketStream<tokio::net::TcpStream> {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_hdr_async(
+            stream,
+            |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+             mut resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                let proto = req.headers().get("Sec-WebSocket-Protocol").unwrap().clone();
+                resp.headers_mut().insert("Sec-WebSocket-Protocol", proto);
+                Ok(resp)
+            },
+        )
+        .await
+        .unwrap();
+
+        let _hello = ws.next().await.unwrap().unwrap();
+        ws.send(Message::text(
+            json!({
+                "type": "welcome",
+                "protocol": "rex.control.v1",
+                "limits": { "max_message_bytes": 1048576 },
+                "client": { "id": "client:1", "reconnect_token": "tok" },
+                "api_revision": 31,
+                "api_server_revision": 31
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+        ws
+    }
+
+    #[tokio::test]
+    async fn run_host_session_times_out_when_attach_all_stalls() {
+        use futures_util::StreamExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (hold_tx, hold_rx) = oneshot::channel::<()>();
+
+        let srv = tokio::spawn(async move {
+            let mut ws = accept_control_ws(&listener).await;
+            // Read session.attach_all and never reply while holding TCP open.
+            let _req = ws.next().await;
+            let _ = hold_rx.await;
+        });
+
+        let ep = RexEndpoint::parse(&format!("ws://{addr}")).unwrap();
+        let ctx = test_daemon_ctx();
+        let (_shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let timing = HostSessionTiming {
+            connect_timeout: Duration::from_secs(2),
+            rpc_timeout: Duration::from_millis(120),
+            probe_timeout: Duration::from_millis(150),
+            snapshot_timeout: Duration::from_millis(150),
+            liveness_interval: Duration::from_millis(100),
+            liveness_timeout: Duration::from_millis(100),
+        };
+
+        let res = tokio::time::timeout(
+            Duration::from_secs(2),
+            run_host_session_with_timing("aspen3", &ep, &ctx, &mut shutdown_rx, timing),
+        )
+        .await
+        .expect("run_host_session must not hang on stalled attach_all");
+
+        let err_text = format!("{:#}", res.expect_err("stalled attach_all must fail"));
+        assert!(
+            err_text.contains("session.attach_all timed out"),
+            "unexpected error: {err_text}"
+        );
+        let _ = hold_tx.send(());
+        let _ = srv.await;
+    }
+
+    #[tokio::test]
+    async fn run_host_session_detects_silent_half_open_socket_via_liveness_probe() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (hold_tx, hold_rx) = oneshot::channel::<()>();
+
+        let srv = tokio::spawn(async move {
+            let mut ws = accept_control_ws(&listener).await;
+            while let Some(Ok(Message::Text(txt))) = ws.next().await {
+                let req: Value = serde_json::from_str(txt.as_str()).unwrap();
+                let id = req["id"].as_str().unwrap();
+                let method = req["method"].as_str().unwrap();
+                let payload = match method {
+                    "session.attach_all" => json!({ "sessions": [] }),
+                    "client.keymap" => {
+                        serde_json::to_value(client::KeymapResponse::default()).unwrap()
+                    }
+                    "session.list" => json!({ "sessions": [] }),
+                    "server.version" => {
+                        // Simulate a half-open socket after sleep: hold TCP open silently.
+                        let _ = hold_rx.await;
+                        return;
+                    }
+                    _ => json!({}),
+                };
+                ws.send(Message::text(
+                    json!({
+                        "type": "response",
+                        "id": id,
+                        "seq": 1,
+                        "payload": payload
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+            }
+        });
+
+        let ep = RexEndpoint::parse(&format!("ws://{addr}")).unwrap();
+        let ctx = test_daemon_ctx();
+        let (_shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let timing = HostSessionTiming {
+            connect_timeout: Duration::from_secs(2),
+            rpc_timeout: Duration::from_millis(500),
+            probe_timeout: Duration::from_millis(500),
+            snapshot_timeout: Duration::from_millis(500),
+            liveness_interval: Duration::from_millis(80),
+            liveness_timeout: Duration::from_millis(120),
+        };
+
+        let res = tokio::time::timeout(
+            Duration::from_secs(3),
+            run_host_session_with_timing("aspen3", &ep, &ctx, &mut shutdown_rx, timing),
+        )
+        .await
+        .expect("run_host_session must detect silent half-open socket");
+
+        // Confirm host had completed init and marked reachable before the silent stall.
+        {
+            let cache = ctx.fleet_cache.lock().await;
+            assert!(
+                cache.get("aspen3").is_some_and(|h| h.reachable),
+                "host should have reached healthy state before liveness stall"
+            );
+        }
+
+        let err_text = format!("{:#}", res.expect_err("silent socket must trigger error"));
+        assert!(
+            err_text.contains("liveness probe"),
+            "unexpected error: {err_text}"
+        );
+        let _ = hold_tx.send(());
+        let _ = srv.await;
+    }
+
+    #[tokio::test]
+    async fn run_host_session_stays_alive_when_liveness_probe_succeeds() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let probes = Arc::new(AtomicU64::new(0));
+        let probes_srv = Arc::clone(&probes);
+        let (two_probes_tx, two_probes_rx) = oneshot::channel::<()>();
+
+        let srv = tokio::spawn(async move {
+            let mut ws = accept_control_ws(&listener).await;
+            let mut notify = Some(two_probes_tx);
+            while let Some(Ok(Message::Text(txt))) = ws.next().await {
+                let req: Value = serde_json::from_str(txt.as_str()).unwrap();
+                let id = req["id"].as_str().unwrap();
+                let method = req["method"].as_str().unwrap();
+                let payload = match method {
+                    "session.attach_all" => json!({ "sessions": [] }),
+                    "client.keymap" => {
+                        serde_json::to_value(client::KeymapResponse::default()).unwrap()
+                    }
+                    "session.list" => json!({ "sessions": [] }),
+                    "server.version" => {
+                        let count = probes_srv.fetch_add(1, Ordering::SeqCst) + 1;
+                        if count >= 2
+                            && let Some(tx) = notify.take()
+                        {
+                            let _ = tx.send(());
+                        }
+                        json!({
+                            "rex_version": "1.0.1",
+                            "platform": "linux_amd64",
+                            "dirty": false
+                        })
+                    }
+                    _ => json!({}),
+                };
+                if ws
+                    .send(Message::text(
+                        json!({
+                            "type": "response",
+                            "id": id,
+                            "seq": 1,
+                            "payload": payload
+                        })
+                        .to_string(),
+                    ))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+
+        let ep = RexEndpoint::parse(&format!("ws://{addr}")).unwrap();
+        let ctx = test_daemon_ctx();
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let timing = HostSessionTiming {
+            connect_timeout: Duration::from_secs(2),
+            rpc_timeout: Duration::from_millis(500),
+            probe_timeout: Duration::from_millis(500),
+            snapshot_timeout: Duration::from_millis(500),
+            liveness_interval: Duration::from_millis(60),
+            liveness_timeout: Duration::from_millis(300),
+        };
+
+        let task = tokio::spawn(async move {
+            run_host_session_with_timing("aspen3", &ep, &ctx, &mut shutdown_rx, timing).await
+        });
+
+        tokio::time::timeout(Duration::from_secs(3), two_probes_rx)
+            .await
+            .expect("expected >= 2 successful liveness probes")
+            .unwrap();
+        let _ = shutdown_tx.send(true);
+        let res = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("session should exit cleanly on shutdown")
+            .unwrap();
+        assert!(res.is_ok(), "healthy session should exit Ok: {res:?}");
+        assert!(probes.load(Ordering::SeqCst) >= 2);
+        let _ = srv.await;
     }
 }
