@@ -18,6 +18,8 @@ let
     britton-desktop = "100.110.43.11";
     aspen3 = "100.108.13.4";
     aspen1 = "100.100.103.95";
+    aspen2 = "100.82.25.30";
+    cproof-brittonr = "100.79.193.18";
     britton-mac-pro = "100.106.23.67";
   };
 
@@ -217,13 +219,19 @@ in
       ];
       publicKey = sshHostKeys.requirePublicKey "aspen3";
     };
+    # aspen1's live key is the one in the signed Clan certificate, not
+    # the older raw key in openssh/ssh.id_ed25519.pub.
     aspen1 = {
+      hostNames = [ "aspen1.clan" ];
+      certAuthority = true;
+      publicKeyFile = ../../vars/shared/openssh-ca/id_ed25519.pub/value;
+    };
+    aspen2 = {
       hostNames = [
-        "aspen1"
-        "aspen1.local"
-        tailnet.aspen1
+        "aspen2"
+        tailnet.aspen2
       ];
-      publicKey = sshHostKeys.requirePublicKey "aspen1";
+      publicKey = sshHostKeys.requirePublicKey "aspen2";
     };
     britton-mac-pro = {
       hostNames = [
@@ -312,9 +320,7 @@ in
       };
     };
 
-    # Saved-machine targets shared with aspen3. Fleet hosts go over the
-    # tailnet; cproof-brittonr stays an mDNS name on the LAN, and
-    # instantfill-vm stays its tailnet name.
+    # Reuse the verified .local host key for cproof even off the LAN.
     programs.ssh = {
       enable = true;
       settings = {
@@ -330,6 +336,11 @@ in
         aspen1 = tailnetSshHost {
           address = tailnet.aspen1;
           user = "brittonr";
+          hostKeyAlias = "aspen1.clan";
+        };
+        aspen2 = tailnetSshHost {
+          address = tailnet.aspen2;
+          user = "brittonr";
         };
         # Unprivileged account for interactive sessions and liquid-compute
         # offloads/builds (never run offload or mirror sync as root).
@@ -337,11 +348,10 @@ in
           address = tailnet.britton-mac-pro;
           user = "brittonr";
         };
-        cproof-brittonr = {
-          HostName = "cproof-brittonr.local";
-          User = "brittonr";
-          IdentityFile = "~/.ssh/framework";
-          IdentitiesOnly = true;
+        cproof-brittonr = tailnetSshHost {
+          address = tailnet.cproof-brittonr;
+          user = "brittonr";
+          hostKeyAlias = "cproof-brittonr.local";
         };
         instantfill-vm = {
           HostName = "instantfill-vm.tailc6809.ts.net";

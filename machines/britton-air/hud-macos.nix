@@ -32,9 +32,23 @@ let
   omniwm = config.onix.omniwm.package;
   onix-offload = config.onix.liquidCompute.package;
   rex = inputs.rex.packages.${system}.rex;
-  rexNiri = pkgs.callPackage ../../pkgs/rex-niri { };
+  kittyApp = "${pkgs.kitty}/Applications/kitty.app";
+  rexNiri = pkgs.callPackage ../../pkgs/rex-niri {
+    defaultTerminal = kittyApp;
+    extraSuffixDeps = [
+      omniwm
+      pkgs.kitty
+      rex
+    ];
+  };
   trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,cproof-brittonr";
   portMeshPort = "18080";
+  portMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:7444";
+  # Speaches on britton-desktop was removed in 680b84c3; match the Linux fleet's
+  # OpenAI-compatible Whisper STT backend on aspen3's Lemonade server.
+  speachesUrl = "http://aspen3-1.bison-tailor.ts.net:13305";
+  speachesModel = "Whisper-Large-v3-Turbo";
+  idleDisownThresholdSeconds = 90;
   userHome = "/Users/brittonr";
   daemonPath = lib.concatStringsSep ":" [
     (lib.makeBinPath [
@@ -55,14 +69,6 @@ let
     "/run/current-system/sw/bin"
   ];
 
-  # Rex servers and Kiln's Herdr sessions on the fleet, by tailnet SSH alias.
-  # The Mac Pro runs the shared `rex` server behind its root-only key.
-  fleetRex = {
-    britton-desktop = "ssh://brittonr@britton-desktop";
-    aspen3 = "ssh://brittonr@aspen3";
-    aspen1 = "ssh://brittonr@aspen1";
-    britton-mac-pro = "ssh://root@britton-mac-pro/run/rex/server.sock";
-  };
   # Kiln's `kiln` Herdr session runs on every agent host that has slots.
   fleetHerdr = lib.genAttrs (lib.filter (host: kiln.agents.${host} != [ ]) kiln.agentHosts) (
     host: "brittonr@${host}"
@@ -114,7 +120,6 @@ let
     ];
     text = ''
       export ONIX_JUMP_KITTY_APP="''${ONIX_JUMP_KITTY_APP:-${pkgs.kitty}/Applications/kitty.app}"
-      export ONIX_FLEET_REX="''${ONIX_FLEET_REX:-${pairs fleetRex}}"
       export ONIX_FLEET_HERDR="''${ONIX_FLEET_HERDR:-${pairs fleetHerdr}}"
       export KILN_FLEET_SERVER="''${KILN_FLEET_SERVER:-${kiln.serverUrl}}"
       export KILN_CONSOLE_URL="''${KILN_CONSOLE_URL:-${kiln.consoleUrl}}"
@@ -136,6 +141,41 @@ let
       onix-deck-pending-macos
     ];
     text = builtins.readFile ./hud/onix-flow-macos.sh;
+  };
+
+  # Release Rex pane ownership once when macOS HID idle crosses 90s so
+  # stepping away from britton-air never clamps Pixel Fold PTY widths.
+  rex-idle-disown-macos = pkgs.writeShellApplication {
+    name = "rex-idle-disown-macos";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gawk
+      rex
+      rexNiri
+    ];
+    text = ''
+      state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/rex-niri"
+      marker="$state_dir/idle-disowned"
+
+      # Drain ioreg: exiting awk early sends SIGPIPE to ioreg and aborts
+      # this pipefail-enabled agent before it can disown or clear the marker.
+      idle_ns="$(/usr/sbin/ioreg -r -c IOHIDSystem | awk '/"HIDIdleTime"/ && !seen++ {print $NF}')"
+      case "$idle_ns" in
+        "" | *[!0-9]*) exit 0 ;;
+      esac
+
+      idle_secs=$((idle_ns / 1000000000))
+      if [ "$idle_secs" -gt ${toString idleDisownThresholdSeconds} ]; then
+        if [ ! -f "$marker" ]; then
+          mkdir -p "$state_dir"
+          if rex-niri disown-all; then
+            : > "$marker"
+          fi
+        fi
+      else
+        rm -f "$marker"
+      fi
+    '';
   };
 
   # fleet-cli.nix evaluates fleet.ncl with the host's own wasm plugins, which
@@ -195,10 +235,29 @@ in
       ];
       home.packages = lib.attrValues config.onix.airHud.packages;
 
+      xdg.configFile."kitty/kitty.conf".text = ''
+        # macOS + OmniWM + Rex fleet terminal ergonomics
+        macos_quit_when_last_window_closed yes
+        confirm_os_window_close 0
+        macos_option_as_alt yes
+        macos_titlebar_color #0d1117
+        enable_audio_bell no
+        clipboard_control write-clipboard write-primary read-clipboard-ask
+        copy_on_select yes
+        background #0d1117
+        foreground #e6edf3
+        cursor #58a6ff
+        selection_background #1f6feb
+        selection_foreground #ffffff
+        font_size 13.0
+        window_padding_width 4
+      '';
+
       home.sessionVariables = {
-        REX_NIRI_TERMINAL = "${pkgs.kitty}/bin/kitty";
+        REX_NIRI_TERMINAL = kittyApp;
         REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
         REX_NIRI_PORT_MESH_PORT = portMeshPort;
+        REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
       };
 
       launchd.agents.rex-fleet-tunnels = {
@@ -235,12 +294,32 @@ in
           EnvironmentVariables = {
             HOME = userHome;
             PATH = daemonPath;
-            REX_NIRI_TERMINAL = "${pkgs.kitty}/bin/kitty";
+            REX_NIRI_TERMINAL = kittyApp;
             REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
             REX_NIRI_PORT_MESH_PORT = portMeshPort;
+            REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+            REX_NIRI_KILN_URL = kiln.serverUrl;
+            REX_NIRI_SPEACHES_URL = speachesUrl;
+            REX_NIRI_SPEACHES_MODEL = speachesModel;
           };
           StandardOutPath = "${userHome}/Library/Logs/rex-niri-daemon.log";
           StandardErrorPath = "${userHome}/Library/Logs/rex-niri-daemon.err.log";
+        };
+      };
+
+      launchd.agents.rex-idle-disown = {
+        enable = true;
+        config = {
+          ProgramArguments = [ (lib.getExe rex-idle-disown-macos) ];
+          StartInterval = 30;
+          RunAtLoad = false;
+          WorkingDirectory = userHome;
+          EnvironmentVariables = {
+            HOME = userHome;
+            PATH = daemonPath;
+          };
+          StandardOutPath = "${userHome}/Library/Logs/rex-idle-disown.log";
+          StandardErrorPath = "${userHome}/Library/Logs/rex-idle-disown.err.log";
         };
       };
     };

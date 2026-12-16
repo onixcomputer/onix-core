@@ -4,7 +4,7 @@
 # Usage: onix-jump-macos [--deck] [--list]
 #
 # Sources, gathered concurrently so a slow host never delays the others:
-#   - AeroSpace windows                       -> focus the window
+#   - OmniWM windows                         -> focus the window
 #   - local and fleet Rex sessions            -> open a Rex client there
 #   - local Herdr sessions, saved machines and
 #     the fleet's Kiln Herdr sessions         -> attach to the session
@@ -23,7 +23,7 @@
 #   ONIX_JUMP_KITTY_APP       kitty.app bundle that new terminals open in
 #   ONIX_JUMP_GIT_ROOT        repository root ($HOME/git)
 #   ONIX_JUMP_REMOTE_TIMEOUT  seconds allowed for each remote query (1)
-#   ONIX_FLEET_REX            space-separated name=rex-target pairs
+#   ONIX_FLEET_REX            optional CLI fallback name=rex-target pairs
 #   ONIX_FLEET_HERDR          space-separated name=ssh-target pairs that run
 #                             Kiln's `kiln` Herdr session
 #   KILN_FLEET_SERVER         Kiln API base URL
@@ -76,29 +76,37 @@ rex_sessions() {
         .hosts[]?
         | (.name // (if .local then "local" else "unknown" end)) as $host
         | (if .local then "local" else $host end) as $arg_host
-        | .sessions[]?
-        | (if (.label // "") != "" then .label else (.id // "") end) as $label
-        | (if (.status // "") != "" then " [\(.status)]" else "" end) as $st
-        | (if (.open_in_niri // .open_in_wm // false) then " [open]" else "" end) as $open
-        | ["rex \($host): \($label)\($st)\($open)", "rex", $arg_host, (.id // "")]
+        | select(.reachable)
+        | (["rex \($host): + new session", "rex-new", $arg_host],
+           (.sessions[]?
+            | (if (.label // "") != "" then .label else .id end) as $label
+            | (if (.status // "") != "" then " [\(.status)]" else "" end) as $st
+            | (if (.open_in_niri // .open_in_wm // false) then " [open]" else "" end) as $open
+            | ["rex \($host): \($label)\($st)\($open)", "rex", $arg_host, .id]))
         | @tsv
       ' || true
       return 0
     fi
   fi
   command -v rex >/dev/null || return 0
-  # Never autostart a server just to list it.
-  timeout "$remote_timeout" rex --autostart=false --timeout "${remote_timeout}s" ls --json 2>/dev/null |
-    jq -r '.sessions[]? | ["rex local: \(.label // .session_id)", "rex", ""] | @tsv' || true
+  # Derive the fallback from the same registry. Never start a server to list it.
   local entry name target
-  for entry in "${fleet_rex[@]}"; do
+  if [ "${#fleet_rex[@]}" -eq 0 ]; then
+    mapfile -t fleet_rex < <(
+      timeout "$remote_timeout" rex --autostart=false hosts list --json 2>/dev/null |
+        jq -r '.hosts[]? | (.host // .).label | select(test("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")) | "\(.)=\(.)"'
+    )
+  fi
+  for entry in local= "${fleet_rex[@]}"; do
     name=${entry%%=*}
     target=${entry#*=}
-    printf 'rex %s\trex\t%s\n' "$name" "$target"
     (
-      timeout "$remote_timeout" rex --autostart=false -S "$target" --timeout "${remote_timeout}s" ls --json 2>/dev/null |
-        jq -r --arg name "$name" --arg target "$target" \
-          '.sessions[]? | ["rex \($name): \(.label // .session_id)", "rex", $target] | @tsv' || true
+      args=()
+      if [ -n "$target" ]; then args=(-S "$target"); fi
+      timeout "$remote_timeout" rex --autostart=false "${args[@]}" --timeout "${remote_timeout}s" ls --json 2>/dev/null |
+        jq -r --arg name "$name" '
+          (["rex \($name): + new session", "rex-new", $name],
+           (.sessions[]? | ["rex \($name): \(.label // .session_id)", "rex", $name, .session_id])) | @tsv' || true
     ) &
   done
   wait
@@ -203,8 +211,13 @@ choose)
   ;;
 fzf)
   choice="$(cut -f1,2 "$scratch/table" |
-    fzf --delimiter='\t' --with-nth=2 --prompt "$prompt › " --height=60% --reverse | cut -f1 || true)"
+    fzf --no-multi --delimiter='\t' --with-nth=2 --prompt "$prompt › " --height=60% --reverse | cut -f1 || true)"
   [ -n "$choice" ] || exit 0
+  # fzf --filter can return both an OmniWM window and its Rex session.
+  [[ $choice =~ ^[0-9]+$ ]] || {
+    echo 'onix-jump-macos: select exactly one entry' >&2
+    exit 2
+  }
   ;;
 *)
   echo "onix-jump-macos: ONIX_JUMP_UI must be auto, choose or fzf" >&2
@@ -258,13 +271,17 @@ open_card() {
 
 case "$kind" in
 window) omniwmctl window focus "$arg1" ;;
-rex)
-  if command -v rex-niri >/dev/null && [ -n "${arg1:-}" ] && [[ $arg1 != ssh://* ]]; then
-    rex-niri open "$arg1" ${arg2:+"$arg2"}
-  elif [ -n "${arg1:-}" ]; then
-    terminal "$(command -v rex)" -S "$arg1"
+rex | rex-new)
+  if command -v rex-niri >/dev/null; then
+    if [ "$kind" = rex-new ]; then
+      rex-niri open --new "$arg1"
+    else
+      rex-niri open --existing-only "$arg1" "$arg2"
+    fi
+  elif [ "$kind" = rex-new ]; then
+    terminal "$(command -v rex-attach)" --host "$arg1" --new
   else
-    terminal "$(command -v rex)"
+    terminal "$(command -v rex-attach)" --host "$arg1" --session "$arg2"
   fi
   ;;
 herdr-session) terminal "$(command -v herdr)" session attach "$arg1" ;;
