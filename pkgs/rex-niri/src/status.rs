@@ -28,6 +28,9 @@ use crate::validate::{
 use crate::wm::{WmWindow, find_wm_window_by_app_ids, list_wm_windows};
 
 pub const DEFAULT_STATUS_TIMEOUT_MS: u64 = 900;
+/// A selected host can need multiple SSH or tailnet round trips. Don't use
+/// the short background refresh budget to decide whether a session exists.
+pub const SESSION_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 const DAEMON_CACHE_MAX_AGE_MS: u64 = 45_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -742,7 +745,7 @@ pub async fn quick_resolve_session(
             endpoint,
             ClientKind::Other,
             "rex-niri-resolve",
-            Duration::from_millis(500),
+            SESSION_LOOKUP_TIMEOUT,
         )
         .await
         .ok()?;
@@ -750,7 +753,7 @@ pub async fn quick_resolve_session(
         let _ = client.close().await;
         find_matching_session(&list.sessions, session_arg)
     };
-    tokio::time::timeout(Duration::from_millis(750), fut)
+    tokio::time::timeout(SESSION_LOOKUP_TIMEOUT, fut)
         .await
         .ok()
         .flatten()

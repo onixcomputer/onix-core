@@ -589,7 +589,7 @@ async fn run_attach(cli: Cli) -> Result<()> {
     let mut armed_deadline: Option<Instant> = None;
 
     loop {
-        while let Some(ev) = client.drain_events().next() {
+        for ev in client.drain_events() {
             if handle_control_event(
                 ev,
                 &endpoint,

@@ -2340,11 +2340,6 @@ async fn handle_mesh_connection(
     theme_config: ThemeSyncConfig,
     theme_tx: broadcast::Sender<ThemeState>,
     theme_lock: Arc<Mutex<()>>,
-}
-
-    tunnel_pool: Arc<Mutex<TunnelPool>>,
-    shutdown: watch::Receiver<bool>,
-    action_executor: ActionExecutor,
     disown_executor: DisownExecutor,
 ) -> Result<()> {
     let _ = client.set_nodelay(true);
@@ -5562,10 +5557,6 @@ async fn serve_port_mesh_listener_with_hooks(
     action_executor: ActionExecutor,
     drop_notify: DropNotifyCallback,
     theme_config: ThemeSyncConfig,
-}
-
-    mut shutdown: watch::Receiver<bool>,
-    action_executor: ActionExecutor,
     disown_executor: DisownExecutor,
 ) -> Result<()> {
     let mesh_port = listener.local_addr()?.port();
@@ -7489,6 +7480,7 @@ mod tests {
             Arc::new(|_| Ok(())),
             drop_cb,
             ThemeSyncConfig::default(),
+            Arc::new(default_disown_all),
         ));
 
         let send_raw = |req: String| async move {
@@ -7991,8 +7983,11 @@ mod tests {
             listener,
             cache,
             Arc::clone(&clipboard),
+            Arc::new(ContinuityStore::new()),
             stop_rx,
             executor,
+            Arc::new(|_| {}),
+            ThemeSyncConfig::default(),
             disown_exec,
         ));
 

@@ -39,7 +39,7 @@ use rex_niri::snapshot::{
     resurrect_host, shell_quote_argv,
 };
 use rex_niri::status::{
-    DEFAULT_STATUS_TIMEOUT_MS, FleetStatus, collect_fleet_status_with_options,
+    DEFAULT_STATUS_TIMEOUT_MS, FleetStatus, SESSION_LOOKUP_TIMEOUT, collect_fleet_status_with_options,
     collect_view_block_ids, format_human_status, quick_resolve_session,
 };
 use rex_niri::sync::{
@@ -378,8 +378,8 @@ struct StatusArgs {
     /// Output machine-readable JSON for Noctalia / onix-jump.
     #[arg(long)]
     json: bool,
-    /// Bounded overall probe timeout in milliseconds.
-    #[arg(long, default_value_t = DEFAULT_STATUS_TIMEOUT_MS, value_name = "MS")]
+    /// Overall probe timeout in milliseconds (5000 for --live).
+    #[arg(long, default_value_t = DEFAULT_STATUS_TIMEOUT_MS, default_value_if("live", "true", "5000"), value_name = "MS")]
     timeout_ms: u64,
     /// Bypass the daemon status cache and probe all Rex sockets directly.
     #[arg(long)]
@@ -472,23 +472,20 @@ async fn precreate_session(
 }
 
 async fn resolve_default_session(endpoint: &RexEndpoint) -> Result<Option<session::Session>> {
-    let Ok(mut client) = connect_control(
-        endpoint,
-        ClientKind::Other,
-        "rex-niri-open",
-        Duration::from_millis(450),
-    )
+    tokio::time::timeout(SESSION_LOOKUP_TIMEOUT, async {
+        let mut client = connect_control(
+            endpoint,
+            ClientKind::Other,
+            "rex-niri-open",
+            SESSION_LOOKUP_TIMEOUT,
+        )
+        .await?;
+        let list = client.call(session::List::new()).await?;
+        let _ = client.close().await;
+        Ok(list.sessions.into_iter().next())
+    })
     .await
-    else {
-        return Ok(None);
-    };
-    let first = client
-        .call(session::List::new())
-        .await
-        .ok()
-        .and_then(|list| list.sessions.into_iter().next());
-    let _ = client.close().await;
-    Ok(first)
+    .context("timed out listing Rex sessions")?
 }
 
 async fn run_open(args: OpenArgs) -> Result<()> {
@@ -560,7 +557,7 @@ async fn run_open(args: OpenArgs) -> Result<()> {
     } else {
         let resolved = match (&session_arg, &endpoint_res) {
             (Some(sess), Ok((ep, _))) => quick_resolve_session(ep, sess).await,
-            (None, Ok((ep, _))) => resolve_default_session(ep).await.ok().flatten(),
+            (None, Ok((ep, _))) => resolve_default_session(ep).await?,
             _ => None,
         };
 
@@ -769,7 +766,7 @@ async fn resolve_session_block_ids(
             endpoint,
             ClientKind::Other,
             "rex-niri-view",
-            Duration::from_millis(500),
+            SESSION_LOOKUP_TIMEOUT,
         )
         .await
         .ok()?;
@@ -777,7 +774,7 @@ async fn resolve_session_block_ids(
         let _ = client.close().await;
         Some(collect_view_block_ids(&view))
     };
-    tokio::time::timeout(Duration::from_millis(750), fut)
+    tokio::time::timeout(SESSION_LOOKUP_TIMEOUT, fut)
         .await
         .ok()
         .flatten()
@@ -829,7 +826,7 @@ async fn query_block_pwd(host: &str, session_id: &str, block_id: Option<&str>) -
             &ep,
             ClientKind::Other,
             "rex-niri-pwd",
-            Duration::from_millis(500),
+            SESSION_LOOKUP_TIMEOUT,
         )
         .await
         .ok()?;
@@ -847,7 +844,7 @@ async fn query_block_pwd(host: &str, session_id: &str, block_id: Option<&str>) -
         let _ = client.close().await;
         pwd_resp.pwd.as_deref().and_then(parse_pwd_to_path)
     };
-    tokio::time::timeout(Duration::from_millis(800), fut)
+    tokio::time::timeout(SESSION_LOOKUP_TIMEOUT, fut)
         .await
         .ok()
         .flatten()
