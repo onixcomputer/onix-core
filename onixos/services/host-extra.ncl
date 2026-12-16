@@ -25,7 +25,7 @@ fun onix =>
               ExecStart =
                 [
                   "%{p.iproute2}/bin/ip link set dev %{entry.interface} up",
-                  "%{p.iproute2}/bin/ip address add %{std.string.join " " entry.addresses} dev %{entry.interface}",
+                  "%{p.iproute2}/bin/ip address replace %{std.string.join " " entry.addresses} dev %{entry.interface}",
                 ]
                 @ (
                   if std.record.has_field "gateway" entry then
@@ -345,7 +345,7 @@ fun onix =>
       let out = (host_impl (onix.testing.mock_args { service = "host-extra", role_name = 'host, settings = test_settings, packages = pkgs })).output.host in
       [
         std.array.elem "SCX_SCHEDULER=scx_bpfland" (std.record.get "scx.service" out.units).sections.Service.Environment,
-        std.array.elem "iproute2-pkg/bin/ip address add 10.10.10.2/24 dev enp191s0" (std.record.get "network-addresses-enp191s0.service" out.units).sections.Service.ExecStart,
+        std.array.elem "iproute2-pkg/bin/ip address replace 10.10.10.2/24 dev enp191s0" (std.record.get "network-addresses-enp191s0.service" out.units).sections.Service.ExecStart,
         out.units."fstrim.timer".wanted_by == ["timers.target"],
         std.array.elem "polkit-pkg" out.dbus_packages,
         out.users.polkituser.group == "polkituser",

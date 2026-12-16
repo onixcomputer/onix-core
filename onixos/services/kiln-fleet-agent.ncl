@@ -167,8 +167,7 @@ fun onix =>
         |> std.array.map nu_quote
         |> std.string.join ", "
       in
-      let status_reporter_script =
-        m%"
+      let status_reporter_script = m%"
           #!%{p.nushell}/bin/nu
           # Report observed OnixOS generation, system path, and required unit health
           # to the Kiln Fleet coordinator inside its 120s status freshness bound.
@@ -195,14 +194,12 @@ fun onix =>
           let raw_rev = if ($meta_rev | is-not-empty) { $meta_rev } else { $receipt_rev }
           let observed_rev = ($raw_rev | str replace --regex "-dirty$" "")
 
-          let iroh_key_file = (
-            let cred_dir = ($env.CREDENTIALS_DIRECTORY? | default "")
-            if ($cred_dir | is-not-empty) and (($cred_dir | path join "iroh-key") | path exists) {
-              $cred_dir | path join "iroh-key"
-            } else {
-              %{nu_quote cfg.iroh_key_file}
-            }
-          )
+          let cred_dir = ($env.CREDENTIALS_DIRECTORY? | default "")
+          let iroh_key_file = if ($cred_dir | is-not-empty) and (($cred_dir | path join "iroh-key") | path exists) {
+            $cred_dir | path join "iroh-key"
+          } else {
+            %{nu_quote cfg.iroh_key_file}
+          }
 
           let drift_raw = (
             try {
@@ -280,8 +277,7 @@ fun onix =>
           }
         "%
       in
-      let upload_pack_script =
-        m%"
+      let upload_pack_script = m%"
           #!%{p.nushell}/bin/nu
           # Forced-command guard for Kiln's coordinator SSH key: permit only
           # git-upload-pack against repositories beneath the Kiln worktree root.
@@ -518,8 +514,7 @@ fun onix =>
       let sample = sample_out.host in
       [
         credentials.assert_no_dangling_credentials sample_out,
-        sample.packages
-        == [
+        sample.packages == [
           "/nix/store/00000000000000000000000000000000-kiln-fleet",
           "/nix/store/00000000000000000000000000000000-kiln-branchfs-fuse",
           "/nix/store/00000000000000000000000000000000-omp",
@@ -527,8 +522,7 @@ fun onix =>
         ],
         sample.environment.KILN_FLEET_SERVER == "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
         sample.environment.KILN_FLEET_IROH_KEY_FILE == "/var/lib/kiln-fleet/iroh-secret.key",
-        sample.tmpfiles
-        == [
+        sample.tmpfiles == [
           "d /var/lib/kiln-fleet 0755 root root -",
           "d /home/brittonr/.local/state/kiln-fleet 0700 brittonr brittonr -",
           "d /home/brittonr/.local/state/kiln-fleet/worktrees 0700 brittonr brittonr -",
@@ -544,8 +538,7 @@ fun onix =>
         std.string.contains "let host = \"aspen2\"" sample.files."kiln/status-reporter.nu".text,
         std.string.contains "mantle-cas-http.service" sample.files."kiln/status-reporter.nu".text,
         sample.units."kiln-fleet-status-reporter.service".sections.Service.User == "brittonr",
-        sample.units."kiln-fleet-status-reporter.service".sections.Service.LoadCredential
-        == ["iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
+        sample.units."kiln-fleet-status-reporter.service".sections.Service.LoadCredential == ["iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
         std.string.contains "CREDENTIALS_DIRECTORY" sample.files."kiln/status-reporter.nu".text,
         !(
           std.array.elem

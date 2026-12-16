@@ -341,65 +341,71 @@ fun onix =>
       let config_path = "/etc/kiln/kiln-fleet-standby.json" in
       let prepare_script_path = "/etc/kiln/kiln-fleet-standby-prepare.nu" in
       let enrollment_json =
-        std.serialize 'Json {
-          repositories = cfg.enrolled_repositories,
-          actors = cfg.enrolled_actors,
-        }
+        std.serialize
+          'Json
+          {
+            repositories = cfg.enrolled_repositories,
+            actors = cfg.enrolled_actors,
+          }
         ++ "\n"
       in
       let inventory_json =
-        std.serialize 'Json {
-          schema = "kiln.fleet-inventory.v1",
-          backend = "hc",
-          executable = "%{p."herdr-core"}/bin/hc",
-          session = cfg.herdr_session,
-          environment = {
-            home = cfg.state_dir,
-            path = "/run/current-system/sw/bin",
-          },
-          machines =
-            (cfg.cluster_nodes |> std.record.fields |> std.array.sort std.string.compare)
-            |> std.array.map (fun m =>
-              let m_node = std.record.get m cfg.cluster_nodes in
-              {
-                label = m,
-                herdr_machine = null,
-                ssh_target = "%{cfg.authority_operator}@%{m_node.lan_ipv4}",
-                worktree_root = "/home/%{cfg.authority_operator}/.local/state/kiln-fleet/worktrees",
-                repositories = {},
-                agents = [],
-              }
-            ),
-        }
+        std.serialize
+          'Json
+          {
+            schema = "kiln.fleet-inventory.v1",
+            backend = "hc",
+            executable = "%{p."herdr-core"}/bin/hc",
+            session = cfg.herdr_session,
+            environment = {
+              home = cfg.state_dir,
+              path = "/run/current-system/sw/bin",
+            },
+            machines =
+              (cfg.cluster_nodes |> std.record.fields |> std.array.sort std.string.compare)
+              |> std.array.map (fun m =>
+                let m_node = std.record.get m cfg.cluster_nodes in
+                {
+                  label = m,
+                  herdr_machine = null,
+                  ssh_target = "%{cfg.authority_operator}@%{m_node.lan_ipv4}",
+                  worktree_root = "/home/%{cfg.authority_operator}/.local/state/kiln-fleet/worktrees",
+                  repositories = {},
+                  agents = [],
+                }
+              ),
+          }
         ++ "\n"
       in
       let fleet_config_json =
-        std.serialize 'Json {
-          schema = "kiln.fleet.v1",
-          machine = node_id,
-          listen = ["%{cfg.http_bind_address}:%{std.to_string self_node.api_port}"],
-          transport_policy = cfg.transport_policy,
-          iroh_listen = true,
-          iroh_bind_addr = "%{self_node.lan_ipv4}:%{std.to_string self_node.iroh_rpc_port}",
-          iroh_secret_key_path = cfg.iroh_secret_key_path,
-          iroh_peers = all_iroh_peers,
-          operators = [cfg.preferred_leader],
-          authority_operator = cfg.authority_operator,
-          implementer = {
-            database = "%{cfg.state_dir}/implementation.sqlite",
-            enrollment = enrollment_path,
-          },
-          inventory = inventory_path,
-          decision_group = "bots.general",
-          dispatch = {
-            enabled = false,
-            kinds = [],
-          },
-        }
+        std.serialize
+          'Json
+          {
+            schema = "kiln.fleet.v1",
+            machine = node_id,
+            listen = ["%{cfg.http_bind_address}:%{std.to_string self_node.api_port}"],
+            transport_policy = cfg.transport_policy,
+            iroh_listen = true,
+            iroh_bind_addr = "%{self_node.lan_ipv4}:%{std.to_string self_node.iroh_rpc_port}",
+            iroh_secret_key_path = cfg.iroh_secret_key_path,
+            iroh_peers = all_iroh_peers,
+            peers = {},
+            operators = [cfg.preferred_leader],
+            authority_operator = cfg.authority_operator,
+            implementer = {
+              database = "%{cfg.state_dir}/implementation.sqlite",
+              enrollment = enrollment_path,
+            },
+            inventory = inventory_path,
+            decision_group = "bots.general",
+            dispatch = {
+              enabled = false,
+              kinds = [],
+            },
+          }
         ++ "\n"
       in
-      let prepare_script =
-        m%"
+      let prepare_script = m%"
           #!%{p.nushell}/bin/nu
           # Prepare durable Raft state directory, validate standby config, and wait
           # for the host's direct LAN IPv4 address (zero-Tailscale).
@@ -640,8 +646,7 @@ fun onix =>
         unit_a1.wanted_by == ["multi-user.target"],
         unit_a1.sections.Unit.After == ["network-online.target"],
         !(std.array.elem "tailscaled.service" unit_a1.sections.Unit.After),
-        unit_a1.sections.Service.Environment
-        == [
+        unit_a1.sections.Service.Environment == [
           "MALLOC_ARENA_MAX=1",
           "MALLOC_MMAP_THRESHOLD_=65536",
           "MALLOC_TRIM_THRESHOLD_=131072",

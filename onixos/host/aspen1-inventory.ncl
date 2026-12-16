@@ -103,9 +103,15 @@ fun onix =>
         machines = ["aspen1"],
         settings = {
           scx_scheduler = "scx_bpfland",
-          # enp191s0 receives 192.168.1.239/24 via DHCP reservation (matching aspen2);
-          # keeping static_addresses empty prevents `RTNETLINK: File exists` at boot.
-          static_addresses = [],
+          # Idempotently guarantee 192.168.1.239/24 on enp191s0 via `ip address replace`
+          # (systemd-networkd's DUID can receive a different DHCP lease than NixOS dhcpcd).
+          static_addresses = [
+            {
+              interface = "enp191s0",
+              addresses = ["192.168.1.239/24"],
+              gateway = "192.168.1.1",
+            },
+          ],
         },
       },
     },
