@@ -498,7 +498,11 @@ fun onix =>
                 StateDirectoryMode = "0711",
                 RuntimeDirectory = "munge",
                 RuntimeDirectoryMode = "0755",
-                ExecStart = "%{p.munge}/bin/munged --foreground --key-file %{effective_munge_key}",
+                ExecStart =
+                  if use_munge_cred then
+                    "%{p.munge}/bin/munged --foreground --force --key-file %{effective_munge_key}"
+                  else
+                    "%{p.munge}/bin/munged --foreground --key-file %{effective_munge_key}",
                 Restart = "on-failure",
                 RestartSec = "5",
                 UMask = "0077",
@@ -547,6 +551,7 @@ fun onix =>
                   KillMode = "process",
                   LimitMEMLOCK = "infinity",
                   Delegate = "yes",
+                  DelegateSubgroup = "slurmd",
                   Restart = "on-failure",
                   RestartSec = "5",
                 },

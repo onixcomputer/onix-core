@@ -222,7 +222,9 @@ fun onix =>
             "kiln-fleet.service",
             "mantle-rust-cache.service",
             "mantle-cas-http.service",
-            "molten-node.service",
+            # molten-node.service requires upstream Nix-daemon-free source verification
+            # (molten-node-source-binding-v2 hardcodes `nix --store daemon`); kiln-fleet.service
+            # runs the embedded 3-node Molten Raft quorum natively.
           ],
         },
       },
