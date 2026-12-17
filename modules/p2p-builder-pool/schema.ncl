@@ -72,5 +72,36 @@
       default = null,
       description = "Optional absolute path to a declarative fleet peers JSON manifest (e.g. /etc/kiln/mantle-cas-peers.json) passed via --peers-file",
     },
+    listenPort = {
+      type = "number",
+      default = 7782,
+      description = "UDP port bound by kiln pool daemon for Iroh QUIC transport (1..=65535)",
+    },
+    peerPort = {
+      type = "number",
+      default = 7782,
+      description = "UDP port dialed when connecting to declarative peers from --peers-file (1..=65535)",
+    },
+    irohSecretKey = {
+      type = "nullable_string",
+      default = null,
+      description = "Optional clean absolute path to read-only Ed25519 Iroh secret key file (e.g. /var/lib/kiln-mantle/cas/iroh-secret.key)",
+    },
+    executor = {
+      type = "enum",
+      values = ["auto", "mantle", "nix"],
+      default = "auto",
+      description = "Build executor backend used by kiln pool daemon (auto prefers Mantle when available, falling back to Nix)",
+    },
+    mantleBinary = {
+      type = "nullable_string",
+      default = null,
+      description = "Optional clean absolute path to mantle binary (null auto-resolves inputs.mantle.packages.<system>.mantle-bin when present)",
+    },
+    openFirewall = {
+      type = "bool",
+      default = true,
+      description = "Open listenPort/UDP in the host firewall for Iroh QUIC P2P builder pool traffic",
+    },
   },
 }

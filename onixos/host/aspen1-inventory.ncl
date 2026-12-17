@@ -279,6 +279,19 @@ fun onix =>
       },
     },
 
+    p2p-builder-pool = {
+      service = "p2p-builder-pool-host",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          lend_cpus = 4,
+          lend_memory = "8G",
+          lend_jobs = 2,
+          builder_id = "aspen1",
+        },
+      },
+    },
+
     # Full aspen1 production stateful & compute services (Wave 13 OnixOS port;
     # Wave 28 + Wave 29 full AF_UNIX socket migration — zero service secrets in Clan vars/).
     swarm-news = {

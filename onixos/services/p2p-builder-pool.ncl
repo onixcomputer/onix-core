@@ -56,6 +56,14 @@ fun onix =>
       'pool => "pool",
     }
   in
+  let executor_cli = fun exec =>
+    exec
+    |> match {
+      'auto => "auto",
+      'mantle => "mantle",
+      'nix => "nix",
+    }
+  in
   let shell_arg = fun word =>
     if std.string.is_match "^[A-Za-z0-9,._+:@%/=-]+$" word then
       word
@@ -157,6 +165,27 @@ fun onix =>
           | doc "Optional absolute path to a declarative fleet peers JSON manifest (e.g. /etc/kiln/mantle-cas-peers.json) passed via --peers-file."
           | AbsoluteSafePath
           | optional,
+        listen_port
+          | doc "Optional UDP port bound by kiln pool daemon for Iroh QUIC transport (1..=65535)."
+          | onix.Port
+          | optional,
+        peer_port
+          | doc "Optional UDP port dialed when connecting to declarative peers from peers_file (1..=65535)."
+          | onix.Port
+          | optional,
+        iroh_secret_key
+          | doc "Optional clean absolute path to read-only Ed25519 Iroh secret key file."
+          | AbsoluteSafePath
+          | optional,
+        executor
+          | doc "Optional build executor backend for kiln pool daemon ('auto | 'mantle | 'nix)."
+          | std.enum.TagOrString
+          | [| 'auto, 'mantle, 'nix |]
+          | optional,
+        open_firewall
+          | doc "Optional flag to open listen_port/UDP (default 7782) in networking.firewall.allowedUDPPorts."
+          | Bool
+          | optional,
       },
     },
 
@@ -175,6 +204,7 @@ fun onix =>
         else
           hook_bin
       in
+      let is_kiln = is_kiln_binary daemon_bin in
       let mode_str = admission_mode_cli cfg.admission_mode in
       let prefer_str = prefer_cli cfg.prefer in
       let key_flags =
@@ -193,7 +223,7 @@ fun onix =>
         @ key_flags
       in
       let daemon_prefix =
-        if is_kiln_binary daemon_bin then
+        if is_kiln then
           [daemon_bin, "pool", "daemon", "--socket=%{cfg.socket_path}"]
         else
           [daemon_bin, "--socket=%{cfg.socket_path}", "daemon"]
@@ -207,6 +237,19 @@ fun onix =>
       let peers_flags =
         if std.record.has_field "peers_file" cfg then
           ["--peers-file=%{cfg.peers_file}"]
+        else
+          []
+      in
+      let has_listen_port = std.record.has_field "listen_port" cfg in
+      let has_peer_port = std.record.has_field "peer_port" cfg in
+      let has_iroh_secret_key = std.record.has_field "iroh_secret_key" cfg in
+      let has_executor = std.record.has_field "executor" cfg in
+      let kiln_flags =
+        if is_kiln then
+          (if has_listen_port then ["--listen-port=%{std.to_string cfg.listen_port}"] else [])
+          @ (if has_peer_port then ["--peer-port=%{std.to_string cfg.peer_port}"] else [])
+          @ (if has_iroh_secret_key then ["--iroh-secret-key=%{cfg.iroh_secret_key}"] else [])
+          @ (if has_executor then ["--executor=%{executor_cli cfg.executor}"] else [])
         else
           []
       in
@@ -230,91 +273,115 @@ fun onix =>
         ]
         @ relay_flags
         @ peers_flags
+        @ kiln_flags
         @ key_flags
         @ lend_flags
       in
       let has_peers_file = std.record.has_field "peers_file" cfg in
+      let open_firewall = std.record.has_field "open_firewall" cfg && cfg.open_firewall in
+      let firewall_port = if has_listen_port then cfg.listen_port else 7782 in
       {
-        output.nixos = {
-          assertions = [
-            {
-              assertion = std.string.is_match "^/.*" hook_bin,
-              message = "%{service_name}: hook_binary must resolve to an absolute path",
-            },
-            {
-              assertion = std.string.is_match "^/.*" daemon_bin,
-              message = "%{service_name}: daemon_binary must resolve to an absolute path",
-            },
-            {
-              assertion = !has_peers_file || (std.string.is_match "^/.*" cfg.peers_file && !(std.string.contains ".." cfg.peers_file)),
-              message = "%{service_name}: peers_file must be a clean absolute path without '..' when set",
-            },
-            {
-              assertion = hook_args |> std.array.all (fun arg => !(std.string.is_match ".*[ \\t\\r\\n'\"].*" arg)),
-              message = "%{service_name}: build-hook arguments must not contain whitespace or quotes",
-            },
-            {
-              assertion = cfg.admission_mode != 'quorum || cfg.quorum_min_builders >= 2,
-              message = "%{service_name}: admission_mode='quorum requires quorum_min_builders >= 2 (fail-closed zero-trust boundary)",
-            },
-            {
-              assertion = cfg.admission_mode != 'trusted_fleet || std.array.length cfg.trusted_builder_keys > 0,
-              message = "%{service_name}: admission_mode='trusted_fleet requires at least one explicit trusted_builder_keys entry",
-            },
-            {
-              assertion = !cfg.lend_enable || (cfg.lend_cpus >= 1 && cfg.lend_cpus <= 256),
-              message = "%{service_name}: lend_cpus must be in 1..=256 when lending is enabled",
-            },
-            {
-              assertion = !cfg.lend_enable || (cfg.lend_jobs >= 1 && cfg.lend_jobs <= cfg.lend_cpus),
-              message = "%{service_name}: lend_jobs must be in 1..=lend_cpus when lending is enabled",
-            },
-          ],
-
-          environment.systemPackages = [args.packages.onix-core-mantle-p2p-hook],
-
-          # Dynamic Nix build-hook + mandatory remote substitute fetching
-          # (cuts closure upload volume from hundreds of MB to <1 MB).
-          # Nix parses `build-hook` as whitespace-delimited tokens (not a shell
-          # command), so join verified whitespace-free args without shell quotes.
-          nix.settings = {
-            build-hook = std.string.join " " hook_args,
-            builders-use-substitutes = nixlib.mk_default true,
-          },
-
-          systemd.services."%{service_name}" = {
-            description = "Zero-Trust P2P Nix/Mantle Builder Pool Daemon",
-            wantedBy = ["multi-user.target"],
-            wants = ["network-online.target"],
-            after = ["network-online.target"],
-            path = [args.packages.onix-core-nix, args.packages.onix-core-mantle-p2p-hook],
-
-            serviceConfig =
+        output.nixos =
+          {
+            assertions = [
               {
-                ExecStart = shell_args daemon_args,
-                StateDirectory = service_name,
-                StateDirectoryMode = "0700",
-                RuntimeDirectory = service_name,
-                RuntimeDirectoryMode = "0750",
-                Group = cfg.group,
-                Restart = "always",
-                RestartSec = restart_delay,
-                NoNewPrivileges = true,
-                PrivateTmp = true,
+                assertion = std.string.is_match "^/.*" hook_bin,
+                message = "%{service_name}: hook_binary must resolve to an absolute path",
+              },
+              {
+                assertion = std.string.is_match "^/.*" daemon_bin,
+                message = "%{service_name}: daemon_binary must resolve to an absolute path",
+              },
+              {
+                assertion = !has_peers_file || (std.string.is_match "^/.*" cfg.peers_file && !(std.string.contains ".." cfg.peers_file)),
+                message = "%{service_name}: peers_file must be a clean absolute path without '..' when set",
+              },
+              {
+                assertion = hook_args |> std.array.all (fun arg => !(std.string.is_match ".*[ \\t\\r\\n'\"].*" arg)),
+                message = "%{service_name}: build-hook arguments must not contain whitespace or quotes",
+              },
+              {
+                assertion = cfg.admission_mode != 'quorum || cfg.quorum_min_builders >= 2,
+                message = "%{service_name}: admission_mode='quorum requires quorum_min_builders >= 2 (fail-closed zero-trust boundary)",
+              },
+              {
+                assertion = cfg.admission_mode != 'trusted_fleet || std.array.length cfg.trusted_builder_keys > 0,
+                message = "%{service_name}: admission_mode='trusted_fleet requires at least one explicit trusted_builder_keys entry",
+              },
+              {
+                assertion = !cfg.lend_enable || (cfg.lend_cpus >= 1 && cfg.lend_cpus <= 256),
+                message = "%{service_name}: lend_cpus must be in 1..=256 when lending is enabled",
+              },
+              {
+                assertion = !cfg.lend_enable || (cfg.lend_jobs >= 1 && cfg.lend_jobs <= cfg.lend_cpus),
+                message = "%{service_name}: lend_jobs must be in 1..=lend_cpus when lending is enabled",
+              },
+              {
+                assertion = !has_listen_port || (cfg.listen_port >= 1 && cfg.listen_port <= 65535),
+                message = "%{service_name}: listen_port must be in 1..=65535 when set",
+              },
+              {
+                assertion = !has_peer_port || (cfg.peer_port >= 1 && cfg.peer_port <= 65535),
+                message = "%{service_name}: peer_port must be in 1..=65535 when set",
+              },
+              {
+                assertion = !has_iroh_secret_key || (std.string.is_match "^/.*" cfg.iroh_secret_key && !(std.string.contains ".." cfg.iroh_secret_key)),
+                message = "%{service_name}: iroh_secret_key must be a clean absolute path without '..' when set",
+              },
+            ],
+
+            environment.systemPackages = [args.packages.onix-core-mantle-p2p-hook],
+
+            # Dynamic Nix build-hook + mandatory remote substitute fetching
+            # (cuts closure upload volume from hundreds of MB to <1 MB).
+            # Nix parses `build-hook` as whitespace-delimited tokens (not a shell
+            # command), so join verified whitespace-free args without shell quotes.
+            nix.settings = {
+              build-hook = std.string.join " " hook_args,
+              builders-use-substitutes = nixlib.mk_default true,
+            },
+
+            systemd.services."%{service_name}" = {
+              description = "Zero-Trust P2P Nix/Mantle Builder Pool Daemon",
+              wantedBy = ["multi-user.target"],
+              wants = ["network-online.target"],
+              after = ["network-online.target", "mantle-cas-http.service"],
+              path = [args.packages.onix-core-nix, args.packages.onix-core-mantle-p2p-hook],
+
+              serviceConfig =
+                {
+                  ExecStart = shell_args daemon_args,
+                  StateDirectory = service_name,
+                  StateDirectoryMode = "0700",
+                  RuntimeDirectory = service_name,
+                  RuntimeDirectoryMode = "0750",
+                  Group = cfg.group,
+                  Restart = "always",
+                  RestartSec = restart_delay,
+                  NoNewPrivileges = true,
+                  PrivateTmp = true,
+                }
+                # Zero-container cgroup lending caps: builds run inside this service,
+                # so systemd CPUQuota and MemoryMax enforce host protection natively.
+                & (
+                  if cfg.lend_enable then
+                    {
+                      CPUQuota = "%{std.to_string (cfg.lend_cpus * percent_per_cpu)}%",
+                      MemoryMax = cfg.lend_memory,
+                    }
+                  else
+                    {}
+                ),
+            },
+          }
+          & (
+            if open_firewall then
+              {
+                networking.firewall.allowedUDPPorts = [firewall_port],
               }
-              # Zero-container cgroup lending caps: builds run inside this service,
-              # so systemd CPUQuota and MemoryMax enforce host protection natively.
-              & (
-                if cfg.lend_enable then
-                  {
-                    CPUQuota = "%{std.to_string (cfg.lend_cpus * percent_per_cpu)}%",
-                    MemoryMax = cfg.lend_memory,
-                  }
-                else
-                  {}
-              ),
-          },
-        },
+            else
+              {}
+          ),
       },
 
     tests | not_exported =
@@ -349,6 +416,11 @@ fun onix =>
           daemon_binary = "/run/current-system/sw/bin/kiln",
           peers_file = "/etc/kiln/mantle-cas-peers.json",
           relay = "https://relay.onix.internal",
+          listen_port = 7782,
+          peer_port = 7782,
+          iroh_secret_key = "/var/lib/kiln-mantle/cas/iroh-secret.key",
+          executor = 'auto,
+          open_firewall = true,
         }
       in
       let trusted_ok =
@@ -389,8 +461,11 @@ fun onix =>
         std.string.contains "--prefer=pool" desktop.nix.settings.build-hook,
         !(std.record.has_field "CPUQuota" (run {}).systemd.services.p2p-builder-pool.serviceConfig),
         !(std.record.has_field "MemoryMax" (run {}).systemd.services.p2p-builder-pool.serviceConfig),
-        # Live Iroh kiln pool daemon + peers-file flip without schema churn.
-        kiln_svc.serviceConfig.ExecStart == "/run/current-system/sw/bin/kiln pool daemon --socket=/run/p2p-builder-pool/socket --group=wheel --admission-mode=quorum --quorum-min-builders=2 --relay=https://relay.onix.internal --peers-file=/etc/kiln/mantle-cas-peers.json --lend --cpus=4 --memory=8G --jobs=2",
+        # Live Iroh kiln pool daemon + peers-file + QUIC ports/key/executor/firewall parity.
+        kiln_svc.serviceConfig.ExecStart == "/run/current-system/sw/bin/kiln pool daemon --socket=/run/p2p-builder-pool/socket --group=wheel --admission-mode=quorum --quorum-min-builders=2 --relay=https://relay.onix.internal --peers-file=/etc/kiln/mantle-cas-peers.json --listen-port=7782 --peer-port=7782 --iroh-secret-key=/var/lib/kiln-mantle/cas/iroh-secret.key --executor=auto --lend --cpus=4 --memory=8G --jobs=2",
+        kiln_mode.networking.firewall.allowedUDPPorts == [7782],
+        !(std.record.has_field "networking" aspen2),
+        svc.after == ["network-online.target", "mantle-cas-http.service"],
         std.string.contains "--admission-mode=trusted-fleet" trusted_ok.nix.settings.build-hook,
         # Fail-closed zero-trust boundary negative tests.
         !(std.array.at 4 bad_quorum.assertions).assertion,

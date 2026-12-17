@@ -227,4 +227,17 @@ in
       },
     },
   },
+
+  p2p-builder-pool = {
+    service = "p2p-builder-pool-host",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        lend_cpus = 4,
+        lend_memory = "8G",
+        lend_jobs = 2,
+        builder_id = "aspen2",
+      },
+    },
+  },
 }

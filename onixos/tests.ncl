@@ -50,6 +50,7 @@ fun onix =>
     onixos-builder = (import "services/onixos-builder.ncl") onix,
     openssh-keys = (import "services/openssh-keys.ncl") onix,
     p2p-builder-pool = (import "services/p2p-builder-pool.ncl") onix,
+    p2p-builder-pool-host = (import "services/p2p-builder-pool-host.ncl") onix,
     postgresql = (import "services/postgresql.ncl") onix,
     prometheus = (import "services/prometheus.ncl") onix,
     radicle-node = (import "services/radicle-node.ncl") onix,
@@ -102,6 +103,7 @@ fun onix =>
     service_catalog.onixos-builder,
     service_catalog.openssh-keys,
     service_catalog.p2p-builder-pool,
+    service_catalog.p2p-builder-pool-host,
     service_catalog.postgresql,
     service_catalog.prometheus,
     service_catalog.radicle-node,
@@ -2218,12 +2220,45 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let p2p_builder_pool_host_wiring_tests =
+    let aspen1_inst = aspen1_host_inventory.instances."p2p-builder-pool" in
+    let aspen2_inst = host_inventory.instances."p2p-builder-pool" in
+    let aspen1_out = eval_service "p2p-builder-pool-host" 'host "aspen1" "p2p-builder-pool" aspen1_inst.roles.host.settings in
+    let aspen2_out = eval_service "p2p-builder-pool-host" 'host "aspen2" "p2p-builder-pool" aspen2_inst.roles.host.settings in
+    let aspen1_svc = aspen1_out.host.units."p2p-builder-pool.service".sections.Service in
+    let aspen2_svc = aspen2_out.host.units."p2p-builder-pool.service".sections.Service in
+    [
+      std.array.elem "p2p-builder-pool" aspen1_host_instance_names,
+      std.array.elem "p2p-builder-pool" aspen2_host_instance_names,
+      aspen1_inst.service == "p2p-builder-pool-host",
+      aspen2_inst.service == "p2p-builder-pool-host",
+      std.record.has_field "p2p-builder-pool.service" aspen1_audit.merged_output.units,
+      std.record.has_field "p2p-builder-pool.service" aspen2_audit.merged_output.units,
+      std.string.contains "--listen-port=7782 --peer-port=7782 --iroh-secret-key=/var/lib/kiln-mantle/cas/iroh-secret.key --peers-file=/etc/kiln/mantle-cas-peers.json --executor=mantle" aspen1_svc.ExecStart,
+      std.string.contains "--builder-id=aspen1" aspen1_svc.ExecStart,
+      std.string.contains "--builder-id=aspen2" aspen2_svc.ExecStart,
+      std.string.contains "--lend --cpus=4 --memory=8G --jobs=2" aspen1_svc.ExecStart,
+      std.string.contains "--lend --cpus=4 --memory=8G --jobs=2" aspen2_svc.ExecStart,
+      aspen1_svc.CPUQuota == "400%",
+      aspen1_svc.MemoryMax == "8G",
+      aspen2_svc.CPUQuota == "400%",
+      aspen2_svc.MemoryMax == "8G",
+      aspen1_out.host.firewall.interfaces.enp191s0.allowed_udp_ports == [7782],
+      aspen2_out.host.firewall.interfaces.enp191s0.allowed_udp_ports == [7782],
+      !(std.record.has_field "artifacts" aspen1_out),
+      !(std.record.has_field "artifacts" aspen2_out),
+      credentials.assert_zero_clan_vars aspen1_out,
+      credentials.assert_zero_clan_vars aspen2_out,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
     host_vault_wiring = host_vault_wiring_tests,
+    p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
     aspen1_catalog_lock = aspen1_catalog_lock_tests,
     aspen1_catalog_lock_json_export = aspen1_catalog_lock_json_export_tests,
     aspen2_catalog_lock = aspen2_catalog_lock_tests,

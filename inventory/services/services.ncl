@@ -422,6 +422,11 @@ let p2p_builder_pool_peer_settings = fun lend_cpus lend_memory lend_jobs =>
     lendJobs = lend_jobs,
     daemonBinary = "/run/current-system/sw/bin/kiln",
     peersFile = "/etc/kiln/mantle-cas-peers.json",
+    listenPort = 7782,
+    peerPort = 7782,
+    irohSecretKey = "/var/lib/kiln-mantle/cas/iroh-secret.key",
+    executor = "auto",
+    openFirewall = true,
   }
 in
 {

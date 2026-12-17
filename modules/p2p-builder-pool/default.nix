@@ -77,6 +77,20 @@ in
               else
                 null;
 
+            resolvedMantlePackage =
+              if mantlePackages ? mantle-bin then
+                mantlePackages.mantle-bin
+              else
+                null;
+
+            resolvedMantleBin =
+              if cfg.mantleBinary != null then
+                cfg.mantleBinary
+              else if resolvedMantlePackage != null then
+                "${resolvedMantlePackage}/bin/mantle"
+              else
+                null;
+
             resolvedKilnPackage =
               if kilnPackages ? kiln then
                 kilnPackages.kiln
@@ -150,6 +164,18 @@ in
               ]
               ++ lib.concatMap (k: [ "--trusted-builder-key=${k}" ]) cfg.trustedBuilderKeys;
 
+            kilnDaemonFlags = lib.optionals isKilnDaemon (
+              [
+                "--listen-port=${toString cfg.listenPort}"
+                "--peer-port=${toString cfg.peerPort}"
+              ]
+              ++ flag "iroh-secret-key" cfg.irohSecretKey
+              ++ [
+                "--executor=${cfg.executor}"
+              ]
+              ++ flag "mantle-bin" resolvedMantleBin
+            );
+
             daemonArgs =
               daemonPrefix
               ++ [
@@ -159,6 +185,7 @@ in
               ]
               ++ flag "relay" cfg.relay
               ++ flag "peers-file" cfg.peersFile
+              ++ kilnDaemonFlags
               ++ lib.concatMap (k: [ "--trusted-builder-key=${k}" ]) cfg.trustedBuilderKeys
               ++ lib.optionals cfg.lendEnable [
                 "--lend"
@@ -191,6 +218,26 @@ in
                   message = "${serviceName}: peersFile must be a clean absolute path without '..' when set";
                 }
                 {
+                  assertion = cfg.listenPort >= 1 && cfg.listenPort <= 65535;
+                  message = "${serviceName}: listenPort must be in 1..=65535";
+                }
+                {
+                  assertion = cfg.peerPort >= 1 && cfg.peerPort <= 65535;
+                  message = "${serviceName}: peerPort must be in 1..=65535";
+                }
+                {
+                  assertion =
+                    cfg.irohSecretKey == null
+                    || (lib.hasPrefix "/" cfg.irohSecretKey && !(lib.hasInfix ".." cfg.irohSecretKey));
+                  message = "${serviceName}: irohSecretKey must be a clean absolute path without '..' when set";
+                }
+                {
+                  assertion =
+                    cfg.mantleBinary == null
+                    || (lib.hasPrefix "/" cfg.mantleBinary && !(lib.hasInfix ".." cfg.mantleBinary));
+                  message = "${serviceName}: mantleBinary must be a clean absolute path without '..' when set";
+                }
+                {
                   assertion = lib.all (arg: builtins.match ".*[ \t\r\n'\"].*" arg == null) hookArgs;
                   message = "${serviceName}: build-hook arguments must not contain whitespace or quotes";
                 }
@@ -216,6 +263,8 @@ in
                 lib.optional (resolvedPackage != null) resolvedPackage
                 ++ lib.optional (kilnCliShim != null) kilnCliShim;
 
+              networking.firewall.allowedUDPPorts = lib.mkIf cfg.openFirewall [ cfg.listenPort ];
+
               # Dynamic Nix build-hook + mandatory remote substitute fetching
               # (cuts closure upload volume from hundreds of MB to <1 MB).
               # Nix parses `build-hook` as whitespace-delimited tokens (not a shell
@@ -229,8 +278,20 @@ in
                 description = "Zero-Trust P2P Nix/Mantle Builder Pool Daemon";
                 wantedBy = [ "multi-user.target" ];
                 wants = [ "network-online.target" ];
-                after = [ "network-online.target" ];
-                path = [ config.nix.package ];
+                after = [
+                  "network-online.target"
+                  "mantle-cas-http.service"
+                ];
+                path =
+                  [
+                    config.nix.package
+                    pkgs.bubblewrap
+                    pkgs.coreutils
+                  ]
+                  ++ lib.optional (resolvedMantlePackage != null) resolvedMantlePackage;
+                environment = {
+                  SNIX_BUILD_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
+                };
 
                 serviceConfig =
                   {
