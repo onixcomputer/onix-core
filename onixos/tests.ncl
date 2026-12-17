@@ -14,6 +14,8 @@ fun onix =>
     apple-silicon-vendorfw = (import "services/apple-silicon-vendorfw.ncl") onix,
     arxiv-corpus = (import "services/arxiv-corpus.ncl") onix,
     aspen-vault = (import "services/aspen-vault.ncl") onix,
+    aspen3-hardware = (import "services/aspen3-hardware.ncl") onix,
+    audio-pipewire = (import "services/audio-pipewire.ncl") onix,
     berkeley-mono-font = (import "services/berkeley-mono-font.ncl") onix,
     borgbackup = (import "services/borgbackup.ncl") onix,
     cloudflare-tunnel = (import "services/cloudflare-tunnel.ncl") onix,
@@ -22,6 +24,7 @@ fun onix =>
     fhs-compat = (import "services/fhs-compat.ncl") onix,
     gdrive-vault = (import "services/gdrive-vault.ncl") onix,
     grafana = (import "services/grafana.ncl") onix,
+    greetd-niri = (import "services/greetd-niri.ncl") onix,
     harmonia = (import "services/harmonia.ncl") onix,
     home-manager-profiles = (import "services/home-manager-profiles.ncl") onix,
     homepage-dashboard = (import "services/homepage-dashboard.ncl") onix,
@@ -66,6 +69,7 @@ fun onix =>
     users = (import "services/users.ncl") onix,
     vaultwarden = (import "services/vaultwarden.ncl") onix,
     vllm-cluster-network = (import "services/vllm-cluster-network.ncl") onix,
+    wireless-iwd-bluetooth = (import "services/wireless-iwd-bluetooth.ncl") onix,
     wpa-supplicant = (import "services/wpa-supplicant.ncl") onix,
     zram = (import "services/zram.ncl") onix,
   }
@@ -74,12 +78,15 @@ fun onix =>
     service_catalog.apple-silicon-vendorfw,
     service_catalog.arxiv-corpus,
     service_catalog.aspen-vault,
+    service_catalog.aspen3-hardware,
+    service_catalog.audio-pipewire,
     service_catalog.berkeley-mono-font,
     service_catalog.borgbackup,
     service_catalog.cloudflare-tunnel,
     service_catalog.diffusion-gemma,
     service_catalog.gdrive-vault,
     service_catalog.grafana,
+    service_catalog.greetd-niri,
     service_catalog.harmonia,
     service_catalog.home-manager-profiles,
     service_catalog.homepage-dashboard,
@@ -119,6 +126,7 @@ fun onix =>
     service_catalog.thunderbolt-link,
     service_catalog.users,
     service_catalog.vaultwarden,
+    service_catalog.wireless-iwd-bluetooth,
     service_catalog.wpa-supplicant,
   ]
   in
@@ -2336,6 +2344,97 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let aspen3_desktop_stack_tests =
+    let mock_store = fun name => "/nix/store/00000000000000000000000000000000-%{name}" in
+    let mock_runtime_out = {
+      runtime = {
+        bash = mock_store "bash",
+        coreutils = mock_store "coreutils",
+        findutils = mock_store "findutils",
+        gnugrep = mock_store "gnugrep",
+        gnused = mock_store "gnused",
+        util_linux = mock_store "util-linux",
+        util_linux_mount = mock_store "util-linux-mount",
+        util_linux_login = mock_store "util-linux-login",
+        kmod = mock_store "kmod",
+        systemd = mock_store "systemd",
+        switch_to_configuration = mock_store "switch-to-configuration",
+        busybox_static = mock_store "busybox-static",
+        initrd_fsck = mock_store "initrd-fsck",
+        linux_pam = mock_store "linux-pam",
+      },
+      boot = {
+        root_device = "zroot/root",
+        root_fs_type = "zfs",
+      },
+    }
+    in
+    let common_out = eval_service "host-common" 'host "aspen3" "host-common" {} in
+    let extra_out = eval_service "host-extra" 'host "aspen3" "host-extra" {} in
+    let gpu_out = eval_service "amd-gpu-runtime" 'host "aspen3" "amd-gpu-runtime" {} in
+    let greetd_out = eval_service "greetd-niri" 'host "aspen3" "greetd-niri" {} in
+    let audio_out = eval_service "audio-pipewire" 'host "aspen3" "audio-pipewire" {} in
+    let wireless_out = eval_service "wireless-iwd-bluetooth" 'host "aspen3" "wireless-iwd-bluetooth" {} in
+    let hw_out = eval_service "aspen3-hardware" 'host "aspen3" "aspen3-hardware" {} in
+    let merged =
+      onix.host.merge [
+        mock_runtime_out,
+        common_out.host,
+        extra_out.host,
+        gpu_out.host,
+        greetd_out.host,
+        audio_out.host,
+        wireless_out.host,
+        hw_out.host,
+      ]
+    in
+    let desktop_modules = [
+      service_catalog.greetd-niri,
+      service_catalog.audio-pipewire,
+      service_catalog.wireless-iwd-bluetooth,
+      service_catalog.aspen3-hardware,
+    ]
+    in
+    let has_nix_pkg = fun pkg_name =>
+      pkg_name == "nix"
+      || pkg_name == "nix-store"
+      || std.string.is_match "^nix($|[-_])|[-_]nix$" pkg_name
+    in
+    [
+      # Merged host stack composes cleanly with host-common, host-extra, and amd-gpu-runtime.
+      std.record.has_field "greetd.service" merged.units,
+      std.record.has_field "polkit.service" merged.units,
+      std.record.has_field "rtkit-daemon.service" merged.units,
+      std.record.has_field "audio-off.service" merged.units,
+      std.record.has_field "iwd.service" merged.units,
+      std.record.has_field "bluetooth.service" merged.units,
+      std.record.has_field "avahi-daemon.service" merged.units,
+      std.record.has_field "aspen3-power-profile.service" merged.units,
+      std.record.has_field "aspen3-tablet-mode.service" merged.units,
+      std.record.has_field "mnt-usb4\\x2dnvme.mount" merged.units,
+      std.record.has_field "mnt-usb4\\x2dnvme.automount" merged.units,
+      std.record.has_field "herdr-iroh.service" merged.units,
+      std.record.has_field "iroh-ssh.service" merged.units,
+      std.record.has_field "pipewire.service" merged.user_units,
+      std.record.has_field "wireplumber.service" merged.user_units,
+      std.record.has_field "aspen3-tablet-mode.path" merged.user_units,
+      std.record.has_field "greetd" merged.pam_services,
+      std.record.has_field "70-aspen3-amdxdna.rules" merged.udev_rules,
+      std.record.has_field "99-amd-gpu.rules" merged.udev_rules,
+      std.record.has_field "security/limits.conf" merged.files,
+      std.record.has_field "security/limits.d/20-pipewire-rt.conf" merged.files,
+      std.record.has_field "security/limits.d/90-aspen3-xdna.conf" merged.files,
+      merged.groups.render.gid == 303,
+      merged.groups.video.gid == 26,
+      # Zero Nix packages & zero Clan vars across all 4 desktop/workstation modules.
+      desktop_modules |> std.array.all (fun m => !(std.array.any has_nix_pkg m.interface.packages)),
+      credentials.assert_zero_clan_vars greetd_out,
+      credentials.assert_zero_clan_vars audio_out,
+      credentials.assert_zero_clan_vars wireless_out,
+      credentials.assert_zero_clan_vars hw_out,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -2344,6 +2443,7 @@ fun onix =>
     host_vault_wiring = host_vault_wiring_tests,
     p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
     swarm_worker_toolchain = swarm_worker_toolchain_tests,
+    aspen3_desktop_stack = aspen3_desktop_stack_tests,
     aspen1_catalog_lock = aspen1_catalog_lock_tests,
     aspen1_catalog_lock_json_export = aspen1_catalog_lock_json_export_tests,
     aspen2_catalog_lock = aspen2_catalog_lock_tests,
