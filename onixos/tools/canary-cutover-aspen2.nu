@@ -7,9 +7,12 @@
 #   Gate 2 (vault_readiness):      aspen-vault.service active, /var/lib/aspen-vault present,
 #                                  and `migrate-vars-to-vault.nu --verify-live --json`
 #                                  reports `ready_for_cutover == true` (`missing_count == 0`).
-#   Gate 3 (creds_agent_readiness): onix-creds-agent.socket active and
+#   Gate 3 (creds_agent_readiness): onix-creds-agent.socket active,
 #                                  `onix-creds-agent check-config` returns `mappings == 10`
-#                                  (configurable via `--expected-mappings`).
+#                                  (configurable via `--expected-mappings`),
+#                                  `user-password-<login-user>.service` active (not activating/failed),
+#                                  `/etc/shadow` for `<login-user>` unlocked (real `$` hash, metadata-only),
+#                                  and ZERO stuck `activating` services (including `LoadCredential=` consumers).
 #   Gate 4 (canary_switch_plan):   Under `--dry-run` (default), prints bounded cutover plan
 #                                  without mutating the host. Under `--apply`, refuses
 #                                  fail-closed unless Gates 1-3 ALL passed AND
@@ -195,6 +198,202 @@ def query_failed_units [
     ok: true
     units: $parsed
     error: ""
+  }
+}
+
+# Query services currently in `activating` state and identify stuck/credential-consumer units
+# (catches hung `LoadCredential=` units such as `user-password-<user>.service`).
+def query_activating_services [
+  host: string
+  timeout_secs: int
+  user_password_unit: string
+]: nothing -> record {
+  let res = (
+    run_ssh_argv $host $timeout_secs [
+      "systemctl" "list-units" "--type=service" "--state=activating" "--plain" "--no-legend" "--no-pager"
+    ]
+  )
+  if $res.exit_code != 0 {
+    return {
+      ok: false
+      activating_units: []
+      stuck_activating_units: []
+      stuck_credential_units: []
+      details: []
+      error: (if ($res.stderr | is-not-empty) { $res.stderr } else { $"systemctl list-units --state=activating failed with exit ($res.exit_code)" })
+    }
+  }
+
+  let activating_units = (
+    $res.stdout
+    | lines
+    | each {|line|
+        let tokens = ($line | str trim | split row -r '\s+')
+        if ($tokens | is-empty) { "" } else { $tokens | first }
+      }
+    | where {|u| is_bounded_ascii_token $u }
+    | uniq
+    | sort
+    | first $MAX_WATCHDOG_FAILED_UNITS
+  )
+
+  if ($activating_units | is-empty) {
+    return {
+      ok: true
+      activating_units: []
+      stuck_activating_units: []
+      stuck_credential_units: []
+      details: []
+      error: ""
+    }
+  }
+
+  let show_args = (
+    ["systemctl" "show" "--no-pager" "-p" "Id" "-p" "SubState"]
+    | append $activating_units
+  )
+  let show_res = (run_ssh_argv $host $timeout_secs $show_args)
+  if $show_res.exit_code != 0 {
+    return {
+      ok: false
+      activating_units: $activating_units
+      stuck_activating_units: $activating_units
+      stuck_credential_units: $activating_units
+      details: []
+      error: (if ($show_res.stderr | is-not-empty) { $show_res.stderr } else { $"systemctl show failed with exit ($show_res.exit_code)" })
+    }
+  }
+
+  mut sub_states = {}
+  mut cur_id = ""
+  mut cur_sub = "unknown"
+
+  for line in ($show_res.stdout | lines) {
+    let trimmed = ($line | str trim)
+    if ($trimmed | is-empty) {
+      if ($cur_id | is-not-empty) {
+        $sub_states = ($sub_states | insert $cur_id $cur_sub)
+      }
+      $cur_id = ""
+      $cur_sub = "unknown"
+    } else if ($trimmed | str starts-with "Id=") {
+      $cur_id = ($trimmed | str substring 3..)
+    } else if ($trimmed | str starts-with "SubState=") {
+      $cur_sub = ($trimmed | str substring 9..)
+    }
+  }
+  if ($cur_id | is-not-empty) {
+    $sub_states = ($sub_states | insert $cur_id $cur_sub)
+  }
+
+  # Inspect unit definitions via `systemctl cat` (`systemctl show -p LoadCredential` prints
+  # `[unprintable]` for every unit in systemd, so `systemctl cat` is required for exact detection).
+  mut details = []
+  for u in $activating_units {
+    let sub = ($sub_states | get -o $u | default "unknown")
+    let is_user_pw = ($u == $user_password_unit)
+    let is_stuck = (($sub != "auto-restart") or $is_user_pw)
+    let cat_res = (run_ssh_argv $host $timeout_secs ["systemctl" "cat" "--no-pager" $u])
+    let has_cred = if $is_user_pw {
+      true
+    } else if $cat_res.exit_code == 0 {
+      (
+        $cat_res.stdout
+        | lines
+        | any {|l|
+            let t = ($l | str trim)
+            (
+              ($t | str starts-with "LoadCredential=")
+              or ($t | str starts-with "LoadCredentialEncrypted=")
+              or ($t | str starts-with "ImportCredential=")
+            )
+          }
+      )
+    } else {
+      false
+    }
+    $details = ($details | append {
+      unit: $u
+      sub_state: $sub
+      has_load_credential: $has_cred
+      stuck_non_restart: $is_stuck
+    })
+  }
+
+  let stuck_activating = (
+    $details
+    | where {|d| $d.stuck_non_restart }
+    | each {|d| $d.unit }
+    | uniq
+    | sort
+  )
+  let stuck_creds = (
+    $details
+    | where {|d| $d.has_load_credential and $d.stuck_non_restart }
+    | each {|d| $d.unit }
+    | uniq
+    | sort
+  )
+
+  {
+    ok: true
+    activating_units: $activating_units
+    stuck_activating_units: $stuck_activating
+    stuck_credential_units: $stuck_creds
+    details: $details
+    error: ""
+  }
+}
+
+# Verify `/etc/shadow` for `<login_user>` has a real `$`-prefixed password hash (not `!`, `*`, or empty).
+# Metadata-only probe: NEVER returns, logs, or prints any password hash material.
+def query_user_shadow_unlocked [
+  host: string
+  timeout_secs: int
+  login_user: string
+]: nothing -> record {
+  let res = (run_ssh_argv $host $timeout_secs ["getent" "shadow" $login_user])
+  if $res.exit_code != 0 {
+    return {
+      ok: false
+      user: $login_user
+      entry_found: false
+      unlocked: false
+      locked: true
+      error: (if ($res.stderr | is-not-empty) { $res.stderr } else { $"getent shadow ($login_user) failed with exit ($res.exit_code)" })
+    }
+  }
+
+  let first_line = ($res.stdout | lines | first | default "" | str trim)
+  let prefix = $"($login_user):"
+  if not ($first_line | str starts-with $prefix) {
+    return {
+      ok: false
+      user: $login_user
+      entry_found: false
+      unlocked: false
+      locked: true
+      error: $"/etc/shadow entry for '($login_user)' not found"
+    }
+  }
+
+  let fields = ($first_line | split row ":")
+  let pw_field = if ($fields | length) > 1 { $fields | get 1 } else { "" }
+  let is_locked = (
+    ($pw_field | is-empty)
+    or ($pw_field | str starts-with "!")
+    or ($pw_field == "*")
+    or (not ($pw_field | str starts-with "$"))
+    or (($pw_field | str length) < 20)
+  )
+  let unlocked = (not $is_locked)
+  {
+    ok: $unlocked
+    user: $login_user
+    entry_found: true
+    unlocked: $unlocked
+    locked: $is_locked
+    error: (if $unlocked { "" } else { $"/etc/shadow entry for '($login_user)' is locked or missing a valid crypt hash" })
   }
 }
 
@@ -716,15 +915,19 @@ def run_gate2_vault_readiness [
   }
 }
 
-# Gate 3: `onix-creds-agent` readiness (`onix-creds-agent.socket` active and
-# `onix-creds-agent check-config` returns `mappings == <expected_mappings>` on
-# target generation closure or live host).
+# Gate 3: `onix-creds-agent` readiness (`onix-creds-agent.socket` active,
+# `onix-creds-agent check-config` returns `mappings == <expected_mappings>`,
+# `user-password-<login_user>.service` active (not activating/failed),
+# `/etc/shadow` for `<login_user>` unlocked with a `$`-prefixed hash, and
+# ZERO stuck `activating` services including `LoadCredential=` consumers).
 def run_gate3_creds_agent_readiness [
   host: string
+  login_user: string
   expected_generation: string
   expected_mappings: int
   timeout_secs: int
 ]: nothing -> record {
+  let user_password_unit = $"user-password-($login_user).service"
   let sock_res = (run_ssh_argv $host $timeout_secs ["systemctl" "is-active" "onix-creds-agent.socket"])
   let sock_state = if $sock_res.exit_code == 255 {
     "ssh_error"
@@ -732,6 +935,23 @@ def run_gate3_creds_agent_readiness [
     $sock_res.stdout | lines | first | default "unknown" | str trim
   }
   let socket_active = ($sock_state == "active")
+
+  let up_res = (run_ssh_argv $host $timeout_secs ["systemctl" "is-active" $user_password_unit])
+  let user_password_state = if $up_res.exit_code == 255 {
+    "ssh_error"
+  } else {
+    $up_res.stdout | lines | first | default "unknown" | str trim
+  }
+  let user_password_active = ($user_password_state == "active")
+
+  let activating_res = (query_activating_services $host $timeout_secs $user_password_unit)
+  let no_stuck_activating = (
+    $activating_res.ok
+    and ($activating_res.stuck_activating_units | is-empty)
+    and ($activating_res.stuck_credential_units | is-empty)
+  )
+
+  let shadow_res = (query_user_shadow_unlocked $host $timeout_secs $login_user)
 
   let closure_root = if ($expected_generation | is-not-empty) {
     $expected_generation
@@ -774,8 +994,30 @@ def run_gate3_creds_agent_readiness [
   } else if $mappings_count != $expected_mappings {
     $failures = ($failures | append $"onix-creds-agent check-config mappings=($mappings_count), expected ($expected_mappings)")
   }
+  if not $user_password_active {
+    $failures = ($failures | append $"($user_password_unit) is '($user_password_state)', expected 'active'")
+  }
+  if not $activating_res.ok {
+    $failures = ($failures | append $"activating-unit probe failed: ($activating_res.error)")
+  } else {
+    if ($activating_res.stuck_credential_units | is-not-empty) {
+      $failures = ($failures | append $"stuck activating LoadCredential units: ($activating_res.stuck_credential_units | str join ', ')")
+    }
+    if ($activating_res.stuck_activating_units | is-not-empty) {
+      $failures = ($failures | append $"stuck activating services: ($activating_res.stuck_activating_units | str join ', ')")
+    }
+  }
+  if not $shadow_res.unlocked {
+    $failures = ($failures | append $shadow_res.error)
+  }
 
-  let passed = ($socket_active and $check_config_ok)
+  let passed = (
+    $socket_active
+    and $check_config_ok
+    and $user_password_active
+    and $no_stuck_activating
+    and $shadow_res.unlocked
+  )
   {
     gate: "creds_agent_readiness"
     passed: $passed
@@ -788,6 +1030,12 @@ def run_gate3_creds_agent_readiness [
     expected_mappings: $expected_mappings
     observed_mappings: $mappings_count
     check_config_output: (if $check_res.exit_code == 0 { $check_res.stdout } else { $check_res.stderr })
+    user_password_unit: $user_password_unit
+    user_password_state: $user_password_state
+    user_password_active: $user_password_active
+    shadow_unlocked: $shadow_res.unlocked
+    stuck_activating_units: $activating_res.stuck_activating_units
+    stuck_credential_units: $activating_res.stuck_credential_units
     failures: $failures
   }
 }
@@ -797,15 +1045,20 @@ def run_gate3_creds_agent_readiness [
 def collect_watchdog_health_probe [
   host: string
   machine: string
+  login_user: string
   vault_url: string
   expected_generation: string
   max_probe_age_secs: int
   timeout_secs: int
 ]: nothing -> record {
   let probe_started = (date now)
+  let user_password_unit = $"user-password-($login_user).service"
+  let checked_units = ($REQUIRED_WATCHDOG_UNITS | append $user_password_unit)
 
-  let units_res = (query_unit_states $host $timeout_secs $REQUIRED_WATCHDOG_UNITS)
+  let units_res = (query_unit_states $host $timeout_secs $checked_units)
   let failed_res = (query_failed_units $host $timeout_secs)
+  let activating_res = (query_activating_services $host $timeout_secs $user_password_unit)
+  let shadow_res = (query_user_shadow_unlocked $host $timeout_secs $login_user)
   let ts_res = (query_tailscale_status $host $timeout_secs)
   let sys_res = (query_current_system $host $timeout_secs)
   let vault_http = (query_vault_health_http $vault_url)
@@ -815,11 +1068,23 @@ def collect_watchdog_health_probe [
   let sshd_active = (($states | get -o "sshd.service" | default "unknown") == "active")
   let creds_socket_active = (($states | get -o "onix-creds-agent.socket" | default "unknown") == "active")
   let vault_unit_active = (($states | get -o "aspen-vault.service" | default "unknown") == "active")
+  let user_password_state = ($states | get -o $user_password_unit | default "unknown")
+  let user_password_active = ($user_password_state == "active")
 
   mut failed_units = $failed_res.units
-  for u in $REQUIRED_WATCHDOG_UNITS {
+  for u in $checked_units {
     let st = ($states | get -o $u | default "unknown")
     if ($st == "failed") and (not ($u in $failed_units)) {
+      $failed_units = ($failed_units | append $u)
+    }
+  }
+  for u in $activating_res.stuck_activating_units {
+    if not ($u in $failed_units) {
+      $failed_units = ($failed_units | append $u)
+    }
+  }
+  for u in $activating_res.stuck_credential_units {
+    if not ($u in $failed_units) {
       $failed_units = ($failed_units | append $u)
     }
   }
@@ -831,19 +1096,33 @@ def collect_watchdog_health_probe [
     | first $MAX_WATCHDOG_FAILED_UNITS
   )
 
+  let no_stuck_activating = (
+    $activating_res.ok
+    and ($activating_res.stuck_activating_units | is-empty)
+    and ($activating_res.stuck_credential_units | is-empty)
+  )
+
   let all_required_active = (
     $units_res.ssh_ok
     and $networkd_active
     and $sshd_active
     and $creds_socket_active
     and $vault_unit_active
+    and $user_password_active
+    and $no_stuck_activating
+    and $shadow_res.unlocked
     and ($clean_failed_units | is-empty)
   )
 
-  # `creds_agent_healthy`: socket active and no failed creds-agent unit.
+  # `creds_agent_healthy`: socket active, no failed creds-agent unit, no stuck LoadCredential
+  # consumer units, and `user-password-<user>.service` active with unlocked `/etc/shadow`.
   let creds_agent_healthy = (
     $units_res.ssh_ok
     and $creds_socket_active
+    and $user_password_active
+    and $shadow_res.unlocked
+    and $activating_res.ok
+    and ($activating_res.stuck_credential_units | is-empty)
     and (not ("onix-creds-agent.service" in $clean_failed_units))
     and (not ("onix-creds-agent.socket" in $clean_failed_units))
   )
@@ -893,6 +1172,11 @@ def collect_watchdog_health_probe [
     gate: "watchdog_health_probe"
     passed: $gate_passed
     required_unit_states: $states
+    user_password_unit: $user_password_unit
+    user_password_state: $user_password_state
+    shadow_unlocked: $shadow_res.unlocked
+    stuck_activating_units: $activating_res.stuck_activating_units
+    stuck_credential_units: $activating_res.stuck_credential_units
     vault_http_health: $vault_http
     probe: $probe
   }
@@ -903,6 +1187,7 @@ def run_gate4_canary_switch_plan [
   mode: string
   host: string
   machine: string
+  login_user: string
   expected_generation: string
   watchdog_window_secs: int
   timeout_secs: int
@@ -910,6 +1195,7 @@ def run_gate4_canary_switch_plan [
   gate2: record
   gate3: record
 ]: nothing -> record {
+  let user_password_unit = $"user-password-($login_user).service"
   let preflight_ready = ($gate1.passed and $gate2.passed and $gate3.passed)
   let target_supplied = ($expected_generation | is-not-empty)
 
@@ -921,7 +1207,8 @@ def run_gate4_canary_switch_plan [
     $blocking_reasons = ($blocking_reasons | append "Gate 2 (vault_readiness) failed: ready_for_cutover == false")
   }
   if not $gate3.passed {
-    $blocking_reasons = ($blocking_reasons | append "Gate 3 (creds_agent_readiness) failed")
+    let g3_detail = ($gate3.failures | str join "; ")
+    $blocking_reasons = ($blocking_reasons | append $"Gate 3 \(creds_agent_readiness\) failed: ($g3_detail)")
   }
   if ($mode == "apply") and (not $target_supplied) {
     $blocking_reasons = ($blocking_reasons | append "--apply requires explicit --expected-generation <STORE_PATH>")
@@ -934,7 +1221,7 @@ def run_gate4_canary_switch_plan [
     prev_gen: $gate1.prev_gen
     target_gen: (if $target_supplied { $expected_generation } else { null })
     watchdog_rollback_window_secs: $watchdog_window_secs
-    required_healthy_units: $REQUIRED_WATCHDOG_UNITS
+    required_healthy_units: ($REQUIRED_WATCHDOG_UNITS | append $user_password_unit)
   }
 
   if $mode != "apply" {
@@ -1046,6 +1333,7 @@ def run_gate4_canary_switch_plan [
 def main [
   --host: string = "root@100.82.25.30"               # SSH target for aspen2
   --machine: string = "aspen2"                       # Logical machine name (used in WatchdogHealthProbe.host and vault verify)
+  --login-user: string = "brittonr"                  # Primary login user whose `user-password-<user>.service` and `/etc/shadow` are verified
   --vault-url: string = "http://100.82.25.30:8443"   # Aspen Vault HTTP endpoint
   --harmonia-url: string = "http://100.100.103.95:5000" # Harmonia Nix binary cache URL
   --expected-generation: string = ""                 # Target /nix/store/... generation path (required for --apply)
@@ -1074,6 +1362,9 @@ def main [
   }
   if not (is_bounded_ascii_token $host) {
     error make { msg: $"--host must be a non-empty bounded ASCII token, got '($host)'" }
+  }
+  if not (is_bounded_ascii_token $login_user) {
+    error make { msg: $"--login-user must be a non-empty bounded ASCII token, got '($login_user)'" }
   }
   if ($expected_generation | is-not-empty) and (not (is_valid_store_path $expected_generation)) {
     error make { msg: $"--expected-generation must be a valid /nix/store/<hash>-<name> path without '..', got '($expected_generation)'" }
@@ -1105,7 +1396,7 @@ def main [
   # (or `{ probe, kiln_report[, kiln_settled] }` when `--report-kiln-url` is supplied).
   if $probe_only {
     let gate5 = (
-      collect_watchdog_health_probe $host $machine $vault_url $expected_generation $watchdog_window_secs $ssh_timeout_secs
+      collect_watchdog_health_probe $host $machine $login_user $vault_url $expected_generation $watchdog_window_secs $ssh_timeout_secs
     )
     if ($clean_kiln_url | is-not-empty) {
       let kiln_report = (post_watchdog_probe_to_kiln $clean_kiln_url $gate5.probe $kiln_token)
@@ -1156,12 +1447,12 @@ def main [
   # Run Gates 1 -> 2 -> 3 -> 4 -> 5 sequentially and fail-closed.
   let gate1 = (run_gate1_host_preflight $host $harmonia_url $ssh_timeout_secs)
   let gate2 = (run_gate2_vault_readiness $host $machine $vault_url $vars_dir $ssh_timeout_secs)
-  let gate3 = (run_gate3_creds_agent_readiness $host $expected_generation $expected_mappings $ssh_timeout_secs)
+  let gate3 = (run_gate3_creds_agent_readiness $host $login_user $expected_generation $expected_mappings $ssh_timeout_secs)
   let gate4 = (
-    run_gate4_canary_switch_plan $mode $host $machine $expected_generation $watchdog_window_secs $ssh_timeout_secs $gate1 $gate2 $gate3
+    run_gate4_canary_switch_plan $mode $host $machine $login_user $expected_generation $watchdog_window_secs $ssh_timeout_secs $gate1 $gate2 $gate3
   )
   let gate5 = (
-    collect_watchdog_health_probe $host $machine $vault_url $expected_generation $watchdog_window_secs $ssh_timeout_secs
+    collect_watchdog_health_probe $host $machine $login_user $vault_url $expected_generation $watchdog_window_secs $ssh_timeout_secs
   )
 
   # Optional Gate 5 push directly to Kiln `POST /v1/fleet/watchdog-probe`.
