@@ -110,7 +110,7 @@
     "nvtop-amd": "/nix/store/0dn15i2k5rgwg1m0q2172daiz588xckf-nvtop-3.3.2",
     "omp": "/nix/store/n3qm52w8rc6asmizrh8gapz2wzass78f-omp-18.18.6",
     "onix": "/nix/store/fc7bbp8lnz399s7h6c0jn7i31h9gc9sb-onix-0.1.0-alpha.1-530a7a95",
-    "onix-creds-agent": "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
+    "onix-creds-agent": "/nix/store/5z9i21z1qzcgqd0bfpvh3gp9620zw9gx-onix-creds-agent-0.1.0-ced9c060",
     "openssh": "/nix/store/cy1kp9s0vklml5di3hddw0x4k38bixv6-openssh-10.6p1",
     "pamixer": "/nix/store/irmd6rd38m1qxzbl6nf6vdf41292919x-pamixer-1.6",
     "pipewire": "/nix/store/wfi1i34azyilqvh1q74fbr0p5rc78fmq-pipewire-1.6.9",

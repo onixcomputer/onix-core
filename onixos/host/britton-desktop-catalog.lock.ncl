@@ -875,11 +875,11 @@
       outputs = ["out"],
     },
     onix-creds-agent = {
-      store_path = "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
-      blake3 = "25795673d8b65c20078ba2900b0428b904365c8d7dcc9458dfadaf19183184de",
+      store_path = "/nix/store/5z9i21z1qzcgqd0bfpvh3gp9620zw9gx-onix-creds-agent-0.1.0-ced9c060",
+      blake3 = "c362653dc753c83b638a7b31c6b17a4efc817b5c0bc73b7311c969f6906a23e7",
       system = 'X86_64Linux,
-      source_rev = "onix-modules/d598e2488bca73438fb25c274bd42ea25c366811",
-      nar_hash = "sha256-rQV3zriJf4QvIJjvJS6dZVzyTVaF1TVn6O1tHMb0UNw=",
+      source_rev = "ced9c0606e836503483d289bcca080daa85134f7",
+      nar_hash = "sha256-fH0UBiep9jxgvgPbJBowaGasvK7acYsD8GtlA0eHX3o=",
       outputs = ["out"],
     },
     openssh = {
