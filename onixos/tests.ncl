@@ -1209,9 +1209,12 @@ fun onix =>
   let aspen3_host_inventory = ((import "host/aspen3-inventory.ncl") onix) | onix.Inventory in
   # britton-mac-pro Apple Silicon M2 Ultra OnixOS systemd host (onixos/host/britton-mac-pro-inventory.ncl).
   let britton_mac_pro_host_inventory = ((import "host/britton-mac-pro-inventory.ncl") onix) | onix.Inventory in
+  # britton-desktop zero-Nix ext4-root + ZFS-/nix control-plane OnixOS systemd host (onixos/host/britton-desktop-inventory.ncl).
+  let britton_desktop_host_inventory = ((import "host/britton-desktop-inventory.ncl") onix) | onix.Inventory in
   let aspen1_audit = audit_host_inventory "aspen1" aspen1_host_inventory in
   let aspen2_audit = audit_host_inventory "aspen2" host_inventory in
   let aspen3_audit = audit_host_inventory "aspen3" aspen3_host_inventory in
+  let britton_desktop_audit = audit_host_inventory "britton-desktop" britton_desktop_host_inventory in
   let britton_mac_pro_audit_raw = audit_host_inventory "britton-mac-pro" britton_mac_pro_host_inventory in
   let britton_mac_pro_audit =
     britton_mac_pro_audit_raw
@@ -1228,6 +1231,7 @@ fun onix =>
   let aspen1_host_instance_names = std.record.fields aspen1_host_inventory.instances in
   let aspen2_host_instance_names = std.record.fields host_inventory.instances in
   let aspen3_host_instance_names = std.record.fields aspen3_host_inventory.instances in
+  let britton_desktop_host_instance_names = std.record.fields britton_desktop_host_inventory.instances in
   let britton_mac_pro_host_instance_names = std.record.fields britton_mac_pro_host_inventory.instances in
   let host_vault_wiring_tests =
     let aspen1_vault = eval_inventory_instance "aspen1" aspen1_host_inventory "aspen-vault" "host" in
@@ -1903,7 +1907,7 @@ fun onix =>
       aspen2_unit_packages_covered,
       lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
       lock.packages.onix-creds-agent.store_path == "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
-      lock.packages.kiln-fleet.store_path == "/nix/store/mwpks0d9z8x8wf0kg8ds3kd8bz5hzl1s-kiln-fleet-0.1.0-cda5e6fb",
+      lock.packages.kiln-fleet.store_path == "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
       lock.packages.molten.store_path == "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
       lock.packages.mantle.store_path == "/nix/store/qh7sfhs79vn2lvwmrfly0jmxawx5pnqr-mantle-0.1.0",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
@@ -2120,7 +2124,7 @@ fun onix =>
       aspen1_unit_packages_covered,
       lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
       lock.packages.onix-creds-agent.store_path == "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
-      lock.packages.kiln-fleet.store_path == "/nix/store/mwpks0d9z8x8wf0kg8ds3kd8bz5hzl1s-kiln-fleet-0.1.0-cda5e6fb",
+      lock.packages.kiln-fleet.store_path == "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
       lock.packages.molten.store_path == "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2",
       lock.packages.mantle.store_path == "/nix/store/qh7sfhs79vn2lvwmrfly0jmxawx5pnqr-mantle-0.1.0",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
@@ -2847,6 +2851,93 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let britton_desktop_catalog_lock_tests =
+    let lock = import "host/britton-desktop-catalog.lock.ncl" in
+    let desktop_pkg_index = import "host/britton-desktop-packages.json" in
+    let store_path_re = "^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
+    let blake3_re = "^[0-9a-f]{64}$" in
+    let sri_hash_re = "^(sha256|blake3)-[A-Za-z0-9+/]{43}=$" in
+    let source_rev_re = "^[A-Za-z0-9._/@:+-]+$" in
+    let allowed_entry_fields = ["blake3", "nar_hash", "outputs", "source_rev", "store_path", "system"] in
+    let pkg_entries = std.record.to_array lock.packages in
+    let all_entries_valid =
+      pkg_entries
+      |> std.array.all (fun pair =>
+        let e = pair.value in
+        let fields_ok =
+          std.record.fields e
+          |> std.array.all (fun f => std.array.elem f allowed_entry_fields)
+        in
+        fields_ok
+        && std.is_string e.store_path
+        && !(std.string.contains ".." e.store_path)
+        && std.string.is_match store_path_re e.store_path
+        && std.is_string e.blake3
+        && std.string.is_match blake3_re e.blake3
+        && e.system == 'X86_64Linux
+        && std.is_string e.source_rev
+        && std.string.length e.source_rev > 0
+        && !(std.string.contains ".." e.source_rev)
+        && std.string.is_match source_rev_re e.source_rev
+        && std.is_string e.nar_hash
+        && std.string.is_match sri_hash_re e.nar_hash
+        && std.is_array e.outputs
+        && std.array.length e.outputs > 0
+      )
+    in
+    let desktop_pkg_index_names = std.record.fields desktop_pkg_index.packages in
+    let index_parity_ok =
+      desktop_pkg_index_names
+      |> std.array.all (fun name =>
+        std.record.has_field name lock.packages
+        && (std.record.get name lock.packages).store_path == std.record.get name desktop_pkg_index.packages
+      )
+    in
+    let desktop_service_pkg_keys =
+      britton_desktop_host_inventory.instances
+      |> std.record.values
+      |> std.array.flat_map (fun inst_def =>
+        if !(std.record.has_field inst_def.service service_catalog) then
+          []
+        else
+          let mod = std.record.get inst_def.service service_catalog in
+          if std.record.has_field "packages" mod.interface then
+            mod.interface.packages |> std.array.map pkg_key
+          else
+            []
+      )
+    in
+    let desktop_unit_packages_covered =
+      desktop_service_pkg_keys
+      |> std.array.all (fun name => std.record.has_field name lock.packages)
+    in
+    [
+      (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
+      lock.schema_version == 1,
+      lock.system == 'X86_64Linux,
+      std.array.length pkg_entries == 161,
+      std.array.length desktop_pkg_index_names == 159,
+      all_entries_valid,
+      index_parity_ok,
+      std.array.length desktop_service_pkg_keys > 0,
+      desktop_unit_packages_covered,
+      # Strict zero-Nix invariant on britton-desktop package index & catalog lock
+      !(std.record.has_field "nix" desktop_pkg_index.packages),
+      !(std.record.has_field "nix-store" desktop_pkg_index.packages),
+      !(std.record.has_field "nix" lock.packages),
+      !(std.record.has_field "nix-store" lock.packages),
+      # ext4 root + ZFS datapool/nix kernel/user packages pinned to 6.18.60 + kiln-fleet@9a695131
+      std.string.contains "linux-6.18.60" lock.packages.kernel.store_path,
+      std.string.contains "linux-6.18.60-modules" lock.packages."kernel-modules".store_path,
+      std.string.contains "zfs-user-" lock.packages.zfs.store_path,
+      std.string.contains "zfs-kernel-" lock.packages."zfs-kernel-modules".store_path,
+      std.string.contains "6.18.60" lock.packages."zfs-kernel-modules".store_path,
+      lock.packages."kiln-fleet".store_path == "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+      lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
+      lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -2863,14 +2954,17 @@ fun onix =>
     aspen2_catalog_lock = aspen2_catalog_lock_tests,
     aspen2_catalog_lock_json_export = aspen2_catalog_lock_json_export_tests,
     aspen3_catalog_lock = aspen3_catalog_lock_tests,
+    britton_desktop_catalog_lock = britton_desktop_catalog_lock_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = aspen2_host_instance_names,
     aspen1_host_instances = aspen1_host_instance_names,
     aspen3_host_instances = aspen3_host_instance_names,
+    britton_desktop_host_instances = britton_desktop_host_instance_names,
     britton_mac_pro_host_instances = britton_mac_pro_host_instance_names,
     aspen1_credential_audit = aspen1_audit,
     aspen2_credential_audit = aspen2_audit,
     aspen3_credential_audit = aspen3_audit,
+    britton_desktop_credential_audit = britton_desktop_audit,
     britton_mac_pro_credential_audit = britton_mac_pro_audit,
   }

@@ -171,6 +171,16 @@ fun onix =>
             | Bool
             | default
             = true,
+          manage_zfs_mount
+            | doc "Emit zfs-mount.service directly (true) or attach an ordering drop-in to onixos-host-base's zfs-mount.service (false)."
+            | Bool
+            | default
+            = true,
+          tmpfiles_tmp_config_name
+            | doc "Filename under /etc/tmpfiles.d/ for the /tmp and /var/tmp age policy (use a non-tmp.conf name when composed with onixos-host-base)."
+            | SafeToken
+            | default
+            = "tmp.conf",
           stale_target_days | onix.PositiveInteger | default = 7,
           stale_worktree_days | onix.PositiveInteger | default = 3,
           datapool_pressure_percent | onix.PositiveInteger | default = 85,
@@ -521,7 +531,20 @@ fun onix =>
                 "10-britton-desktop-control-plane.conf" = "[Service]\nMemoryLow=%{cfg.control_plane_memory_low}\nCPUWeight=%{std.to_string cfg.control_plane_cpu_weight}\n",
               },
             }
-            & tmp_mount_dropin,
+            & tmp_mount_dropin
+            & (
+              if cfg.manage_zfs_mount then
+                {}
+              else
+                {
+                  "zfs-mount.service" = {
+                    "10-britton-desktop-datapool.conf" = m%"
+                      [Unit]
+                      After=zfs-import-%{cfg.pool_name}.service
+                    "%,
+                  },
+                }
+            ),
           files =
             {
               "fuse.conf".text = "user_allow_other\n",
@@ -533,14 +556,19 @@ fun onix =>
                 RuntimeMaxUse=512M
                 MaxRetentionSec=14day
               "%,
-              "tmpfiles.d/tmp.conf".text = m%"
-                D /tmp 1777 root root %{cfg.tmp_age}
-                q /var/tmp 1777 root root %{cfg.var_tmp_age}
-              "%,
               "britton-desktop/bin/zfs-import-pool.nu" = { text = zfs_import_nu, mode = "0755" },
               "britton-desktop/bin/zfs-properties.nu" = { text = zfs_properties_nu, mode = "0755" },
               "britton-desktop/bin/cargo-target-prune.nu" = { text = cargo_target_prune_nu, mode = "0755" },
             }
+            & std.record.from_array [
+              {
+                field = "tmpfiles.d/%{cfg.tmpfiles_tmp_config_name}",
+                value.text = m%"
+                  D /tmp 1777 root root %{cfg.tmp_age}
+                  q /var/tmp 1777 root root %{cfg.var_tmp_age}
+                "%,
+              },
+            ]
             & sleep_mask_files,
           units =
             {
@@ -560,22 +588,31 @@ fun onix =>
                 },
                 wanted_by = ["zfs-import.target", "local-fs.target"],
               },
-              "zfs-mount.service" = {
-                sections = {
-                  Unit = {
-                    Description = "Mount ZFS filesystems",
-                    DefaultDependencies = "no",
-                    After = "zfs-import-%{cfg.pool_name}.service",
-                    Before = "local-fs.target",
+            }
+            & (
+              if cfg.manage_zfs_mount then
+                {
+                  "zfs-mount.service" = {
+                    sections = {
+                      Unit = {
+                        Description = "Mount ZFS filesystems",
+                        DefaultDependencies = "no",
+                        After = "zfs-import-%{cfg.pool_name}.service",
+                        Before = "local-fs.target",
+                      },
+                      Service = {
+                        Type = "oneshot",
+                        RemainAfterExit = "yes",
+                        ExecStart = "%{p.zfs}/bin/zfs mount -a",
+                      },
+                    },
+                    wanted_by = ["local-fs.target"],
                   },
-                  Service = {
-                    Type = "oneshot",
-                    RemainAfterExit = "yes",
-                    ExecStart = "%{p.zfs}/bin/zfs mount -a",
-                  },
-                },
-                wanted_by = ["local-fs.target"],
-              },
+                }
+              else
+                {}
+            )
+            & {
               "build-storage-zfs-properties.service" = {
                 sections = {
                   Unit = {
@@ -718,6 +755,26 @@ fun onix =>
         ).output
       in
       let sample = sample_out.host | onix.host.HostOutput in
+      let host_base_compat =
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "britton-desktop-storage",
+              role_name = 'host,
+              instance_name = "britton-desktop-storage",
+              machine_name = "britton-desktop",
+              settings =
+                defaults
+                & {
+                  manage_zfs_mount | force = false,
+                  tmpfiles_tmp_config_name | force = "10-britton-desktop-tmp.conf",
+                },
+              packages = mock_packages,
+            }
+          )
+        ).output.host
+        | onix.host.HostOutput
+      in
       let plain_defaults = std.deserialize 'Json (std.serialize 'Json defaults) in
       let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
       [
@@ -773,6 +830,12 @@ fun onix =>
         std.string.contains "0fd9" sample.udev_rules."99-britton-desktop-devices.rules",
         sample.files."fuse.conf".text == "user_allow_other\n",
         sample.wrappers.fusermount3.setuid && sample.wrappers.fusermount3.source == "/nix/store/00000000000000000000000000000000-fuse3/bin/fusermount3",
+
+        # onixos-host-base ZFS composition mode (no zfs-mount.service or tmp.conf collision)
+        !(std.record.has_field "zfs-mount.service" host_base_compat.units),
+        std.string.contains "After=zfs-import-datapool.service" host_base_compat.dropins."zfs-mount.service"."10-britton-desktop-datapool.conf",
+        !(std.record.has_field "tmpfiles.d/tmp.conf" host_base_compat.files),
+        std.string.contains "D /tmp 1777 root root 3d" host_base_compat.files."tmpfiles.d/10-britton-desktop-tmp.conf".text,
 
         # Negative contract validation
         onix.testing.assert_error_contains

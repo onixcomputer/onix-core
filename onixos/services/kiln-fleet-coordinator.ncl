@@ -632,7 +632,7 @@ fun onix =>
         )
         |> std.record.from_array
       in
-      let iroh_peers = iroh_peers_from_voters & cfg.extra_iroh_peers in
+      let iroh_peers_map = iroh_peers_from_voters & cfg.extra_iroh_peers in
 
       let dispatch_repo_names =
         cfg.dispatch_repositories |> std.record.fields |> std.array.sort std.string.compare
@@ -755,7 +755,7 @@ fun onix =>
           iroh_listen = true,
           iroh_bind_addr = "%{self_node.lan_ipv4}:%{std.to_string self_node.iroh_rpc_port}",
           iroh_secret_key_path = cfg.iroh_key_file,
-          iroh_peers = iroh_peers,
+          iroh_peers = iroh_peers_map,
           peers = cfg.tailscale_peers,
           operators = [node_id],
           authority_operator = cfg.agent_user,
