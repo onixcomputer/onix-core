@@ -11,10 +11,17 @@
         "aspen1-1:hdbOqMbh1N/jLuqHVErDlrI7Wh9Cd/htzF7HUWYjQRc="
       ],
       "url": "http://192.168.1.239:5000"
+    },
+    {
+      "public_keys": [
+        "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
+      ],
+      "url": "https://cache.numtide.com"
     }
   ],
   "packages": {
     "alsa-utils": "/nix/store/di4w8qpqaljfv1iphlsr3g46pavz5d0v-alsa-utils-1.2.16",
+    "antigravity-cli": "/nix/store/gv3gx68rzkz4s78y2kvfr7bg5xwhlc1m-antigravity-cli-1.5.5",
     "apparmor-init": "/nix/store/jz617w4hgpbsmn2hq9f8dsdm47p2idqb-apparmor-init-5.0.2",
     "apparmor-parser": "/nix/store/jkxd2wnbj6zhbf5q2i7klfxdhm7fn9i4-apparmor-parser-5.0.2",
     "apparmor-utils": "/nix/store/iciz8j416kn3wndx3v8lc9m23biv407f-apparmor-utils-5.0.2",

@@ -18,6 +18,14 @@
       nar_hash = "sha256-n7T1231WI4Cqc3xuujYvSSfMcsWHwpuEl2kwyMsJ4Pc=",
       outputs = ["out"],
     },
+    antigravity-cli = {
+      store_path = "/nix/store/gv3gx68rzkz4s78y2kvfr7bg5xwhlc1m-antigravity-cli-1.5.5",
+      blake3 = "bf280491298f4e0a55ef4e375b4ca19a9588d2f03b06e1771da6fbeec2a11065",
+      system = 'X86_64Linux,
+      source_rev = "llm-agents/4b055ea0af814da4a94050a30479d83fe92e2173",
+      nar_hash = "sha256-Jzj33QqTE7GzJUn55JLPyy1AkT3NAXL7i/4HuxjZvgg=",
+      outputs = ["out"],
+    },
     apparmor-init = {
       store_path = "/nix/store/jz617w4hgpbsmn2hq9f8dsdm47p2idqb-apparmor-init-5.0.2",
       blake3 = "5e0e36a89d33f492e5bb7ec67914efc7cc926f250e49db5dedc4e1613184a9e0",

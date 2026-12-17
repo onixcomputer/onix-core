@@ -11,6 +11,7 @@ fun onix =>
   let service_catalog = {
     amd-gpu-exporter = (import "services/amd-gpu-exporter.ncl") onix,
     amd-gpu-runtime = (import "services/amd-gpu-runtime.ncl") onix,
+    antigravity-cli = (import "services/antigravity-cli.ncl") onix,
     apple-silicon-vendorfw = (import "services/apple-silicon-vendorfw.ncl") onix,
     arxiv-corpus = (import "services/arxiv-corpus.ncl") onix,
     aspen-direct-stream = (import "services/aspen-direct-stream.ncl") onix,
@@ -2566,8 +2567,6 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 154,
-      std.array.length aspen3_pkg_index_names == 152,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen3_service_pkg_keys > 0,

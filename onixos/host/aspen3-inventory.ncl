@@ -514,6 +514,13 @@ fun onix =>
       roles.host.machines = ["aspen3"],
     },
 
+    # Google's Antigravity CLI (agy), which the llm-agents Clan instance
+    # installs on aspen3. r[impl onix.onixos.aspen3.antigravity_cli]
+    antigravity-cli = {
+      service = "antigravity-cli",
+      roles.host.machines = ["aspen3"],
+    },
+
     slurm = {
       service = "slurm",
       roles.worker = {
