@@ -20,3 +20,11 @@
 - The new generation differs from the running one only in `sw` and in its configuration revision.
 - `switch-to-configuration dry-activate` lists the units it would restart before the live switch.
 - After activation, a login shell resolves `agy` to `/run/current-system/sw/bin/agy` and `agy --help` succeeds.
+
+## Observed activation (2026-12-17)
+
+- Generation `g4bwrhy8zc20p06ic4j0l51qfzgdhd3v` from `04523d9f` differs from the running `qjahxmiiybp344da6glzxcp7jcfcmx5w` only by `sw/bin/agy` and the configuration revision in `onixos-host.json`.
+- `switch-to-configuration test` exited 0 and started only `sysinit-reactivation.target` and `systemd-tmpfiles-resetup.service`. No running service changed its main PID apart from units that were already restart-looping.
+- The activation's users step rewrote `/etc/shadow` from the generation's plan, which locks `brittonr` (`!`). `user-password-brittonr.service` sets the real hash only at boot, so the password stayed locked for about three minutes, until that unit was restarted; the hash then matched the pre-switch one. Every live switch on this host does the same until the activation preserves service-managed hashes or re-runs those units.
+- The bootloader is untouched: `/run/booted-system` and the GRUB OnixOS entry still name `qjahxmiiybp344da6glzxcp7jcfcmx5w`, and GRUB's default is NixOS generation 247.
+- Details: `verification.json`.

@@ -1,0 +1,65 @@
+{
+  "change": "onixos-aspen3-antigravity-cli",
+  "date": "2026-12-17",
+  "machine": "aspen3",
+  "gitCommit": "04523d9ff4da4b5521f0b4989f1d21d0fffd44df",
+  "tests": {
+    "runner": "nickel export --format json (nickel 1.18.0) of onixos/tests.ncl",
+    "onixModules70843a13": "pass",
+    "onixModules5ceaccaa": "pass",
+    "negativeControl": "removing the antigravity-cli lock entry fails the aspen3 catalog assert_all",
+    "cairnGates": { "proposal": "PASS", "design": "PASS", "tasks": "PASS" }
+  },
+  "catalogEntry": {
+    "storePath": "/nix/store/gv3gx68rzkz4s78y2kvfr7bg5xwhlc1m-antigravity-cli-1.5.5",
+    "narHash": "sha256-Jzj33QqTE7GzJUn55JLPyy1AkT3NAXL7i/4HuxjZvgg=",
+    "narBlake3": "bf280491298f4e0a55ef4e375b4ca19a9588d2f03b06e1771da6fbeec2a11065",
+    "method": "nix path-info and nix store dump-path | b3sum against local?read-only=true; reproduces the existing omp entry",
+    "cacheNumtide": "https://cache.numtide.com serves the path with the same narHash, signed niks3.numtide.com-1"
+  },
+  "build": {
+    "command": "onix build aspen3 --backend mantle --inventory onixos/host/aspen3-inventory.ncl --lib <OnixOS 5ceaccaa>/lib --services <OnixOS 5ceaccaa>/modules --services onixos/services --json",
+    "onix": "/nix/store/fc7bbp8lnz399s7h6c0jn7i31h9gc9sb-onix-0.1.0-alpha.1-530a7a95",
+    "nickel": "/nix/store/50z2x3404gqyjjnld4m2iq7hdmbwmv6n-nickel-1.17.0",
+    "mantle": "/nix/store/qh7sfhs79vn2lvwmrfly0jmxawx5pnqr-mantle-0.1.0",
+    "firstAttempt": "failed: no cache in the package index supplied 1 of 152 store roots (antigravity-cli)",
+    "elapsedSeconds": 353,
+    "storeRoots": 152,
+    "generation": "/nix/store/g4bwrhy8zc20p06ic4j0l51qfzgdhd3v-onixos-system-aspen3",
+    "configurationRevision": "04523d9ff4da4b5521f0b4989f1d21d0fffd44df"
+  },
+  "comparisonWithRunningGeneration": {
+    "running": "/nix/store/qjahxmiiybp344da6glzxcp7jcfcmx5w-onixos-system-aspen3",
+    "onlyInNew": ["sw/bin/agy -> /nix/store/gv3gx68rzkz4s78y2kvfr7bg5xwhlc1m-antigravity-cli-1.5.5/bin/agy"],
+    "differingFiles": ["onixos-host.json (configuration_revision 8e6f0e31...-dirty -> 04523d9f...)"],
+    "note": "toplevel hashes normalised; every other file and link is identical"
+  },
+  "import": {
+    "export": "mantle store push --trust-unsigned to a file:// cache in /dev/shm",
+    "method": "nix-store --realise as root with that cache as the only substituter (Nix 2.36.0 from the store, require-sigs false)",
+    "verifyPath": "ok",
+    "references": 149,
+    "gcRoot": "/nix/var/nix/gcroots/onixos-aspen3-agy"
+  },
+  "activation": {
+    "dryActivate": "would activate the configuration; no unit stops, starts or restarts",
+    "command": "switch-to-configuration test",
+    "exitCode": 0,
+    "startedUnits": ["sysinit-reactivation.target", "systemd-tmpfiles-resetup.service"],
+    "duration": "about 160 s, mostly waiting for the multi-user.target job behind radicle-policy-reconcile.service (a 4-minute oneshot)",
+    "passwordClobber": "the activation's users step rewrote /etc/shadow from the plan, locking brittonr (!) for about 3 minutes; restarting user-password-brittonr.service restored the pre-switch hash",
+    "serviceMainPidChanges": ["serial-getty@ttyS0.service (restart loop before the switch, NRestarts 12)"],
+    "userUnitChanges": ["titan-mtk-catcher.service (restart loop before the switch, NRestarts 35)"],
+    "failedUnits": 0,
+    "systemState": "running"
+  },
+  "result": {
+    "agy": "/run/current-system/sw/bin/agy -> /nix/store/gv3gx68rzkz4s78y2kvfr7bg5xwhlc1m-antigravity-cli-1.5.5/bin/agy",
+    "version": "1.5.5",
+    "helpFromFishAndBashLoginShells": "ok"
+  },
+  "open": [
+    "booted-system and the GRUB OnixOS entry still use qjahxmiiybp344da6glzxcp7jcfcmx5w; GRUB's default is NixOS generation 247. A reboot into OnixOS runs the generation without agy.",
+    "OnixOS activation resets service-managed password hashes on every live switch; not fixed here."
+  ]
+}
