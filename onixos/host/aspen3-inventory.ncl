@@ -4,10 +4,12 @@
 # Full ZFS root (`zroot/root`) + `/nix`-on-ZFS (`zroot/nix`) initrd configuration
 # plus the complete Wayland desktop (`greetd-niri`), PipeWire/WirePlumber/RTKit
 # audio (`audio-pipewire`), iwd/BlueZ wireless (`wireless-iwd-bluetooth`),
-# Strix Halo hardware/NPU/USB4/tablet-mode/herdr-iroh/iroh-ssh (`aspen3-hardware`),
-# and direct-LAN Iroh/Kiln/Mantle/Molten/Slurm/Radicle/GDrive-Vault fleet stack,
-# with ZERO `nix`/`nix-store` binaries and ZERO Clan vars (`onix-creds-agent`
-# AF_UNIX socket delivery backed by Aspen Vault).
+# Kanata keyboard remapper (`kanata`), Syncthing (`syncthing`), Cloud Hypervisor
+# host networking/DHCP (`cloud-hypervisor-host`), Strix Halo hardware/NPU/USB4/
+# tablet-mode/herdr-iroh/iroh-ssh (`aspen3-hardware`), and direct-LAN Iroh/Kiln/
+# Mantle/Molten/Slurm/Radicle/GDrive-Vault fleet stack, with ZERO `nix`/`nix-store`
+# binaries and ZERO Clan vars (`onix-creds-agent` AF_UNIX socket delivery backed
+# by Aspen Vault).
 #
 #   onix build aspen3 --inventory onixos/host/aspen3-inventory.ncl \
 #     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
@@ -334,6 +336,49 @@ fun onix =>
           herdr_iroh_enable = true,
           iroh_ssh_enable = true,
           iroh_ssh_port = 22,
+        },
+      },
+    },
+
+    kanata = {
+      service = "kanata",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          keyboard_name = "default",
+          dev_names_include = ["AT Translated Set 2 keyboard"],
+        },
+      },
+    },
+
+    cloud-hypervisor-host = {
+      service = "cloud-hypervisor-host",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          bridge = "br-chv",
+          tap_user = "brittonr",
+          legacy_tap = "tap0",
+          vm_prefix = "172.16.2",
+          lan_interface = "eth0",
+        },
+      },
+    },
+
+    syncthing = {
+      service = "syncthing",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          mode = "system",
+          user = "brittonr",
+          group = "users",
+          data_dir = "/home/brittonr",
+          config_dir = "/home/brittonr/.config/syncthing",
+          gui_address = "127.0.0.1:8384",
+          listen_port = 22000,
+          discovery_port = 21027,
+          open_firewall = true,
         },
       },
     },

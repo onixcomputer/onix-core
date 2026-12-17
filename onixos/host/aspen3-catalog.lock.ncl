@@ -3,9 +3,9 @@
 # Conforms strictly to `onixcomputer/OnixOS` `lib/catalog.ncl` (`CatalogLock`
 # schema_version = 1, single-architecture `system = 'X86_64Linux`).
 #
-# Covers 100% of `aspen3`'s zero-Nix host packages (all 143 entries in
+# Covers 100% of `aspen3`'s zero-Nix host packages (all 147 entries in
 # `aspen3-packages.json` plus `aspen-vault` and the `mantle` alias for
-# `mantle-bin` = 145 catalog entries, ZERO `nix` or `nix-store` packages).
+# `mantle-bin` = 149 catalog entries, ZERO `nix` or `nix-store` packages).
 {
   schema_version = 1,
   system = 'X86_64Linux,
@@ -162,6 +162,14 @@
       nar_hash = "sha256-Of4wBSe24nUL2n2OLEnVY7WGKs2EU3pSww8V+GIWMFM=",
       outputs = ["out"],
     },
+    cloud-hypervisor = {
+      store_path = "/nix/store/pn7pp97wzvnp2awss31j5gna11a89n8q-cloud-hypervisor-54.0",
+      blake3 = "66f181d288b071b7ab11e1bfd647452e2c0df54bca7ebeeed1f9bca5333ff0f9",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
+      nar_hash = "sha256-d+oH/f3j9mAdonE7wiOe0qiIc2dbccWOQz3aiT0IuSg=",
+      outputs = ["out"],
+    },
     cni-plugins = {
       store_path = "/nix/store/3nr419y8b7q5asxxdivddllmpx3lg7bl-cni-plugins-1.9.1",
       blake3 = "dec2f62c7ec0ad30d0bfd49106b7bd029181dba91a4516b8a552bd48b170facb",
@@ -216,6 +224,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-spXiVeUcE2V8T4G326JQEwAXHFRczk8EpTzlYxCC1bY=",
+      outputs = ["out"],
+    },
+    dnsmasq = {
+      store_path = "/nix/store/nas27x2sgs0127pfmk0wcmwd5d439mni-dnsmasq-2.93",
+      blake3 = "5f1e238aecc8658ba56f17d2e3577f4fde73c2e8289e101c9031520898f1dff7",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
+      nar_hash = "sha256-/S6wX4OGj21xQiOwPNxN9fco7YYpPatBxMxZpJUQU3Y=",
       outputs = ["out"],
     },
     docker = {
@@ -482,6 +498,14 @@
       nar_hash = "sha256-LkOaF2r819pjfzlGxB/reFllFd65D2qSgkj9m6CwP/g=",
       outputs = ["out"],
     },
+    kanata = {
+      store_path = "/nix/store/l3dr72sghqbbd0xxrpc2slf46lpb40wg-kanata-1.12.0",
+      blake3 = "035efeb3bb0e8f642bdd1e942ed25772cbb952fe3b876c84d2b7a3525fc7cae7",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
+      nar_hash = "sha256-PXw2otg4czR1BsvkJVe2W81Da6rLlKsRgMWl3cBZP4U=",
+      outputs = ["out"],
+    },
     kernel = {
       store_path = "/nix/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60",
       blake3 = "3a6838680e1a8ef5e9cd06ed263c44e5396d7ccf4c51183a47dce043c3e1f4bc",
@@ -515,11 +539,11 @@
       outputs = ["out"],
     },
     kiln-fleet = {
-      store_path = "/nix/store/nvkr7mjyfhdm4nj95lbm8y2rr3qzvs3x-kiln-fleet",
-      blake3 = "d2dca1c62c94e13527d041231f60f155e1906e637a16e8e61ed8096f830c3335",
+      store_path = "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+      blake3 = "08a6d55d567dfc9dd5c4a69fc9fc60c3482dc31cc1dc84ba4385df285e65a42c",
       system = 'X86_64Linux,
-      source_rev = "kiln-fleet/cc66c78f5f1b0c2d695600a756c7060cfd21122b",
-      nar_hash = "sha256-pmQeu4r37jBfK3UxsyShvIBPG15zOMmrhNxY8ihoJcE=",
+      source_rev = "kiln-fleet/9a69513162549efb0476e5c97af79bdffafa4f01",
+      nar_hash = "sha256-trqFJ14x7VFwN9R2nmhEFpIR8vMEjBlBdpB7vG6IciE=",
       outputs = ["out"],
     },
     kitty-terminfo = {
@@ -1000,6 +1024,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-tCkLCf/M/TU/etOlQdpzHTq8lfUskMHNwZBuxyuHhUQ=",
+      outputs = ["out"],
+    },
+    syncthing = {
+      store_path = "/nix/store/il2hhrqx4134hzzyd22ivbdp2s4bcnpx-syncthing-2.1.7",
+      blake3 = "4f6f454a97988300d49984788bec3ecfa9ccb930d65076e8f07a01e043418c60",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
+      nar_hash = "sha256-eAe1vxJrE3si2KvdoV08iSrFb5ZIqedzwzN1/Yf8TS8=",
       outputs = ["out"],
     },
     systemd = {

@@ -37,6 +37,7 @@ fun onix =>
     host-tools = (import "services/host-tools.ncl") onix,
     initrd-ssh = (import "services/initrd-ssh.ncl") onix,
     iroh-fleet = (import "services/iroh-fleet.ncl") onix,
+    kanata = (import "services/kanata.ncl") onix,
     kiln-aspen-ci = (import "services/kiln-aspen-ci.ncl") onix,
     kiln-factory = (import "services/kiln-factory.ncl") onix,
     kiln-fleet-agent = (import "services/kiln-fleet-agent.ncl") onix,
@@ -107,6 +108,7 @@ fun onix =>
     service_catalog.host-common,
     service_catalog.host-extra,
     service_catalog.iroh-fleet,
+    service_catalog.kanata,
     service_catalog.kiln-aspen-ci,
     service_catalog.kiln-factory,
     service_catalog.kiln-fleet-agent,
@@ -2388,6 +2390,7 @@ fun onix =>
         busybox_static = mock_store "busybox-static",
         initrd_fsck = mock_store "initrd-fsck",
         linux_pam = mock_store "linux-pam",
+        nftables = mock_store "nftables",
       },
       boot = {
         root_device = "zroot/root",
@@ -2402,6 +2405,9 @@ fun onix =>
     let audio_out = eval_service "audio-pipewire" 'host "aspen3" "audio-pipewire" {} in
     let wireless_out = eval_service "wireless-iwd-bluetooth" 'host "aspen3" "wireless-iwd-bluetooth" {} in
     let hw_out = eval_service "aspen3-hardware" 'host "aspen3" "aspen3-hardware" {} in
+    let kanata_out = eval_service "kanata" 'host "aspen3" "kanata" {} in
+    let chv_out = eval_service "cloud-hypervisor-host" 'host "aspen3" "cloud-hypervisor-host" {} in
+    let sync_out = eval_service "syncthing" 'host "aspen3" "syncthing" {} in
     let merged =
       onix.host.merge [
         mock_runtime_out,
@@ -2412,6 +2418,9 @@ fun onix =>
         audio_out.host,
         wireless_out.host,
         hw_out.host,
+        kanata_out.host,
+        chv_out.host,
+        sync_out.host,
       ]
     in
     let desktop_modules = [
@@ -2419,6 +2428,9 @@ fun onix =>
       service_catalog.audio-pipewire,
       service_catalog.wireless-iwd-bluetooth,
       service_catalog.aspen3-hardware,
+      service_catalog.kanata,
+      service_catalog.cloud-hypervisor-host,
+      service_catalog.syncthing,
     ]
     in
     let has_nix_pkg = fun pkg_name =>
@@ -2441,23 +2453,41 @@ fun onix =>
       std.record.has_field "mnt-usb4\\x2dnvme.automount" merged.units,
       std.record.has_field "herdr-iroh.service" merged.units,
       std.record.has_field "iroh-ssh.service" merged.units,
+      std.record.has_field "kanata-default.service" merged.units,
+      std.record.has_field "cloud-hypervisor-network.service" merged.units,
+      std.record.has_field "dnsmasq.service" merged.units,
+      std.record.has_field "syncthing.service" merged.units,
       std.record.has_field "pipewire.service" merged.user_units,
       std.record.has_field "wireplumber.service" merged.user_units,
       std.record.has_field "aspen3-tablet-mode.path" merged.user_units,
       std.record.has_field "greetd" merged.pam_services,
       std.record.has_field "70-aspen3-amdxdna.rules" merged.udev_rules,
       std.record.has_field "99-amd-gpu.rules" merged.udev_rules,
+      std.record.has_field "99-kanata-uinput.rules" merged.udev_rules,
+      std.record.has_field "kanata/default.kbd" merged.files,
+      std.record.has_field "cloud-hypervisor/dnsmasq.conf" merged.files,
       std.record.has_field "security/limits.conf" merged.files,
       std.record.has_field "security/limits.d/20-pipewire-rt.conf" merged.files,
       std.record.has_field "security/limits.d/90-aspen3-xdna.conf" merged.files,
       merged.groups.render.gid == 303,
       merged.groups.video.gid == 26,
-      # Zero Nix packages & zero Clan vars across all 4 desktop/workstation modules.
+      merged.groups.input.gid == 174,
+      merged.groups.uinput.gid == 978,
+      std.array.elem "uinput" merged.kernel.modules,
+      std.array.elem "kvm-amd" merged.kernel.modules,
+      std.array.elem "tun" merged.kernel.modules,
+      merged.firewall.interfaces."br-chv".allowed_udp_ports == [67],
+      std.array.elem 22000 merged.firewall.allowed_tcp_ports,
+      std.array.elem 21027 merged.firewall.allowed_udp_ports,
+      # Zero Nix packages & zero Clan vars across all 7 desktop/workstation modules.
       desktop_modules |> std.array.all (fun m => !(std.array.any has_nix_pkg m.interface.packages)),
       credentials.assert_zero_clan_vars greetd_out,
       credentials.assert_zero_clan_vars audio_out,
       credentials.assert_zero_clan_vars wireless_out,
       credentials.assert_zero_clan_vars hw_out,
+      credentials.assert_zero_clan_vars kanata_out,
+      credentials.assert_zero_clan_vars chv_out,
+      credentials.assert_zero_clan_vars sync_out,
     ]
     |> std.test.assert_all
   in
@@ -2525,8 +2555,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 145,
-      std.array.length aspen3_pkg_index_names == 143,
+      std.array.length pkg_entries == 149,
+      std.array.length aspen3_pkg_index_names == 147,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen3_service_pkg_keys > 0,
@@ -2542,6 +2572,16 @@ fun onix =>
       std.string.contains "zfs-user-" lock.packages.zfs.store_path,
       std.string.contains "zfs-kernel-" lock.packages."zfs-kernel-modules".store_path,
       std.string.contains "6.18.60" lock.packages."zfs-kernel-modules".store_path,
+      # Cutover services & kiln-fleet@9a695131 Raft standby fix pinned
+      std.string.contains "kanata-" lock.packages.kanata.store_path,
+      std.string.contains "syncthing-" lock.packages.syncthing.store_path,
+      std.string.contains "cloud-hypervisor-" lock.packages."cloud-hypervisor".store_path,
+      std.string.contains "dnsmasq-" lock.packages.dnsmasq.store_path,
+      lock.packages."kiln-fleet".store_path == "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+      std.record.has_field "kanata-default.service" aspen3_audit.merged_output.units,
+      std.record.has_field "syncthing.service" aspen3_audit.merged_output.units,
+      std.record.has_field "cloud-hypervisor-network.service" aspen3_audit.merged_output.units,
+      std.record.has_field "dnsmasq.service" aspen3_audit.merged_output.units,
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
     ]
