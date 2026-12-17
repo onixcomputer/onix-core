@@ -62,5 +62,15 @@
       default = "/run/current-system/sw/bin/mantle-p2p-hook",
       description = "Absolute path to the zero-trust P2P build-hook binary",
     },
+    daemonBinary = {
+      type = "nullable_string",
+      default = null,
+      description = "Optional absolute path for the persistent pool daemon (null uses resolved mantle-p2p-hook; set to kiln binary path for live Iroh kiln pool daemon mode)",
+    },
+    peersFile = {
+      type = "nullable_string",
+      default = null,
+      description = "Optional absolute path to a declarative fleet peers JSON manifest (e.g. /etc/kiln/mantle-cas-peers.json) passed via --peers-file",
+    },
   },
 }

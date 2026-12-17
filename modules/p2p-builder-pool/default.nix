@@ -76,6 +76,29 @@ in
               else
                 cfg.hookBinary;
 
+            daemonBin =
+              if cfg.daemonBinary != null then
+                cfg.daemonBinary
+              else
+                hookBin;
+
+            isKilnDaemon = baseNameOf daemonBin == "kiln";
+
+            daemonPrefix =
+              if isKilnDaemon then
+                [
+                  daemonBin
+                  "pool"
+                  "daemon"
+                  "--socket=${cfg.socketPath}"
+                ]
+              else
+                [
+                  daemonBin
+                  "--socket=${cfg.socketPath}"
+                  "daemon"
+                ];
+
             flag = name: value: lib.optionals (value != null) [ "--${name}=${toString value}" ];
 
             hookArgs =
@@ -90,15 +113,14 @@ in
               ++ lib.concatMap (k: [ "--trusted-builder-key=${k}" ]) cfg.trustedBuilderKeys;
 
             daemonArgs =
-              [
-                hookBin
-                "--socket=${cfg.socketPath}"
-                "daemon"
+              daemonPrefix
+              ++ [
                 "--group=${cfg.group}"
                 "--admission-mode=${cfg.admissionMode}"
                 "--quorum-min-builders=${toString cfg.quorumMinBuilders}"
               ]
               ++ flag "relay" cfg.relay
+              ++ flag "peers-file" cfg.peersFile
               ++ lib.concatMap (k: [ "--trusted-builder-key=${k}" ]) cfg.trustedBuilderKeys
               ++ lib.optionals cfg.lendEnable [
                 "--lend"
@@ -119,6 +141,16 @@ in
                 {
                   assertion = lib.hasPrefix "/" hookBin;
                   message = "${serviceName}: hookBinary must resolve to an absolute path";
+                }
+                {
+                  assertion = cfg.daemonBinary == null || lib.hasPrefix "/" cfg.daemonBinary;
+                  message = "${serviceName}: daemonBinary must be an absolute path when set";
+                }
+                {
+                  assertion =
+                    cfg.peersFile == null
+                    || (lib.hasPrefix "/" cfg.peersFile && !(lib.hasInfix ".." cfg.peersFile));
+                  message = "${serviceName}: peersFile must be a clean absolute path without '..' when set";
                 }
                 {
                   assertion = lib.all (arg: builtins.match ".*[ \t\r\n'\"].*" arg == null) hookArgs;

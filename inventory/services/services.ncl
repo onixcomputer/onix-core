@@ -546,8 +546,8 @@ in
     "p2p-builder-pool" = {
       module = { name = "p2p-builder-pool", input = "self" },
       roles.peer.machines = {
-        # Ryzen 9 9950X3D (16C/32T, 192 GiB RAM): bounded cgroup lending caps.
-        britton-desktop.settings = p2p_builder_pool_peer_settings 8 "16G" 2,
+        # Ryzen 9 9950X3D (16C/32T, 60 GiB RAM, hosts qwen38-p150x2): bounded cgroup lending caps.
+        britton-desktop.settings = p2p_builder_pool_peer_settings 8 "8G" 2,
         # Ryzen AI MAX+ 395 (16C/32T, 128 GiB unified RAM, daily driver): conservative cgroup lending caps.
         aspen3.settings = p2p_builder_pool_peer_settings 4 "8G" 2,
       },

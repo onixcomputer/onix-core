@@ -76,6 +76,7 @@ fun onix =>
         & (import "instances/home-manager-profiles.ncl")
         & (import "instances/niks3.ncl")
         & (import "instances/nix-build-farm.ncl")
+        & (import "instances/p2p-builder-pool.ncl")
         & (import "instances/prometheus.ncl")
         & (import "instances/tailscale.ncl")
         & (import "instances/borgbackup.ncl"),
