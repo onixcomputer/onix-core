@@ -551,11 +551,11 @@
       outputs = ["out"],
     },
     kiln-fleet = {
-      store_path = "/nix/store/mwpks0d9z8x8wf0kg8ds3kd8bz5hzl1s-kiln-fleet-0.1.0-cda5e6fb",
-      blake3 = "7ac1306114b837d246983933621069b893c91b2667533b2216e0c8efb9457e97",
+      store_path = "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+      blake3 = "08a6d55d567dfc9dd5c4a69fc9fc60c3482dc31cc1dc84ba4385df285e65a42c",
       system = 'X86_64Linux,
-      source_rev = "cda5e6fb398e30b966720276197fe361c04dbd06",
-      nar_hash = "sha256-2rDNvXniJH5l8PMLDu82sVg73XwjKBPCOblzTP6dYB4=",
+      source_rev = "9a69513162549efb0476e5c97af79bdffafa4f01",
+      nar_hash = "sha256-trqFJ14x7VFwN9R2nmhEFpIR8vMEjBlBdpB7vG6IciE=",
       outputs = ["out"],
     },
     kitty-terminfo = {
