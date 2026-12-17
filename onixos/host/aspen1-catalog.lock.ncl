@@ -3,9 +3,9 @@
 # Conforms strictly to `OnixResearch/onixos` `lib/catalog.ncl` (`CatalogLock`
 # schema_version = 1, single-architecture `system = 'X86_64Linux`).
 #
-# Covers 100% of `aspen1`'s host packages (all 150 entries in
+# Covers 100% of `aspen1`'s host packages (all 156 entries in
 # `aspen1-packages.json` plus `aspen-vault` and the `mantle` alias for
-# `mantle-bin` = 152 catalog entries / 151 unique store paths), enabling true
+# `mantle-bin` = 158 catalog entries / 157 unique store paths), enabling true
 # zero-`package_index` (`onix build aspen1 --catalog ...`) host builds without
 # referencing `aspen1-packages.json` or evaluating nixpkgs.
 #
@@ -132,6 +132,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-728XWotNzD4A4ForQgNHBWb0Zv7Wg5kIzZeXJIpua2M=",
+      outputs = ["out"],
+    },
+    cairn = {
+      store_path = "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
+      blake3 = "63163b8616535ed55be200947cce4bf024a749ab0dca07dfe4690119b0dba7cb",
+      system = 'X86_64Linux,
+      source_rev = "cairn/1cacafebbff7b2716a953961a1ebf52bafb352e7",
+      nar_hash = "sha256-9feOS04NS8Q45NuzvV88u+i9qLOWFe7xrLpmObiOWMM=",
       outputs = ["out"],
     },
     catatonit = {
@@ -332,6 +340,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-dd/goU5Wi8ea6DTsR+zgKLoR4aoimRWFbKzuODy2oDk=",
+      outputs = ["out"],
+    },
+    gcc = {
+      store_path = "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
+      blake3 = "20b9d894a7cad7c543bded2fdf5f04094d293edebb54efb862dc5c6b7ce1aab7",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/b7c2ada94fe99c15b0dbcf4d11fd7850b957a436",
+      nar_hash = "sha256-CVZ//ZZ3lIs7a2GsabA6EhnOVE2M3g9MY/RrAn9PUwk=",
       outputs = ["out"],
     },
     getent = {
@@ -574,6 +590,14 @@
       nar_hash = "sha256-9LH82beW5blQleDoUdV41zS9Bbhx0JZcilvFtbFeKk8=",
       outputs = ["out"],
     },
+    lattice = {
+      store_path = "/nix/store/mwqnyq525wpxn0jw6w7c06fq41l98z9m-lattice-0.1.0",
+      blake3 = "6646092d4342854dd800fec5daddb1c5d9c4116874c9a18c75c84a878e073c24",
+      system = 'X86_64Linux,
+      source_rev = "lattice/feb16b911a23e36d22d1359e44a9bc6b692cc98c",
+      nar_hash = "sha256-w7FS47ho680oefnn5Flh+sF9NWr+h1Sgd+sexVuqSAM=",
+      outputs = ["out"],
+    },
     laya = {
       store_path = "/nix/store/m643sasw9ivjq3pmw0pc8qbabl0509cy-laya-server",
       blake3 = "7cc49f55a03943535dfc68c3531c6412ac0570dadd6ad4ab002f0d9e34581707",
@@ -708,6 +732,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-YXHOPVdm7F9QL+1etbTN7XbgXliionmtYP5QwhNGEfs=",
+      outputs = ["out"],
+    },
+    mold = {
+      store_path = "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
+      blake3 = "31a2e1c00cc9593612ecb8ccc159e218d58290a4a7a93bcc9bb93e145eeedf8c",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
+      nar_hash = "sha256-rt1FtoDgs9BB79upYmkAAeLEVPy40y4DZUUxK1dtcEo=",
       outputs = ["out"],
     },
     molten = {
@@ -878,6 +910,14 @@
       nar_hash = "sha256-APlOHojC1abYnEnOdI1Q93VlS2aw9YfI8Qy9NqydGEo=",
       outputs = ["out"],
     },
+    pkg-config = {
+      store_path = "/nix/store/2l3a3fhc1nyp69mlq5ifb4mkb9mryb98-pkg-config-wrapper-0.29.2",
+      blake3 = "d73308f1da0bd8a45b5a4e3dafb7d67dc67282fd46686c57912c360281348f9e",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/b7c2ada94fe99c15b0dbcf4d11fd7850b957a436",
+      nar_hash = "sha256-eNkud8BucAOpNz26QxoUkt7CrcZDHk3sLCU+xMbFUAU=",
+      outputs = ["out"],
+    },
     podman-tui = {
       store_path = "/nix/store/ypkibjyz9csk29hscghy5ycqfkxr0yhg-podman-tui-1.11.3",
       blake3 = "f3382621c68366da014d7c08d34c2ac458953b28f1d29740ffa80e976b844332",
@@ -996,6 +1036,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-wVru5aTG6W4VLqLiqog9+/gEc1CWOBLfnxND3hmVtL0=",
+      outputs = ["out"],
+    },
+    rust-minimal = {
+      store_path = "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
+      blake3 = "c40bce52deef510ccb8ab61b0d9e562c2d72ce8357310defb3d39f33484babb1",
+      system = 'X86_64Linux,
+      source_rev = "rust-overlay/4e1c940c96560ceab7c547f89642231371a66646",
+      nar_hash = "sha256-fH3xPleRmXcpz5tsoQozCaiqUkw/uKB/+K5ij0g/flo=",
       outputs = ["out"],
     },
     scx = {

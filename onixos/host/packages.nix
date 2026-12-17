@@ -144,6 +144,28 @@ let
     "kiln-fleet" = self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln-fleet;
     "mantle-bin" = self.inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system}.mantle-bin;
     omp = self.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp;
+    # swarm-worker-toolchain (zero-Nix Rust + C/C++ + Onix swarm worker toolchain;
+    # reuses kiln-fleet's already-cached rust-minimal/gcc/pkg-config closure)
+    "rust-minimal" =
+      let
+        kilnPkgs = self.inputs.kiln-fleet.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+        kilnRust = self.inputs.kiln-fleet.inputs.rust-overlay.lib.mkRustBin { } kilnPkgs;
+      in
+      kilnRust.stable."1.97.1".minimal.override {
+        extensions = [
+          "clippy"
+          "rustfmt"
+        ];
+        targets = [ "wasm32-unknown-unknown" ];
+      };
+    gcc = self.inputs.kiln-fleet.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.gcc;
+    inherit (pkgs) mold;
+    "pkg-config" =
+      self.inputs.kiln-fleet.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.pkg-config;
+    cairn = self.inputs.cairn.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    lattice = self.inputs.lattice.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    "iroh-news" = self.inputs.renews.packages.${pkgs.stdenv.hostPlatform.system}.iroh-news;
+    "herdr-core" = self.inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.herdr-core;
     # host-common
     fish = cfg.programs.fish.package or pkgs.fish;
     inherit (pkgs) direnv;

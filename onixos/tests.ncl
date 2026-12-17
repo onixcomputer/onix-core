@@ -60,6 +60,7 @@ fun onix =>
     slurm = (import "services/slurm.ncl") onix,
     sshd = (import "services/sshd.ncl") onix,
     swarm-news = (import "services/swarm-news.ncl") onix,
+    swarm-worker-toolchain = (import "services/swarm-worker-toolchain.ncl") onix,
     tailscale = (import "services/tailscale.ncl") onix,
     thunderbolt-link = (import "services/thunderbolt-link.ncl") onix,
     users = (import "services/users.ncl") onix,
@@ -113,6 +114,7 @@ fun onix =>
     service_catalog.slurm,
     service_catalog.sshd,
     service_catalog.swarm-news,
+    service_catalog.swarm-worker-toolchain,
     service_catalog.tailscale,
     service_catalog.thunderbolt-link,
     service_catalog.users,
@@ -1857,8 +1859,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 133,
-      std.array.length aspen2_pkg_index_names == 131,
+      std.array.length pkg_entries == 141,
+      std.array.length aspen2_pkg_index_names == 139,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen2_service_pkg_keys > 0,
@@ -1870,6 +1872,14 @@ fun onix =>
       lock.packages.mantle.store_path == "/nix/store/pjybs0vk76qnxhbql66dnlrwf5slmk6a-mantle-0.1.0",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
+      lock.packages."rust-minimal".store_path == "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
+      lock.packages.gcc.store_path == "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
+      lock.packages.mold.store_path == "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
+      lock.packages."pkg-config".store_path == "/nix/store/2l3a3fhc1nyp69mlq5ifb4mkb9mryb98-pkg-config-wrapper-0.29.2",
+      lock.packages.cairn.store_path == "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
+      lock.packages.lattice.store_path == "/nix/store/mwqnyq525wpxn0jw6w7c06fq41l98z9m-lattice-0.1.0",
+      lock.packages."iroh-news".store_path == "/nix/store/w4rkw5w4vh3yxqbj22c91vsbqhh54c0p-iroh-news-1.0.0",
+      lock.packages."herdr-core".store_path == "/nix/store/vvgdsbpifc90gjb6sz75zhhfwr072rr3-herdr-core-0.1.19",
     ]
     |> std.test.assert_all
   in
@@ -1986,9 +1996,9 @@ fun onix =>
       std.is_string lock_json_text,
       exported.schema_version == 1,
       exported.system == "X86_64Linux",
-      std.array.length exported_entries == 133,
-      count_unique store_paths == 132,
-      count_unique blake3_digests == 132,
+      std.array.length exported_entries == 141,
+      count_unique store_paths == 140,
+      count_unique blake3_digests == 140,
       host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
@@ -2066,8 +2076,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 152,
-      std.array.length aspen1_pkg_index_names == 150,
+      std.array.length pkg_entries == 158,
+      std.array.length aspen1_pkg_index_names == 156,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen1_service_pkg_keys > 0,
@@ -2079,6 +2089,13 @@ fun onix =>
       lock.packages.mantle.store_path == "/nix/store/pjybs0vk76qnxhbql66dnlrwf5slmk6a-mantle-0.1.0",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
+      lock.packages."rust-minimal".store_path == "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
+      lock.packages.gcc.store_path == "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
+      lock.packages.mold.store_path == "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
+      lock.packages."pkg-config".store_path == "/nix/store/2l3a3fhc1nyp69mlq5ifb4mkb9mryb98-pkg-config-wrapper-0.29.2",
+      lock.packages.cairn.store_path == "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
+      lock.packages.lattice.store_path == "/nix/store/mwqnyq525wpxn0jw6w7c06fq41l98z9m-lattice-0.1.0",
+      lock.packages."herdr-core".store_path == "/nix/store/vvgdsbpifc90gjb6sz75zhhfwr072rr3-herdr-core-0.1.19",
       lock.packages.harmonia.store_path == "/nix/store/xr5gs4vlcvjlnickfwr198fw7x2c86c3-harmonia-3.3.0",
       lock.packages.postgresql.store_path == "/nix/store/yzkzb48wf1jj4b1hwg56ichrj9fqwj7a-postgresql-and-plugins-17.11",
       lock.packages.renews.store_path == "/nix/store/s95z3k03kl3k8zqsyvh9l33jqxhniczq-renews-1.0.0",
@@ -2204,9 +2221,9 @@ fun onix =>
       std.is_string lock_json_text,
       exported.schema_version == 1,
       exported.system == "X86_64Linux",
-      std.array.length exported_entries == 152,
-      count_unique store_paths == 151,
-      count_unique blake3_digests == 151,
+      std.array.length exported_entries == 158,
+      count_unique store_paths == 157,
+      count_unique blake3_digests == 157,
       aspen1_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
@@ -2252,6 +2269,73 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let swarm_worker_toolchain_tests =
+    let aspen1_inst = aspen1_host_inventory.instances."swarm-worker-toolchain" in
+    let aspen2_inst = host_inventory.instances."swarm-worker-toolchain" in
+    let aspen1_out = eval_service "swarm-worker-toolchain" 'host "aspen1" "swarm-worker-toolchain" {} in
+    let aspen2_out = eval_service "swarm-worker-toolchain" 'host "aspen2" "swarm-worker-toolchain" {} in
+    let aspen1_lock = import "host/aspen1-catalog.lock.ncl" in
+    let aspen2_lock = import "host/aspen2-catalog.lock.ncl" in
+    let toolchain_pkgs = [
+      "cairn",
+      "gcc",
+      "herdr-core",
+      "iroh-news",
+      "lattice",
+      "mold",
+      "pkg-config",
+      "rust-minimal",
+    ]
+    in
+    let expected_mock_paths = [
+      "/nix/store/00000000000000000000000000000000-rust-minimal",
+      "/nix/store/00000000000000000000000000000000-gcc",
+      "/nix/store/00000000000000000000000000000000-mold",
+      "/nix/store/00000000000000000000000000000000-pkg-config",
+      "/nix/store/00000000000000000000000000000000-cairn",
+      "/nix/store/00000000000000000000000000000000-lattice",
+      "/nix/store/00000000000000000000000000000000-iroh-news",
+      "/nix/store/00000000000000000000000000000000-herdr-core",
+    ]
+    in
+    let catalogs_aligned =
+      toolchain_pkgs
+      |> std.array.all (fun name =>
+        let e1 = std.record.get name aspen1_lock.packages in
+        let e2 = std.record.get name aspen2_lock.packages in
+        e1.store_path == e2.store_path
+        && e1.blake3 == e2.blake3
+        && e1.nar_hash == e2.nar_hash
+      )
+    in
+    let fish1 = aspen1_out.host.files."fish/conf.d/swarm-worker-toolchain.fish".text in
+    let fish2 = aspen2_out.host.files."fish/conf.d/swarm-worker-toolchain.fish".text in
+    [
+      std.array.elem "swarm-worker-toolchain" aspen1_host_instance_names,
+      std.array.elem "swarm-worker-toolchain" aspen2_host_instance_names,
+      aspen1_inst.service == "swarm-worker-toolchain",
+      aspen2_inst.service == "swarm-worker-toolchain",
+      aspen1_out.host.packages == expected_mock_paths,
+      aspen2_out.host.packages == expected_mock_paths,
+      aspen1_out.host.environment.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER == "gcc",
+      aspen1_out.host.environment.CC == "gcc",
+      aspen1_out.host.environment.PKG_CONFIG == "pkg-config",
+      aspen2_out.host.environment.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER == "gcc",
+      aspen2_out.host.environment.CC == "gcc",
+      aspen2_out.host.environment.PKG_CONFIG == "pkg-config",
+      std.string.contains "set -gx CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER gcc" fish1,
+      std.string.contains "set -gx CC gcc" fish1,
+      std.string.contains "set -gx PKG_CONFIG pkg-config" fish1,
+      fish1 == fish2,
+      !(std.array.any (fun pkg => pkg == "nix" || pkg == "nix-store") service_catalog.swarm-worker-toolchain.interface.packages),
+      catalogs_aligned,
+      !(std.record.has_field "artifacts" aspen1_out),
+      !(std.record.has_field "artifacts" aspen2_out),
+      credentials.assert_zero_clan_vars aspen1_out,
+      credentials.assert_zero_clan_vars aspen2_out,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -2259,6 +2343,7 @@ fun onix =>
     socket_mode = socket_mode_tests,
     host_vault_wiring = host_vault_wiring_tests,
     p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
+    swarm_worker_toolchain = swarm_worker_toolchain_tests,
     aspen1_catalog_lock = aspen1_catalog_lock_tests,
     aspen1_catalog_lock_json_export = aspen1_catalog_lock_json_export_tests,
     aspen2_catalog_lock = aspen2_catalog_lock_tests,

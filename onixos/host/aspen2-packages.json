@@ -144,7 +144,15 @@
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",
     "onix": "/nix/store/fc7bbp8lnz399s7h6c0jn7i31h9gc9sb-onix-0.1.0-alpha.1-530a7a95",
     "onix-creds-agent": "/nix/store/5rdfb0j9lizdxj2smh7an4gc4xnjpig5-onix-creds-agent-0.1.0-9fdd26c1",
-    "molten": "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda"
+    "molten": "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
+    "cairn": "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
+    "gcc": "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
+    "herdr-core": "/nix/store/vvgdsbpifc90gjb6sz75zhhfwr072rr3-herdr-core-0.1.19",
+    "iroh-news": "/nix/store/w4rkw5w4vh3yxqbj22c91vsbqhh54c0p-iroh-news-1.0.0",
+    "lattice": "/nix/store/mwqnyq525wpxn0jw6w7c06fq41l98z9m-lattice-0.1.0",
+    "mold": "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
+    "pkg-config": "/nix/store/2l3a3fhc1nyp69mlq5ifb4mkb9mryb98-pkg-config-wrapper-0.29.2",
+    "rust-minimal": "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1"
   },
   "schema": "onixos-host-package-index-v1"
 }

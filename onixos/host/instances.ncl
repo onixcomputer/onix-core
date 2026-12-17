@@ -240,4 +240,9 @@ in
       },
     },
   },
+
+  swarm-worker-toolchain = {
+    service = "swarm-worker-toolchain",
+    roles.host.machines = ["aspen2"],
+  },
 }

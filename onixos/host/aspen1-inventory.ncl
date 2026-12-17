@@ -292,6 +292,11 @@ fun onix =>
       },
     },
 
+    swarm-worker-toolchain = {
+      service = "swarm-worker-toolchain",
+      roles.host.machines = ["aspen1"],
+    },
+
     # Full aspen1 production stateful & compute services (Wave 13 OnixOS port;
     # Wave 28 + Wave 29 full AF_UNIX socket migration — zero service secrets in Clan vars/).
     swarm-news = {

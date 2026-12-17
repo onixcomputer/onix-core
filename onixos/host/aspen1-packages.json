@@ -163,7 +163,13 @@
     "slurm": "/nix/store/cr891p659wx8zv1mdyqj8qwsg0j88vq9-wrappedSlurm",
     "searxng": "/nix/store/0dvxn44nm30aqvkjnrkwwi7w5hzx13ln-python3-3.14.8-env",
     "harmonia": "/nix/store/xr5gs4vlcvjlnickfwr198fw7x2c86c3-harmonia-3.3.0",
-    "postgresql": "/nix/store/yzkzb48wf1jj4b1hwg56ichrj9fqwj7a-postgresql-and-plugins-17.11"
+    "postgresql": "/nix/store/yzkzb48wf1jj4b1hwg56ichrj9fqwj7a-postgresql-and-plugins-17.11",
+    "cairn": "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
+    "gcc": "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
+    "lattice": "/nix/store/mwqnyq525wpxn0jw6w7c06fq41l98z9m-lattice-0.1.0",
+    "mold": "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
+    "pkg-config": "/nix/store/2l3a3fhc1nyp69mlq5ifb4mkb9mryb98-pkg-config-wrapper-0.29.2",
+    "rust-minimal": "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1"
   },
   "schema": "onixos-host-package-index-v1"
 }
