@@ -12,6 +12,9 @@
 #   4. Schema default `/run/current-system/sw/bin/mantle-p2p-hook` (provided via
 #      `modules/mantle-fleet`'s `inputs.mantle.packages.<system>.mantle-bin` once
 #      `inputs.mantle` includes the `mantle-p2p-hook` workspace binary).
+#   5. When `daemonBinary` is `/run/current-system/sw/bin/kiln`, auto-resolve to
+#      `${inputs.kiln-fleet.packages.<system>.kiln}/bin/kiln` and install the
+#      collision-free single-binary `kiln` CLI shim into `systemPackages`.
 { schema }:
 { lib, ... }:
 let
@@ -60,11 +63,27 @@ in
               else
                 { };
 
+            kilnPackages =
+              if inputs != null && inputs ? kiln-fleet && inputs.kiln-fleet ? packages then
+                inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system} or { }
+              else
+                { };
+
             resolvedPackage =
               if pkgOpt != null then
                 pkgOpt
               else if mantlePackages ? mantle-p2p-hook then
                 mantlePackages.mantle-p2p-hook
+              else
+                null;
+
+            resolvedKilnPackage =
+              if kilnPackages ? kiln then
+                kilnPackages.kiln
+              else if kilnPackages ? kiln-cli then
+                kilnPackages.kiln-cli
+              else if kilnPackages ? default then
+                kilnPackages.default
               else
                 null;
 
@@ -76,13 +95,32 @@ in
               else
                 cfg.hookBinary;
 
-            daemonBin =
+            requestedDaemonBin =
               if cfg.daemonBinary != null then
                 cfg.daemonBinary
               else
                 hookBin;
 
-            isKilnDaemon = baseNameOf daemonBin == "kiln";
+            isKilnDaemon = baseNameOf requestedDaemonBin == "kiln";
+
+            daemonBin =
+              if
+                cfg.daemonBinary == "/run/current-system/sw/bin/kiln" && resolvedKilnPackage != null
+              then
+                "${resolvedKilnPackage}/bin/kiln"
+              else
+                requestedDaemonBin;
+
+            # Byte-identical to modules/kiln-factory/default.nix's kilnCliShim so
+            # buildEnv deduplicates cleanly on britton-desktop while providing
+            # `/run/current-system/sw/bin/kiln` on hosts without kiln-factory.
+            kilnCliShim =
+              if isKilnDaemon && resolvedKilnPackage != null then
+                pkgs.writeShellScriptBin "kiln" ''
+                  exec ${resolvedKilnPackage}/bin/kiln "$@"
+                ''
+              else
+                null;
 
             daemonPrefix =
               if isKilnDaemon then
@@ -174,7 +212,9 @@ in
                 }
               ];
 
-              environment.systemPackages = lib.optional (resolvedPackage != null) resolvedPackage;
+              environment.systemPackages =
+                lib.optional (resolvedPackage != null) resolvedPackage
+                ++ lib.optional (kilnCliShim != null) kilnCliShim;
 
               # Dynamic Nix build-hook + mandatory remote substitute fetching
               # (cuts closure upload volume from hundreds of MB to <1 MB).

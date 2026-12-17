@@ -420,6 +420,8 @@ let p2p_builder_pool_peer_settings = fun lend_cpus lend_memory lend_jobs =>
     lendCpus = lend_cpus,
     lendMemory = lend_memory,
     lendJobs = lend_jobs,
+    daemonBinary = "/run/current-system/sw/bin/kiln",
+    peersFile = "/etc/kiln/mantle-cas-peers.json",
   }
 in
 {
