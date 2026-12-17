@@ -521,6 +521,13 @@ fun onix =>
       roles.host.machines = ["aspen3"],
     },
 
+    # Complete zero-Nix coding-agent & Antigravity desktop suite (antigravity-hub,
+    # claude-code, codex, hermes-agent, opencode, secondary wrappers, Rex hooks).
+    llm-agents = {
+      service = "llm-agents",
+      roles.host.machines = ["aspen3"],
+    },
+
     slurm = {
       service = "slurm",
       roles.worker = {

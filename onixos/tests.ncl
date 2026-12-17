@@ -45,6 +45,7 @@ fun onix =>
     kiln-fleet-cluster = (import "services/kiln-fleet-cluster.ncl") onix,
     kiln-fleet-coordinator = (import "services/kiln-fleet-coordinator.ncl") onix,
     laya = (import "services/laya.ncl") onix,
+    llm-agents = (import "services/llm-agents.ncl") onix,
     loki = (import "services/loki.ncl") onix,
     mac-pro-mlx-serve = (import "services/mac-pro-mlx-serve.ncl") onix,
     mantle-fleet = (import "services/mantle-fleet.ncl") onix,
@@ -116,6 +117,7 @@ fun onix =>
     service_catalog.kiln-fleet-cluster,
     service_catalog.kiln-fleet-coordinator,
     service_catalog.laya,
+    service_catalog.llm-agents,
     service_catalog.loki,
     service_catalog.mac-pro-mlx-serve,
     service_catalog.mantle-fleet,
@@ -2951,6 +2953,32 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let llm_agents_mantle_recipes_tests =
+    let versions = import "packages/llm-agents/versions.ncl" in
+    let wf = import "workflows/update-llm-agents.ncl" in
+    let expected_pkgs = ["antigravity-cli", "antigravity-hub", "claude-code", "codex", "omp"] in
+    let pkg_names = std.record.fields versions.packages |> std.array.sort std.string.compare in
+    let all_sri =
+      expected_pkgs
+      |> std.array.all (fun name =>
+        let p = versions.packages."%{name}" in
+        (std.string.length p.version > 0)
+        && (std.string.is_match "^https://" p.url)
+        && (std.string.is_match "^sha(256|512)-" p.hash)
+        && (std.string.length p.binary_name > 0)
+      )
+    in
+    [
+      versions.schema_version == 1,
+      pkg_names == expected_pkgs,
+      all_sri,
+      wf.meta.name == "update-llm-agents",
+      std.array.length wf.nodes == 12,
+      std.array.length wf.edges == 15,
+      std.array.length wf.configs == 12,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -2960,6 +2988,7 @@ fun onix =>
     p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
     swarm_worker_toolchain = swarm_worker_toolchain_tests,
     aspen3_desktop_stack = aspen3_desktop_stack_tests,
+    llm_agents_mantle_recipes = llm_agents_mantle_recipes_tests,
     britton_desktop_p0_stack = britton_desktop_p0_stack_tests,
     britton_desktop_p0_p1_stack = britton_desktop_p0_p1_stack_tests,
     aspen1_catalog_lock = aspen1_catalog_lock_tests,

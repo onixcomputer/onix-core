@@ -142,13 +142,21 @@ fun onix =>
         ],
       },
       packages = [
+        "b3sum",
+        "bitwarden-desktop",
+        "brightnessctl",
+        "cargo-nextest",
+        "cargo-sweep",
         "coreutils",
+        "curl",
         "diffutils",
+        "gh",
         "herdr",
         "herdr-iroh",
         "iroh-ssh",
         "nushell",
         "openssh",
+        "patchelf",
         "power-profiles-daemon",
         "socat",
         "systemd",
@@ -540,7 +548,20 @@ fun onix =>
         output.host =
           {
             packages =
-              [p."power-profiles-daemon", p.herdr, p.socat, p.diffutils]
+              [
+                p."power-profiles-daemon",
+                p.herdr,
+                p.socat,
+                p.diffutils,
+                p.curl,
+                p.gh,
+                p.brightnessctl,
+                p."bitwarden-desktop",
+                p."cargo-nextest",
+                p."cargo-sweep",
+                p.patchelf,
+                p.b3sum,
+              ]
               @ (if cfg.herdr_iroh_enable then [p."herdr-iroh"] else [])
               @ (if cfg.iroh_ssh_enable then [p."iroh-ssh"] else []),
             dbus_packages = [p."power-profiles-daemon"],
@@ -775,13 +796,21 @@ fun onix =>
     tests | not_exported =
       let defaults = interface.roles.host in
       let mock_packages = {
+        b3sum = "/nix/store/00000000000000000000000000000000-b3sum",
+        "bitwarden-desktop" = "/nix/store/00000000000000000000000000000000-bitwarden-desktop",
+        brightnessctl = "/nix/store/00000000000000000000000000000000-brightnessctl",
+        "cargo-nextest" = "/nix/store/00000000000000000000000000000000-cargo-nextest",
+        "cargo-sweep" = "/nix/store/00000000000000000000000000000000-cargo-sweep",
         coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+        curl = "/nix/store/00000000000000000000000000000000-curl",
         diffutils = "/nix/store/00000000000000000000000000000000-diffutils",
+        gh = "/nix/store/00000000000000000000000000000000-gh",
         herdr = "/nix/store/00000000000000000000000000000000-herdr",
         "herdr-iroh" = "/nix/store/00000000000000000000000000000000-herdr-iroh",
         "iroh-ssh" = "/nix/store/00000000000000000000000000000000-iroh-ssh",
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
         openssh = "/nix/store/00000000000000000000000000000000-openssh",
+        patchelf = "/nix/store/00000000000000000000000000000000-patchelf",
         "power-profiles-daemon" = "/nix/store/00000000000000000000000000000000-power-profiles-daemon",
         socat = "/nix/store/00000000000000000000000000000000-socat",
         systemd = "/nix/store/00000000000000000000000000000000-systemd",
