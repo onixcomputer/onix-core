@@ -1,6 +1,7 @@
 fun onix =>
   let host_impl = fun args =>
     let p = args.package_paths in
+    let cfg = args.settings in
     {
       output.host = {
         # These are the exact buildEnv paths selected by the pinned NixOS
@@ -52,7 +53,10 @@ fun onix =>
         kernel = {
           modules = ["amdgpu"],
           initrd_modules = ["amdgpu"],
-          params = ["amdgpu.gttsize=49152", "ttm.pages_limit=12582912"],
+          params = [
+            "amdgpu.gttsize=%{std.to_string cfg.gtt_size_mib}",
+            "ttm.pages_limit=%{std.to_string cfg.ttm_pages_limit}",
+          ],
           firmware = [p."linux-firmware"],
         },
       },
@@ -90,7 +94,18 @@ fun onix =>
         "vulkan-tools",
         "linux-firmware",
       ],
-      roles.host = {},
+      roles.host = {
+        gtt_size_mib
+          | doc "AMDGPU GTT size in MiB (default 49152 for 64 GiB hosts; 102400 for 128 GiB Strix Halo hosts)."
+          | std.number.PosNat
+          | default
+          = 49152,
+        ttm_pages_limit
+          | doc "TTM pages_limit (4 KiB pages; default 12582912 = 48 GiB; 26214400 = 100 GiB)."
+          | std.number.PosNat
+          | default
+          = 12582912,
+      },
     },
     impl = host_impl,
   }

@@ -1,0 +1,714 @@
+# OnixOS zero-Nix ZFS-root systemd-host inventory for `aspen3` (ASUS ROG Flow Z13
+# GZ302EAC, AMD Strix Halo Ryzen AI MAX+ 395, 128 GiB unified RAM).
+#
+# Full ZFS root (`zroot/root`) + `/nix`-on-ZFS (`zroot/nix`) initrd configuration
+# plus the complete Wayland desktop (`greetd-niri`), PipeWire/WirePlumber/RTKit
+# audio (`audio-pipewire`), iwd/BlueZ wireless (`wireless-iwd-bluetooth`),
+# Strix Halo hardware/NPU/USB4/tablet-mode/herdr-iroh/iroh-ssh (`aspen3-hardware`),
+# and direct-LAN Iroh/Kiln/Mantle/Molten/Slurm/Radicle/GDrive-Vault fleet stack,
+# with ZERO `nix`/`nix-store` binaries and ZERO Clan vars (`onix-creds-agent`
+# AF_UNIX socket delivery backed by Aspen Vault).
+#
+#   onix build aspen3 --inventory onixos/host/aspen3-inventory.ncl \
+#     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
+fun onix =>
+  let core = (import "../../inventory/core/machines.ncl").machines.aspen3 in
+  let dropped_tags = ["boot-partition-gc", "minimal-docs", "remote-builders", "initrd-ssh"] in
+  let on_aspen3 = fun instances =>
+    instances
+    |> std.record.map (fun _instance definition =>
+      std.record.update
+        "roles"
+        (
+          definition.roles
+          |> std.record.map (fun _role placement =>
+            (std.record.remove "tags" placement) & { machines = ["aspen3"] }
+          )
+        )
+        definition
+    )
+  in
+  let only_aspen3 = fun instances =>
+    instances
+    |> std.record.map (fun _instance definition =>
+      let roles =
+        definition.roles
+        |> std.record.map (fun _role placement =>
+          if !(std.record.has_field "machines" placement) then
+            placement
+          else if std.typeof placement.machines == 'Record then
+            let machines =
+              placement.machines
+              |> std.record.fields
+              |> std.array.filter (fun machine => machine == "aspen3")
+              |> std.array.map (fun machine => { field = machine, value = placement.machines."%{machine}" })
+              |> std.record.from_array
+            in
+            if machines == {} then
+              std.record.remove "machines" placement
+            else
+              std.record.update "machines" machines placement
+          else
+            let machines = placement.machines |> std.array.filter (fun machine => machine == "aspen3") in
+            if machines == [] then
+              std.record.remove "machines" placement
+            else
+              std.record.update "machines" machines placement
+        )
+        |> std.record.filter (fun _role placement =>
+          std.record.has_field "machines" placement || std.record.has_field "tags" placement
+        )
+      in
+      std.record.update "roles" roles definition
+    )
+  in
+  let host_root_keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
+  ]
+  in
+  let brittonr = {
+    uid = 1555,
+    group = "brittonr",
+    groups | force = ["wheel", "docker", "render", "video", "input", "seat", "audio", "dialout", "c0sd", "kvm"],
+    shell = "/run/current-system/sw/bin/fish",
+    openssh.authorized_keys.keys = [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICmUkgxD4TMuj6NNzwv3Vns70Zj7EmMWVgTYVp89LPDu herdr-mobile",
+      "restrict,command=\"/run/current-system/sw/bin/nu --no-config-file /etc/kiln/upload-pack.nu\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKbntFxdADITtJJE+s8s+u8gj+to6eDVee4UK/YtD4FG kiln-fleet@britton-desktop",
+    ],
+  }
+  in
+  let aspen3_instances = {
+    host-base = {
+      service = "onixos-host-base",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          hostname = "aspen3",
+          domain = "clan",
+          timezone = "America/New_York",
+          # Live aspen3 ZFS root + /nix-on-ZFS layout (machines/aspen3/disko.nix & storage.nix).
+          root_device = "zroot/root",
+          root_fs_type = "zfs",
+          zfs_host_id = "81f6943b",
+          initrd_zfs_pools = ["zroot"],
+          initrd_mounts = [
+            {
+              source = "zroot/nix",
+              target = "/nix",
+              fs_type = "zfs",
+              options = "defaults",
+            },
+          ],
+          filesystems = [
+            {
+              device = "/dev/disk/by-partlabel/disk-main-aspen3-ESP",
+              mount_point = "/boot",
+              fs_type = "vfat",
+              options = "umask=0077",
+              pass = 2,
+            },
+            {
+              device = "zroot/nix",
+              mount_point = "/nix",
+              fs_type = "zfs",
+              options = "x-initrd.mount,defaults",
+            },
+            {
+              device = "zroot/home",
+              mount_point = "/home",
+              fs_type = "zfs",
+              options = "defaults",
+            },
+            {
+              device = "zroot/cache",
+              mount_point = "/home/brittonr/.cache",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/cargo-target",
+              mount_point = "/home/brittonr/.cargo-target",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/agents/claude",
+              mount_point = "/home/brittonr/.claude",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/agents/config",
+              mount_point = "/home/brittonr/.config",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/agents/gemini",
+              mount_point = "/home/brittonr/.gemini",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/agents/omp",
+              mount_point = "/home/brittonr/.omp",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/agents/state",
+              mount_point = "/home/brittonr/.local/state",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/worktrees",
+              mount_point = "/home/brittonr/.local/state/worktrees",
+              fs_type = "zfs",
+              options = "defaults,nofail,x-systemd.requires-mounts-for=/home/brittonr/.local/state",
+            },
+            {
+              device = "zroot/kache-nix",
+              mount_point = "/var/cache/kache-nix",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+            {
+              device = "zroot/radicle-seed",
+              mount_point = "/var/lib/radicle",
+              fs_type = "zfs",
+              options = "defaults,nofail,zfsutil",
+            },
+            {
+              device = "zroot/var-tmp",
+              mount_point = "/var/tmp",
+              fs_type = "zfs",
+              options = "defaults,nofail",
+            },
+          ],
+          boot_loader = {
+            kind = 'grub,
+            esp = "/boot",
+            timeout = 5,
+            generations = 2,
+            commit = { enable = true, remote_ack = true, timeout = 300, interval = 5 },
+          },
+          kernel_version = "6.18.60",
+          firmware = 'amd,
+          console = ["ttyS0,115200", "tty0"],
+          kernel_params = [
+            "zswap.enabled=1",
+            "amd_pstate=active",
+            "pci=realloc=on,hpmmioprefsize=1G",
+            "mem_sleep_default=s2idle",
+            "nohibernate",
+            "lsm=landlock,yama,apparmor,bpf",
+            "apparmor=1",
+            "loglevel=3",
+          ],
+          initrd_modules = ["nvme", "ahci", "sd_mod", "virtio_pci", "virtio_blk", "ext4", "zfs"],
+          kernel_modules = ["amdgpu", "amdxdna", "atkbd", "br_netfilter", "bridge", "ctr", "kvm-amd", "loop", "lz4", "lz4_compress", "overlay", "tun", "veth", "xt_nat", "zfs"],
+          dhcp_match = ["eth*", "en*"],
+          nss_hosts = ["mymachines", "mdns4_minimal", "[NOTFOUND=return]", "resolve", "[!UNAVAIL=return]", "files", "myhostname", "dns"],
+          root_authorized_keys = host_root_keys,
+        },
+      },
+    },
+
+    host-common = {
+      service = "host-common",
+      roles.host.machines = ["aspen3"],
+    },
+
+    host-extra = {
+      service = "host-extra",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          # Stock EEVDF scheduling on 6.18.60 (machines/aspen3/configuration.nix).
+          scx_scheduler = "",
+          static_addresses = [],
+        },
+      },
+    },
+
+    host-policy = {
+      service = "host-policy",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          ram_gb = 128,
+          ttm_pages_limit = 26214400,
+        },
+      },
+    },
+
+    fhs-compat = {
+      service = "fhs-compat",
+      roles.host.machines = ["aspen3"],
+    },
+
+    amd-gpu-runtime = {
+      service = "amd-gpu-runtime",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          gtt_size_mib = 102400,
+          ttm_pages_limit = 26214400,
+        },
+      },
+    },
+
+    amd-gpu-exporter = {
+      service = "amd-gpu-exporter",
+      roles.host.machines = ["aspen3"],
+    },
+
+    greetd-niri = {
+      service = "greetd-niri",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          greeter_user = "greeter",
+          session_user = "brittonr",
+          vt = 1,
+          show_time = true,
+          remember_session = true,
+          xkb_layout = "us",
+          xkb_options = "caps:escape",
+          portal_default = "*",
+          # host-extra.ncl owns polkit.service.
+          manage_polkit_unit = false,
+        },
+      },
+    },
+
+    audio-pipewire = {
+      service = "audio-pipewire",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          bluetooth_codecs = ["ldac", "lc3", "aac", "sbc_xq", "sbc"],
+          ldac_quality = "hq",
+          mute_on_suspend = true,
+          mute_user = "brittonr",
+          mute_user_uid = 1555,
+        },
+      },
+    },
+
+    wireless-iwd-bluetooth = {
+      service = "wireless-iwd-bluetooth",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          enable_network_configuration = true,
+          roam_threshold = -75,
+          roam_threshold_5g = -80,
+          roam_retry_interval = 20,
+          bluetooth_power_on_boot = true,
+          bluetooth_experimental = true,
+          bluetooth_kernel_experimental = ["6fbaf188-05e0-496a-9885-d6ddfdb4e03e"],
+          # host-common.ncl owns avahi-daemon.service; emit conflict-free resolved drop-in.
+          mdns_mode = "resolved",
+        },
+      },
+    },
+
+    aspen3-hardware = {
+      service = "aspen3-hardware",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          user = "brittonr",
+          user_uid = 1555,
+          amdxdna_memlock_mib = 256,
+          usb_nvme_enable = true,
+          usb_nvme_mount_point = "/mnt/usb4-nvme",
+          usb_nvme_device = "/dev/disk/by-uuid/a47086f0-54df-4a9e-afec-94d06ad7e41b",
+          usb_nvme_fs_type = "ext4",
+          usb_nvme_automount = true,
+          herdr_iroh_enable = true,
+          iroh_ssh_enable = true,
+          iroh_ssh_port = 22,
+        },
+      },
+    },
+
+    docker = {
+      service = "docker",
+      roles.host.machines = ["aspen3"],
+    },
+
+    zram = {
+      service = "zram",
+      roles.host.machines = ["aspen3"],
+    },
+
+    rex = {
+      service = "rex",
+      roles.host.machines = ["aspen3"],
+    },
+
+    iroh-fleet = {
+      service = "iroh-fleet",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          lan_interface = "eth0",
+          open_firewall = true,
+        },
+      },
+    },
+
+    kiln-fleet-cluster = {
+      service = "kiln-fleet-cluster",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          node_id = "aspen3",
+          preferred_leader = "britton-desktop",
+          bootstrap = false,
+          lan_interface = "eth0",
+          # Firewall UDP 9420/9421 is opened by iroh-fleet on eth0.
+          open_firewall = false,
+          credentials_mode = 'socket,
+        },
+      },
+    },
+
+    kiln-fleet-agent = {
+      service = "kiln-fleet-agent",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          uid = 1555,
+          home = "/home/brittonr",
+          herdr_session = "kiln",
+          coordinator_url = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421",
+          iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+          # kiln-fleet-cluster owns /var/lib/kiln-fleet as 0711 kiln-fleet:kiln-fleet.
+          manage_state_dir = false,
+          worktree_root = "/home/brittonr/.local/state/kiln-fleet/worktrees",
+          required_units = [
+            "herdr-kiln.service",
+            "kiln-fleet.service",
+            "mantle-rust-cache.service",
+            "mantle-cas-http.service",
+          ],
+        },
+      },
+    },
+
+    mantle-fleet = {
+      service = "mantle-fleet",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          uid = 1555,
+          home = "/home/brittonr",
+          cas_http_enable = true,
+          cas_bind_address = "127.0.0.1",
+          cas_iroh_bind_address = "192.168.1.132",
+          cas_iroh_interface = "eth0",
+          cas_port = 7780,
+          cas_iroh_port = 7781,
+        },
+      },
+    },
+
+    # Note: `molten-node.ncl` currently pulls `"nix"` (pending upstream
+    # Nix-daemon-free `molten-node-source-binding-v2`). Omit `molten-node` here
+    # so `aspen3-packages.json` stays strictly zero-Nix; `kiln-fleet-cluster`
+    # runs the embedded 3-node Molten Raft quorum natively.
+
+    onixos-builder = {
+      service = "onixos-builder",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          workspace_dir = "/var/lib/onixos-builder",
+        },
+      },
+    },
+
+    p2p-builder-pool = {
+      service = "p2p-builder-pool-host",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          firewall_interface = "eth0",
+          lend_cpus = 4,
+          lend_memory = "8G",
+          lend_jobs = 2,
+          builder_id = "aspen3",
+        },
+      },
+    },
+
+    swarm-worker-toolchain = {
+      service = "swarm-worker-toolchain",
+      roles.host.machines = ["aspen3"],
+    },
+
+    slurm = {
+      service = "slurm",
+      roles.worker = {
+        machines = ["aspen3"],
+        settings = {
+          munge_key_credential_path = "/run/artifacts/slurm-munge-key/munge.key",
+          credentials_mode = 'socket,
+        },
+      },
+    },
+
+    radicle-node = {
+      service = "radicle-node",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          alias = "aspen3-radicle",
+          expected_node_fingerprint = "SHA256:TEuGqHuV/3kGZzGiqUGCkCYG8ITfhV3TvJUjddv8fb0",
+          public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIINB4gDYkyCk6Hg2xoU/pVsk8rXH+oMCqdrm2nngZTJm",
+          node_listen_address = "100.108.13.4",
+          external_address = "100.108.13.4:8776",
+          node_firewall_interface = "tailscale0",
+          httpd_enabled = false,
+          reconcile_policy = true,
+          credentials_mode = 'socket,
+        },
+      },
+    },
+
+    gdrive-vault = {
+      service = "gdrive-vault",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          s3_enable = false,
+          backup_jobs = {
+            "gdrive-backup-primary" = {
+              remote_name = "google-drive",
+              repo_prefix = "Onix-Restic-Fleet",
+              rclone_conf_path = "/run/artifacts/gdrive-backup-primary/rclone-conf",
+              restic_password_path = "/run/artifacts/gdrive-backup-primary/restic-password",
+              schedule = "*-*-* 04:15:00",
+              paths = [
+                "/home/brittonr/Documents",
+                "/home/brittonr/Pictures",
+                "/home/brittonr/.omp/agent/sessions",
+                "/home/brittonr/.pi/agent/sessions",
+              ],
+            },
+            "gdrive-backup-personal" = {
+              remote_name = "google-drive-personal",
+              repo_prefix = "Onix-Restic-Personal",
+              rclone_conf_path = "/run/artifacts/gdrive-backup-personal/rclone-conf",
+              restic_password_path = "/run/artifacts/gdrive-backup-personal/restic-password",
+              schedule = "*-*-* 05:45:00",
+              paths = [
+                "/home/brittonr/Documents",
+                "/home/brittonr/Pictures",
+              ],
+            },
+          },
+          credentials_mode = 'socket,
+        },
+      },
+    },
+
+    # Local standby Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars/).
+    aspen-vault = {
+      service = "aspen-vault",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          aspen_vault_bin = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235/bin/aspen-vault",
+          listen_addr = "127.0.0.1:8443",
+          state_dir = "/var/lib/aspen-vault",
+          kek_file = "/var/lib/aspen-vault/kek.key",
+        },
+      },
+    },
+
+    onix-creds-agent = {
+      service = "onix-creds-agent",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          machine_name = "aspen3",
+          vault_endpoints = [
+            "http://100.100.103.95:8443",
+            "http://127.0.0.1:8443",
+          ],
+          sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
+          mappings_map = {
+            borgbackup_repokey = {
+              unit = "borgbackup-job-aspen1.service",
+              credential_name = "borgbackup.repokey",
+              scope = "machine:aspen3",
+              artifact = "borgbackup",
+              file = "borgbackup.repokey",
+            },
+            borgbackup_ssh = {
+              unit = "borgbackup-job-aspen1.service",
+              credential_name = "borgbackup.ssh",
+              scope = "machine:aspen3",
+              artifact = "borgbackup",
+              file = "borgbackup.ssh",
+            },
+            gdrive_backup_personal_rclone_conf = {
+              unit = "gdrive-backup-personal.service",
+              credential_name = "rclone-conf",
+              scope = "shared",
+              artifact = "gdrive-backup-personal",
+              file = "rclone-conf",
+            },
+            gdrive_backup_personal_restic_password = {
+              unit = "gdrive-backup-personal.service",
+              credential_name = "restic-password",
+              scope = "shared",
+              artifact = "gdrive-backup-personal",
+              file = "restic-password",
+            },
+            gdrive_backup_primary_rclone_conf = {
+              unit = "gdrive-backup-primary.service",
+              credential_name = "rclone-conf",
+              scope = "shared",
+              artifact = "gdrive-backup-primary",
+              file = "rclone-conf",
+            },
+            gdrive_backup_primary_restic_password = {
+              unit = "gdrive-backup-primary.service",
+              credential_name = "restic-password",
+              scope = "shared",
+              artifact = "gdrive-backup-primary",
+              file = "restic-password",
+            },
+            gdrive_vault_mount_crypt_password = {
+              unit = "gdrive-vault-mount.service",
+              credential_name = "crypt-password",
+              scope = "shared",
+              artifact = "gdrive-vault",
+              file = "crypt-password",
+            },
+            gdrive_vault_mount_crypt_salt = {
+              unit = "gdrive-vault-mount.service",
+              credential_name = "crypt-salt",
+              scope = "shared",
+              artifact = "gdrive-vault",
+              file = "crypt-salt",
+            },
+            gdrive_vault_mount_personal_rclone_conf = {
+              unit = "gdrive-vault-mount.service",
+              credential_name = "personal-rclone-conf",
+              scope = "shared",
+              artifact = "gdrive-backup-personal",
+              file = "rclone-conf",
+            },
+            gdrive_vault_mount_primary_rclone_conf = {
+              unit = "gdrive-vault-mount.service",
+              credential_name = "primary-rclone-conf",
+              scope = "shared",
+              artifact = "gdrive-backup-primary",
+              file = "rclone-conf",
+            },
+            kiln_fleet_cluster_key = {
+              unit = "kiln-fleet.service",
+              credential_name = "cluster-key",
+              scope = "shared",
+              artifact = "kiln-fleet-cluster-key",
+              file = "cluster.key",
+            },
+            radicle_node_public_key = {
+              unit = "radicle-node.service",
+              credential_name = "dev.radicle.node.public",
+              scope = "machine:aspen3",
+              artifact = "radicle-seed-replica-radicle-forge-aspen3-seed",
+              file = "node-public-key",
+            },
+            radicle_node_secret_key = {
+              unit = "radicle-node.service",
+              credential_name = "dev.radicle.node.secret",
+              scope = "machine:aspen3",
+              artifact = "radicle-seed-replica-radicle-forge-aspen3-seed",
+              file = "node-private-key",
+            },
+            slurm_munge_key = {
+              unit = "munged.service",
+              credential_name = "munge.key",
+              scope = "shared",
+              artifact = "slurm-munge-key",
+              file = "munge.key",
+            },
+            tailscale_auth_key = {
+              unit = "tailscaled-autoconnect.service",
+              credential_name = "tailscale-auth-key",
+              scope = "shared",
+              artifact = "tailscale-br-tailnet",
+              file = "auth_key",
+            },
+            user_password_brittonr = {
+              unit = "user-password-brittonr.service",
+              credential_name = "user-password-hash",
+              scope = "machine:aspen3",
+              artifact = "user-password-brittonr",
+              file = "user-password-hash",
+            },
+          },
+        },
+      },
+    },
+  }
+  in
+  {
+    machines
+      | { _ : onix.Machine }
+      | onix.NameMatchesKey
+      = {
+        aspen3 = {
+          name = "aspen3",
+          system = core.system,
+          class = 'onixos,
+          tags = core.tags |> std.array.filter (fun tag => !(std.array.elem tag dropped_tags)),
+          addresses.lan = "192.168.1.132",
+          deploy.targetHost = core.deploy.targetHost,
+          age_public_key = (std.array.first (import "../../sops/machines/aspen3/key.json")).publickey,
+          onixos = {
+            runtime = 'systemd_host,
+            host = {
+              package_index = "aspen3-packages.json",
+              secrets_dir = "../../vars",
+            },
+          },
+        },
+      },
+
+    instances
+      | { _ : onix.Instance }
+      =
+        on_aspen3 (
+          (import "../instances/users.ncl")
+          & (import "../instances/sshd.ncl")
+          & (import "../instances/tailscale.ncl")
+        )
+        & only_aspen3 (
+          (import "../instances/borgbackup.ncl")
+          & (import "../instances/prometheus.ncl")
+        )
+        & {
+          user-brittonr.roles.default.settings = brittonr & { credentials_mode = 'socket },
+          br-tailnet.roles.peer.settings.credentials_mode = 'socket,
+          borgbackup.roles.client.settings.credentials_mode = 'socket,
+        }
+        & aspen3_instances,
+  }

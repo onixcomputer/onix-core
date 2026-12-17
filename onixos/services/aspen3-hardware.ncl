@@ -545,7 +545,7 @@ fun onix =>
             groups =
               {
                 c0sd = { members = [cfg.user] },
-                dialout = { gid = 16 },
+                dialout = { gid = 27 },
               }
               & (if cfg.iroh_ssh_enable then { "iroh-ssh" = {} } else {}),
             users =

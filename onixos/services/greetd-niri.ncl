@@ -271,7 +271,7 @@ fun onix =>
               ],
             },
           },
-          wanted_by = ["graphical.target"],
+          wanted_by = ["graphical.target", "multi-user.target"],
         },
       }
       in
@@ -451,7 +451,7 @@ fun onix =>
         std.array.elem mock_packages.polkit sample.dbus_packages,
 
         # Positive: greetd.service and /etc/greetd/config.toml
-        greetd_svc.wanted_by == ["graphical.target"],
+        greetd_svc.wanted_by == ["graphical.target", "multi-user.target"],
         greetd_svc.sections.Unit.Conflicts == "getty@tty1.service",
         greetd_svc.sections.Service.TTYPath == "/dev/tty1",
         greetd_svc.sections.Service.ExecStart == "%{mock_packages.greetd}/bin/greetd --config /etc/greetd/config.toml",
