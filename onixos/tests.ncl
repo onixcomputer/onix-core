@@ -13,11 +13,14 @@ fun onix =>
     amd-gpu-runtime = (import "services/amd-gpu-runtime.ncl") onix,
     apple-silicon-vendorfw = (import "services/apple-silicon-vendorfw.ncl") onix,
     arxiv-corpus = (import "services/arxiv-corpus.ncl") onix,
+    aspen-direct-stream = (import "services/aspen-direct-stream.ncl") onix,
     aspen-vault = (import "services/aspen-vault.ncl") onix,
     aspen3-hardware = (import "services/aspen3-hardware.ncl") onix,
     audio-pipewire = (import "services/audio-pipewire.ncl") onix,
     berkeley-mono-font = (import "services/berkeley-mono-font.ncl") onix,
     borgbackup = (import "services/borgbackup.ncl") onix,
+    britton-desktop-storage = (import "services/britton-desktop-storage.ncl") onix,
+    cloud-hypervisor-host = (import "services/cloud-hypervisor-host.ncl") onix,
     cloudflare-tunnel = (import "services/cloudflare-tunnel.ncl") onix,
     diffusion-gemma = (import "services/diffusion-gemma.ncl") onix,
     docker = (import "services/docker.ncl") onix,
@@ -34,8 +37,11 @@ fun onix =>
     host-tools = (import "services/host-tools.ncl") onix,
     initrd-ssh = (import "services/initrd-ssh.ncl") onix,
     iroh-fleet = (import "services/iroh-fleet.ncl") onix,
+    kiln-aspen-ci = (import "services/kiln-aspen-ci.ncl") onix,
+    kiln-factory = (import "services/kiln-factory.ncl") onix,
     kiln-fleet-agent = (import "services/kiln-fleet-agent.ncl") onix,
     kiln-fleet-cluster = (import "services/kiln-fleet-cluster.ncl") onix,
+    kiln-fleet-coordinator = (import "services/kiln-fleet-coordinator.ncl") onix,
     laya = (import "services/laya.ncl") onix,
     loki = (import "services/loki.ncl") onix,
     mac-pro-mlx-serve = (import "services/mac-pro-mlx-serve.ncl") onix,
@@ -59,13 +65,18 @@ fun onix =>
     radicle-node = (import "services/radicle-node.ncl") onix,
     renews-iroh = (import "services/renews-iroh.ncl") onix,
     rex = (import "services/rex.ncl") onix,
+    rustfs-celld-kache = (import "services/rustfs-celld-kache.ncl") onix,
     searxng = (import "services/searxng.ncl") onix,
     slurm = (import "services/slurm.ncl") onix,
     sshd = (import "services/sshd.ncl") onix,
     swarm-news = (import "services/swarm-news.ncl") onix,
     swarm-worker-toolchain = (import "services/swarm-worker-toolchain.ncl") onix,
+    syncthing = (import "services/syncthing.ncl") onix,
     tailscale = (import "services/tailscale.ncl") onix,
+    tenstorrent-p150x2 = (import "services/tenstorrent-p150x2.ncl") onix,
     thunderbolt-link = (import "services/thunderbolt-link.ncl") onix,
+    traefik-tailnet-proxy = (import "services/traefik-tailnet-proxy.ncl") onix,
+    underclass-gateway = (import "services/underclass-gateway.ncl") onix,
     users = (import "services/users.ncl") onix,
     vaultwarden = (import "services/vaultwarden.ncl") onix,
     vllm-cluster-network = (import "services/vllm-cluster-network.ncl") onix,
@@ -77,11 +88,14 @@ fun onix =>
   let tested_services = [
     service_catalog.apple-silicon-vendorfw,
     service_catalog.arxiv-corpus,
+    service_catalog.aspen-direct-stream,
     service_catalog.aspen-vault,
     service_catalog.aspen3-hardware,
     service_catalog.audio-pipewire,
     service_catalog.berkeley-mono-font,
     service_catalog.borgbackup,
+    service_catalog.britton-desktop-storage,
+    service_catalog.cloud-hypervisor-host,
     service_catalog.cloudflare-tunnel,
     service_catalog.diffusion-gemma,
     service_catalog.gdrive-vault,
@@ -93,8 +107,11 @@ fun onix =>
     service_catalog.host-common,
     service_catalog.host-extra,
     service_catalog.iroh-fleet,
+    service_catalog.kiln-aspen-ci,
+    service_catalog.kiln-factory,
     service_catalog.kiln-fleet-agent,
     service_catalog.kiln-fleet-cluster,
+    service_catalog.kiln-fleet-coordinator,
     service_catalog.laya,
     service_catalog.loki,
     service_catalog.mac-pro-mlx-serve,
@@ -117,13 +134,18 @@ fun onix =>
     service_catalog.radicle-node,
     service_catalog.renews-iroh,
     service_catalog.rex,
+    service_catalog.rustfs-celld-kache,
     service_catalog.searxng,
     service_catalog.slurm,
     service_catalog.sshd,
     service_catalog.swarm-news,
     service_catalog.swarm-worker-toolchain,
+    service_catalog.syncthing,
     service_catalog.tailscale,
+    service_catalog.tenstorrent-p150x2,
     service_catalog.thunderbolt-link,
+    service_catalog.traefik-tailnet-proxy,
+    service_catalog.underclass-gateway,
     service_catalog.users,
     service_catalog.vaultwarden,
     service_catalog.wireless-iwd-bluetooth,
@@ -2525,6 +2547,266 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let britton_desktop_p0_stack_tests =
+    let common_out = eval_service "host-common" 'host "britton-desktop" "host-common" {} in
+    let extra_out = eval_service "host-extra" 'host "britton-desktop" "host-extra" {} in
+    let coord_out = eval_service "kiln-fleet-coordinator" 'host "britton-desktop" "kiln-fleet-coordinator" {} in
+    let factory_out = eval_service "kiln-factory" 'host "britton-desktop" "kiln-factory" {} in
+    let proxy_out = eval_service "traefik-tailnet-proxy" 'host "britton-desktop" "traefik-tailnet-proxy" {} in
+    let underclass_out = eval_service "underclass-gateway" 'host "britton-desktop" "underclass-gateway" {} in
+    let storage_out = eval_service "britton-desktop-storage" 'host "britton-desktop" "britton-desktop-storage" {} in
+    let all_outputs = [
+      common_out,
+      extra_out,
+      coord_out,
+      factory_out,
+      proxy_out,
+      underclass_out,
+      storage_out,
+    ]
+    in
+    let base_runtime_stub = {
+      runtime = {
+        bash = "/nix/store/00000000000000000000000000000000-bash",
+        coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+        findutils = "/nix/store/00000000000000000000000000000000-findutils",
+        gnugrep = "/nix/store/00000000000000000000000000000000-gnugrep",
+        gnused = "/nix/store/00000000000000000000000000000000-gnused",
+        util_linux = "/nix/store/00000000000000000000000000000000-util-linux-bin",
+        util_linux_mount = "/nix/store/00000000000000000000000000000000-util-linux-mount",
+        util_linux_login = "/nix/store/00000000000000000000000000000000-util-linux-login",
+        kmod = "/nix/store/00000000000000000000000000000000-kmod",
+        systemd = "/nix/store/00000000000000000000000000000000-systemd",
+        switch_to_configuration = "/nix/store/00000000000000000000000000000000-switch-to-configuration",
+        busybox_static = "/nix/store/00000000000000000000000000000000-busybox",
+        initrd_fsck = "/nix/store/00000000000000000000000000000000-e2fsprogs",
+        linux_pam = "/nix/store/00000000000000000000000000000000-linux-pam",
+        nftables = "/nix/store/00000000000000000000000000000000-nftables",
+      },
+      boot = {
+        root_device = "UUID=00000000-0000-0000-0000-000000000000",
+        root_fs_type = "ext4",
+      },
+    }
+    in
+    let merged =
+      (onix.host.merge ([base_runtime_stub] @ (all_outputs |> std.array.map (fun o => o.host))))
+      | onix.host.HostOutput
+    in
+    let p0_service_names = [
+      "britton-desktop-storage",
+      "kiln-factory",
+      "kiln-fleet-coordinator",
+      "traefik-tailnet-proxy",
+      "underclass-gateway",
+    ]
+    in
+    let has_forbidden_nix_pkg = fun pkg =>
+      pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg
+    in
+    let no_nix_pkgs =
+      p0_service_names
+      |> std.array.all (fun name =>
+        let mod = std.record.get name service_catalog in
+        !(std.array.any has_forbidden_nix_pkg mod.interface.packages)
+      )
+    in
+    let defaults_json_serializable =
+      p0_service_names
+      |> std.array.all (fun name =>
+        let mod = std.record.get name service_catalog in
+        std.is_string (std.serialize 'Json mod.interface.roles.host)
+      )
+    in
+    [
+      # Zero-Nix, JSON-serializable defaults, and zero-Clan-vars across all 5 P0 modules
+      no_nix_pkgs,
+      defaults_json_serializable,
+      credentials.assert_zero_clan_vars { host = merged },
+      credentials.assert_no_dangling_credentials { host = merged },
+      all_outputs |> std.array.all (fun o => !(std.record.has_field "artifacts" o)),
+
+      # Zero-conflict merge preserves host-common + host-extra + all 5 P0 modules
+      std.record.has_field "nscd.service" merged.units,
+      std.record.has_field "polkit.service" merged.units,
+      std.record.has_field "tmp.mount" merged.units,
+      std.string.contains "What=datapool/tmp" merged.dropins."tmp.mount"."10-datapool-tmp.conf",
+      std.record.has_field "kiln-fleet.service" merged.units,
+      std.record.has_field "herdr-kiln.service" merged.units,
+      std.record.has_field "kiln-worker-daemon.service" merged.units,
+      std.record.has_field "kiln-web-service.service" merged.units,
+      std.record.has_field "kiln-mantle-bundle-seed.service" merged.units,
+      std.record.has_field "kiln-factory-dns.service" merged.units,
+      std.record.has_field "traefik.service" merged.units,
+      std.record.has_field "collie-serve.service" merged.units,
+      std.record.has_field "radicle-ci-reports.service" merged.units,
+      std.record.has_field "ddclient-private.service" merged.units,
+      std.record.has_field "underclass.service" merged.units,
+      std.record.has_field "underclass-mesh-gateway.service" merged.units,
+      std.record.has_field "zfs-import-datapool.service" merged.units,
+      std.record.has_field "zfs-mount.service" merged.units,
+      std.record.has_field "cargo-target-prune.service" merged.units,
+      std.record.has_field "agents.slice" merged.units,
+      std.record.has_field "user-1555.slice" merged.units,
+      std.record.has_field "chronyd.service" merged.units,
+      std.record.has_field "wakeonlan-enp13s0.service" merged.units,
+
+      # Cross-module integration: Traefik file-provider dir has both fragments, sudoers.d has both drop-ins
+      std.record.has_field "traefik/static.yaml" merged.files,
+      std.record.has_field "traefik/dynamic/tailnet-proxy.yaml" merged.files,
+      std.record.has_field "traefik/dynamic/kiln-factory.yaml" merged.files,
+      std.record.has_field "sudoers" merged.files,
+      std.record.has_field "sudoers.d/kiln-fleet-coordinator" merged.files,
+      std.record.has_field "sudoers.d/kiln-factory" merged.files,
+      merged.files."systemd/system/sleep.target".link == "/dev/null",
+      merged.files."fuse.conf".text == "user_allow_other\n",
+      merged.wrappers.fusermount3.setuid,
+
+      # Merged firewall & kernel params
+      merged.firewall.enable,
+      merged.firewall.interfaces.enp13s0.allowed_udp_ports == [9421, 9420],
+      merged.firewall.interfaces.tailscale0.allowed_tcp_ports == [80, 443],
+      std.array.elem "zfs.zfs_arc_max=10737418240" merged.kernel.params,
+      std.array.elem "zfs.zfs_bclone_enabled=0" merged.kernel.params,
+    ]
+    |> std.test.assert_all
+  in
+  let britton_desktop_p0_p1_stack_tests =
+    let common_out = eval_service "host-common" 'host "britton-desktop" "host-common" {} in
+    let extra_out = eval_service "host-extra" 'host "britton-desktop" "host-extra" {} in
+    let coord_out = eval_service "kiln-fleet-coordinator" 'host "britton-desktop" "kiln-fleet-coordinator" {} in
+    let factory_out = eval_service "kiln-factory" 'host "britton-desktop" "kiln-factory" {} in
+    let proxy_out = eval_service "traefik-tailnet-proxy" 'host "britton-desktop" "traefik-tailnet-proxy" {} in
+    let underclass_out = eval_service "underclass-gateway" 'host "britton-desktop" "underclass-gateway" {} in
+    let storage_out = eval_service "britton-desktop-storage" 'host "britton-desktop" "britton-desktop-storage" {} in
+    let rustfs_out = eval_service "rustfs-celld-kache" 'host "britton-desktop" "rustfs-celld-kache" {} in
+    let tt_out = eval_service "tenstorrent-p150x2" 'host "britton-desktop" "tenstorrent-p150x2" {} in
+    let ci_out = eval_service "kiln-aspen-ci" 'host "britton-desktop" "kiln-aspen-ci" {} in
+    let chv_out = eval_service "cloud-hypervisor-host" 'host "britton-desktop" "cloud-hypervisor-host" {} in
+    let sync_out = eval_service "syncthing" 'host "britton-desktop" "syncthing" {} in
+    let stream_out = eval_service "aspen-direct-stream" 'host "britton-desktop" "aspen-direct-stream" {} in
+    let all_outputs = [
+      common_out,
+      extra_out,
+      coord_out,
+      factory_out,
+      proxy_out,
+      underclass_out,
+      storage_out,
+      rustfs_out,
+      tt_out,
+      ci_out,
+      chv_out,
+      sync_out,
+      stream_out,
+    ]
+    in
+    let base_runtime_stub = {
+      runtime = {
+        bash = "/nix/store/00000000000000000000000000000000-bash",
+        coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+        findutils = "/nix/store/00000000000000000000000000000000-findutils",
+        gnugrep = "/nix/store/00000000000000000000000000000000-gnugrep",
+        gnused = "/nix/store/00000000000000000000000000000000-gnused",
+        util_linux = "/nix/store/00000000000000000000000000000000-util-linux-bin",
+        util_linux_mount = "/nix/store/00000000000000000000000000000000-util-linux-mount",
+        util_linux_login = "/nix/store/00000000000000000000000000000000-util-linux-login",
+        kmod = "/nix/store/00000000000000000000000000000000-kmod",
+        systemd = "/nix/store/00000000000000000000000000000000-systemd",
+        switch_to_configuration = "/nix/store/00000000000000000000000000000000-switch-to-configuration",
+        busybox_static = "/nix/store/00000000000000000000000000000000-busybox",
+        initrd_fsck = "/nix/store/00000000000000000000000000000000-e2fsprogs",
+        linux_pam = "/nix/store/00000000000000000000000000000000-linux-pam",
+        nftables = "/nix/store/00000000000000000000000000000000-nftables",
+      },
+      boot = {
+        root_device = "UUID=00000000-0000-0000-0000-000000000000",
+        root_fs_type = "ext4",
+      },
+    }
+    in
+    let merged =
+      (onix.host.merge ([base_runtime_stub] @ (all_outputs |> std.array.map (fun o => o.host))))
+      | onix.host.HostOutput
+    in
+    let p1_service_names = [
+      "aspen-direct-stream",
+      "cloud-hypervisor-host",
+      "kiln-aspen-ci",
+      "rustfs-celld-kache",
+      "syncthing",
+      "tenstorrent-p150x2",
+    ]
+    in
+    let has_forbidden_nix_pkg = fun pkg =>
+      pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg
+    in
+    let no_nix_pkgs =
+      p1_service_names
+      |> std.array.all (fun name =>
+        let mod = std.record.get name service_catalog in
+        !(std.array.any has_forbidden_nix_pkg mod.interface.packages)
+      )
+    in
+    let defaults_json_serializable =
+      p1_service_names
+      |> std.array.all (fun name =>
+        let mod = std.record.get name service_catalog in
+        std.is_string (std.serialize 'Json mod.interface.roles.host)
+      )
+    in
+    [
+      # Zero-Nix, JSON-serializable defaults, and zero-Clan-vars across all 13 composed modules
+      no_nix_pkgs,
+      defaults_json_serializable,
+      credentials.assert_zero_clan_vars { host = merged },
+      credentials.assert_no_dangling_credentials { host = merged },
+      all_outputs |> std.array.all (fun o => !(std.record.has_field "artifacts" o)),
+
+      # Zero-conflict composition of P0 + P1 units
+      std.record.has_field "kiln-fleet.service" merged.units,
+      std.record.has_field "kiln-web-service.service" merged.units,
+      std.record.has_field "traefik.service" merged.units,
+      std.record.has_field "radicle-ci-reports.service" merged.units,
+      std.record.has_field "radicle-ci-broker.service" merged.units,
+      std.record.has_field "radicle-seaglass-replicate.service" merged.units,
+      std.record.has_field "kiln-aspen-canary-host.service" merged.units,
+      std.record.has_field "kiln-aspen-radicle-ci-host.service" merged.units,
+      std.record.has_field "rustfs.service" merged.units,
+      std.record.has_field "rustfs-authority-backup.service" merged.units,
+      std.record.has_field "drift-rustfs-provision.service" merged.units,
+      std.record.has_field "kache-rustfs.service" merged.units,
+      std.record.has_field "celld.service" merged.units,
+      std.record.has_field "celld-site.service" merged.units,
+      std.record.has_field "celld-site-ingress.service" merged.units,
+      std.record.has_field "qwen38-p150x2.service" merged.units,
+      std.record.has_field "tt-model-lease-reconcile.service" merged.units,
+      std.record.has_field "tt-vibethinker-benchmark.service" merged.units,
+      std.record.has_field "llamacpp-server-supra-router.service" merged.units,
+      std.record.has_field "cloud-hypervisor-network.service" merged.units,
+      std.record.has_field "dnsmasq.service" merged.units,
+      std.record.has_field "syncthing.service" merged.units,
+      std.record.has_field "pi-branchfs-sync.service" merged.units,
+
+      # Merged firewall tables, rules, ports, kernel modules, udev rules, and sudoers.d drop-ins
+      std.record.has_field "inet cloud-hypervisor-forward" merged.firewall.extra_tables,
+      std.record.has_field "ip cloud-hypervisor-nat" merged.firewall.extra_tables,
+      std.array.elem "iifname { \"enp13s0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen3\"" merged.firewall.extra_input_rules,
+      merged.firewall.interfaces."br-chv".allowed_udp_ports == [67],
+      std.array.elem 22000 merged.firewall.allowed_tcp_ports,
+      std.array.elem 21027 merged.firewall.allowed_udp_ports,
+      std.array.elem 39000 merged.firewall.interfaces.tailscale0.allowed_tcp_ports,
+      std.array.elem 32110 merged.firewall.interfaces.tailscale0.allowed_tcp_ports,
+      std.array.elem "zfs" merged.kernel.modules,
+      std.array.elem "tenstorrent" merged.kernel.modules,
+      std.array.elem "kvm-amd" merged.kernel.modules,
+      std.array.elem "tun" merged.kernel.modules,
+      std.record.has_field "99-britton-desktop-devices.rules" merged.udev_rules,
+      std.record.has_field "99-tenstorrent.rules" merged.udev_rules,
+      std.record.has_field "sudoers.d/tenstorrent-p150x2" merged.files,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -2534,6 +2816,8 @@ fun onix =>
     p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
     swarm_worker_toolchain = swarm_worker_toolchain_tests,
     aspen3_desktop_stack = aspen3_desktop_stack_tests,
+    britton_desktop_p0_stack = britton_desktop_p0_stack_tests,
+    britton_desktop_p0_p1_stack = britton_desktop_p0_p1_stack_tests,
     aspen1_catalog_lock = aspen1_catalog_lock_tests,
     aspen1_catalog_lock_json_export = aspen1_catalog_lock_json_export_tests,
     aspen2_catalog_lock = aspen2_catalog_lock_tests,
