@@ -138,7 +138,7 @@ let
     inherit (pkgs) bubblewrap git herdr nickel nushell;
     fuse3 = bin pkgs.fuse3;
     onix = self.inputs.onix-modules.packages.${pkgs.stdenv.hostPlatform.system}.onix;
-    kiln = self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    kiln = self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln;
     "kiln-branchfs-fuse" =
       self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln-branchfs-fuse;
     "kiln-fleet" = self.inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.kiln-fleet;
