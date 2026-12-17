@@ -12,6 +12,7 @@ let
     "tailscale" = import ./tailscale (schemaArgs ./tailscale);
     "tailscale-traefik" = import ./tailscale-traefik (schemaArgs ./tailscale-traefik);
     "iroh-ssh" = import ./iroh-ssh (schemaArgs ./iroh-ssh);
+    "p2p-builder-pool" = import ./p2p-builder-pool (schemaArgs ./p2p-builder-pool);
     "static-server" = import ./static-server (schemaArgs ./static-server);
     "prometheus" = import ./prometheus (schemaArgs ./prometheus);
     "grafana" = import ./grafana (schemaArgs ./grafana);
