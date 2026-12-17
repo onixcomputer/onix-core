@@ -293,11 +293,32 @@ fun onix =>
         }
         ++ "\n"
       in
+      let shared_endpoint = "http://%{cfg.cas_bind_address}:%{port_str}" in
+      let shared_source_id =
+        if shared_endpoint == "http://127.0.0.1:7780" then
+          "mantle-rust-source://blake3/3bb60c72c5c1a3ea54864cb56a7952f827fd309794b901886cc2d1dad9343e92"
+        else
+          std.fail_with "mantle-fleet: custom cas_bind_address/cas_port '%{shared_endpoint}' requires a matching precomputed source_id"
+      in
+      let strip_iroh_prefix = fun ep =>
+        if std.string.is_match "^iroh://[0-9a-f]{64}$" ep then
+          std.string.replace "iroh://" "" ep
+        else
+          std.fail_with "mantle-fleet: cas_peer cache_endpoint must match iroh://<64-hex>"
+      in
+      let shared_trusted_keys =
+        cfg.cas_peers
+        |> std.array.map (fun peer => {
+          signer_name = peer.host,
+          verifier_key_hex = strip_iroh_prefix peer.cache_endpoint,
+        })
+        |> std.array.sort (fun a b => std.string.compare a.signer_name b.signer_name)
+      in
       let policy_json =
         std.serialize 'Json {
           schema = "mantle-rustc-wrapper-policy-v1",
           policy_id = "kiln-fleet-local-v1",
-          cache_mode = "local-read-write",
+          cache_mode = if cfg.cas_http_enable then "shared-read-write" else "local-read-write",
           failure_mode = "fail-open",
           socket_path = cache_socket_path,
           allowed_peer_uids = [cfg.uid],
@@ -321,18 +342,47 @@ fun onix =>
           max_concurrency = cfg.max_concurrency,
           sandbox_program = "%{p.bubblewrap}/bin/bwrap",
           sandbox_program_blake3 = cfg.sandbox_program_blake3,
-          result_sources = [],
-          shared_trust_policy = null,
-          publication = {
-            enabled = false,
-            source_id = null,
-            signer_name = null,
-            signing_key_path = null,
-          },
+          result_sources =
+            if cfg.cas_http_enable then
+              [
+                {
+                  priority = 1,
+                  source_id = shared_source_id,
+                  kind = "http",
+                  endpoint = shared_endpoint,
+                },
+              ]
+            else
+              [],
+          shared_trust_policy =
+            if cfg.cas_http_enable then
+              {
+                schema = "mantle-shared-rust-unit-trust-policy-v1",
+                policy_id = "aspen-fleet-rust-trust-v1",
+                accepted_producer_policy_ids = ["kiln-fleet-local-v1"],
+                trusted_keys = shared_trusted_keys,
+              }
+            else
+              null,
+          publication =
+            if cfg.cas_http_enable then
+              {
+                enabled = true,
+                source_id = shared_source_id,
+                signer_name = host_name,
+                signing_key_path = "%{cas_dir}/iroh-secret.key",
+              }
+            else
+              {
+                enabled = false,
+                source_id = null,
+                signer_name = null,
+                signing_key_path = null,
+              },
           local_reads_enabled = true,
           local_writes_enabled = true,
-          shared_reads_enabled = false,
-          shared_writes_enabled = false,
+          shared_reads_enabled = cfg.cas_http_enable,
+          shared_writes_enabled = cfg.cas_http_enable,
           redact_environment_values = true,
         }
         ++ "\n"
@@ -466,10 +516,21 @@ fun onix =>
             {
               "mantle-rust-cache.service" = {
                 sections = {
-                  Unit = {
-                    Description = "Mantle bounded Rust compiler cache daemon",
-                    After = "local-fs.target",
-                  },
+                  Unit =
+                    {
+                      Description = "Mantle bounded Rust compiler cache daemon",
+                      After =
+                        if cfg.cas_http_enable then
+                          ["local-fs.target", "mantle-cas-http.service"]
+                        else
+                          ["local-fs.target"],
+                    }
+                    & (
+                      if cfg.cas_http_enable then
+                        { Wants = ["mantle-cas-http.service"] }
+                      else
+                        {}
+                    ),
                   Service = {
                     Type = "simple",
                     User = cfg.user,
@@ -485,7 +546,7 @@ fun onix =>
                     NoNewPrivileges = "true",
                     RestrictSUIDSGID = "true",
                     LockPersonality = "true",
-                    RestrictAddressFamilies = ["AF_UNIX"],
+                    RestrictAddressFamilies = ["AF_UNIX", "AF_INET"],
                     ProtectSystem = "strict",
                     ReadWritePaths = [
                       store_dir,
@@ -540,6 +601,9 @@ fun onix =>
       let sample = run {} in
       let loopback = run { cas_bind_address = "127.0.0.1" } in
       let disabled = run { cas_http_enable = false } in
+      let sample_policy = std.deserialize 'Json sample.files."kiln/mantle-rust-cache-policy.json".text in
+      let disabled_policy = std.deserialize 'Json disabled.files."kiln/mantle-rust-cache-policy.json".text in
+      let expected_source_id = "mantle-rust-source://blake3/3bb60c72c5c1a3ea54864cb56a7952f827fd309794b901886cc2d1dad9343e92" in
       [
         sample.packages
         == [
@@ -557,11 +621,55 @@ fun onix =>
         std.string.contains "\"britton-mac-pro\"" sample.files."kiln/mantle-builders.json".text,
         std.string.contains "\"kiln.mantle-builders.v1\"" sample.files."kiln/mantle-builders.json".text,
         std.string.contains "\"kiln.mantle-projects.v1\"" sample.files."kiln/mantle-projects.json".text,
-        std.string.contains "\"mantle-rustc-wrapper-policy-v1\"" sample.files."kiln/mantle-rust-cache-policy.json".text,
+        sample_policy.schema == "mantle-rustc-wrapper-policy-v1",
+        sample_policy.policy_id == "kiln-fleet-local-v1",
+        sample_policy.cache_mode == "shared-read-write",
+        sample_policy.local_reads_enabled == true,
+        sample_policy.local_writes_enabled == true,
+        sample_policy.shared_reads_enabled == true,
+        sample_policy.shared_writes_enabled == true,
+        sample_policy.result_sources
+        == [
+          {
+            priority = 1,
+            source_id = expected_source_id,
+            kind = "http",
+            endpoint = "http://127.0.0.1:7780",
+          },
+        ],
+        sample_policy.publication
+        == {
+          enabled = true,
+          source_id = expected_source_id,
+          signer_name = "aspen2",
+          signing_key_path = "/var/lib/kiln-mantle/cas/iroh-secret.key",
+        },
+        sample_policy.shared_trust_policy
+        == {
+          schema = "mantle-shared-rust-unit-trust-policy-v1",
+          policy_id = "aspen-fleet-rust-trust-v1",
+          accepted_producer_policy_ids = ["kiln-fleet-local-v1"],
+          trusted_keys = [
+            { signer_name = "aspen1", verifier_key_hex = "9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4" },
+            { signer_name = "aspen2", verifier_key_hex = "666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17" },
+            { signer_name = "aspen3", verifier_key_hex = "0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71" },
+            { signer_name = "britton-desktop", verifier_key_hex = "28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398" },
+            { signer_name = "britton-mac-pro", verifier_key_hex = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47" },
+          ],
+        },
+        disabled_policy.cache_mode == "local-read-write",
+        disabled_policy.shared_reads_enabled == false,
+        disabled_policy.shared_writes_enabled == false,
+        disabled_policy.result_sources == [],
+        disabled_policy.shared_trust_policy == null,
+        disabled_policy.publication.enabled == false,
         std.string.contains "/nix/store/00000000000000000000000000000000-bubblewrap/bin/bwrap" sample.files."kiln/mantle-rust-cache-policy.json".text,
         std.string.contains "--bind 127.0.0.1:7780 --store /var/lib/kiln-mantle/cas --iroh-bind 192.168.1.130:7781" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
         sample.units."mantle-cas-http.service".wanted_by == ["multi-user.target"],
         std.string.contains "rust-cache serve --policy /run/current-system/etc/kiln/mantle-rust-cache-policy.json" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
+        sample.units."mantle-rust-cache.service".sections.Unit.After == ["local-fs.target", "mantle-cas-http.service"],
+        sample.units."mantle-rust-cache.service".sections.Unit.Wants == ["mantle-cas-http.service"],
+        sample.units."mantle-rust-cache.service".sections.Service.RestrictAddressFamilies == ["AF_UNIX", "AF_INET"],
         sample.units."mantle-rust-cache.service".wanted_by == ["multi-user.target"],
         sample.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
         sample.firewall.interfaces.enp191s0.allowed_udp_ports == [7781],

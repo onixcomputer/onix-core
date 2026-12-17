@@ -174,10 +174,18 @@ let
     ];
   };
 
+  sharedRustCacheEndpoint = "http://${casHttpCfg.bindAddress}:${toString casHttpCfg.port}";
+  sharedTrustedKeys = lib.sort (a: b: a.signer_name < b.signer_name) (
+    map (peer: {
+      signer_name = peer.host;
+      verifier_key_hex = lib.removePrefix "iroh://" peer.cache_endpoint;
+    }) casPeers
+  );
+
   rustCachePolicyTemplate = json.generate "kiln-mantle-rust-cache-policy-template.json" {
     schema = "mantle-rustc-wrapper-policy-v1";
     policy_id = "kiln-fleet-local-v1";
-    cache_mode = "local-read-write";
+    cache_mode = if casHttpCfg.enable then "shared-read-write" else "local-read-write";
     failure_mode = "fail-open";
     socket_path = mantleRustCacheSocket;
     allowed_peer_uids = config.onix.mantleFleet.allowedPeerUids;
@@ -210,22 +218,48 @@ let
     max_concurrency = 8;
     sandbox_program = "${pkgs.bubblewrap}/bin/bwrap";
     sandbox_program_blake3 = "";
-    result_sources = [ ];
-    shared_trust_policy = null;
-    publication = {
-      enabled = false;
-      source_id = null;
-      signer_name = null;
-      signing_key_path = null;
-    };
+    result_sources = lib.optionals casHttpCfg.enable [
+      {
+        priority = 1;
+        source_id = "";
+        kind = "http";
+        endpoint = sharedRustCacheEndpoint;
+      }
+    ];
+    shared_trust_policy =
+      if casHttpCfg.enable then
+        {
+          schema = "mantle-shared-rust-unit-trust-policy-v1";
+          policy_id = "aspen-fleet-rust-trust-v1";
+          accepted_producer_policy_ids = [ "kiln-fleet-local-v1" ];
+          trusted_keys = sharedTrustedKeys;
+        }
+      else
+        null;
+    publication =
+      if casHttpCfg.enable then
+        {
+          enabled = true;
+          source_id = "";
+          signer_name = config.networking.hostName;
+          signing_key_path = "${mantleCasDir}/iroh-secret.key";
+        }
+      else
+        {
+          enabled = false;
+          source_id = null;
+          signer_name = null;
+          signing_key_path = null;
+        };
     local_reads_enabled = true;
     local_writes_enabled = true;
-    shared_reads_enabled = false;
-    shared_writes_enabled = false;
+    shared_reads_enabled = casHttpCfg.enable;
+    shared_writes_enabled = casHttpCfg.enable;
     redact_environment_values = true;
   };
 
-  # Bind the exact BLAKE3 identity of the pinned Bubblewrap binary at build time.
+  # Bind the exact BLAKE3 identity of the pinned Bubblewrap binary (and shared
+  # HTTP CAS source_id when casHttp is enabled) at build time.
   rustCachePolicy =
     pkgs.runCommand "kiln-mantle-rust-cache-policy.json"
       {
@@ -236,8 +270,21 @@ let
       }
       ''
         bwrap_b3="$(b3sum --no-names ${lib.escapeShellArg "${pkgs.bubblewrap}/bin/bwrap"})"
-        jq --arg digest "$bwrap_b3" '.sandbox_program_blake3 = $digest' \
-          ${rustCachePolicyTemplate} > "$out"
+        ${
+          if casHttpCfg.enable then
+            ''
+              source_b3="$(printf 'mantle.shared-rust.source.v1\0%s/' ${lib.escapeShellArg sharedRustCacheEndpoint} | b3sum --no-names)"
+              source_id="mantle-rust-source://blake3/$source_b3"
+              jq --arg digest "$bwrap_b3" --arg sid "$source_id" \
+                '.sandbox_program_blake3 = $digest | .result_sources[0].source_id = $sid | .publication.source_id = $sid' \
+                ${rustCachePolicyTemplate} > "$out"
+            ''
+          else
+            ''
+              jq --arg digest "$bwrap_b3" '.sandbox_program_blake3 = $digest' \
+                ${rustCachePolicyTemplate} > "$out"
+            ''
+        }
       '';
   casPeersByHost = builtins.listToAttrs (
     map (peer: {
@@ -421,7 +468,8 @@ in
 
     systemd.services.mantle-rust-cache = {
       description = "Mantle bounded Rust compiler cache daemon";
-      after = [ "local-fs.target" ];
+      after = [ "local-fs.target" ] ++ lib.optional casHttpCfg.enable "mantle-cas-http.service";
+      wants = lib.optional casHttpCfg.enable "mantle-cas-http.service";
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [ rustCachePolicy ];
       serviceConfig = {
@@ -446,7 +494,10 @@ in
         NoNewPrivileges = true;
         RestrictSUIDSGID = true;
         LockPersonality = true;
-        RestrictAddressFamilies = [ "AF_UNIX" ];
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_INET"
+        ];
         ProtectSystem = "strict";
         ReadWritePaths = [
           mantleStoreDir
