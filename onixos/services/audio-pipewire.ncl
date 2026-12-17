@@ -337,6 +337,16 @@ fun onix =>
             "pipewire/pipewire-pulse.conf.d/10-pulse-compat.conf".text = pipewire_pulse_json ++ "\n",
             "wireplumber/wireplumber.conf.d/10-bluez-audio-quality.conf".text = bluez_quality_json ++ "\n",
             "wireplumber/wireplumber.conf.d/11-bluez-ldac-quality.conf".text = bluez_ldac_json ++ "\n",
+            "alsa/conf.d/49-pipewire-modules.conf".text = m%"
+              pcm_type.pipewire {
+                libs.native = %{p.pipewire}/lib/alsa-lib/libasound_module_pcm_pipewire.so ;
+              }
+              ctl_type.pipewire {
+                libs.native = %{p.pipewire}/lib/alsa-lib/libasound_module_ctl_pipewire.so ;
+              }
+            "%,
+            "alsa/conf.d/50-pipewire.conf".link = "%{p.pipewire}/share/alsa/alsa.conf.d/50-pipewire.conf",
+            "alsa/conf.d/99-pipewire-default.conf".link = "%{p.pipewire}/share/alsa/alsa.conf.d/99-pipewire-default.conf",
             "security/limits.d/20-pipewire-rt.conf".text = m%"
               # Realtime scheduling priority for PipeWire audio sessions.
               @audio - rtprio 95
@@ -505,6 +515,9 @@ fun onix =>
         std.string.contains "<allow own=\"org.freedesktop.RealtimeKit1\"/>" sample.files."dbus-1/system.d/org.freedesktop.RealtimeKit1.conf".text,
         std.string.contains "<policy user=\"rtkit\">" sample.files."dbus-1/system.d/org.freedesktop.RealtimeKit1.conf".text,
         std.string.contains "<allow send_destination=\"org.freedesktop.RealtimeKit1\"/>" sample.files."dbus-1/system.d/org.freedesktop.RealtimeKit1.conf".text,
+        std.string.contains "%{mock_packages.pipewire}/lib/alsa-lib/libasound_module_pcm_pipewire.so" sample.files."alsa/conf.d/49-pipewire-modules.conf".text,
+        sample.files."alsa/conf.d/50-pipewire.conf".link == "%{mock_packages.pipewire}/share/alsa/alsa.conf.d/50-pipewire.conf",
+        sample.files."alsa/conf.d/99-pipewire-default.conf".link == "%{mock_packages.pipewire}/share/alsa/alsa.conf.d/99-pipewire-default.conf",
         sample.units."audio-off.service".wanted_by == ["sleep.target"],
         sample.units."audio-off.service".sections.Service.Environment == "XDG_RUNTIME_DIR=/run/user/1555",
         !(std.record.has_field "audio-off.service" no_mute.units),

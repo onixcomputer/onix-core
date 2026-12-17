@@ -398,12 +398,18 @@ EOF
 ln -s ../onixos-vm-seed-perms.service \
   "$ROOTFS/usr/local/lib/systemd/system/sysinit.target.wants/onixos-vm-seed-perms.service"
 
-# Write the in-VM verification script enforcing all 6 hard gates.
+# Write the in-VM verification script enforcing all 7 hard gates.
 cat >"$ROOTFS/usr/local/libexec/onixos-boot-login-verify.py" <<'PYEOF'
 #!/usr/bin/env python3
 import ctypes
+import fcntl
+import glob
 import json
 import os
+import pwd
+import re
+import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -690,6 +696,354 @@ def check_daemon_stable(unit):
     return stable, second
 
 
+def run_user_cmd(pw_entry, argv, extra_env=None, timeout=15):
+    uid = pw_entry.pw_uid
+    gid = pw_entry.pw_gid
+    runtime_dir = f"/run/user/{uid}"
+    env = {
+        "HOME": pw_entry.pw_dir,
+        "USER": pw_entry.pw_name,
+        "LOGNAME": pw_entry.pw_name,
+        "SHELL": pw_entry.pw_shell or "/run/current-system/sw/bin/bash",
+        "XDG_RUNTIME_DIR": runtime_dir,
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime_dir}/bus",
+        "PATH": "/run/wrappers/bin:/run/current-system/sw/bin",
+    }
+    if extra_env:
+        env.update(extra_env)
+
+    def _drop_privs():
+        os.initgroups(pw_entry.pw_name, gid)
+        os.setgid(gid)
+        os.setuid(uid)
+
+    try:
+        res = subprocess.run(
+            argv,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            preexec_fn=_drop_privs,
+            timeout=timeout,
+            check=False,
+        )
+        return res.returncode, res.stdout.strip(), res.stderr.strip()
+    except Exception as exc:
+        return 127, "", str(exc)
+
+
+def user_systemctl_show(pw_entry, unit, props):
+    cmd = ["systemctl", "--user", "show", "--no-pager"]
+    for prop in props:
+        cmd.extend(["-p", prop])
+    cmd.append(unit)
+    rc, out, err = run_user_cmd(pw_entry, cmd, timeout=10)
+    data = {}
+    if rc == 0:
+        for line in out.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                data[k] = v
+    else:
+        data["_error"] = err or f"rc={rc}"
+    return data
+
+
+def launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_cmd, niri_bin, vt_num):
+    """Open a real systemd PAMName=greetd session on seat0/tty<vt>, run session_cmd (niri-session),
+    and verify niri.service + graphical-session.target + Wayland + NIRI_SOCKET come up live."""
+    VT_ACTIVATE = 0x5606
+    VT_WAITACTIVE = 0x5607
+
+    uid = pw_entry.pw_uid
+    gid = pw_entry.pw_gid
+    runtime_dir = f"/run/user/{uid}"
+    tty_path = f"/dev/tty{vt_num}"
+    verify_session_unit = "onixos-verify-desktop-session.service"
+
+    # Ensure a DRM KMS device exists (virtio-gpu in QEMU, or vkms fallback).
+    dri_cards = sorted(glob.glob("/dev/dri/card*"))
+    if not dri_cards:
+        for mod in ("virtio-gpu", "vkms"):
+            run_cmd(["modprobe", mod], timeout=10)
+            for _ in range(20):
+                dri_cards = sorted(glob.glob("/dev/dri/card*"))
+                if dri_cards:
+                    break
+                time.sleep(0.1)
+            if dri_cards:
+                break
+
+    # Stop greetd temporarily so seat0/tty<vt> is free for our real PAM session launch.
+    run_cmd(["systemctl", "stop", "greetd.service"], timeout=10)
+    run_cmd(["systemctl", "stop", verify_session_unit], timeout=5)
+    run_cmd(["systemctl", "reset-failed", verify_session_unit], timeout=5)
+    time.sleep(0.3)
+
+    # Activate VT so logind considers the session active on seat0.
+    try:
+        tty0_fd = os.open("/dev/tty0", os.O_RDWR)
+        try:
+            fcntl.ioctl(tty0_fd, VT_ACTIVATE, vt_num)
+            fcntl.ioctl(tty0_fd, VT_WAITACTIVE, vt_num)
+        finally:
+            os.close(tty0_fd)
+    except Exception:
+        pass
+
+    # Write a minimal valid niri config for the synthetic VM user (does not touch any real home).
+    cfg_path = f"/tmp/onixos-verify-niri-{uid}.kdl"
+    with open(cfg_path, "w", encoding="utf-8") as cf:
+        cf.write("// Minimal valid niri config for OnixOS boot-login-gate Gate 7\n")
+    os.chown(cfg_path, uid, gid)
+    os.chmod(cfg_path, 0o644)
+
+    niri_ver_rc, niri_ver_out, niri_ver_err = run_user_cmd(pw_entry, [niri_bin, "--version"], timeout=10)
+    niri_val_rc, niri_val_out, niri_val_err = run_user_cmd(pw_entry, [niri_bin, "validate", "-c", cfg_path], timeout=10)
+
+    result = {
+        "passed": False,
+        "dri_cards": dri_cards,
+        "niri_version": niri_ver_out if niri_ver_rc == 0 else (niri_ver_err or f"rc={niri_ver_rc}"),
+        "niri_validate_ok": niri_val_rc == 0,
+        "niri_validate_error": "" if niri_val_rc == 0 else (niri_val_err or niri_val_out),
+        "pam_session_started": False,
+        "niri_service_active": False,
+        "graphical_session_active": False,
+        "wayland_sockets": [],
+        "niri_sockets": [],
+        "niri_ipc_ok": False,
+        "niri_ipc_version": "",
+        "session_unit_state": "",
+        "session_journal_tail": "",
+        "niri_journal_tail": "",
+    }
+    if not dri_cards or niri_ver_rc != 0 or niri_val_rc != 0:
+        return result
+
+    # Launch the exact greetd session command via systemd-run with PAMName=greetd on /dev/tty<vt>.
+    # Pass -l so niri-session runs directly without re-execing an interactive login shell.
+    launch_cmd = [
+        "systemd-run",
+        "--no-block",
+        f"--unit={verify_session_unit}",
+        f"-p", f"User={pw_entry.pw_name}",
+        f"-p", "PAMName=greetd",
+        f"-p", f"TTYPath={tty_path}",
+        f"-p", "TTYReset=yes",
+        f"-p", "TTYVHangup=yes",
+        f"-p", "StandardInput=tty",
+        f"-p", "StandardOutput=journal",
+        f"-p", "StandardError=journal",
+        f"-p", "Environment=SHELL=/run/current-system/sw/bin/bash",
+        f"-p", "Environment=PATH=/run/wrappers/bin:/run/current-system/sw/bin",
+        f"-p", f"Environment=XDG_RUNTIME_DIR={runtime_dir}",
+        f"-p", f"Environment=DBUS_SESSION_BUS_ADDRESS=unix:path={runtime_dir}/bus",
+        f"-p", "Environment=XDG_SEAT=seat0",
+        f"-p", f"Environment=XDG_VTNR={vt_num}",
+        f"-p", "Environment=XDG_SESSION_TYPE=wayland",
+        f"-p", "Environment=XDG_CURRENT_DESKTOP=niri",
+        f"-p", f"Environment=NIRI_CONFIG={cfg_path}",
+        f"-p", "Environment=LIBGL_ALWAYS_SOFTWARE=1",
+        f"-p", "Environment=WLR_RENDERER_ALLOW_SOFTWARE=1",
+        session_cmd,
+        "-l",
+    ]
+    try:
+        l_rc, _, l_err = run_cmd(launch_cmd, timeout=10)
+        if l_rc != 0:
+            result["session_journal_tail"] = f"systemd-run failed (rc={l_rc}): {l_err}"
+            return result
+        result["pam_session_started"] = True
+
+        # Wait up to 12s for niri.service to reach active (running) + Wayland/Niri sockets.
+        deadline = time.monotonic() + 12.0
+        while time.monotonic() < deadline:
+            niri_st = user_systemctl_show(pw_entry, "niri.service", ["ActiveState", "SubState", "Result"])
+            gs_st = user_systemctl_show(pw_entry, "graphical-session.target", ["ActiveState"])
+            sess_st = systemctl_show(verify_session_unit, ["ActiveState", "SubState", "Result"])
+            result["session_unit_state"] = f"{sess_st.get('ActiveState','?')}/{sess_st.get('SubState','?')}/{sess_st.get('Result','?')}"
+            wl_socks = [s for s in sorted(glob.glob(f"{runtime_dir}/wayland-*")) if not s.endswith(".lock")]
+            niri_socks = sorted(glob.glob(f"{runtime_dir}/niri.*.sock"))
+            if (
+                niri_st.get("ActiveState") == "active"
+                and niri_st.get("SubState") == "running"
+                and gs_st.get("ActiveState") == "active"
+                and wl_socks
+                and niri_socks
+            ):
+                result["niri_service_active"] = True
+                result["graphical_session_active"] = True
+                result["wayland_sockets"] = [os.path.basename(s) for s in wl_socks]
+                result["niri_sockets"] = [os.path.basename(s) for s in niri_socks]
+                ipc_rc, ipc_out, ipc_err = run_user_cmd(
+                    pw_entry,
+                    [niri_bin, "msg", "version"],
+                    extra_env={"NIRI_SOCKET": niri_socks[0]},
+                    timeout=5,
+                )
+                result["niri_ipc_ok"] = ipc_rc == 0
+                result["niri_ipc_version"] = ipc_out if ipc_rc == 0 else (ipc_err or f"rc={ipc_rc}")
+                break
+            if sess_st.get("ActiveState") in ("inactive", "failed") and time.monotonic() > (deadline - 10.5):
+                break
+            time.sleep(0.4)
+
+        result["passed"] = (
+            result["pam_session_started"]
+            and result["niri_service_active"]
+            and result["graphical_session_active"]
+            and len(result["wayland_sockets"]) > 0
+            and len(result["niri_sockets"]) > 0
+            and result["niri_ipc_ok"]
+        )
+    finally:
+        run_user_cmd(pw_entry, ["systemctl", "--user", "stop", "niri.service"], timeout=8)
+        run_cmd(["systemctl", "stop", verify_session_unit], timeout=8)
+        if not result["passed"]:
+            _, sout, _ = run_cmd(["journalctl", "-u", verify_session_unit, "-n", "20", "--no-pager", "-o", "cat"], timeout=5)
+            result["session_journal_tail"] = sout[-1200:]
+            _, jout, _ = run_user_cmd(pw_entry, ["journalctl", "--user", "-u", "niri.service", "-n", "20", "--no-pager", "-o", "cat"], timeout=5)
+            result["niri_journal_tail"] = jout[-1500:]
+    return result
+
+
+def check_desktop_session(gen, libpam_path, user, password):
+    greetd_cfg_path = "/etc/greetd/config.toml"
+    if not os.path.exists(greetd_cfg_path):
+        return {"present": False, "passed": True, "skipped": True}
+
+    result = {
+        "present": True,
+        "passed": False,
+        "greetd_service": {},
+        "greetd_config": {},
+        "user_manager": {},
+        "user_units": {},
+        "dbus_activation_env_ok": False,
+        "runtime_checks": {},
+        "live_niri_launch": {},
+    }
+
+    # 7a. Verify greetd.service is active and parse /etc/greetd/config.toml
+    greetd_ok, greetd_info = check_daemon_stable("greetd.service")
+    result["greetd_service"] = {"active": greetd_ok, **greetd_info}
+
+    cfg_text = open(greetd_cfg_path, "r", encoding="utf-8", errors="replace").read()
+    cmd_match = re.search(r'(?m)^\s*command\s*=\s*"([^"]+)"', cfg_text)
+    vt_match = re.search(r'(?m)^\s*vt\s*=\s*(\d+)', cfg_text)
+    vt_num = int(vt_match.group(1)) if vt_match else 1
+    cmd_str = cmd_match.group(1) if cmd_match else ""
+    tokens = shlex.split(cmd_str) if cmd_str else []
+    greeter_bin = tokens[0] if tokens else ""
+    session_cmd = ""
+    for idx, tok in enumerate(tokens):
+        if tok == "--cmd" and idx + 1 < len(tokens):
+            session_cmd = tokens[idx + 1]
+            break
+    greeter_exec_ok = bool(greeter_bin) and os.path.isfile(greeter_bin) and os.access(greeter_bin, os.X_OK)
+    session_exec_ok = bool(session_cmd) and os.path.isfile(session_cmd) and os.access(session_cmd, os.X_OK)
+    result["greetd_config"] = {
+        "vt": vt_num,
+        "greeter_bin": greeter_bin,
+        "greeter_executable": greeter_exec_ok,
+        "session_cmd": session_cmd,
+        "session_cmd_executable": session_exec_ok,
+    }
+
+    # 7b. Start user@<uid>.service and inspect real systemd --user unit graph
+    try:
+        pw_entry = pwd.getpwnam(user)
+    except KeyError:
+        result["error"] = f"user {user} not found in /etc/passwd"
+        return result
+
+    uid = pw_entry.pw_uid
+    user_mgr_unit = f"user@{uid}.service"
+    run_cmd(["systemctl", "start", user_mgr_unit], timeout=15)
+    runtime_dir = f"/run/user/{uid}"
+    for _ in range(25):
+        if os.path.exists(f"{runtime_dir}/systemd/private") and os.path.exists(f"{runtime_dir}/bus"):
+            break
+        time.sleep(0.2)
+    um_info = systemctl_show(user_mgr_unit, ["ActiveState", "SubState"])
+    um_ok = um_info.get("ActiveState") == "active"
+    result["user_manager"] = {"unit": user_mgr_unit, "ok": um_ok, **um_info}
+
+    required_user_units = [
+        ("graphical-session.target", "loaded"),
+        ("graphical-session-pre.target", "loaded"),
+        ("xdg-desktop-autostart.target", "loaded"),
+        ("niri.service", "loaded"),
+        ("niri-shutdown.target", "loaded"),
+        ("xdg-desktop-portal.service", "loaded"),
+        ("dbus.socket", "active"),
+    ]
+    all_units_ok = um_ok
+    for unit_name, mode in required_user_units:
+        info = user_systemctl_show(pw_entry, unit_name, ["LoadState", "ActiveState", "SubState", "FragmentPath"])
+        if mode == "active":
+            ok = info.get("LoadState") == "loaded" and info.get("ActiveState") == "active"
+        else:
+            ok = info.get("LoadState") == "loaded"
+        result["user_units"][unit_name] = {"ok": ok, "requirement": mode, **info}
+        if not ok:
+            all_units_ok = False
+
+    # Verify dbus-update-activation-environment works against the real user bus
+    dbus_env_rc, _, dbus_env_err = run_user_cmd(
+        pw_entry,
+        ["/run/current-system/sw/bin/dbus-update-activation-environment", "--systemd", "XDG_CURRENT_DESKTOP=niri"],
+        timeout=10,
+    )
+    result["dbus_activation_env_ok"] = dbus_env_rc == 0
+    if dbus_env_rc != 0:
+        result["dbus_activation_env_error"] = dbus_env_err
+
+    # 7c. Verify required desktop runtime artifacts
+    dri_dir = "/run/opengl-driver/lib/dri"
+    dri_ok = os.path.isdir(dri_dir) and len(os.listdir(dri_dir)) > 0
+    portals_ok = os.path.isfile("/etc/xdg/xdg-desktop-portal/portals.conf")
+    fonts_ok = os.path.isfile("/etc/fonts/fonts.conf")
+    xwayland_ok = os.path.isfile("/run/current-system/sw/bin/xwayland-satellite") and os.access("/run/current-system/sw/bin/xwayland-satellite", os.X_OK)
+    dbus_upd_ok = os.path.isfile("/run/current-system/sw/bin/dbus-update-activation-environment") and os.access("/run/current-system/sw/bin/dbus-update-activation-environment", os.X_OK)
+    pipewire_present = os.path.exists("/etc/systemd/user/pipewire.service")
+    alsa_pw_ok = (not pipewire_present) or os.path.isfile("/etc/alsa/conf.d/49-pipewire-modules.conf")
+
+    runtime_ok = all([dri_ok, portals_ok, fonts_ok, xwayland_ok, dbus_upd_ok, alsa_pw_ok])
+    result["runtime_checks"] = {
+        "ok": runtime_ok,
+        "opengl_driver_dri": dri_ok,
+        "xdg_desktop_portal_conf": portals_ok,
+        "fontconfig_etc_fonts": fonts_ok,
+        "xwayland_satellite_bin": xwayland_ok,
+        "dbus_update_activation_environment_bin": dbus_upd_ok,
+        "alsa_pipewire_conf": alsa_pw_ok,
+    }
+
+    # 7d. Real PAM greetd session -> niri-session -> niri.service -> Wayland + NIRI_SOCKET proof
+    niri_bin = "/run/current-system/sw/bin/niri"
+    if not os.path.exists(niri_bin) and session_cmd:
+        niri_bin = os.path.join(os.path.dirname(session_cmd), "niri")
+    if session_exec_ok and os.path.exists(niri_bin) and um_ok and libpam_path and os.path.exists(libpam_path):
+        live = launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_cmd, niri_bin, vt_num)
+    else:
+        live = {"passed": False, "error": "prerequisites missing for live niri session launch"}
+    result["live_niri_launch"] = live
+
+    result["passed"] = (
+        greetd_ok
+        and greeter_exec_ok
+        and session_exec_ok
+        and all_units_ok
+        and result["dbus_activation_env_ok"]
+        and runtime_ok
+        and bool(live.get("passed"))
+    )
+    return result
+
+
 def poweroff_vm():
     sys.stdout.flush()
     sys.stderr.flush()
@@ -873,6 +1227,10 @@ def main():
         "failed_units": failed_units,
     }
 
+    # Gate 7: Desktop session end-to-end proof (when greetd is present: user targets,
+    #         portals/fontconfig/OpenGL/xwayland/ALSA, and live PAM greetd -> niri-session -> Wayland + NIRI_SOCKET)
+    gate7 = check_desktop_session(gen, libpam_path, user, test_pw)
+
     gates = {
         "gate1_user_password_unit": gate1,
         "gate2_shadow_hash": gate2,
@@ -880,6 +1238,7 @@ def main():
         "gate4_creds_and_vault": gate4,
         "gate5_platform_services": gate5,
         "gate6_no_stuck_activating_creds": gate6,
+        "gate7_desktop_session": gate7,
     }
     failed_gates = [name for name, g in gates.items() if not g["passed"]]
     overall_pass = len(failed_gates) == 0
@@ -1135,6 +1494,7 @@ timeout --foreground "${TIMEOUT_SECS}s" \
     -append "console=ttyS0,115200 panic=1 fstab=no systemd.show_status=true init=${GEN}/init onixos.verify_gen=${GEN}" \
     -drive "file=${WORK}/root.img,format=raw,if=virtio" \
     -virtfs "local,path=/nix/store,mount_tag=nixstore,security_model=none,readonly=on" \
+    -device "virtio-gpu-pci" \
     -netdev "user,id=net0,restrict=on" \
     -device "virtio-net-pci,netdev=net0" \
     >"$SERIAL_LOG" 2>&1 || QEMU_RC=$?

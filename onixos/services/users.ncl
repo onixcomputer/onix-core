@@ -122,7 +122,7 @@ fun onix =>
           "user-password-hash"
           "/run/artifacts/%{artifact_name}/user-password-hash"
       in
-      let unit_ordering = credentials.socket_unit_ordering cfg.credentials_mode [] [] in
+      let unit_ordering = credentials.socket_unit_ordering cfg.credentials_mode ["aspen-vault.service"] [] in
       let machines = if std.record.has_field "machines" args.inventory then args.inventory.machines else {} in
       let machine = if std.record.has_field args.machine_name machines then machines."%{args.machine_name}" else {} in
       let userborn = std.record.has_field "userborn" machine && machine.userborn in
@@ -341,7 +341,7 @@ fun onix =>
         sock_out.host.units."user-password-brittonr.service".sections.Service.Restart == "on-failure",
         sock_out.host.units."user-password-brittonr.service".sections.Service.RestartSec == "2s",
         sock_out.host.units."user-password-brittonr.service".sections.Service.TimeoutStartSec == "30s",
-        sock_out.host.units."user-password-brittonr.service".sections.Unit.After == ["onix-creds-agent.socket"],
+        sock_out.host.units."user-password-brittonr.service".sections.Unit.After == ["aspen-vault.service", "onix-creds-agent.socket"],
         sock_out.host.units."user-password-brittonr.service".sections.Unit.Wants == ["onix-creds-agent.socket"],
         credentials.assert_no_dangling_credentials sock_out,
         credentials.assert_zero_clan_vars sock_out,

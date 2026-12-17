@@ -122,6 +122,8 @@ fun onix =>
         ],
       },
       packages = [
+        "fontconfig",
+        "fontconfig-data=fontconfig.out",
         "greetd",
         "niri",
         "polkit",
@@ -129,6 +131,7 @@ fun onix =>
         "xdg-desktop-portal",
         "xdg-desktop-portal-gtk",
         "xdg-utils",
+        "xwayland-satellite",
       ],
       roles.host =
         {
@@ -173,7 +176,7 @@ fun onix =>
             | default
             = "caps:escape",
           portal_default
-            | doc "Default backend value written to /etc/xdg-desktop-portal/portals.conf."
+            | doc "Default backend value written to /etc/xdg/xdg-desktop-portal/portals.conf."
             | SafePortal
             | default
             = "*",
@@ -182,6 +185,16 @@ fun onix =>
             | Bool
             | default
             = false,
+          manage_fontconfig
+            | doc "Emit /etc/fonts/fonts.conf and /etc/fonts/local.conf (set false when berkeley-mono-font owns /etc/fonts)."
+            | Bool
+            | default
+            = true,
+          link_home_manager_profile
+            | doc "Link /etc/profiles/per-user/<session_user> to ~/.local/state/home-manager/gcroots/current-home/home-path via tmpfiles."
+            | Bool
+            | default
+            = true,
           after_units
             | doc "Additional systemd units that greetd.service orders After (e.g. user-password-<user>.service)."
             | Array SafeUnitName
@@ -356,9 +369,38 @@ fun onix =>
         else
           {}
       in
+      let font_files =
+        if cfg.manage_fontconfig then
+          {
+            "fonts/fonts.conf".link = "%{p."fontconfig-data"}/etc/fonts/fonts.conf",
+            "fonts/local.conf".text = m%"
+              <?xml version="1.0"?>
+              <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+              <fontconfig>
+                <include>%{p."fontconfig-data"}/etc/fonts/conf.d</include>
+                <dir>/run/current-system/sw/share/fonts</dir>
+                <dir>/etc/profiles/per-user/%{cfg.session_user}/share/fonts</dir>
+                <dir prefix="xdg">fonts</dir>
+              </fontconfig>
+            "%,
+          }
+        else
+          {}
+      in
+      let profile_tmpfiles =
+        if cfg.link_home_manager_profile then
+          [
+            "d /etc/profiles/per-user 0755 root root -",
+            "L+ /etc/profiles/per-user/%{cfg.session_user} - - - - /home/%{cfg.session_user}/.local/state/home-manager/gcroots/current-home/home-path",
+          ]
+        else
+          []
+      in
       {
         output.host = {
           packages = [
+            p.fontconfig,
+            p."fontconfig-data",
             p.greetd,
             p.tuigreet,
             p.niri,
@@ -366,32 +408,69 @@ fun onix =>
             p."xdg-desktop-portal-gtk",
             p.polkit,
             p."xdg-utils",
+            p."xwayland-satellite",
           ],
           dbus_packages = [
             p.polkit,
             p."xdg-desktop-portal",
           ],
+          upstream_user_units = [
+            "graphical-session-pre.target",
+            "graphical-session.target",
+            "xdg-desktop-autostart.target",
+          ],
+          package_user_units = [
+            {
+              package = p.niri,
+              dir = "share/systemd/user",
+              units = [
+                "niri.service",
+                "niri-shutdown.target",
+              ],
+            },
+            {
+              package = p."xdg-desktop-portal",
+              dir = "share/systemd/user",
+              units = [
+                "xdg-desktop-portal.service",
+                "xdg-desktop-portal-rewrite-launchers.service",
+                "xdg-document-portal.service",
+                "xdg-permission-store.service",
+              ],
+            },
+            {
+              package = p."xdg-desktop-portal-gtk",
+              dir = "share/systemd/user",
+              units = [
+                "xdg-desktop-portal-gtk.service",
+              ],
+            },
+          ],
           groups = base_groups & polkit_groups,
           users = base_users & polkit_users,
-          tmpfiles = [
-            "d /var/cache/tuigreet 0750 %{cfg.greeter_user} %{cfg.greeter_user} -",
-            "d /run/greetd 0755 root root -",
-          ],
+          tmpfiles =
+            [
+              "d /var/cache/tuigreet 0750 %{cfg.greeter_user} %{cfg.greeter_user} -",
+              "d /run/greetd 0755 root root -",
+            ]
+            @ profile_tmpfiles,
           environment = env_vars,
           pam_services = {
             greetd = { stack = greetd_pam_stack },
           },
-          files = {
-            "greetd/config.toml".text = greetd_config_toml,
-            "xdg-desktop-portal/portals.conf".text = m%"
-              [preferred]
-              default=%{cfg.portal_default}
-            "%,
-            "fish/conf.d/greetd-niri.fish".text =
-              "# Wayland desktop session defaults for Niri.\n"
-              ++ fish_env_lines
-              ++ "\n",
-          },
+          files =
+            {
+              "greetd/config.toml".text = greetd_config_toml,
+              "xdg/xdg-desktop-portal/portals.conf".text = m%"
+                [preferred]
+                default=%{cfg.portal_default}
+              "%,
+              "fish/conf.d/greetd-niri.fish".text =
+                "# Wayland desktop session defaults for Niri.\n"
+                ++ fish_env_lines
+                ++ "\n",
+            }
+            & font_files,
           units = base_units & polkit_units,
           unit_aliases = {
             "display-manager.service" = "greetd.service",
@@ -402,6 +481,8 @@ fun onix =>
     tests | not_exported =
       let defaults = interface.roles.host in
       let mock_packages = {
+        fontconfig = "/nix/store/00000000000000000000000000000000-fontconfig",
+        "fontconfig-data" = "/nix/store/00000000000000000000000000000000-fontconfig-data",
         greetd = "/nix/store/00000000000000000000000000000000-greetd",
         niri = "/nix/store/00000000000000000000000000000000-niri",
         polkit = "/nix/store/00000000000000000000000000000000-polkit",
@@ -409,6 +490,7 @@ fun onix =>
         "xdg-desktop-portal" = "/nix/store/00000000000000000000000000000000-xdg-desktop-portal",
         "xdg-desktop-portal-gtk" = "/nix/store/00000000000000000000000000000000-xdg-desktop-portal-gtk",
         "xdg-utils" = "/nix/store/00000000000000000000000000000000-xdg-utils",
+        "xwayland-satellite" = "/nix/store/00000000000000000000000000000000-xwayland-satellite",
       }
       in
       let run = fun overrides =>
@@ -448,6 +530,8 @@ fun onix =>
         xkb_options = "caps:escape",
         portal_default = "*",
         manage_polkit_unit = false,
+        manage_fontconfig = true,
+        link_home_manager_profile = true,
         after_units = [],
       }
       in
@@ -464,9 +548,18 @@ fun onix =>
         std.is_string (std.serialize 'Json plain_cfg),
         !(std.array.any has_nix_pkg interface.packages),
         std.array.elem mock_packages.niri sample.packages,
+        std.array.elem mock_packages."xwayland-satellite" sample.packages,
+        std.array.elem mock_packages.fontconfig sample.packages,
         std.array.elem mock_packages."xdg-desktop-portal" sample.packages,
         std.array.elem mock_packages.polkit sample.packages,
         std.array.elem mock_packages.polkit sample.dbus_packages,
+
+        # Positive: graphical user targets and niri/portal package user units
+        std.array.elem "graphical-session.target" sample.upstream_user_units,
+        std.array.elem "graphical-session-pre.target" sample.upstream_user_units,
+        std.array.elem "xdg-desktop-autostart.target" sample.upstream_user_units,
+        std.array.any (fun p => p.package == mock_packages.niri && std.array.elem "niri.service" p.units) sample.package_user_units,
+        std.array.any (fun p => p.package == mock_packages."xdg-desktop-portal" && std.array.elem "xdg-desktop-portal.service" p.units) sample.package_user_units,
 
         # Positive: greetd.service and /etc/greetd/config.toml
         greetd_svc.wanted_by == ["graphical.target", "multi-user.target"],
@@ -478,15 +571,18 @@ fun onix =>
         std.string.contains "--time --remember --cmd %{mock_packages.niri}/bin/niri-session" greetd_cfg,
         std.string.contains "user = \"greeter\"" greetd_cfg,
 
-        # Positive: seat/video/render/input groups, PAM greetd stack, portals, and tmpfiles
+        # Positive: seat/video/render/input groups, PAM greetd stack, portals, fonts, and tmpfiles
         sample.groups.video.gid == 26,
         sample.groups.render.gid == 303,
         sample.groups.input.gid == 174,
         sample.groups.seat.members == ["brittonr", "greeter"],
         sample.users.greeter.extra_groups == ["video", "render", "input", "seat"],
         std.array.any (fun r => r.module.name == "pam_systemd.so") sample.pam_services.greetd.stack,
-        std.string.contains "default=*" sample.files."xdg-desktop-portal/portals.conf".text,
+        std.string.contains "default=*" sample.files."xdg/xdg-desktop-portal/portals.conf".text,
+        sample.files."fonts/fonts.conf".link == "%{mock_packages."fontconfig-data"}/etc/fonts/fonts.conf",
+        std.string.contains "<fontconfig>" sample.files."fonts/local.conf".text,
         std.array.elem "d /var/cache/tuigreet 0750 greeter greeter -" sample.tmpfiles,
+        std.array.elem "L+ /etc/profiles/per-user/brittonr - - - - /home/brittonr/.local/state/home-manager/gcroots/current-home/home-path" sample.tmpfiles,
         std.string.contains "set -gx XKB_DEFAULT_OPTIONS caps:escape" fish_conf,
         !(std.string.contains "/bin/sh" fish_conf),
         !(std.string.contains "/bin/bash" fish_conf),

@@ -143,12 +143,14 @@ fun onix =>
       },
       packages = [
         "coreutils",
+        "diffutils",
         "herdr",
         "herdr-iroh",
         "iroh-ssh",
         "nushell",
         "openssh",
         "power-profiles-daemon",
+        "socat",
         "systemd",
       ],
       roles.host =
@@ -538,7 +540,7 @@ fun onix =>
         output.host =
           {
             packages =
-              [p."power-profiles-daemon", p.herdr]
+              [p."power-profiles-daemon", p.herdr, p.socat, p.diffutils]
               @ (if cfg.herdr_iroh_enable then [p."herdr-iroh"] else [])
               @ (if cfg.iroh_ssh_enable then [p."iroh-ssh"] else []),
             dbus_packages = [p."power-profiles-daemon"],
@@ -774,12 +776,14 @@ fun onix =>
       let defaults = interface.roles.host in
       let mock_packages = {
         coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+        diffutils = "/nix/store/00000000000000000000000000000000-diffutils",
         herdr = "/nix/store/00000000000000000000000000000000-herdr",
         "herdr-iroh" = "/nix/store/00000000000000000000000000000000-herdr-iroh",
         "iroh-ssh" = "/nix/store/00000000000000000000000000000000-iroh-ssh",
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
         openssh = "/nix/store/00000000000000000000000000000000-openssh",
         "power-profiles-daemon" = "/nix/store/00000000000000000000000000000000-power-profiles-daemon",
+        socat = "/nix/store/00000000000000000000000000000000-socat",
         systemd = "/nix/store/00000000000000000000000000000000-systemd",
       }
       in
