@@ -3,6 +3,15 @@
 # Adapts fzakaria/potluck's dynamic build-hook + builders-use-substitutes = true +
 # systemd cgroup lending caps (CPUQuota / MemoryMax) with Mantle/Kiln zero-trust
 # store admission (quorum / trusted-fleet / replay-verified) and fail-closed assertions.
+#
+# Binary resolution order:
+#   1. Explicit `hookBinary` when overridden from schema default.
+#   2. Explicit Nix `package` option (if set) -> `${package}/bin/mantle-p2p-hook`.
+#   3. `inputs.mantle.packages.<system>.mantle-p2p-hook` (when exported after
+#      bumping `flake.nix` `inputs.mantle` to a Wave 15+ revision).
+#   4. Schema default `/run/current-system/sw/bin/mantle-p2p-hook` (provided via
+#      `modules/mantle-fleet`'s `inputs.mantle.packages.<system>.mantle-bin` once
+#      `inputs.mantle` includes the `mantle-p2p-hook` workspace binary).
 { schema }:
 { lib, ... }:
 let
@@ -35,6 +44,7 @@ in
         nixosModule =
           {
             config,
+            inputs ? null,
             lib,
             pkgs,
             ...
@@ -42,12 +52,35 @@ in
           let
             ms = import ../../lib/mk-settings.nix { inherit lib; };
             cfg = extendSettings (ms.mkDefaults schema.peer);
+            pkgOpt = config.services.p2p-builder-pool.package;
+
+            mantlePackages =
+              if inputs != null && inputs ? mantle && inputs.mantle ? packages then
+                inputs.mantle.packages.${pkgs.stdenv.hostPlatform.system} or { }
+              else
+                { };
+
+            resolvedPackage =
+              if pkgOpt != null then
+                pkgOpt
+              else if mantlePackages ? mantle-p2p-hook then
+                mantlePackages.mantle-p2p-hook
+              else
+                null;
+
+            hookBin =
+              if cfg.hookBinary != schema.peer.hookBinary.default then
+                cfg.hookBinary
+              else if resolvedPackage != null then
+                "${resolvedPackage}/bin/mantle-p2p-hook"
+              else
+                cfg.hookBinary;
 
             flag = name: value: lib.optionals (value != null) [ "--${name}=${toString value}" ];
 
             hookArgs =
               [
-                cfg.hookBinary
+                hookBin
                 "--socket=${cfg.socketPath}"
                 "hook"
                 "--prefer=${cfg.prefer}"
@@ -58,7 +91,7 @@ in
 
             daemonArgs =
               [
-                cfg.hookBinary
+                hookBin
                 "--socket=${cfg.socketPath}"
                 "daemon"
                 "--group=${cfg.group}"
@@ -75,58 +108,78 @@ in
               ];
           in
           {
-            assertions = [
-              {
-                assertion = cfg.admissionMode != "quorum" || cfg.quorumMinBuilders >= 2;
-                message = "${serviceName}: admissionMode='quorum' requires quorumMinBuilders >= 2 (fail-closed zero-trust boundary)";
-              }
-              {
-                assertion = cfg.admissionMode != "trusted-fleet" || (builtins.length cfg.trustedBuilderKeys) > 0;
-                message = "${serviceName}: admissionMode='trusted-fleet' requires at least one explicit trustedBuilderKeys entry";
-              }
-              {
-                assertion = !cfg.lendEnable || (cfg.lendCpus >= 1 && cfg.lendCpus <= 256);
-                message = "${serviceName}: lendCpus must be in 1..=256 when lending is enabled";
-              }
-              {
-                assertion = !cfg.lendEnable || (cfg.lendJobs >= 1 && cfg.lendJobs <= cfg.lendCpus);
-                message = "${serviceName}: lendJobs must be in 1..=lendCpus when lending is enabled";
-              }
-            ];
-
-            # Dynamic Nix build-hook + mandatory remote substitute fetching
-            # (cuts closure upload volume from hundreds of MB to <1 MB).
-            nix.settings = {
-              build-hook = lib.escapeShellArgs hookArgs;
-              builders-use-substitutes = lib.mkDefault true;
+            options.services.p2p-builder-pool.package = lib.mkOption {
+              type = lib.types.nullOr lib.types.package;
+              default = null;
+              description = "Optional package providing bin/mantle-p2p-hook (auto-discovers inputs.mantle.packages.<system>.mantle-p2p-hook when exported; otherwise falls back to hookBinary)";
             };
 
-            systemd.services."${serviceName}" = {
-              description = "Zero-Trust P2P Nix/Mantle Builder Pool Daemon";
-              wantedBy = [ "multi-user.target" ];
-              wants = [ "network-online.target" ];
-              after = [ "network-online.target" ];
-              path = [ config.nix.package ];
-
-              serviceConfig =
+            config = {
+              assertions = [
                 {
-                  ExecStart = lib.escapeShellArgs daemonArgs;
-                  StateDirectory = serviceName;
-                  StateDirectoryMode = "0700";
-                  RuntimeDirectory = serviceName;
-                  RuntimeDirectoryMode = "0750";
-                  Group = cfg.group;
-                  Restart = "always";
-                  RestartSec = restartDelay;
-                  NoNewPrivileges = true;
-                  PrivateTmp = true;
+                  assertion = lib.hasPrefix "/" hookBin;
+                  message = "${serviceName}: hookBinary must resolve to an absolute path";
                 }
-                # Zero-container cgroup lending caps: builds run inside this service,
-                # so systemd CPUQuota and MemoryMax enforce host protection natively.
-                // lib.optionalAttrs cfg.lendEnable {
-                  CPUQuota = "${toString (cfg.lendCpus * percentPerCpu)}%";
-                  MemoryMax = cfg.lendMemory;
-                };
+                {
+                  assertion = lib.all (arg: builtins.match ".*[ \t\r\n'\"].*" arg == null) hookArgs;
+                  message = "${serviceName}: build-hook arguments must not contain whitespace or quotes";
+                }
+                {
+                  assertion = cfg.admissionMode != "quorum" || cfg.quorumMinBuilders >= 2;
+                  message = "${serviceName}: admissionMode='quorum' requires quorumMinBuilders >= 2 (fail-closed zero-trust boundary)";
+                }
+                {
+                  assertion = cfg.admissionMode != "trusted-fleet" || (builtins.length cfg.trustedBuilderKeys) > 0;
+                  message = "${serviceName}: admissionMode='trusted-fleet' requires at least one explicit trustedBuilderKeys entry";
+                }
+                {
+                  assertion = !cfg.lendEnable || (cfg.lendCpus >= 1 && cfg.lendCpus <= 256);
+                  message = "${serviceName}: lendCpus must be in 1..=256 when lending is enabled";
+                }
+                {
+                  assertion = !cfg.lendEnable || (cfg.lendJobs >= 1 && cfg.lendJobs <= cfg.lendCpus);
+                  message = "${serviceName}: lendJobs must be in 1..=lendCpus when lending is enabled";
+                }
+              ];
+
+              environment.systemPackages = lib.optional (resolvedPackage != null) resolvedPackage;
+
+              # Dynamic Nix build-hook + mandatory remote substitute fetching
+              # (cuts closure upload volume from hundreds of MB to <1 MB).
+              # Nix parses `build-hook` as whitespace-delimited tokens (not a shell
+              # command), so join verified whitespace-free args without shell quotes.
+              nix.settings = {
+                build-hook = lib.concatStringsSep " " hookArgs;
+                builders-use-substitutes = lib.mkDefault true;
+              };
+
+              systemd.services."${serviceName}" = {
+                description = "Zero-Trust P2P Nix/Mantle Builder Pool Daemon";
+                wantedBy = [ "multi-user.target" ];
+                wants = [ "network-online.target" ];
+                after = [ "network-online.target" ];
+                path = [ config.nix.package ];
+
+                serviceConfig =
+                  {
+                    ExecStart = lib.escapeShellArgs daemonArgs;
+                    StateDirectory = serviceName;
+                    StateDirectoryMode = "0700";
+                    RuntimeDirectory = serviceName;
+                    RuntimeDirectoryMode = "0750";
+                    Group = cfg.group;
+                    Restart = "always";
+                    RestartSec = restartDelay;
+                    NoNewPrivileges = true;
+                    PrivateTmp = true;
+                  }
+                  # Zero-container cgroup lending caps: builds run inside this service,
+                  # so systemd CPUQuota and MemoryMax enforce host protection natively.
+                  // lib.optionalAttrs cfg.lendEnable {
+                    CPUQuota = "${toString (cfg.lendCpus * percentPerCpu)}%";
+                    MemoryMax = cfg.lendMemory;
+                  };
+              };
             };
           };
       };

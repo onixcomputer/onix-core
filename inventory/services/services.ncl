@@ -411,6 +411,17 @@ let farm_client_settings = {
   cacheUrl = niks3_server_url,
 }
 in
+let p2p_builder_pool_peer_settings = fun lend_cpus lend_memory lend_jobs =>
+  {
+    prefer = "here",
+    admissionMode = "quorum",
+    quorumMinBuilders = 2,
+    lendEnable = true,
+    lendCpus = lend_cpus,
+    lendMemory = lend_memory,
+    lendJobs = lend_jobs,
+  }
+in
 {
   instances = {
 
@@ -529,6 +540,16 @@ in
             )
             {}
             farm_clients,
+      },
+    },
+
+    "p2p-builder-pool" = {
+      module = { name = "p2p-builder-pool", input = "self" },
+      roles.peer.machines = {
+        # Ryzen 9 9950X3D (16C/32T, 192 GiB RAM): bounded cgroup lending caps.
+        britton-desktop.settings = p2p_builder_pool_peer_settings 8 "16G" 2,
+        # Ryzen AI MAX+ 395 (16C/32T, 128 GiB unified RAM, daily driver): conservative cgroup lending caps.
+        aspen3.settings = p2p_builder_pool_peer_settings 4 "8G" 2,
       },
     },
 

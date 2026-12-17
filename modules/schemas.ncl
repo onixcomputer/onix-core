@@ -37,6 +37,7 @@ let sc = import "../lib/schema-contracts.ncl" in
   "nix-gc" = import "nix-gc/schema.ncl",
   "ollama" = import "ollama/schema.ncl",
   "open-notebook" = import "open-notebook/schema.ncl",
+  "p2p-builder-pool" = import "p2p-builder-pool/schema.ncl",
   "prometheus" = import "prometheus/schema.ncl",
   "radicle-ci-runner" = import "radicle-ci-runner/schema.ncl",
   "radicle-node" = import "radicle-node/schema.ncl",
