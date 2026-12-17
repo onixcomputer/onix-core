@@ -327,6 +327,7 @@ fun onix =>
                 },
                 Service = {
                   Type = "simple",
+                  User = "nobody",
                   ExecStart = "%{p.dnsmasq}/bin/dnsmasq --keep-in-foreground --pid-file= --conf-file=/etc/cloud-hypervisor/dnsmasq.conf",
                   StateDirectory = "dnsmasq",
                   Restart = "on-failure",

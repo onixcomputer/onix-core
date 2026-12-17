@@ -189,7 +189,21 @@ fun onix =>
               & (if cfg.group == "users" then {} else { groups."%{cfg.group}" = {} })
               & (
                 if is_socket then
+                  let apply_password_nu =
+                    m%"
+                      let cred_path = ($env.CREDENTIALS_DIRECTORY | path join "user-password-hash")
+                      let h = (open --raw $cred_path | str trim)
+                      if ($h | is-empty) or (not ($h | str starts-with "$")) {
+                        error make { msg: "refusing to apply empty or invalid password hash for %{user}" }
+                      }
+                      $"%{user}:($h)\n" | ^/run/current-system/sw/bin/chpasswd -e
+                    "%
+                  in
                   {
+                    files."onixos/apply-%{artifact_name}.nu" = {
+                      text = apply_password_nu,
+                      mode = "0755",
+                    },
                     units."%{artifact_name}.service" = {
                       sections = {
                         Unit =
@@ -204,7 +218,7 @@ fun onix =>
                           RestartSec = "2s",
                           TimeoutStartSec = "30s",
                           LoadCredential = [password_cred.directive],
-                          ExecStart = "/run/current-system/sw/bin/nu --no-config-file -c 'let h = (open --raw ($env.CREDENTIALS_DIRECTORY | path join \"user-password-hash\") | str trim); $\"%{user}:($h)\\n\" | ^/run/current-system/sw/bin/chpasswd -e'",
+                          ExecStart = "/run/current-system/sw/bin/nu --no-config-file /etc/onixos/apply-%{artifact_name}.nu",
                         },
                       },
                       wanted_by = ["multi-user.target"],

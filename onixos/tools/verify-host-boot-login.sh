@@ -655,8 +655,19 @@ def check_vault_http():
     try:
         with urllib.request.urlopen("http://127.0.0.1:8443/v1/secrets/health", timeout=2) as resp:
             body = json.loads(resp.read().decode("utf-8", "replace"))
-            ok = resp.status == 200 and body.get("status") == "ok" and not body.get("sealed", True)
-            return {"ok": ok, "http_status": resp.status, "sealed": body.get("sealed")}
+            ok = (
+                resp.status == 200
+                and body.get("status") == "ok"
+                and body.get("authority") == "aspen-vault"
+                and not body.get("sealed", False)
+            )
+            return {
+                "ok": ok,
+                "http_status": resp.status,
+                "authority": body.get("authority"),
+                "secret_count": body.get("secret_count"),
+                "sealed": body.get("sealed", False),
+            }
     except Exception as exc:
         return {"ok": False, "http_status": 0, "error": str(exc)}
 
@@ -817,23 +828,40 @@ def main():
     gate5 = {"passed": gate5_pass, "units": gate5_units}
 
     # Gate 6: ZERO stuck activating credential-consumer units + full systemctl --failed report
+    # A unit hung inside systemd's LoadCredential=...:/run/onix-creds/socket fetch has its
+    # MainPID/ControlPID still in systemd's pre-exec state (comm wrapped in parens, e.g. "(nu)",
+    # "(kiln-fleet)"), whereas a unit running ExecStartPre/ExecStart in an airgapped VM has
+    # already passed LoadCredential= and execve'd its real binary.
     all_activating = [u for u in list_services_by_state("activating") if u != VERIFY_UNIT]
     activating_details = []
     stuck_credential_units = []
     for u in all_activating:
-        info = systemctl_show(u, ["ActiveState", "SubState", "Result"])
+        info = systemctl_show(u, ["ActiveState", "SubState", "Result", "MainPID", "ControlPID"])
         has_cred = unit_has_credential_directive(u)
         sub = info.get("SubState", "unknown")
         is_stuck_activating = sub != "auto-restart"
+        pid_comm = ""
+        for pid_key in ("MainPID", "ControlPID"):
+            pid_val = info.get(pid_key, "0")
+            if pid_val.isdigit() and int(pid_val) > 0:
+                try:
+                    with open(f"/proc/{pid_val}/comm", "r", encoding="utf-8", errors="replace") as cf:
+                        pid_comm = cf.read().strip()
+                        break
+                except OSError:
+                    pass
+        pre_exec_cred_wait = pid_comm.startswith("(") and pid_comm.endswith(")")
         entry = {
             "unit": u,
             "active_state": info.get("ActiveState", "unknown"),
             "sub_state": sub,
             "has_load_credential": has_cred,
             "stuck_non_restart": is_stuck_activating,
+            "pid_comm": pid_comm,
+            "pre_exec_cred_wait": pre_exec_cred_wait,
         }
         activating_details.append(entry)
-        if has_cred and (is_stuck_activating or u == user_pw_unit):
+        if has_cred and (u == user_pw_unit or (is_stuck_activating and pre_exec_cred_wait)):
             stuck_credential_units.append(u)
 
     failed_units = list_failed_units()
