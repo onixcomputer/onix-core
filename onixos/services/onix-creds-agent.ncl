@@ -515,8 +515,7 @@ fun onix =>
                   sections = {
                     Unit = {
                       Description = "OnixOS systemd credential broker agent (%{resolved_machine_name})",
-                      After = ["network-online.target", "onix-creds-agent.socket"],
-                      Wants = ["network-online.target"],
+                      After = ["onix-creds-agent.socket"],
                       Requires = ["onix-creds-agent.socket"],
                       X-Restart-Triggers = std.hash 'Sha256 config_json,
                     },
@@ -725,9 +724,11 @@ fun onix =>
         sock.sections.Socket.SocketGroup == "root",
         sock.sections.Socket.Accept == "no",
 
-        # Positive: hardened service unit + exact CLI flags
+        # Positive: hardened service unit + exact CLI flags (immediate socket activation, no network-online stall)
         svc.wanted_by == ["multi-user.target"],
         svc.sections.Unit.Requires == ["onix-creds-agent.socket"],
+        svc.sections.Unit.After == ["onix-creds-agent.socket"],
+        !(std.record.has_field "Wants" svc.sections.Unit),
         svc.sections.Service.ExecStartPre
         == "/nix/store/00000000000000000000000000000000-onix-creds-agent/bin/onix-creds-agent check-config --config /etc/onix-creds-agent/config.json",
         svc.sections.Service.ExecStart

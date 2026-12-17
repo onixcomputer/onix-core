@@ -295,6 +295,44 @@ fun onix =>
             },
           },
           files = {
+            # rtkit installs its D-Bus policy under etc/dbus-1/system.d rather than share/dbus-1/system.d,
+            # so dbus_packages alone omits it; emit the upstream RealtimeKit1 policy explicitly.
+            "dbus-1/system.d/org.freedesktop.RealtimeKit1.conf".text = m%"
+              <?xml version="1.0" encoding="UTF-8"?>
+              <!DOCTYPE busconfig PUBLIC
+                "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+                "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+              <busconfig>
+                <policy user="rtkit">
+                  <allow own="org.freedesktop.RealtimeKit1"/>
+                </policy>
+
+                <policy user="root">
+                  <allow own="org.freedesktop.RealtimeKit1"/>
+                </policy>
+
+                <policy context="default">
+                  <allow send_destination="org.freedesktop.RealtimeKit1"/>
+                  <allow receive_sender="org.freedesktop.RealtimeKit1"/>
+
+                  <deny send_destination="org.freedesktop.RealtimeKit1"
+                        send_interface="org.freedesktop.RealtimeKit1" send_member="Exit"/>
+                  <deny send_destination="org.freedesktop.RealtimeKit1"
+                        send_interface="org.freedesktop.RealtimeKit1" send_member="ResetKnown"/>
+                  <deny send_destination="org.freedesktop.RealtimeKit1"
+                        send_interface="org.freedesktop.RealtimeKit1" send_member="ResetAll"/>
+                  <deny send_destination="org.freedesktop.RealtimeKit1"
+                        send_interface="org.freedesktop.RealtimeKit1" send_member="Suspend"/>
+                  <deny send_destination="org.freedesktop.RealtimeKit1"
+                        send_interface="org.freedesktop.RealtimeKit1" send_member="Resume"/>
+                </policy>
+
+                <policy user="root">
+                  <allow send_destination="org.freedesktop.RealtimeKit1"/>
+                  <allow receive_sender="org.freedesktop.RealtimeKit1"/>
+                </policy>
+              </busconfig>
+            "%,
             "pipewire/pipewire.conf.d/10-clock.conf".text = pipewire_clock_json ++ "\n",
             "pipewire/pipewire-pulse.conf.d/10-pulse-compat.conf".text = pipewire_pulse_json ++ "\n",
             "wireplumber/wireplumber.conf.d/10-bluez-audio-quality.conf".text = bluez_quality_json ++ "\n",
@@ -460,10 +498,13 @@ fun onix =>
         std.array.elem mock_packages.rtkit sample.packages,
         sample.dbus_packages == [mock_packages.rtkit],
 
-        # Positive: rtkit-daemon.service and audio-off.service
+        # Positive: rtkit-daemon.service, D-Bus policy, and audio-off.service
         sample.units."rtkit-daemon.service".sections.Service.BusName == "org.freedesktop.RealtimeKit1",
         sample.units."rtkit-daemon.service".sections.Service.ExecStart == "%{mock_packages.rtkit}/libexec/rtkit-daemon",
         sample.units."rtkit-daemon.service".wanted_by == ["multi-user.target"],
+        std.string.contains "<allow own=\"org.freedesktop.RealtimeKit1\"/>" sample.files."dbus-1/system.d/org.freedesktop.RealtimeKit1.conf".text,
+        std.string.contains "<policy user=\"rtkit\">" sample.files."dbus-1/system.d/org.freedesktop.RealtimeKit1.conf".text,
+        std.string.contains "<allow send_destination=\"org.freedesktop.RealtimeKit1\"/>" sample.files."dbus-1/system.d/org.freedesktop.RealtimeKit1.conf".text,
         sample.units."audio-off.service".wanted_by == ["sleep.target"],
         sample.units."audio-off.service".sections.Service.Environment == "XDG_RUNTIME_DIR=/run/user/1555",
         !(std.record.has_field "audio-off.service" no_mute.units),

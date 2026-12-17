@@ -232,6 +232,7 @@ fun onix =>
           interface=%{cfg.bridge}
           bind-dynamic
           port=0
+          pid-file=
           dhcp-range=%{prefix}.2,%{prefix}.254,12h
           dhcp-option=option:router,%{host_ip}
           dhcp-leasefile=/var/lib/dnsmasq/dnsmasq.leases
@@ -326,7 +327,7 @@ fun onix =>
                 },
                 Service = {
                   Type = "simple",
-                  ExecStart = "%{p.dnsmasq}/bin/dnsmasq --keep-in-foreground --conf-file=/etc/cloud-hypervisor/dnsmasq.conf",
+                  ExecStart = "%{p.dnsmasq}/bin/dnsmasq --keep-in-foreground --pid-file= --conf-file=/etc/cloud-hypervisor/dnsmasq.conf",
                   StateDirectory = "dnsmasq",
                   Restart = "on-failure",
                   RestartSec = "3s",
@@ -387,6 +388,8 @@ fun onix =>
         std.string.contains "172.16.0.1/24" desktop.files."cloud-hypervisor/bin/network-setup.nu".text,
         std.string.contains "172.16.2.1/24" aspen3.files."cloud-hypervisor/bin/network-setup.nu".text,
         std.string.contains "port=0" desktop.files."cloud-hypervisor/dnsmasq.conf".text,
+        std.string.contains "pid-file=" desktop.files."cloud-hypervisor/dnsmasq.conf".text,
+        std.string.contains "--pid-file=" desktop.units."dnsmasq.service".sections.Service.ExecStart,
         std.string.contains "dhcp-range=172.16.0.2,172.16.0.254,12h" desktop.files."cloud-hypervisor/dnsmasq.conf".text,
         std.string.contains "dhcp-range=172.16.2.2,172.16.2.254,12h" aspen3.files."cloud-hypervisor/dnsmasq.conf".text,
 

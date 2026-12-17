@@ -136,12 +136,18 @@ fun onix =>
     "bearer_token",
   ]
   in
+  # Always read KEK / Iroh keys / Shamir shares via systemd's LoadCredential=
+  # `%d/<credential>` path so PID 1 opens the host file as root and hands a 0400
+  # copy owned by the service user, preventing dynamic UID/GID Permission denied
+  # errors across hosts.
   let exec_path_of = fun src =>
     (src | credentials.CredentialSource)
     |> match {
-      'Artifact ref => credentials.runtime_path ref,
+      'Artifact ref =>
+        let cred = if std.record.has_field "credential" ref then ref.credential else ref.file in
+        "%d/%{cred}",
       'Socket { credential, .. } => "%d/%{credential}",
-      'LocalFile { path, .. } => path,
+      'LocalFile { credential, .. } => "%d/%{credential}",
     }
   in
   let ro_paths_of = fun state_dir src =>
@@ -609,6 +615,7 @@ fun onix =>
               groups."%{cfg.group}" = {},
               tmpfiles = [
                 "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
+                "Z %{cfg.state_dir} - %{cfg.user} %{cfg.group} -",
               ],
               units."aspen-vault.service" = {
                 sections = {
@@ -873,7 +880,7 @@ fun onix =>
         local_svc.sections.Service.StateDirectory == "aspen-vault",
         local_svc.sections.Service.StateDirectoryMode == "0700",
         local_svc.sections.Service.ExecStart
-        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault",
         local_svc.sections.Service.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
         local_svc.sections.Service.ReadWritePaths == ["/var/lib/aspen-vault"],
         local_svc.sections.Service.NoNewPrivileges == "true",
@@ -884,7 +891,10 @@ fun onix =>
         local_svc.sections.Service.MemoryDenyWriteExecute == "true",
         local_svc.sections.Service.InaccessiblePaths == ["/run/secrets"],
         local_svc.sections.Service.UMask == "0077",
-        local_host.tmpfiles == ["d /var/lib/aspen-vault 0700 aspen-vault aspen-vault -"],
+        local_host.tmpfiles == [
+          "d /var/lib/aspen-vault 0700 aspen-vault aspen-vault -",
+          "Z /var/lib/aspen-vault - aspen-vault aspen-vault -",
+        ],
         local_host.firewall.allowed_tcp_ports == [],
         local_host.firewall.allowed_udp_ports == [],
         !(std.record.has_field "artifacts" local_out),
@@ -893,7 +903,7 @@ fun onix =>
 
         # Positive: Iroh mode with peer_map, ReadOnlyPaths, and LAN-scoped UDP firewall
         iroh_svc.sections.Service.ExecStart
-        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:18443 --kek-file /etc/aspen-vault/kek.key --state-dir /var/lib/aspen-vault --iroh-key-file /etc/aspen-vault/iroh.key --peer-map /etc/aspen-vault/peers.json --iroh-listen 192.168.1.239:9422",
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:18443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peers.json --iroh-listen 192.168.1.239:9422",
         iroh_svc.sections.Service.LoadCredential
         == ["kek:/etc/aspen-vault/kek.key", "iroh-key:/etc/aspen-vault/iroh.key"],
         iroh_svc.sections.Service.ReadOnlyPaths
@@ -910,7 +920,7 @@ fun onix =>
 
         # Positive: CredentialSource ADT 'LocalFile matches default local KEK with zero Clan vars
         adt_local_svc.sections.Service.ExecStart
-        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault",
         adt_local_svc.sections.Service.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
         adt_local_svc.sections.Unit.After == ["network-online.target"],
         !(std.record.has_field "artifacts" adt_local_out),
@@ -918,6 +928,8 @@ fun onix =>
         credentials.assert_zero_clan_vars adt_local_out,
 
         # Positive: CredentialSource ADT 'Artifact wires both KEK and Iroh key artifacts cleanly
+        adt_artifact_svc.sections.Service.ExecStart
+        == "/nix/store/00000000000000000000000000000000-molten/bin/molten vault serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key",
         adt_artifact_svc.sections.Service.LoadCredential
         == ["kek:/run/artifacts/aspen-vault/kek.key", "iroh-key:/run/artifacts/aspen-vault/iroh.key"],
         adt_artifact_out.artifacts."aspen-vault".files."kek.key".secret,
@@ -938,7 +950,7 @@ fun onix =>
 
         # Positive: standalone minimal-TCB `aspen-vault serve` mode (no `vault` subcommand, no `molten` package)
         standalone_svc.sections.Service.ExecStart
-        == "%{standalone_bin} serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+        == "%{standalone_bin} serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault",
         !(std.string.contains "/bin/molten" standalone_svc.sections.Service.ExecStart),
         !(std.string.contains " vault serve" standalone_svc.sections.Service.ExecStart),
         standalone_host.packages == [standalone_store],
@@ -946,7 +958,7 @@ fun onix =>
         credentials.assert_no_dangling_credentials standalone_out,
         credentials.assert_zero_clan_vars standalone_out,
         standalone_iroh_svc.sections.Service.ExecStart
-        == "%{standalone_bin} serve --listen 100.100.103.95:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault --iroh-key-file /etc/aspen-vault/iroh.key --peer-map /etc/aspen-vault/peers.json --iroh-listen 192.168.1.239:9422",
+        == "%{standalone_bin} serve --listen 100.100.103.95:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peers.json --iroh-listen 192.168.1.239:9422",
         standalone_iroh_svc.sections.Unit.After == ["network-online.target", "tailscaled.service"],
         standalone_iroh_svc.sections.Unit.Wants == ["network-online.target", "tailscaled.service"],
         standalone_iroh_host.packages == [standalone_store],
@@ -956,7 +968,7 @@ fun onix =>
         # Positive: standalone minimal-TCB `aspen-vault serve` with 2-of-3 Shamir `kek_shares` + `uki_policy_file`
         std.is_string (std.serialize 'Json shamir_uki_settings),
         shamir_uki_svc.sections.Service.ExecStart
-        == "%{standalone_bin} serve --listen 127.0.0.1:8443 --kek-shares /etc/aspen-vault/share-1.json,/etc/aspen-vault/share-3.json --state-dir /var/lib/aspen-vault --uki-policy /etc/aspen-vault/uki-policy.json",
+        == "%{standalone_bin} serve --listen 127.0.0.1:8443 --kek-shares %d/kek-share-1,%d/kek-share-2 --state-dir /var/lib/aspen-vault --uki-policy /etc/aspen-vault/uki-policy.json",
         !(std.string.contains "--kek-file" shamir_uki_svc.sections.Service.ExecStart),
         shamir_uki_svc.sections.Service.LoadCredential
         == ["kek-share-1:/etc/aspen-vault/share-1.json", "kek-share-2:/etc/aspen-vault/share-3.json"],

@@ -1657,10 +1657,10 @@ fun onix =>
       std.array.elem "onix-creds-agent" aspen2_host_instance_names,
       std.array.elem "onix-creds-agent" britton_mac_pro_host_instance_names,
 
-      # aspen1 primary Aspen Vault (standalone minimal-TCB aspen-vault serve, Tailscale bind, JSON-safe kek_file, zero Clan vars)
+      # aspen1 primary Aspen Vault (standalone minimal-TCB aspen-vault serve, Tailscale bind, LoadCredential %d/kek, zero Clan vars)
       std.is_string (std.serialize 'Json aspen1_host_inventory.instances),
       aspen1_vault_svc.ExecStart
-      == "%{expected_aspen_vault_bin} serve --listen 100.100.103.95:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+      == "%{expected_aspen_vault_bin} serve --listen 100.100.103.95:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault",
       aspen1_vault.host.packages == [expected_aspen_vault_store],
       aspen1_vault_svc.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
       !(std.record.has_field "artifacts" aspen1_vault),
@@ -1739,10 +1739,10 @@ fun onix =>
       !(std.record.has_field "user-password-brittonr" aspen1_audit.merged_output.artifacts),
       !(std.record.has_field "vaultwarden-brittonr-vault" aspen1_audit.merged_output.artifacts),
 
-      # aspen2 local standby Aspen Vault (standalone minimal-TCB aspen-vault serve, loopback bind, JSON-safe kek_file, zero Clan vars)
+      # aspen2 local standby Aspen Vault (standalone minimal-TCB aspen-vault serve, loopback bind, LoadCredential %d/kek, zero Clan vars)
       std.is_string (std.serialize 'Json host_inventory.instances),
       aspen2_vault_svc.ExecStart
-      == "%{expected_aspen_vault_bin} serve --listen 127.0.0.1:8443 --kek-file /var/lib/aspen-vault/kek.key --state-dir /var/lib/aspen-vault",
+      == "%{expected_aspen_vault_bin} serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault",
       aspen2_vault.host.packages == [expected_aspen_vault_store],
       aspen2_vault_svc.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
       !(std.record.has_field "artifacts" aspen2_vault),
@@ -2451,6 +2451,7 @@ fun onix =>
       std.record.has_field "iwd.service" merged.units,
       std.record.has_field "bluetooth.service" merged.units,
       std.record.has_field "avahi-daemon.service" merged.units,
+      std.record.has_field "power-profiles-daemon.service" merged.units,
       std.record.has_field "aspen3-power-profile.service" merged.units,
       std.record.has_field "aspen3-tablet-mode.service" merged.units,
       std.record.has_field "mnt-usb4\\x2dnvme.mount" merged.units,
@@ -2586,6 +2587,9 @@ fun onix =>
       std.record.has_field "syncthing.service" aspen3_audit.merged_output.units,
       std.record.has_field "cloud-hypervisor-network.service" aspen3_audit.merged_output.units,
       std.record.has_field "dnsmasq.service" aspen3_audit.merged_output.units,
+      std.record.has_field "power-profiles-daemon.service" aspen3_audit.merged_output.units,
+      std.record.has_field "network-addresses-eth0.service" aspen3_audit.merged_output.units,
+      std.array.elem "user-password-brittonr.service" aspen3_audit.merged_output.units."greetd.service".sections.Unit.After,
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
     ]

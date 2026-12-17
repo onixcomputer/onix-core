@@ -298,6 +298,12 @@ fun onix =>
           exit 0
         }
 
+        let list_out = (^%{p."power-profiles-daemon"}/bin/powerprofilesctl list | complete)
+        if $list_out.exit_code != 0 or ($list_out.stdout | str trim | is-empty) or (not ($list_out.stdout | str contains $"($profile):")) {
+          print $"skipped: power-profiles-daemon has no profile '($profile)'"
+          exit 0
+        }
+
         ^%{p."power-profiles-daemon"}/bin/powerprofilesctl set $profile
         mkdir ($state_file | path dirname)
         $"($source_state)\n" | save --force $state_file
@@ -535,6 +541,7 @@ fun onix =>
               [p."power-profiles-daemon", p.herdr]
               @ (if cfg.herdr_iroh_enable then [p."herdr-iroh"] else [])
               @ (if cfg.iroh_ssh_enable then [p."iroh-ssh"] else []),
+            dbus_packages = [p."power-profiles-daemon"],
             kernel = {
               modules = ["amdxdna", "kvm-amd"],
               params = [
@@ -634,6 +641,50 @@ fun onix =>
               & (if cfg.herdr_iroh_enable then { "herdr-iroh/server.toml".text = herdr_iroh_toml } else {}),
             units =
               {
+                "power-profiles-daemon.service" = {
+                  sections = {
+                    Unit = {
+                      Description = "Power Profiles daemon",
+                      Conflicts = ["tuned.service", "tlp.service", "auto-cpufreq.service", "system76-power.service"],
+                      After = "dbus.service",
+                    },
+                    Service = {
+                      Type = "dbus",
+                      BusName = "org.freedesktop.UPower.PowerProfiles",
+                      ExecStart = "%{p."power-profiles-daemon"}/libexec/power-profiles-daemon",
+                      Restart = "on-failure",
+                      StateDirectory = "power-profiles-daemon",
+                      CapabilityBoundingSet = "CAP_SYS_ADMIN",
+                      DevicePolicy = "closed",
+                      IPAddressDeny = "any",
+                      KeyringMode = "private",
+                      LockPersonality = "yes",
+                      MemoryDenyWriteExecute = "yes",
+                      NoNewPrivileges = "yes",
+                      PrivateDevices = "yes",
+                      PrivateTmp = "yes",
+                      PrivateNetwork = "yes",
+                      PrivateUsers = "yes",
+                      ProtectClock = "yes",
+                      ProtectControlGroups = "yes",
+                      ProtectHome = "yes",
+                      ProtectHostname = "yes",
+                      ProtectKernelLogs = "yes",
+                      ProtectKernelModules = "yes",
+                      ProtectProc = "invisible",
+                      ProtectSystem = "strict",
+                      RemoveIPC = "yes",
+                      RestrictAddressFamilies = ["AF_UNIX", "AF_LOCAL", "AF_NETLINK"],
+                      RestrictNamespaces = "yes",
+                      RestrictRealtime = "yes",
+                      RestrictSUIDSGID = "yes",
+                      SystemCallFilter = ["@system-service", "~@resources @privileged"],
+                      SystemCallErrorNumber = "EPERM",
+                      SystemCallArchitectures = "native",
+                    },
+                  },
+                  wanted_by = ["multi-user.target"],
+                },
                 "aspen3-power-profile.service" = {
                   sections = {
                     Unit = {
@@ -821,7 +872,11 @@ fun onix =>
         # Positive: power-profile & tablet-mode udev rules, systemd units, and pure-Nushell helpers
         std.string.contains "start aspen3-power-profile.service" sample.udev_rules."85-aspen3-power-profile.rules",
         std.string.contains "ENV{PRODUCT}==\"b05/1a30/*\"" sample.udev_rules."85-aspen3-tablet-mode.rules",
+        sample.dbus_packages == [mock_packages."power-profiles-daemon"],
+        sample.units."power-profiles-daemon.service".sections.Service.BusName == "org.freedesktop.UPower.PowerProfiles",
+        sample.units."power-profiles-daemon.service".wanted_by == ["multi-user.target"],
         sample.units."aspen3-power-profile.service".sections.Service.RuntimeDirectory == "aspen3-power-profile",
+        std.string.contains "powerprofilesctl list" power_script,
         sample.units."aspen3-tablet-mode.service".wanted_by == ["multi-user.target"],
         sample.user_units."aspen3-tablet-mode.path".sections.Path.PathChanged == "/run/aspen3-tablet-mode/state",
         sample.user_units."aspen3-tablet-mode.service".wanted_by == ["graphical-session.target"],

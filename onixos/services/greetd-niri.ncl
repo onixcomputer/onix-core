@@ -35,11 +35,20 @@ fun onix =>
   let is_safe_portal = fun v =>
     std.is_string v && (v == "*" || std.string.is_match "^[a-z0-9._-]+(;[a-z0-9._-]+)*$" v)
   in
+  let is_safe_unit_name = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && std.string.length v <= 256
+    && !(std.string.is_match "^[.-]" v)
+    && !(std.string.contains ".." v)
+    && std.string.is_match "^[A-Za-z0-9:_@.-]+\\.(service|socket|target|mount|automount|path|timer|device)$" v
+  in
   let VtNumber = std.contract.from_predicate is_vt_number in
   let SafeArg = std.contract.from_predicate is_safe_arg in
   let SafeXkbLayout = std.contract.from_predicate is_safe_xkb_layout in
   let SafeXkbOptions = std.contract.from_predicate is_safe_xkb_options in
   let SafePortal = std.contract.from_predicate is_safe_portal in
+  let SafeUnitName = std.contract.from_predicate is_safe_unit_name in
 
   let toml_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
@@ -86,6 +95,8 @@ fun onix =>
       'Error { message = "greetd-niri: xkb_options must contain only valid XKB option tokens" }
     else if !(is_safe_portal cfg.portal_default) then
       'Error { message = "greetd-niri: portal_default must be '*' or semicolon-separated portal backend names" }
+    else if std.record.has_field "after_units" cfg && (!(std.is_array cfg.after_units) || !(std.array.all is_safe_unit_name cfg.after_units)) then
+      'Error { message = "greetd-niri: after_units entries must be valid systemd unit names" }
     else
       'Ok
   in
@@ -171,6 +182,11 @@ fun onix =>
             | Bool
             | default
             = false,
+          after_units
+            | doc "Additional systemd units that greetd.service orders After (e.g. user-password-<user>.service)."
+            | Array SafeUnitName
+            | default
+            = [],
         } | SettingsConsistent,
     },
 
@@ -247,7 +263,7 @@ fun onix =>
           sections = {
             Unit = {
               Description = "Greeter daemon (greetd + tuigreet + niri)",
-              After = ["systemd-user-sessions.service", "plymouth-quit-wait.service", tty_unit],
+              After = ["systemd-user-sessions.service", "plymouth-quit-wait.service", tty_unit] @ cfg.after_units,
               Conflicts = tty_unit,
             },
             Service = {
@@ -418,6 +434,7 @@ fun onix =>
           remember_session | force = false,
           extra_tuigreet_args | force = ["--asterisks"],
           manage_polkit_unit | force = true,
+          after_units | force = ["user-password-brittonr.service"],
         }
       in
       let plain_cfg = {
@@ -431,6 +448,7 @@ fun onix =>
         xkb_options = "caps:escape",
         portal_default = "*",
         manage_polkit_unit = false,
+        after_units = [],
       }
       in
       let greetd_cfg = sample.files."greetd/config.toml".text in
@@ -473,10 +491,12 @@ fun onix =>
         !(std.string.contains "/bin/sh" fish_conf),
         !(std.string.contains "/bin/bash" fish_conf),
 
-        # Positive: polkit opt-in avoids collision with host-extra by default
+        # Positive: polkit opt-in avoids collision with host-extra by default, after_units appends cleanly
         !(std.record.has_field "polkit.service" sample.units),
         std.record.has_field "polkit.service" standalone.units,
         standalone.units."greetd.service".sections.Service.TTYPath == "/dev/tty2",
+        std.array.elem "user-password-brittonr.service" standalone.units."greetd.service".sections.Unit.After,
+        !(std.array.elem "user-password-brittonr.service" greetd_svc.sections.Unit.After),
         std.string.contains "--asterisks --cmd %{mock_packages.niri}/bin/niri-session" standalone.files."greetd/config.toml".text,
 
         # Negative: fail-closed contract validation
@@ -502,6 +522,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { portal_default | force = "../evil" }))
           "portal_default",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { after_units | force = ["../evil.service"] }))
+          "after_units",
       ]
       |> std.test.assert_all,
   }

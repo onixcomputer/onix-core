@@ -232,7 +232,15 @@ fun onix =>
         settings = {
           # Stock EEVDF scheduling on 6.18.60 (machines/aspen3/configuration.nix).
           scx_scheduler = "",
-          static_addresses = [],
+          # Idempotently guarantee 192.168.1.132/24 on eth0 via `ip address replace`
+          # (systemd-networkd's DUID can receive a different DHCP lease than NixOS dhcpcd).
+          static_addresses = [
+            {
+              interface = "eth0",
+              addresses = ["192.168.1.132/24"],
+              gateway = "192.168.1.1",
+            },
+          ],
         },
       },
     },
@@ -284,6 +292,7 @@ fun onix =>
           portal_default = "*",
           # host-extra.ncl owns polkit.service.
           manage_polkit_unit = false,
+          after_units = ["user-password-brittonr.service"],
         },
       },
     },
