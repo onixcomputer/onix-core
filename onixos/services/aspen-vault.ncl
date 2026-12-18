@@ -193,7 +193,7 @@ fun onix =>
     let has_peer_map = std.record.has_field "peer_map_file" cfg in
     let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
     let has_iroh_enabled = std.record.has_field "iroh_enabled" cfg in
-    let iroh_transport_enabled = if has_iroh_enabled then cfg.iroh_enabled else false in
+    let iroh_transport_enabled = if has_iroh_enabled then cfg.iroh_enabled else true in
     let has_iroh_alpn = std.record.has_field "iroh_alpn" cfg in
     let has_iroh_port = std.record.has_field "iroh_port" cfg in
     let has_iroh_fleet_registry = std.record.has_field "iroh_fleet_registry" cfg in
@@ -345,7 +345,7 @@ fun onix =>
       'Error { message = "aspen-vault iroh_fleet_registry rejects path traversal '..'" }
     else if has_iroh_fleet_registry && !(credentials.is_valid_non_store_secret_path cfg.iroh_fleet_registry) then
       'Error { message = "aspen-vault iroh_fleet_registry must be a non-store absolute path" }
-    else if (iroh_transport_enabled || (std.record.has_field "open_iroh_firewall" cfg && cfg.open_iroh_firewall)) && std.record.has_field "lan_interface" cfg && cfg.lan_interface == "tailscale0" then
+    else if iroh_transport_enabled && std.record.has_field "lan_interface" cfg && cfg.lan_interface == "tailscale0" then
       'Error { message = "aspen-vault forbids tailscale0 as lan_interface when Iroh firewall is enabled" }
     else if cfg.tasks_max <= 0 then
       'Error { message = "aspen-vault tasks_max must be positive" }
@@ -432,10 +432,10 @@ fun onix =>
           | SocketAddr
           | optional,
         iroh_enabled
-          | doc "Enable EndpointId-ready Iroh QUIC transport configuration (/etc/aspen-vault/iroh-transport.json) and LAN UDP firewall rule for iroh_port. Default false preserves zero behavioral change on existing hosts."
+          | doc "Enable EndpointId-ready Iroh QUIC transport configuration (/etc/aspen-vault/iroh-transport.json) and LAN UDP firewall rule for iroh_port (default true)."
           | Bool
           | default
-          = false,
+          = true,
         iroh_alpn
           | doc "Canonical Onix Iroh QUIC ALPN for Aspen Vault Authority transport (default /onix/vault/1)."
           | AlpnId
@@ -451,11 +451,6 @@ fun onix =>
           | HostKeyPath
           | default
           = "/etc/kiln/iroh-fleet.json",
-        open_iroh_firewall
-          | doc "Open the configured iroh_listen UDP port in the host firewall (never opens HTTP listen_addr)."
-          | Bool
-          | default
-          = false,
         lan_interface
           | doc "Optional physical LAN interface name (e.g. enp191s0) scoping Iroh UDP firewall rules."
           | onix.NonEmptyString
@@ -662,7 +657,7 @@ fun onix =>
           {}
       in
       let listen_udp_ports =
-        if cfg.open_iroh_firewall && has_iroh_listen then
+        if iroh_transport_enabled && has_iroh_listen then
           [extract_socket_port cfg.iroh_listen]
         else
           []
@@ -821,7 +816,6 @@ fun onix =>
             iroh_key_file = "/etc/aspen-vault/iroh.key",
             peer_map_file = "/etc/aspen-vault/peers.json",
             iroh_listen = "192.168.1.239:9422",
-            open_iroh_firewall | force = true,
             lan_interface = "enp191s0",
           }
       in
@@ -921,7 +915,6 @@ fun onix =>
         listen_addr = "127.0.0.1:8443",
         kek_file = "/var/lib/aspen-vault/kek.key",
         state_dir = "/var/lib/aspen-vault",
-        open_iroh_firewall = false,
         memory_max = "256M",
         tasks_max = 64,
       }
@@ -1014,8 +1007,8 @@ fun onix =>
           "Z /var/lib/aspen-vault - aspen-vault aspen-vault -",
         ],
         local_host.firewall.allowed_tcp_ports == [],
-        local_host.firewall.allowed_udp_ports == [],
-        !(std.record.has_field "files" local_out.host),
+        local_host.firewall.allowed_udp_ports == [8444],
+        std.record.has_field "aspen-vault/iroh-transport.json" local_host.files,
         !(std.record.has_field "artifacts" local_out),
         credentials.assert_no_dangling_credentials local_out,
         credentials.assert_zero_clan_vars local_out,
@@ -1045,7 +1038,7 @@ fun onix =>
         iroh_svc.sections.Service.ReadOnlyPaths
         == ["/etc/aspen-vault/kek.key", "/etc/aspen-vault/iroh.key", "/etc/aspen-vault/peers.json"],
         std.array.elem "AF_NETLINK" iroh_svc.sections.Service.RestrictAddressFamilies,
-        iroh_host.firewall.interfaces.enp191s0.allowed_udp_ports == [9422],
+        iroh_host.firewall.interfaces.enp191s0.allowed_udp_ports == [9422, 8444],
         iroh_host.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
         credentials.assert_no_dangling_credentials iroh_out,
         credentials.assert_zero_clan_vars iroh_out,
@@ -1276,8 +1269,10 @@ fun onix =>
           (_validate_settings_impl (plain_cfg & { iroh_enabled = true, lan_interface = "tailscale0" }) "aspen1")
           "forbids tailscale0",
         onix.testing.assert_error_contains
-          (_validate_settings_impl (plain_cfg & { open_iroh_firewall | force = true, lan_interface = "tailscale0" }) "aspen1")
+          (_validate_settings_impl (plain_cfg & { lan_interface = "tailscale0" }) "aspen1")
           "forbids tailscale0",
+        onix.testing.assert_ok
+          (_validate_settings_impl (plain_cfg & { iroh_enabled = false, lan_interface = "tailscale0" }) "aspen1"),
 
         # Positive: aspen-vault paired with onix-creds-agent using merged mappings_map
         # produces zero Clan vars/ artifacts and passes assert_zero_clan_vars
