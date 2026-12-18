@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Permanent, unbypassable OnixOS pre-cutover QEMU/KVM boot + login verification gate.
+# Permanent, unbypassable OnixOS pre-cutover QEMU/KVM boot + login + live-switch verification gate.
 #
-# Boots the REAL target generation ($GEN/kernel, $GEN/initrd + tiny VM-only 9p/virtio
-# overlay, REAL stage-2 init=$GEN/init -> $GEN/activate -> REAL systemd PID 1) inside
+# Runs Gate 8 (static closure & systemd unit-graph gate) BEFORE booting QEMU (<2s),
+# then boots the REAL generation ($BOOT_GEN/kernel, $BOOT_GEN/initrd + tiny VM-only 9p/virtio
+# overlay, REAL stage-2 init=$BOOT_GEN/init -> $BOOT_GEN/activate -> REAL systemd PID 1) inside
 # unprivileged QEMU/KVM against read-only host /nix/store, with synthetic seeded local
 # aspen-vault (127.0.0.1:8443) and 0:0 0400 kek.key / sealing.key.
 #
-# Enforces 6 hard gates before emitting machine-readable JSON + ONIXOS_BOOT_LOGIN_GATE=PASS|FAIL:
+# Enforces up to 9 hard gates before emitting machine-readable JSON + signed/hashed receipt +
+# ONIXOS_BOOT_LOGIN_GATE=PASS|FAIL:
 #   1. user-password-<user>.service == active (exited)
 #   2. /etc/shadow for <user> has a real $-prefixed password hash (not !, *, or empty)
 #   3. Real PAM authentication succeeds for /etc/pam.d/greetd and /etc/pam.d/login
@@ -15,36 +17,48 @@
 #   5. rtkit-daemon.service active (if present), dnsmasq.service active (if present),
 #      aspen3-power-profile.service not failed (if present)
 #   6. ZERO stuck activating credential-consumer units + full systemctl --failed report
+#   7. Desktop session end-to-end proof (when greetd present: user targets, runtime artifacts,
+#      live PAM greetd -> niri-session -> Wayland + NIRI_SOCKET)
+#   8. Static closure & systemd unit-graph gate (pre-boot fail-fast on target --gen)
+#   9. Live-switch & rollback proof inside QEMU (when --from-gen or --test-live-switch is set)
 
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'EOF'
 Usage: verify-host-boot-login.sh --gen <STORE_PATH> [OPTIONS]
 
 Required:
-  --gen <PATH>           OnixOS host generation path (/nix/store/<hash>-onixos-system-<host>)
+  --gen <PATH>           Target OnixOS host generation path (/nix/store/<hash>-onixos-system-<host>)
 
 Optional:
+  --from-gen <PATH>      Previous generation to boot in QEMU before live-switching to --gen (enables Gate 9)
+  --test-live-switch     Enable Gate 9 using --gen as a self-switch when --from-gen is omitted
   --user <USER>          Target login user (default: brittonr)
   --machine <NAME>       Logical machine name (default: from $GEN/onixos-host.json or basename)
   --test-password <PW>   Synthetic password used for vault seeding and PAM verification
                          (default: OnixOS-PreCutover-Verify-9f3a!)
   --settle-secs <N>      Seconds inside VM to wait for multi-user.target + user-password settle (default: 35)
-  --timeout-secs <N>     Outer hard QEMU timeout in seconds (default: 150)
+  --timeout-secs <N>     Outer hard QEMU timeout in seconds (default: 180)
   --json-out <PATH>      Optional file path to write machine-readable JSON report
+  --write-receipt <PATH> Optional file path to write BLAKE3-hashed Gate Receipt JSON
   --keep-log <PATH>      Optional file path to save raw QEMU serial console log
   -h, --help             Show this help message
 EOF
 }
 
 GEN=""
+FROM_GEN=""
+TEST_LIVE_SWITCH=0
 TARGET_USER="brittonr"
 MACHINE=""
 TEST_PASSWORD="OnixOS-PreCutover-Verify-9f3a!"
 SETTLE_SECS="35"
-TIMEOUT_SECS="150"
+TIMEOUT_SECS="180"
 JSON_OUT=""
+WRITE_RECEIPT=""
 KEEP_LOG=""
 
 while [ "$#" -gt 0 ]; do
@@ -53,6 +67,16 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || { echo "error: --gen requires a value" >&2; exit 2; }
       GEN="$2"
       shift 2
+      ;;
+    --from-gen)
+      [ "$#" -ge 2 ] || { echo "error: --from-gen requires a value" >&2; exit 2; }
+      FROM_GEN="$2"
+      TEST_LIVE_SWITCH=1
+      shift 2
+      ;;
+    --test-live-switch)
+      TEST_LIVE_SWITCH=1
+      shift
       ;;
     --user)
       [ "$#" -ge 2 ] || { echo "error: --user requires a value" >&2; exit 2; }
@@ -84,6 +108,11 @@ while [ "$#" -gt 0 ]; do
       JSON_OUT="$2"
       shift 2
       ;;
+    --write-receipt)
+      [ "$#" -ge 2 ] || { echo "error: --write-receipt requires a value" >&2; exit 2; }
+      WRITE_RECEIPT="$2"
+      shift 2
+      ;;
     --keep-log)
       [ "$#" -ge 2 ] || { echo "error: --keep-log requires a value" >&2; exit 2; }
       KEEP_LOG="$2"
@@ -113,6 +142,17 @@ if [ ! -d "$GEN" ]; then
   exit 2
 fi
 
+if [ -n "$FROM_GEN" ]; then
+  FROM_GEN="$(readlink -f "$FROM_GEN")"
+  if [ ! -d "$FROM_GEN" ]; then
+    echo "error: --from-gen directory does not exist: $FROM_GEN" >&2
+    exit 2
+  fi
+  BOOT_GEN="$FROM_GEN"
+else
+  BOOT_GEN="$GEN"
+fi
+
 case "$SETTLE_SECS" in
   ''|*[!0-9]*) echo "error: --settle-secs must be a positive integer" >&2; exit 2 ;;
 esac
@@ -126,15 +166,87 @@ fi
 
 for req in kernel initrd init activate kernel-modules etc/systemd/system; do
   if [ ! -e "$GEN/$req" ]; then
-    echo "error: generation $GEN is missing required path: $req" >&2
+    echo "error: target generation $GEN is missing required path: $req" >&2
+    exit 2
+  fi
+  if [ ! -e "$BOOT_GEN/$req" ]; then
+    echo "error: boot generation $BOOT_GEN is missing required path: $req" >&2
     exit 2
   fi
 done
 
-for bin in qemu-system-x86_64 mkfs.ext4 cpio gzip python3 timeout; do
-  if ! command -v "$bin" >/dev/null 2>&1; then
-    echo "error: required host tool not found in PATH: $bin" >&2
-    exit 2
+if [ "$TEST_LIVE_SWITCH" -eq 1 ]; then
+  for g in "$GEN" "$BOOT_GEN"; do
+    if [ ! -x "$g/bin/switch-to-configuration" ]; then
+      echo "error: Gate 9 requires executable $g/bin/switch-to-configuration" >&2
+      exit 2
+    fi
+  done
+fi
+
+# ---------------------------------------------------------------------------
+# Zero-Nix host tool auto-discovery (no manual PATH= overrides needed!)
+# ---------------------------------------------------------------------------
+discover_tool() {
+  local bin="$1"
+  shift
+  local found=""
+  if found="$(command -v "$bin" 2>/dev/null)" && [ -x "$found" ]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  for base in "$GEN/sw/bin" "$BOOT_GEN/sw/bin" "/run/current-system/sw/bin" "/etc/profiles/per-user/${USER:-root}/bin"; do
+    if [ -x "$base/$bin" ]; then
+      printf '%s\n' "$base/$bin"
+      return 0
+    fi
+  done
+  local pattern cand best=""
+  for pattern in "$@"; do
+    for cand in /nix/store/*-"$pattern"-*/bin/"$bin" /nix/store/*-"$pattern"/bin/"$bin"; do
+      if [ -x "$cand" ]; then
+        best="$cand"
+      fi
+    done
+    if [ -n "$best" ]; then
+      printf '%s\n' "$best"
+      return 0
+    fi
+  done
+  return 1
+}
+
+QEMU_BIN="$(discover_tool qemu-system-x86_64 qemu)" || {
+  echo "error: required host tool qemu-system-x86_64 not found in PATH or /nix/store" >&2
+  exit 2
+}
+MKFS_EXT4_BIN="$(discover_tool mkfs.ext4 e2fsprogs)" || {
+  echo "error: required host tool mkfs.ext4 not found in PATH or /nix/store" >&2
+  exit 2
+}
+CPIO_BIN="$(discover_tool cpio cpio)" || {
+  echo "error: required host tool cpio not found in PATH or /nix/store" >&2
+  exit 2
+}
+GZIP_BIN="$(discover_tool gzip gzip)" || {
+  echo "error: required host tool gzip not found in PATH or /nix/store" >&2
+  exit 2
+}
+TIMEOUT_BIN="$(discover_tool timeout coreutils)" || {
+  echo "error: required host tool timeout not found in PATH or /nix/store" >&2
+  exit 2
+}
+MKSQUASHFS_BIN="$(discover_tool mksquashfs squashfs-tools 2>/dev/null || true)"
+B3SUM_BIN="$(discover_tool b3sum b3sum 2>/dev/null || true)"
+READELF_BIN="$(discover_tool readelf binutils 2>/dev/null || true)"
+ZSTD_BIN="$(discover_tool zstd zstd 2>/dev/null || true)"
+ONIX_BIN="$(discover_tool onix onix-modules onix 2>/dev/null || true)"
+
+BOOT_PROBE_BIN=""
+for cand in "$SCRIPT_DIR/boot-probe/target/release/boot-probe" "$SCRIPT_DIR/boot-probe/target/debug/boot-probe"; do
+  if [ -x "$cand" ]; then
+    BOOT_PROBE_BIN="$cand"
+    break
   fi
 done
 
@@ -143,14 +255,187 @@ if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
   exit 2
 fi
 
-HOST_PYTHON="$(readlink -f "$(command -v python3)")"
-case "$HOST_PYTHON" in
-  /nix/store/*) ;;
-  *)
-    echo "error: python3 ($HOST_PYTHON) must live inside /nix/store to be visible inside VM" >&2
+# ---------------------------------------------------------------------------
+# Zero-Ambient-Host-Glibc Resolution (ELF PT_INTERP -> exact matching python3)
+# ---------------------------------------------------------------------------
+read_elf_interp() {
+  local bin="$1"
+  [ -r "$bin" ] || return 1
+  local interp=""
+  if [ -n "$BOOT_PROBE_BIN" ]; then
+    interp="$("$BOOT_PROBE_BIN" elf-interp "$bin" 2>/dev/null || true)"
+  fi
+  if [ -z "$interp" ] && [ -n "$READELF_BIN" ]; then
+    interp="$("$READELF_BIN" -l "$bin" 2>/dev/null | sed -n 's/.*interpreter: \([^]]*\)\].*/\1/p' | head -n 1 || true)"
+  fi
+  if [ -z "$interp" ]; then
+    interp="$(grep -aoE '/nix/store/[a-z0-9]{32}-glibc-[^/[:space:]]+/lib(64)?/ld-linux[^[:space:]]*' "$bin" 2>/dev/null | tr -d '\0' | head -n 1 || true)"
+  fi
+  [ -n "$interp" ] || return 1
+  printf '%s\n' "$interp"
+}
+
+glibc_store_root() {
+  local path="$1"
+  printf '%s\n' "$path" | sed -n 's|^\(/nix/store/[a-z0-9]\{32\}-glibc-[^/]*\)/.*|\1|p'
+}
+
+locate_gen_libpam() {
+  local gen_dir="$1"
+  local pam_file pam_so pam_lib_dir
+  for pam_file in "$gen_dir/etc/pam.d/greetd" "$gen_dir/etc/pam.d/login"; do
+    if [ -f "$pam_file" ]; then
+      pam_so="$(grep -oE '/nix/store/[^[:space:]]+/lib/security/pam_unix\.so' "$pam_file" | head -n 1 || true)"
+      if [ -n "$pam_so" ]; then
+        pam_lib_dir="${pam_so%/security/pam_unix.so}"
+        if [ -f "$pam_lib_dir/libpam.so.0" ]; then
+          printf '%s\n' "$pam_lib_dir/libpam.so.0"
+          return 0
+        fi
+      fi
+    fi
+  done
+  return 1
+}
+
+locate_gen_glibc_interp() {
+  local gen_dir="$1"
+  local libpam="$2"
+  local interp=""
+  for probe_bin in "$gen_dir/sw/bin/bash" "$gen_dir/sw/bin/chpasswd" "$gen_dir/systemd/lib/systemd/systemd"; do
+    if [ -f "$probe_bin" ]; then
+      interp="$(read_elf_interp "$(readlink -f "$probe_bin")" 2>/dev/null || true)"
+      if [ -n "$interp" ]; then
+        printf '%s\n' "$interp"
+        return 0
+      fi
+    fi
+  done
+  if [ -n "$libpam" ] && [ -f "$libpam" ]; then
+    local g_root
+    g_root="$(grep -aoE '/nix/store/[a-z0-9]{32}-glibc-[^/:[:space:]]+' "$libpam" 2>/dev/null | head -n 1 || true)"
+    if [ -n "$g_root" ] && [ -x "$g_root/lib/ld-linux-x86-64.so.2" ]; then
+      printf '%s\n' "$g_root/lib/ld-linux-x86-64.so.2"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+resolve_glibc_matched_python() {
+  local gen_dir="$1"
+  local libpam="$2"
+  local gen_interp="$3"
+  local gen_glibc_root=""
+  [ -n "$gen_interp" ] && gen_glibc_root="$(glibc_store_root "$gen_interp")"
+
+  local py_check='import ctypes, json, lzma, sys, urllib.request
+if sys.argv[1]:
+    ctypes.CDLL(sys.argv[1])'
+
+  # 1. Generation's own python3 if present
+  if [ -x "$gen_dir/sw/bin/python3" ]; then
+    local gpy
+    gpy="$(readlink -f "$gen_dir/sw/bin/python3")"
+    if "$gpy" -c "$py_check" "$libpam" >/dev/null 2>&1; then
+      printf '%s\n' "$gpy"
+      return 0
+    fi
+  fi
+
+  # 2. Scan /nix/store/*-python3-*/bin/python3 matching the EXACT generation glibc store root!
+  #    Prefer plain non-env full python3 first, then -env, then -minimal.
+  if [ -n "$gen_glibc_root" ]; then
+    local pass cand real_cand c_interp c_root
+    for pass in plain env minimal; do
+      for cand in /nix/store/*-python3-*/bin/python3; do
+        [ -x "$cand" ] || continue
+        case "$cand" in
+          *-python3-minimal-*) [ "$pass" = "minimal" ] || continue ;;
+          *-env/bin/python3) [ "$pass" = "env" ] || continue ;;
+          *) [ "$pass" = "plain" ] || continue ;;
+        esac
+        real_cand="$(readlink -f "$cand")"
+        c_interp="$(read_elf_interp "$real_cand" 2>/dev/null || true)"
+        c_root="$(glibc_store_root "$c_interp")"
+        if [ "$c_root" = "$gen_glibc_root" ]; then
+          if "$real_cand" -c "$py_check" "$libpam" >/dev/null 2>&1; then
+            printf '%s\n' "$real_cand"
+            return 0
+          fi
+        fi
+      done
+    done
+  fi
+
+  # 3. Fallback: any /nix/store python3 (including PATH python3 if in /nix/store) that can load libpam
+  local path_py=""
+  if path_py="$(command -v python3 2>/dev/null)"; then
+    path_py="$(readlink -f "$path_py")"
+    case "$path_py" in
+      /nix/store/*)
+        if "$path_py" -c "$py_check" "$libpam" >/dev/null 2>&1; then
+          printf '%s\n' "$path_py"
+          return 0
+        fi
+        ;;
+    esac
+  fi
+
+  local cand real_cand
+  for cand in /nix/store/*-python3-*/bin/python3; do
+    [ -x "$cand" ] || continue
+    case "$cand" in *-python3-minimal-*) continue ;; esac
+    real_cand="$(readlink -f "$cand")"
+    if "$real_cand" -c "$py_check" "$libpam" >/dev/null 2>&1; then
+      printf '%s\n' "$real_cand"
+      return 0
+    fi
+  done
+
+  # 4. Last-resort fallback: explicit generation ld-linux loader with a /nix/store python3
+  if [ -n "$gen_interp" ] && [ -x "$gen_interp" ] && [ -n "$gen_glibc_root" ]; then
+    for cand in ${path_py:+"$path_py"} /nix/store/*-python3-*/bin/python3; do
+      [ -x "$cand" ] || continue
+      real_cand="$(readlink -f "$cand")"
+      local py_lib_dir
+      py_lib_dir="$(dirname "$(dirname "$real_cand")")/lib"
+      if "$gen_interp" --library-path "${gen_glibc_root}/lib:${py_lib_dir}" "$real_cand" \
+          -c "$py_check" "$libpam" >/dev/null 2>&1; then
+        printf '%s\n' "$gen_interp --library-path ${gen_glibc_root}/lib:${py_lib_dir} $real_cand"
+        return 0
+      fi
+    done
+  fi
+
+  return 1
+}
+
+TARGET_LIBPAM="$(locate_gen_libpam "$GEN" || true)"
+BOOT_LIBPAM="$(locate_gen_libpam "$BOOT_GEN" || true)"
+TARGET_GLIBC_INTERP="$(locate_gen_glibc_interp "$GEN" "$TARGET_LIBPAM" || true)"
+BOOT_GLIBC_INTERP="$(locate_gen_glibc_interp "$BOOT_GEN" "$BOOT_LIBPAM" || true)"
+
+VM_PYTHON_EXEC="$(resolve_glibc_matched_python "$BOOT_GEN" "$BOOT_LIBPAM" "$BOOT_GLIBC_INTERP")" || {
+  echo "error: unable to locate a /nix/store python3 compatible with booted generation glibc ($BOOT_GLIBC_INTERP)" >&2
+  exit 2
+}
+
+if [ "$BOOT_GEN" = "$GEN" ]; then
+  TARGET_PYTHON_EXEC="$VM_PYTHON_EXEC"
+else
+  TARGET_PYTHON_EXEC="$(resolve_glibc_matched_python "$GEN" "$TARGET_LIBPAM" "$TARGET_GLIBC_INTERP")" || {
+    echo "error: unable to locate a /nix/store python3 compatible with target generation glibc ($TARGET_GLIBC_INTERP)" >&2
     exit 2
-    ;;
-esac
+  }
+fi
+
+# Extract a direct binary path for host-side python helpers (first/last token of VM_PYTHON_EXEC).
+HOST_PYTHON="${TARGET_PYTHON_EXEC##* }"
+if [ ! -x "$HOST_PYTHON" ]; then
+  echo "error: resolved HOST_PYTHON is not executable: $HOST_PYTHON" >&2
+  exit 2
+fi
 
 if [ -z "$MACHINE" ]; then
   if [ -f "$GEN/onixos-host.json" ]; then
@@ -162,43 +447,10 @@ if [ -z "$MACHINE" ]; then
   fi
 fi
 
-# Locate generation's real libpam.so.0 from /etc/pam.d/{greetd,login}.
-LIBPAM_PATH=""
-for pam_file in "$GEN/etc/pam.d/greetd" "$GEN/etc/pam.d/login"; do
-  if [ -f "$pam_file" ]; then
-    pam_so="$(grep -oE '/nix/store/[^[:space:]]+/lib/security/pam_unix\.so' "$pam_file" | head -n 1 || true)"
-    if [ -n "$pam_so" ]; then
-      pam_lib_dir="${pam_so%/security/pam_unix.so}"
-      if [ -f "$pam_lib_dir/libpam.so.0" ]; then
-        LIBPAM_PATH="$pam_lib_dir/libpam.so.0"
-        break
-      fi
-    fi
-  fi
-done
-
-# Locate generation's aspen-vault binary if aspen-vault.service exists.
+# Locate booted generation's aspen-vault binary if aspen-vault.service exists.
 VAULT_BIN=""
-if [ -f "$GEN/etc/systemd/system/aspen-vault.service" ]; then
-  VAULT_BIN="$(sed -n 's/^ExecStart=\([^[:space:]]*aspen-vault\)[[:space:]].*/\1/p' "$GEN/etc/systemd/system/aspen-vault.service" | head -n 1 || true)"
-fi
-
-# Resolve a python3 ExecStart command that can dlopen the generation's real libpam.so.0
-# even when the generation links against a newer glibc than the host's python3.
-VM_PYTHON_EXEC="$HOST_PYTHON"
-if [ -n "$LIBPAM_PATH" ] && [ -f "$LIBPAM_PATH" ]; then
-  if ! "$HOST_PYTHON" -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$LIBPAM_PATH" >/dev/null 2>&1; then
-    GEN_LD="$(ldd "$LIBPAM_PATH" | awk '/ld-linux/ {print $1; exit}')"
-    GEN_GLIBC_DIR="$(ldd "$LIBPAM_PATH" | awk '/libc\.so\.6/ {print $3; exit}')"
-    GEN_GLIBC_DIR="${GEN_GLIBC_DIR:+$(dirname "$GEN_GLIBC_DIR")}"
-    PY_LIB_DIR="$(dirname "$(dirname "$HOST_PYTHON")")/lib"
-    if [ -n "$GEN_LD" ] && [ -x "$GEN_LD" ] && [ -n "$GEN_GLIBC_DIR" ]; then
-      if "$GEN_LD" --library-path "${GEN_GLIBC_DIR}:${PY_LIB_DIR}" "$HOST_PYTHON" \
-          -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$LIBPAM_PATH" >/dev/null 2>&1; then
-        VM_PYTHON_EXEC="$GEN_LD --library-path ${GEN_GLIBC_DIR}:${PY_LIB_DIR} $HOST_PYTHON"
-      fi
-    fi
-  fi
+if [ -f "$BOOT_GEN/etc/systemd/system/aspen-vault.service" ]; then
+  VAULT_BIN="$(sed -n 's/^ExecStart=\([^[:space:]]*aspen-vault\)[[:space:]].*/\1/p' "$BOOT_GEN/etc/systemd/system/aspen-vault.service" | head -n 1 || true)"
 fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/onixos-verify-boot.XXXXXX")"
@@ -213,21 +465,567 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# ---------------------------------------------------------------------------
+# Canonical generation BLAKE3 manifest digest (shared with onix-onixos-deploy.sh)
+# ---------------------------------------------------------------------------
+compute_generation_blake3() {
+  local gen_dir="$1"
+  "$HOST_PYTHON" - "$gen_dir" "${B3SUM_BIN:-}" <<'PYEOF'
+import hashlib
+import os
+import subprocess
+import sys
+
+gen_dir, b3sum_bin = sys.argv[1], sys.argv[2]
+
+def hash_file(path):
+    if b3sum_bin and os.path.isfile(b3sum_bin):
+        out = subprocess.check_output([b3sum_bin, "--no-names", path], text=True).strip()
+        return out.split()[0]
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return "sha256:" + h.hexdigest()
+
+def hash_bytes(data: bytes):
+    if b3sum_bin and os.path.isfile(b3sum_bin):
+        p = subprocess.run([b3sum_bin, "--no-names", "-"], input=data, stdout=subprocess.PIPE, check=True)
+        return p.stdout.decode("ascii").strip().split()[0]
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+lines = ["onixos-generation-manifest-v1"]
+key_files = [
+    "activate",
+    "activation.d",
+    "artifacts.plan",
+    "bin/switch-to-configuration",
+    "boot-commit",
+    "etc-copies",
+    "etc-entries",
+    "init",
+    "init-interface-version",
+    "initrd",
+    "install-bootloader",
+    "kernel-params",
+    "onixos-host.json",
+    "pre-switch-check",
+    "switch-inhibitors",
+    "users/groups.plan",
+    "users/password-files",
+    "users/shadow",
+    "users/users.plan",
+    "wrappers",
+]
+for rel in key_files:
+    p = os.path.join(gen_dir, rel)
+    if os.path.isfile(p):
+        lines.append(f"file {rel} {hash_file(p)}")
+    else:
+        lines.append(f"missing {rel}")
+
+for link_name in ("kernel", "systemd"):
+    p = os.path.join(gen_dir, link_name)
+    if os.path.islink(p):
+        lines.append(f"link {link_name} {os.readlink(p)}")
+    elif os.path.exists(p):
+        lines.append(f"path {link_name} {os.path.realpath(p)}")
+    else:
+        lines.append(f"missing {link_name}")
+
+sw_bin = os.path.join(gen_dir, "sw/bin")
+if os.path.isdir(sw_bin):
+    for name in sorted(os.listdir(sw_bin)):
+        p = os.path.join(sw_bin, name)
+        if os.path.islink(p):
+            lines.append(f"swbin {name} -> {os.readlink(p)}")
+        elif os.path.isfile(p):
+            lines.append(f"swbin {name} {hash_file(p)}")
+
+for scope in ("system", "user"):
+    udir = os.path.join(gen_dir, "etc/systemd", scope)
+    if not os.path.isdir(udir):
+        continue
+    unit_entries = []
+    for root, dirs, files in os.walk(udir):
+        for f in files:
+            full = os.path.join(root, f)
+            rel = os.path.relpath(full, gen_dir)
+            unit_entries.append((rel, full))
+    for rel, full in sorted(unit_entries, key=lambda x: x[0]):
+        if os.path.islink(full):
+            lines.append(f"unit-link {rel} -> {os.readlink(full)}")
+        elif os.path.isfile(full):
+            lines.append(f"unit-file {rel} {hash_file(full)}")
+
+manifest_bytes = ("\n".join(lines) + "\n").encode("utf-8")
+print(hash_bytes(manifest_bytes))
+PYEOF
+}
+
+GENERATION_BLAKE3="$(compute_generation_blake3 "$GEN")"
+
+# ---------------------------------------------------------------------------
+# Gate 8: Static Closure & Systemd Unit-Graph Gate (pre-boot fail-fast <2s)
+# ---------------------------------------------------------------------------
+GATE8_JSON="$WORK/gate8.json"
+"$HOST_PYTHON" - "$GEN" "$GATE8_JSON" "${BOOT_PROBE_BIN:-}" "${ONIX_BIN:-}" <<'PYEOF'
+import json
+import os
+import shlex
+import struct
+import subprocess
+import sys
+import time
+
+gen, out_path, boot_probe_bin, onix_bin = sys.argv[1:5]
+t0 = time.monotonic()
+
+sw_bin = os.path.join(gen, "sw/bin")
+wrappers = set()
+wfile = os.path.join(gen, "wrappers")
+if os.path.isfile(wfile):
+    with open(wfile, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.split()
+            if parts:
+                wrappers.add(parts[0])
+
+# Detect envfs (/usr/bin and /bin) mount and optional fallback-path
+usr_bin_mount = os.path.join(gen, "etc/systemd/system/usr-bin.mount")
+has_envfs = os.path.exists(usr_bin_mount) or os.path.exists(os.path.join(gen, "etc/systemd/system/bin.mount"))
+envfs_fallback = None
+if os.path.isfile(usr_bin_mount):
+    with open(usr_bin_mount, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if "fallback-path=" in line:
+                tail = line.split("fallback-path=", 1)[1]
+                cand = tail.split(",", 1)[0].strip()
+                if cand:
+                    envfs_fallback = cand
+                    break
+
+def is_exec(path):
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+def read_elf64_interp(path):
+    try:
+        with open(path, "rb") as f:
+            hdr = f.read(64)
+            if len(hdr) < 64 or hdr[:4] != b"\x7fELF":
+                return False, None
+            if hdr[4] != 2 or hdr[5] != 1:
+                return True, None
+            e_phoff = struct.unpack("<Q", hdr[32:40])[0]
+            e_phentsize, e_phnum = struct.unpack("<HH", hdr[54:58])
+            if e_phoff == 0 or e_phentsize < 56 or e_phnum == 0 or e_phnum > 1024:
+                return True, None
+            f.seek(e_phoff)
+            for _ in range(e_phnum):
+                ph = f.read(e_phentsize)
+                if len(ph) < 56:
+                    break
+                p_type = struct.unpack("<I", ph[0:4])[0]
+                if p_type == 3:
+                    p_offset = struct.unpack("<Q", ph[8:16])[0]
+                    p_filesz = struct.unpack("<Q", ph[32:40])[0]
+                    if 0 < p_filesz <= 4096:
+                        f.seek(p_offset)
+                        raw = f.read(p_filesz).split(b"\x00", 1)[0]
+                        return True, raw.decode("utf-8", "replace")
+            return True, None
+    except OSError:
+        return False, None
+
+def first_exec_token(raw):
+    s = raw.strip()
+    while s and s[0] in "-@+!:":
+        s = s[1:]
+    s = s.lstrip()
+    if not s:
+        return ""
+    try:
+        return shlex.split(s)[0]
+    except Exception:
+        return s.split()[0]
+
+def resolve_exec(tok):
+    if not tok:
+        return True
+    if tok.startswith("/run/current-system/sw/bin/"):
+        return is_exec(os.path.join(sw_bin, tok[len("/run/current-system/sw/bin/"):]))
+    if tok.startswith("/run/wrappers/bin/"):
+        return tok[len("/run/wrappers/bin/"):] in wrappers
+    if tok.startswith("/etc/"):
+        return is_exec(os.path.join(gen, tok.lstrip("/")))
+    if has_envfs:
+        if tok.startswith("/usr/bin/"):
+            name = tok[len("/usr/bin/"):]
+            if is_exec(os.path.join(sw_bin, name)):
+                return True
+            if envfs_fallback and is_exec(os.path.join(envfs_fallback, name)):
+                return True
+        elif tok.startswith("/bin/"):
+            name = tok[len("/bin/"):]
+            if is_exec(os.path.join(sw_bin, name)):
+                return True
+            if envfs_fallback and is_exec(os.path.join(envfs_fallback, name)):
+                return True
+    if tok.startswith("/"):
+        return is_exec(tok)
+    return is_exec(os.path.join(sw_bin, tok)) or (tok in wrappers)
+
+def dep_exists(dep, present):
+    if dep in present:
+        return True
+    if "@" in dep and "." in dep:
+        prefix, rest = dep.split("@", 1)
+        if "." in rest:
+            tmpl = f"{prefix}@.{rest.rsplit('.', 1)[-1]}"
+            if tmpl in present:
+                return True
+    if dep.endswith((".device", ".mount", ".automount", ".swap", ".scope", ".slice")):
+        return True
+    return False
+
+# 1. sw/bin dangling/non-executable + ELF PT_INTERP check
+dangling_sw_bin = []
+missing_pt_interp = []
+sw_bin_total = 0
+sw_bin_elfs = 0
+if os.path.isdir(sw_bin):
+    for name in sorted(os.listdir(sw_bin)):
+        sw_bin_total += 1
+        p = os.path.join(sw_bin, name)
+        if not is_exec(p):
+            dangling_sw_bin.append(name)
+            continue
+        real = os.path.realpath(p)
+        is_elf, interp = read_elf64_interp(real)
+        if is_elf:
+            sw_bin_elfs += 1
+            if interp and not is_exec(interp):
+                missing_pt_interp.append(f"{name} -> {interp}")
+else:
+    dangling_sw_bin.append("<sw/bin missing>")
+
+# 2. Systemd system & user units (honoring .d/*.conf drop-ins and ExecStart= resets)
+missing_exec_start = []
+missing_unit_deps = []
+systemd_units_checked = 0
+user_units_present = set()
+
+for scope in ("system", "user"):
+    udir = os.path.join(gen, "etc/systemd", scope)
+    if not os.path.isdir(udir):
+        continue
+    entries = sorted(os.listdir(udir))
+    present = set(entries)
+    if scope == "user":
+        user_units_present = present
+
+    # Check *.wants / *.requires symlink dirs for dangling links
+    for name in entries:
+        full = os.path.join(udir, name)
+        if os.path.isdir(full) and (name.endswith(".wants") or name.endswith(".requires")):
+            for sub in sorted(os.listdir(full)):
+                sub_p = os.path.join(full, sub)
+                if not os.path.exists(sub_p):
+                    missing_unit_deps.append(f"{scope}/{name}/{sub} (dangling wants/requires symlink)")
+
+    for name in entries:
+        full = os.path.join(udir, name)
+        if not os.path.isfile(full):
+            continue
+        systemd_units_checked += 1
+        files = [full]
+        ddir = os.path.join(udir, f"{name}.d")
+        if os.path.isdir(ddir):
+            for c in sorted(os.listdir(ddir)):
+                if c.endswith(".conf"):
+                    files.append(os.path.join(ddir, c))
+        exec_starts = []
+        deps = []
+        for fpath in files:
+            try:
+                with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
+                    for raw in fh:
+                        line = raw.strip()
+                        if not line or line.startswith(("#", ";")):
+                            continue
+                        if line.startswith("ExecStart="):
+                            val = line.split("=", 1)[1].strip()
+                            if not val:
+                                exec_starts = []
+                            else:
+                                exec_starts.append(val)
+                        elif "=" in line:
+                            k, v = line.split("=", 1)
+                            k = k.strip()
+                            if k in ("WantedBy", "Requires", "BindsTo"):
+                                for dep in v.split():
+                                    deps.append((k, dep))
+            except OSError:
+                continue
+        for raw_exec in exec_starts:
+            tok = first_exec_token(raw_exec)
+            if not resolve_exec(tok):
+                missing_exec_start.append(f"{scope}/{name}: {tok}")
+        for k, dep in deps:
+            if not dep_exists(dep, present):
+                missing_unit_deps.append(f"{scope}/{name}: {k}={dep}")
+
+# Explicitly check required desktop user targets when greetd or niri is present
+missing_desktop_targets = []
+is_desktop = os.path.exists(os.path.join(gen, "etc/greetd/config.toml")) or ("niri.service" in user_units_present)
+if is_desktop:
+    for req in ("graphical-session.target", "graphical-session-pre.target", "xdg-desktop-autostart.target"):
+        if req not in user_units_present:
+            missing_desktop_targets.append(req)
+
+# 3. .desktop files in sw/share/applications/
+desktop_files_checked = 0
+missing_desktop_exec = []
+apps_dir = os.path.join(gen, "sw/share/applications")
+if os.path.isdir(apps_dir):
+    for fname in sorted(os.listdir(apps_dir)):
+        if not fname.endswith(".desktop"):
+            continue
+        desktop_files_checked += 1
+        fpath = os.path.join(apps_dir, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
+                in_entry = False
+                for raw in fh:
+                    line = raw.strip()
+                    if line.startswith("[") and line.endswith("]"):
+                        in_entry = (line == "[Desktop Entry]")
+                        continue
+                    if in_entry and line.startswith("Exec="):
+                        val = line.split("=", 1)[1].strip()
+                        tok = first_exec_token(val)
+                        if tok in ("env", "/usr/bin/env"):
+                            for part in val.split()[1:]:
+                                if "=" not in part and not part.startswith("-"):
+                                    tok = part.strip("\"'")
+                                    break
+                        if not resolve_exec(tok):
+                            missing_desktop_exec.append(f"{fname}: {tok}")
+                        break
+        except OSError:
+            missing_desktop_exec.append(f"{fname}: unreadable")
+
+# Cross-check with native boot-probe if compiled, and onix verify-closure if present
+boot_probe_crosscheck = None
+if boot_probe_bin and os.path.isfile(boot_probe_bin):
+    p = subprocess.run([boot_probe_bin, "check-closure", gen], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        bp_data = json.loads(p.stdout)
+        boot_probe_crosscheck = {"used": True, "passed": bool(bp_data.get("passed", False))}
+    except Exception as exc:
+        boot_probe_crosscheck = {"used": True, "passed": False, "error": str(exc)}
+
+onix_verify_closure_crosscheck = None
+if onix_bin and os.path.isfile(onix_bin):
+    probe = subprocess.run([onix_bin, "verify-closure", "--help"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if probe.returncode == 0:
+        ovc = subprocess.run([onix_bin, "verify-closure", gen], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        onix_verify_closure_crosscheck = {"used": True, "passed": ovc.returncode == 0, "rc": ovc.returncode}
+
+passed = (
+    not dangling_sw_bin
+    and not missing_pt_interp
+    and not missing_exec_start
+    and not missing_unit_deps
+    and not missing_desktop_targets
+    and not missing_desktop_exec
+    and (boot_probe_crosscheck is None or boot_probe_crosscheck["passed"])
+    and (onix_verify_closure_crosscheck is None or onix_verify_closure_crosscheck["passed"])
+)
+
+result = {
+    "passed": passed,
+    "duration_secs": round(time.monotonic() - t0, 3),
+    "sw_bin_total": sw_bin_total,
+    "sw_bin_elfs": sw_bin_elfs,
+    "systemd_units_checked": systemd_units_checked,
+    "desktop_files_checked": desktop_files_checked,
+    "dangling_sw_bin": dangling_sw_bin,
+    "missing_pt_interp": missing_pt_interp,
+    "missing_exec_start": missing_exec_start,
+    "missing_unit_deps": missing_unit_deps,
+    "missing_desktop_targets": missing_desktop_targets,
+    "missing_desktop_exec": missing_desktop_exec,
+}
+if boot_probe_crosscheck is not None:
+    result["boot_probe_crosscheck"] = boot_probe_crosscheck
+if onix_verify_closure_crosscheck is not None:
+    result["onix_verify_closure_crosscheck"] = onix_verify_closure_crosscheck
+
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump(result, fh, indent=2, sort_keys=True)
+sys.exit(0 if passed else 1)
+PYEOF
+GATE8_RC=$?
+
+# Helper to emit final report + signed/hashed receipt
+emit_report_and_receipt() {
+  local mode="$1"
+  local serial_log="$2"
+  local qemu_rc="$3"
+  "$HOST_PYTHON" - \
+    "$mode" "$serial_log" "$GATE8_JSON" "${JSON_OUT:-}" "${WRITE_RECEIPT:-}" \
+    "$GEN" "$BOOT_GEN" "${FROM_GEN:-}" "$GENERATION_BLAKE3" "$MACHINE" "$TARGET_USER" \
+    "$qemu_rc" "${B3SUM_BIN:-}" "$TEST_LIVE_SWITCH" <<'PYEOF'
+import datetime
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+(
+    mode, serial_log, gate8_path, json_out, write_receipt,
+    gen, boot_gen, from_gen, gen_blake3, machine, user,
+    qemu_rc, b3sum_bin, live_switch_flag
+) = sys.argv[1:15]
+
+gate8 = json.load(open(gate8_path, "r", encoding="utf-8"))
+now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def compute_receipt_b3(obj):
+    canonical = json.dumps(obj, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    if b3sum_bin and os.path.isfile(b3sum_bin):
+        p = subprocess.run([b3sum_bin, "--no-names", "-"], input=canonical, stdout=subprocess.PIPE, check=True)
+        return p.stdout.decode("ascii").strip().split()[0]
+    return "sha256:" + hashlib.sha256(canonical).hexdigest()
+
+if mode == "gate8_failed":
+    report = {
+        "schema": "onixos.boot-login-gate.v2",
+        "overall": "FAIL",
+        "passed": False,
+        "failed_gates": ["gate8_static_closure"],
+        "generation": gen,
+        "generation_blake3": gen_blake3,
+        "from_gen": from_gen if from_gen else None,
+        "booted_generation": boot_gen,
+        "machine": machine,
+        "user": user,
+        "timestamp_utc": now_utc,
+        "error": "Gate 8 static closure check failed pre-boot (QEMU skipped)",
+        "gates": {
+            "gate8_static_closure": gate8,
+        },
+    }
+else:
+    text = open(serial_log, "r", encoding="utf-8", errors="replace").read().replace("\r\n", "\n")
+    begin_marker = "---ONIXOS_BOOT_LOGIN_JSON_BEGIN---"
+    end_marker = "---ONIXOS_BOOT_LOGIN_JSON_END---"
+    if begin_marker in text and end_marker in text:
+        chunk = text.split(begin_marker, 1)[1].split(end_marker, 1)[0].strip()
+        try:
+            report = json.loads(chunk)
+        except Exception as exc:
+            report = {
+                "schema": "onixos.boot-login-gate.v2",
+                "overall": "FAIL",
+                "passed": False,
+                "generation": gen,
+                "machine": machine,
+                "user": user,
+                "error": f"failed to parse VM JSON payload: {exc}",
+                "qemu_exit_code": int(qemu_rc),
+                "gates": {},
+            }
+    else:
+        tail_lines = text.splitlines()[-60:]
+        report = {
+            "schema": "onixos.boot-login-gate.v2",
+            "overall": "FAIL",
+            "passed": False,
+            "generation": gen,
+            "machine": machine,
+            "user": user,
+            "error": f"VM did not emit boot-login verification JSON (qemu_rc={qemu_rc})",
+            "serial_tail": tail_lines,
+            "gates": {},
+        }
+
+    report["schema"] = "onixos.boot-login-gate.v2"
+    report["generation"] = gen
+    report["generation_blake3"] = gen_blake3
+    report["from_gen"] = from_gen if from_gen else None
+    report["booted_generation"] = boot_gen
+    report["timestamp_utc"] = now_utc
+    gates = report.setdefault("gates", {})
+    gates["gate8_static_closure"] = gate8
+    if "gate9_live_switch_and_rollback" not in gates:
+        if live_switch_flag == "1":
+            gates["gate9_live_switch_and_rollback"] = {"enabled": True, "passed": False, "error": "VM exited before Gate 9"}
+        else:
+            gates["gate9_live_switch_and_rollback"] = {"enabled": False, "skipped": True, "passed": True}
+
+    failed_gates = sorted([name for name, g in gates.items() if not g.get("passed", False)])
+    has_all_vm_gates = all(
+        k in gates for k in (
+            "gate1_user_password_unit",
+            "gate2_shadow_hash",
+            "gate3_pam_auth",
+            "gate4_creds_and_vault",
+            "gate5_platform_services",
+            "gate6_no_stuck_activating_creds",
+            "gate7_desktop_session",
+            "gate8_static_closure",
+            "gate9_live_switch_and_rollback",
+        )
+    )
+    overall_pass = has_all_vm_gates and len(failed_gates) == 0 and ("error" not in report)
+    report["failed_gates"] = failed_gates
+    report["passed"] = overall_pass
+    report["overall"] = "PASS" if overall_pass else "FAIL"
+
+receipt_payload = dict(report)
+receipt_payload.pop("receipt_blake3", None)
+report["receipt_blake3"] = compute_receipt_b3(receipt_payload)
+
+rendered = json.dumps(report, indent=2, sort_keys=True)
+if json_out:
+    os.makedirs(os.path.dirname(os.path.abspath(json_out)), exist_ok=True)
+    with open(json_out, "w", encoding="utf-8") as fh:
+        fh.write(rendered + "\n")
+if write_receipt:
+    os.makedirs(os.path.dirname(os.path.abspath(write_receipt)), exist_ok=True)
+    with open(write_receipt, "w", encoding="utf-8") as fh:
+        fh.write(rendered + "\n")
+print(rendered)
+sys.exit(0 if report["overall"] == "PASS" else 1)
+PYEOF
+}
+
+if [ "$GATE8_RC" -ne 0 ]; then
+  emit_report_and_receipt "gate8_failed" "" "0" || true
+  echo "ONIXOS_BOOT_LOGIN_GATE=FAIL" >&2
+  exit 1
+fi
+
 # Generate synthetic 32-byte KEK and sealing key (never real secrets).
 dd if=/dev/urandom of="$WORK/kek.key" bs=32 count=1 status=none
 chmod 0400 "$WORK/kek.key"
 dd if=/dev/urandom of="$WORK/sealing.key" bs=32 count=1 status=none
 chmod 0400 "$WORK/sealing.key"
 
-# Generate synthetic SHA-512 crypt hash for --test-password.
+# Generate synthetic SHA-512 crypt hash for --test-password using generation's libcrypt.
 generate_password_hash() {
   if command -v mkpasswd >/dev/null 2>&1; then
     printf '%s\n' "$TEST_PASSWORD" | mkpasswd -m sha-512 --stdin
     return 0
   fi
-  # Fallback using generation's libcrypt via python3 ctypes.
   "$HOST_PYTHON" - "$GEN" "$TEST_PASSWORD" <<'PYEOF'
-import ctypes, os, secrets, subprocess, sys
+import ctypes, glob, os, secrets, subprocess, sys
 
 gen, pw = sys.argv[1], sys.argv[2]
 chpasswd = os.path.join(gen, "sw/bin/chpasswd")
@@ -240,6 +1038,12 @@ try:
             break
 except Exception:
     pass
+if not libcrypt_path:
+    # Fallback: scan RUNPATH of chpasswd or /nix/store/*-libxcrypt-*/lib/libcrypt.so.2
+    for cand in sorted(glob.glob("/nix/store/*-libxcrypt-*/lib/libcrypt.so*")):
+        if os.path.isfile(cand):
+            libcrypt_path = cand
+            break
 if not libcrypt_path:
     raise SystemExit("cannot locate libcrypt.so for synthetic password hash")
 lib = ctypes.CDLL(libcrypt_path)
@@ -332,20 +1136,43 @@ fi
 cp "$WORK/sealing.key" "$ROOTFS/var/lib/onix-creds-agent/sealing.key"
 chmod 0400 "$ROOTFS/var/lib/onix-creds-agent/sealing.key"
 
+# Stage native zero-dep boot-probe helper into VM rootfs if compiled against matching glibc.
+if [ -n "$BOOT_PROBE_BIN" ] && [ -x "$BOOT_PROBE_BIN" ] && [ -n "$BOOT_GLIBC_INTERP" ]; then
+  BP_INTERP="$(read_elf_interp "$BOOT_PROBE_BIN" 2>/dev/null || true)"
+  if [ "$(glibc_store_root "$BP_INTERP")" = "$(glibc_store_root "$BOOT_GLIBC_INTERP")" ]; then
+    cp "$BOOT_PROBE_BIN" "$ROOTFS/usr/local/libexec/boot-probe"
+    chmod 0755 "$ROOTFS/usr/local/libexec/boot-probe"
+  fi
+fi
+
 # Write VM verification config JSON (read by /usr/local/libexec/onixos-boot-login-verify.py).
 "$HOST_PYTHON" - \
   "$ROOTFS/usr/local/libexec/onixos-verify-config.json" \
-  "$GEN" "$MACHINE" "$TARGET_USER" "$TEST_PASSWORD" "$SETTLE_SECS" "$LIBPAM_PATH" <<'PYEOF'
+  "$BOOT_GEN" "$GEN" "$TEST_LIVE_SWITCH" "$MACHINE" "$TARGET_USER" "$TEST_PASSWORD" \
+  "$SETTLE_SECS" "$BOOT_LIBPAM" "$TARGET_LIBPAM" "$VM_PYTHON_EXEC" "$TARGET_PYTHON_EXEC" \
+  "$BOOT_GLIBC_INTERP" "$TARGET_GLIBC_INTERP" <<'PYEOF'
 import json, sys
-out, gen, machine, user, pw, settle, libpam = sys.argv[1:8]
+(
+    out, boot_gen, target_gen, live_switch, machine, user, pw,
+    settle, boot_libpam, target_libpam, boot_py, target_py,
+    boot_glibc, target_glibc
+) = sys.argv[1:15]
 with open(out, "w", encoding="utf-8") as f:
     json.dump({
-        "gen": gen,
+        "gen": boot_gen,
+        "boot_gen": boot_gen,
+        "target_gen": target_gen,
+        "live_switch_enabled": live_switch == "1",
         "machine": machine,
         "user": user,
         "test_password": pw,
         "settle_secs": int(settle),
-        "libpam_path": libpam,
+        "libpam_path": boot_libpam,
+        "target_libpam_path": target_libpam,
+        "boot_python_exec": boot_py,
+        "target_python_exec": target_py,
+        "boot_glibc_interp": boot_glibc,
+        "target_glibc_interp": target_glibc,
     }, f, indent=2)
 PYEOF
 chmod 0600 "$ROOTFS/usr/local/libexec/onixos-verify-config.json"
@@ -380,6 +1207,13 @@ fi
 if command -v ip >/dev/null 2>&1; then
   ip route replace unreachable 100.64.0.0/10 2>/dev/null || true
 fi
+# Seed a synthetic ephemeral VM-only SSH host key if legacy SOPS host key was filtered out.
+if [ ! -s /run/artifacts/openssh/ssh.id_ed25519 ] && command -v ssh-keygen >/dev/null 2>&1; then
+  mkdir -p /run/artifacts/openssh
+  ssh-keygen -q -t ed25519 -N "" -f /run/artifacts/openssh/ssh.id_ed25519 >/dev/null 2>&1 || true
+  chown 0:0 /run/artifacts/openssh/ssh.id_ed25519 2>/dev/null || true
+  chmod 0400 /run/artifacts/openssh/ssh.id_ed25519 2>/dev/null || true
+fi
 EOF
 chmod 0755 "$ROOTFS/usr/local/libexec/onixos-vm-seed-perms.sh"
 
@@ -398,7 +1232,7 @@ EOF
 ln -s ../onixos-vm-seed-perms.service \
   "$ROOTFS/usr/local/lib/systemd/system/sysinit.target.wants/onixos-vm-seed-perms.service"
 
-# Write the in-VM verification script enforcing all 7 hard gates.
+# Write the in-VM verification script enforcing Gates 1-7 and Gate 9.
 cat >"$ROOTFS/usr/local/libexec/onixos-boot-login-verify.py" <<'PYEOF'
 #!/usr/bin/env python3
 import ctypes
@@ -409,7 +1243,6 @@ import os
 import pwd
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import time
@@ -417,12 +1250,18 @@ import urllib.request
 
 VERIFY_UNIT = "onixos-boot-login-verify.service"
 CONFIG_PATH = "/usr/local/libexec/onixos-verify-config.json"
+PROTECTED_SWITCH_UNITS = (
+    "greetd.service",
+    "onix-creds-agent.service",
+    "aspen-vault.service",
+)
 
 
-def run_cmd(argv, timeout=10):
+def run_cmd(argv, timeout=10, input_text=None):
     try:
         res = subprocess.run(
             argv,
+            input=input_text,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -480,8 +1319,6 @@ def list_failed_units():
 
 
 def unit_has_credential_directive(unit):
-    # Note: `systemctl show -p LoadCredential` prints `[unprintable]` for ALL units;
-    # inspect the unit definition via `systemctl cat` for exact directive detection.
     rc, out, _ = run_cmd(["systemctl", "cat", "--no-pager", unit])
     if rc == 0:
         for line in out.splitlines():
@@ -517,7 +1354,6 @@ def check_shadow_user(user):
                         result["hash_scheme"] = "locked"
                         result["locked"] = True
                     elif pw_field.startswith("$") and len(pw_field) >= 20:
-                        # Record only the algorithm prefix (e.g. $6$, $y$), NEVER the hash.
                         parts = pw_field.split("$")
                         result["hash_scheme"] = f"${parts[1]}$" if len(parts) > 2 else "$"
                         result["locked"] = False
@@ -543,7 +1379,7 @@ def pam_authenticate_once(libpam_path, service, user, password):
         _fields_ = [("msg_style", ctypes.c_int), ("msg", ctypes.c_char_p)]
 
     class PamResponse(ctypes.Structure):
-        _fields_ = [("resp", ctypes.c_char_p), ("resp_retcode", ctypes.c_int)]
+        _fields_ = [("resp", ctypes.c_void_p), ("resp_retcode", ctypes.c_int)]
 
     CONV_FUNC = ctypes.CFUNCTYPE(
         ctypes.c_int,
@@ -591,14 +1427,15 @@ def pam_authenticate_once(libpam_path, service, user, password):
                 dup = libc.strdup(pw_bytes)
                 if not dup:
                     return PAM_CONV_ERR
-                arr[i].resp = ctypes.cast(dup, ctypes.c_char_p)
+                arr[i].resp = dup
             elif style in (PAM_ERROR_MSG, PAM_TEXT_INFO):
                 arr[i].resp = None
             arr[i].resp_retcode = 0
         resp_ptr[0] = arr
         return PAM_SUCCESS
 
-    conv = PamConv(CONV_FUNC(conv_cb), None)
+    conv_cb_ref = CONV_FUNC(conv_cb)
+    conv = PamConv(conv_cb_ref, None)
     pamh = ctypes.c_void_p()
     rc = libpam.pam_start(service.encode("utf-8"), user.encode("utf-8"), ctypes.byref(conv), ctypes.byref(pamh))
     if rc != PAM_SUCCESS:
@@ -621,7 +1458,21 @@ def pam_authenticate_once(libpam_path, service, user, password):
     }
 
 
-def check_pam_services(libpam_path, user, password):
+def check_pam_services(libpam_path, user, password, python_exec=None, current_python_exec=None):
+    # If probing a target generation that uses a DIFFERENT glibc than the current python process,
+    # shell out to the target generation's glibc-matched python3 using this script's --pam-only mode.
+    if python_exec and current_python_exec and python_exec != current_python_exec:
+        argv = shlex.split(python_exec) + [
+            os.path.abspath(__file__), "--pam-only", libpam_path, user
+        ]
+        rc, out, err = run_cmd(argv, timeout=15, input_text=password)
+        if rc == 0 and out:
+            try:
+                return json.loads(out)
+            except Exception as exc:
+                return {"passed": False, "libpam_path": libpam_path, "error": f"pam subprocess json parse error: {exc}", "services": {}}
+        return {"passed": False, "libpam_path": libpam_path, "error": err or f"pam subprocess rc={rc}", "services": {}}
+
     services = {}
     all_ok = True
     checked = 0
@@ -632,6 +1483,30 @@ def check_pam_services(libpam_path, user, password):
             "error": "libpam.so.0 not found in generation",
             "services": {},
         }
+    # Prefer isolated native boot-probe pam-probe (zero Python heap sharing with libpam)
+    # when staged inside /usr/local/libexec/boot-probe and matching the target glibc.
+    boot_probe = "/usr/local/libexec/boot-probe"
+    use_boot_probe = (
+        os.path.isfile(boot_probe)
+        and os.access(boot_probe, os.X_OK)
+        and (not python_exec or not current_python_exec or python_exec == current_python_exec)
+    )
+
+    def _probe_one(svc, pw):
+        if use_boot_probe:
+            rc, out, err = run_cmd(
+                [boot_probe, "pam-probe", "--libpam", libpam_path, "--service", svc, "--user", user],
+                timeout=15,
+                input_text=pw + "\n",
+            )
+            if out:
+                try:
+                    return json.loads(out)
+                except Exception as exc:
+                    return {"ok": False, "error": f"boot-probe json parse error: {exc}"}
+            return {"ok": False, "error": err or f"boot-probe rc={rc}"}
+        return pam_authenticate_once(libpam_path, svc, user, pw)
+
     for svc in ("greetd", "login"):
         pam_cfg = f"/etc/pam.d/{svc}"
         if not os.path.exists(pam_cfg):
@@ -639,8 +1514,8 @@ def check_pam_services(libpam_path, user, password):
             all_ok = False
             continue
         checked += 1
-        pos = pam_authenticate_once(libpam_path, svc, user, password)
-        neg = pam_authenticate_once(libpam_path, svc, user, password + "-WRONG-NEGATIVE-CHECK")
+        pos = _probe_one(svc, password)
+        neg = _probe_one(svc, password + "-WRONG-NEGATIVE-CHECK")
         svc_ok = bool(pos["ok"]) and (not bool(neg["ok"]))
         services[svc] = {
             "present": True,
@@ -679,7 +1554,6 @@ def check_vault_http():
 
 
 def check_daemon_stable(unit):
-    """Verify a daemon is active (running) with a stable MainPID across 1.5s (catches Type=simple crash loops)."""
     first = systemctl_show(unit, ["ActiveState", "SubState", "MainPID", "NRestarts", "Result"])
     if first.get("ActiveState") != "active" or first.get("SubState") != "running":
         return False, first
@@ -712,11 +1586,6 @@ def run_user_cmd(pw_entry, argv, extra_env=None, timeout=15):
     if extra_env:
         env.update(extra_env)
 
-    def _drop_privs():
-        os.initgroups(pw_entry.pw_name, gid)
-        os.setgid(gid)
-        os.setuid(uid)
-
     try:
         res = subprocess.run(
             argv,
@@ -724,7 +1593,9 @@ def run_user_cmd(pw_entry, argv, extra_env=None, timeout=15):
             stderr=subprocess.PIPE,
             text=True,
             env=env,
-            preexec_fn=_drop_privs,
+            user=uid,
+            group=gid,
+            extra_groups=os.getgrouplist(pw_entry.pw_name, gid),
             timeout=timeout,
             check=False,
         )
@@ -751,8 +1622,6 @@ def user_systemctl_show(pw_entry, unit, props):
 
 
 def launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_cmd, niri_bin, vt_num):
-    """Open a real systemd PAMName=greetd session on seat0/tty<vt>, run session_cmd (niri-session),
-    and verify niri.service + graphical-session.target + Wayland + NIRI_SOCKET come up live."""
     VT_ACTIVATE = 0x5606
     VT_WAITACTIVE = 0x5607
 
@@ -762,7 +1631,6 @@ def launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_
     tty_path = f"/dev/tty{vt_num}"
     verify_session_unit = "onixos-verify-desktop-session.service"
 
-    # Ensure a DRM KMS device exists (virtio-gpu in QEMU, or vkms fallback).
     dri_cards = sorted(glob.glob("/dev/dri/card*"))
     if not dri_cards:
         for mod in ("virtio-gpu", "vkms"):
@@ -775,13 +1643,11 @@ def launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_
             if dri_cards:
                 break
 
-    # Stop greetd temporarily so seat0/tty<vt> is free for our real PAM session launch.
     run_cmd(["systemctl", "stop", "greetd.service"], timeout=10)
     run_cmd(["systemctl", "stop", verify_session_unit], timeout=5)
     run_cmd(["systemctl", "reset-failed", verify_session_unit], timeout=5)
     time.sleep(0.3)
 
-    # Activate VT so logind considers the session active on seat0.
     try:
         tty0_fd = os.open("/dev/tty0", os.O_RDWR)
         try:
@@ -792,7 +1658,6 @@ def launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_
     except Exception:
         pass
 
-    # Write a minimal valid niri config for the synthetic VM user (does not touch any real home).
     cfg_path = f"/tmp/onixos-verify-niri-{uid}.kdl"
     with open(cfg_path, "w", encoding="utf-8") as cf:
         cf.write("// Minimal valid niri config for OnixOS boot-login-gate Gate 7\n")
@@ -822,31 +1687,29 @@ def launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_
     if not dri_cards or niri_ver_rc != 0 or niri_val_rc != 0:
         return result
 
-    # Launch the exact greetd session command via systemd-run with PAMName=greetd on /dev/tty<vt>.
-    # Pass -l so niri-session runs directly without re-execing an interactive login shell.
     launch_cmd = [
         "systemd-run",
         "--no-block",
         f"--unit={verify_session_unit}",
-        f"-p", f"User={pw_entry.pw_name}",
-        f"-p", "PAMName=greetd",
-        f"-p", f"TTYPath={tty_path}",
-        f"-p", "TTYReset=yes",
-        f"-p", "TTYVHangup=yes",
-        f"-p", "StandardInput=tty",
-        f"-p", "StandardOutput=journal",
-        f"-p", "StandardError=journal",
-        f"-p", "Environment=SHELL=/run/current-system/sw/bin/bash",
-        f"-p", "Environment=PATH=/run/wrappers/bin:/run/current-system/sw/bin",
-        f"-p", f"Environment=XDG_RUNTIME_DIR={runtime_dir}",
-        f"-p", f"Environment=DBUS_SESSION_BUS_ADDRESS=unix:path={runtime_dir}/bus",
-        f"-p", "Environment=XDG_SEAT=seat0",
-        f"-p", f"Environment=XDG_VTNR={vt_num}",
-        f"-p", "Environment=XDG_SESSION_TYPE=wayland",
-        f"-p", "Environment=XDG_CURRENT_DESKTOP=niri",
-        f"-p", f"Environment=NIRI_CONFIG={cfg_path}",
-        f"-p", "Environment=LIBGL_ALWAYS_SOFTWARE=1",
-        f"-p", "Environment=WLR_RENDERER_ALLOW_SOFTWARE=1",
+        "-p", f"User={pw_entry.pw_name}",
+        "-p", "PAMName=greetd",
+        "-p", f"TTYPath={tty_path}",
+        "-p", "TTYReset=yes",
+        "-p", "TTYVHangup=yes",
+        "-p", "StandardInput=tty",
+        "-p", "StandardOutput=journal",
+        "-p", "StandardError=journal",
+        "-p", "Environment=SHELL=/run/current-system/sw/bin/bash",
+        "-p", "Environment=PATH=/run/wrappers/bin:/run/current-system/sw/bin",
+        "-p", f"Environment=XDG_RUNTIME_DIR={runtime_dir}",
+        "-p", f"Environment=DBUS_SESSION_BUS_ADDRESS=unix:path={runtime_dir}/bus",
+        "-p", "Environment=XDG_SEAT=seat0",
+        "-p", f"Environment=XDG_VTNR={vt_num}",
+        "-p", "Environment=XDG_SESSION_TYPE=wayland",
+        "-p", "Environment=XDG_CURRENT_DESKTOP=niri",
+        "-p", f"Environment=NIRI_CONFIG={cfg_path}",
+        "-p", "Environment=LIBGL_ALWAYS_SOFTWARE=1",
+        "-p", "Environment=WLR_RENDERER_ALLOW_SOFTWARE=1",
         session_cmd,
         "-l",
     ]
@@ -857,7 +1720,6 @@ def launch_pam_session_and_verify_niri(libpam_path, pw_entry, password, session_
             return result
         result["pam_session_started"] = True
 
-        # Wait up to 12s for niri.service to reach active (running) + Wayland/Niri sockets.
         deadline = time.monotonic() + 12.0
         while time.monotonic() < deadline:
             niri_st = user_systemctl_show(pw_entry, "niri.service", ["ActiveState", "SubState", "Result"])
@@ -926,7 +1788,6 @@ def check_desktop_session(gen, libpam_path, user, password):
         "live_niri_launch": {},
     }
 
-    # 7a. Verify greetd.service is active and parse /etc/greetd/config.toml
     greetd_ok, greetd_info = check_daemon_stable("greetd.service")
     result["greetd_service"] = {"active": greetd_ok, **greetd_info}
 
@@ -952,7 +1813,6 @@ def check_desktop_session(gen, libpam_path, user, password):
         "session_cmd_executable": session_exec_ok,
     }
 
-    # 7b. Start user@<uid>.service and inspect real systemd --user unit graph
     try:
         pw_entry = pwd.getpwnam(user)
     except KeyError:
@@ -991,7 +1851,6 @@ def check_desktop_session(gen, libpam_path, user, password):
         if not ok:
             all_units_ok = False
 
-    # Verify dbus-update-activation-environment works against the real user bus
     dbus_env_rc, _, dbus_env_err = run_user_cmd(
         pw_entry,
         ["/run/current-system/sw/bin/dbus-update-activation-environment", "--systemd", "XDG_CURRENT_DESKTOP=niri"],
@@ -1001,7 +1860,6 @@ def check_desktop_session(gen, libpam_path, user, password):
     if dbus_env_rc != 0:
         result["dbus_activation_env_error"] = dbus_env_err
 
-    # 7c. Verify required desktop runtime artifacts
     dri_dir = "/run/opengl-driver/lib/dri"
     dri_ok = os.path.isdir(dri_dir) and len(os.listdir(dri_dir)) > 0
     portals_ok = os.path.isfile("/etc/xdg/xdg-desktop-portal/portals.conf")
@@ -1022,7 +1880,6 @@ def check_desktop_session(gen, libpam_path, user, password):
         "alsa_pipewire_conf": alsa_pw_ok,
     }
 
-    # 7d. Real PAM greetd session -> niri-session -> niri.service -> Wayland + NIRI_SOCKET proof
     niri_bin = "/run/current-system/sw/bin/niri"
     if not os.path.exists(niri_bin) and session_cmd:
         niri_bin = os.path.join(os.path.dirname(session_cmd), "niri")
@@ -1044,6 +1901,255 @@ def check_desktop_session(gen, libpam_path, user, password):
     return result
 
 
+def log_stage(msg):
+    line = f"[onixos-verify] {msg}\n"
+    try:
+        with open("/dev/ttyS0", "w", encoding="utf-8") as tty:
+            tty.write(line)
+            tty.flush()
+    except Exception:
+        print(line, end="", flush=True)
+
+
+def check_live_switch_and_rollback(cfg, pre_failed_units=None, pre_activating_units=None):
+    boot_gen = cfg["boot_gen"]
+    target_gen = cfg["target_gen"]
+    user = cfg["user"]
+    test_pw = cfg["test_password"]
+    boot_libpam = cfg["libpam_path"]
+    target_libpam = cfg.get("target_libpam_path") or boot_libpam
+    boot_py = cfg.get("boot_python_exec")
+    target_py = cfg.get("target_python_exec") or boot_py
+    user_pw_unit = f"user-password-{user}.service"
+
+    result = {
+        "enabled": True,
+        "passed": False,
+        "booted_gen": boot_gen,
+        "target_gen": target_gen,
+        "self_switch": boot_gen == target_gen,
+        "vm_airgap_conditioned_units": [],
+        "protected_units_pre": {},
+        "forward_switch": {},
+        "rollback_switch": {},
+    }
+
+    # Gate 7 stopped greetd.service temporarily to launch a real PAM desktop session on tty1.
+    # Restore greetd.service before snapshotting pre-switch protected PIDs.
+    if os.path.exists(f"{boot_gen}/etc/systemd/system/greetd.service"):
+        run_cmd(["systemctl", "start", "greetd.service"], timeout=15)
+        for _ in range(25):
+            st = systemctl_show("greetd.service", ["ActiveState", "SubState", "MainPID"])
+            if st.get("ActiveState") == "active" and st.get("SubState") == "running" and st.get("MainPID", "0") not in ("", "0"):
+                break
+            time.sleep(0.2)
+
+    # For units that ALREADY failed or stalled on external internet/hardware in this airgapped
+    # QEMU VM (e.g. Tailscale autoconnect, Google Drive FUSE, ZFS daemon), attach a runtime-only
+    # ConditionVirtualization=!vm drop-in so switch-to-configuration does not block 90s+ retrying
+    # airgap-impossible units. NEVER touch protected units, user-password, or units changed in target_gen.
+    never_condition = set(PROTECTED_SWITCH_UNITS) | {
+        user_pw_unit,
+        "onix-creds-agent.socket",
+        "rtkit-daemon.service",
+        "dnsmasq.service",
+        "sshd.service",
+        VERIFY_UNIT,
+    }
+    airgap_candidates = set(pre_failed_units or []) | set(pre_activating_units or []) | set(list_failed_units()) | set(list_services_by_state("activating")) | {
+        "tailscaled-autoconnect.service",
+        "tailscale-wait-online.service",
+        "rex-tailscale-serve.service",
+        "gdrive-vault-mount.service",
+        "zfs-zed.service",
+        "zfs-mount.service",
+        "kiln-fleet-status-reporter.service",
+        "munged.service",
+        "slurmd.service",
+        "amd-gpu-exporter.service",
+    }
+    # Also detect any unchanged non-protected service already crash-looping in the airgapped VM (NRestarts > 0)
+    for u in list_services_by_state("active"):
+        if u in never_condition or u in airgap_candidates:
+            continue
+        nr = systemctl_show(u, ["NRestarts"]).get("NRestarts", "0")
+        if nr.isdigit() and int(nr) > 0:
+            airgap_candidates.add(u)
+    conditioned = []
+    for unit in sorted(airgap_candidates):
+        if unit in never_condition or not unit.endswith(".service"):
+            continue
+        boot_u = os.path.join(boot_gen, "etc/systemd/system", unit)
+        targ_u = os.path.join(target_gen, "etc/systemd/system", unit)
+        if not (os.path.isfile(boot_u) or os.path.isfile(targ_u)):
+            continue
+        # Never condition a unit whose definition changed between boot_gen and target_gen
+        if os.path.isfile(boot_u) and os.path.isfile(targ_u):
+            try:
+                if open(boot_u, "rb").read() != open(targ_u, "rb").read():
+                    continue
+            except OSError:
+                continue
+        ddir = f"/run/systemd/system/{unit}.d"
+        os.makedirs(ddir, exist_ok=True)
+        with open(os.path.join(ddir, "99-vm-airgap.conf"), "w", encoding="utf-8") as df:
+            df.write("[Unit]\nConditionVirtualization=!vm\n")
+        run_cmd(["systemctl", "stop", unit], timeout=5)
+        run_cmd(["systemctl", "reset-failed", unit], timeout=5)
+        conditioned.append(unit)
+    if conditioned:
+        run_cmd(["systemctl", "daemon-reload"], timeout=15)
+    result["vm_airgap_conditioned_units"] = conditioned
+
+    # Snapshot pre-switch MainPID + ActiveState for all present protected interactive units.
+    pre_pids = {}
+    pre_ok = True
+    for unit in PROTECTED_SWITCH_UNITS:
+        if not os.path.exists(f"{boot_gen}/etc/systemd/system/{unit}"):
+            result["protected_units_pre"][unit] = {"present": False}
+            continue
+        ok, st = check_daemon_stable(unit)
+        pid = st.get("MainPID", "0")
+        result["protected_units_pre"][unit] = {
+            "present": True,
+            "active_state": st.get("ActiveState", "unknown"),
+            "sub_state": st.get("SubState", "unknown"),
+            "main_pid": pid,
+            "stable": ok,
+        }
+        if ok:
+            pre_pids[unit] = pid
+        else:
+            pre_ok = False
+
+    if not pre_ok:
+        result["error"] = "one or more protected interactive units were not active/stable before switch"
+        return result
+
+    target_stc = os.path.join(target_gen, "bin/switch-to-configuration")
+    boot_stc = os.path.join(boot_gen, "bin/switch-to-configuration")
+    if not os.path.exists(target_stc):
+        result["error"] = f"target switch-to-configuration not visible in guest: {target_stc}"
+        return result
+
+    # 1. Forward live-switch: <target-gen>/bin/switch-to-configuration test
+    log_stage(f"gate9: pre_pids={pre_pids}, running forward switch to {target_gen}")
+    fwd_rc, fwd_out, fwd_err = run_cmd([target_stc, "test"], timeout=60)
+    log_stage(f"gate9: forward switch done rc={fwd_rc}")
+    time.sleep(1.5)
+    current_after_fwd = os.path.realpath("/run/current-system") if os.path.exists("/run/current-system") else ""
+
+    fwd_units = {}
+    fwd_units_unchanged = True
+    for unit, pre_pid in pre_pids.items():
+        st = systemctl_show(unit, ["ActiveState", "SubState", "MainPID", "NRestarts"])
+        cur_pid = st.get("MainPID", "0")
+        unchanged = (st.get("ActiveState") == "active" and cur_pid == pre_pid and cur_pid not in ("", "0"))
+        fwd_units[unit] = {
+            "pre_pid": pre_pid,
+            "post_pid": cur_pid,
+            "active_state": st.get("ActiveState", "unknown"),
+            "sub_state": st.get("SubState", "unknown"),
+            "unchanged": unchanged,
+        }
+        if not unchanged:
+            fwd_units_unchanged = False
+
+    # Forward switch MUST preserve /etc/shadow natively without restarting user-password-<user>.service!
+    fwd_shadow = check_shadow_user(user)
+    fwd_pam = check_pam_services(
+        target_libpam, user, test_pw, python_exec=target_py, current_python_exec=boot_py
+    )
+
+    fwd_passed = (
+        fwd_rc == 0
+        and current_after_fwd == target_gen
+        and fwd_units_unchanged
+        and bool(fwd_shadow.get("passed"))
+        and bool(fwd_pam.get("passed"))
+    )
+    result["forward_switch"] = {
+        "passed": fwd_passed,
+        "exit_code": fwd_rc,
+        "current_system": current_after_fwd,
+        "protected_units_unchanged": fwd_units_unchanged,
+        "protected_units": fwd_units,
+        "shadow": fwd_shadow,
+        "pam": fwd_pam,
+        "stdout_tail": fwd_out[-1000:],
+        "stderr_tail": fwd_err[-1000:],
+    }
+
+    # 2. Rollback: <booted-gen>/bin/switch-to-configuration test
+    log_stage(f"gate9: forward_passed={fwd_passed}, running rollback to {boot_gen}")
+    rb_rc, rb_out, rb_err = run_cmd([boot_stc, "test"], timeout=60)
+    log_stage(f"gate9: rollback done rc={rb_rc}")
+    time.sleep(1.5)
+    current_after_rb = os.path.realpath("/run/current-system") if os.path.exists("/run/current-system") else ""
+
+    rb_units = {}
+    rb_units_unchanged = True
+    for unit, pre_pid in pre_pids.items():
+        st = systemctl_show(unit, ["ActiveState", "SubState", "MainPID", "NRestarts"])
+        cur_pid = st.get("MainPID", "0")
+        unchanged = (st.get("ActiveState") == "active" and cur_pid == pre_pid and cur_pid not in ("", "0"))
+        rb_units[unit] = {
+            "pre_pid": pre_pid,
+            "post_pid": cur_pid,
+            "active_state": st.get("ActiveState", "unknown"),
+            "sub_state": st.get("SubState", "unknown"),
+            "unchanged": unchanged,
+        }
+        if not unchanged:
+            rb_units_unchanged = False
+
+    rb_shadow_initial = check_shadow_user(user)
+    rb_shadow_preserved_natively = bool(rb_shadow_initial.get("passed"))
+    rb_password_reapplied = False
+    rb_shadow_final = rb_shadow_initial
+
+    # If rolling back to a DIFFERENT older legacy generation whose activate_users() predates
+    # live-shadow preservation, verify rollback recovery via user-password-<user>.service.
+    # For self-switch (boot_gen == target_gen), native preservation is strictly required.
+    if (not rb_shadow_preserved_natively) and (boot_gen != target_gen):
+        boot_activate_txt = ""
+        try:
+            boot_activate_txt = open(os.path.join(boot_gen, "activate"), "r", encoding="utf-8", errors="replace").read()
+        except OSError:
+            pass
+        is_legacy_boot_gen = "live_shadow" not in boot_activate_txt
+        if is_legacy_boot_gen:
+            re_rc, _, _ = run_cmd(["systemctl", "restart", user_pw_unit], timeout=25)
+            rb_password_reapplied = (re_rc == 0)
+            rb_shadow_final = check_shadow_user(user)
+
+    rb_pam = check_pam_services(boot_libpam, user, test_pw)
+
+    rb_passed = (
+        rb_rc == 0
+        and current_after_rb == boot_gen
+        and rb_units_unchanged
+        and bool(rb_shadow_final.get("passed"))
+        and bool(rb_pam.get("passed"))
+    )
+    result["rollback_switch"] = {
+        "passed": rb_passed,
+        "exit_code": rb_rc,
+        "current_system": current_after_rb,
+        "protected_units_unchanged": rb_units_unchanged,
+        "protected_units": rb_units,
+        "shadow_preserved_natively": rb_shadow_preserved_natively,
+        "password_reapplied_for_legacy_from_gen": rb_password_reapplied,
+        "shadow": rb_shadow_final,
+        "pam": rb_pam,
+        "stdout_tail": rb_out[-1000:],
+        "stderr_tail": rb_err[-1000:],
+    }
+
+    result["passed"] = fwd_passed and rb_passed
+    return result
+
+
 def poweroff_vm():
     sys.stdout.flush()
     sys.stderr.flush()
@@ -1057,10 +2163,17 @@ def poweroff_vm():
 
 
 def main():
+    if len(sys.argv) >= 4 and sys.argv[1] == "--pam-only":
+        libpam_path, user = sys.argv[2], sys.argv[3]
+        pw = sys.stdin.read().rstrip("\r\n")
+        res = check_pam_services(libpam_path, user, pw)
+        print(json.dumps(res, separators=(",", ":"), sort_keys=True))
+        sys.exit(0)
+
     with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
         cfg = json.load(fh)
 
-    gen = cfg["gen"]
+    gen = cfg["boot_gen"]
     machine = cfg["machine"]
     user = cfg["user"]
     test_pw = cfg["test_password"]
@@ -1068,8 +2181,6 @@ def main():
     libpam_path = cfg["libpam_path"]
     user_pw_unit = f"user-password-{user}.service"
 
-    # Wait up to settle_secs for multi-user.target + user-password-<user>.service to settle.
-    # Exit wait early ONLY if all core boot targets/units have settled cleanly (with 2s grace).
     start_ts = time.monotonic()
     settled_early = False
     while True:
@@ -1099,7 +2210,7 @@ def main():
 
     waited_secs = round(time.monotonic() - start_ts, 2)
 
-    # Gate 1: user-password-<user>.service == active (exited)
+    # Gate 1
     up_state = systemctl_show(user_pw_unit, ["LoadState", "ActiveState", "SubState", "Result"])
     gate1_pass = (
         up_state.get("ActiveState") == "active"
@@ -1114,13 +2225,13 @@ def main():
         "result": up_state.get("Result", "unknown"),
     }
 
-    # Gate 2: /etc/shadow for <user> has a real $-prefixed password hash
+    # Gate 2
     gate2 = check_shadow_user(user)
 
-    # Gate 3: Real PAM auth succeeds against /etc/pam.d/greetd and /etc/pam.d/login
+    # Gate 3
     gate3 = check_pam_services(libpam_path, user, test_pw)
 
-    # Gate 4: onix-creds-agent.socket + onix-creds-agent.service active, aspen-vault.service active
+    # Gate 4
     sock_info = systemctl_show("onix-creds-agent.socket", ["ActiveState", "SubState"])
     agent_stable, agent_info = check_daemon_stable("onix-creds-agent.service")
     vault_present = os.path.exists(f"{gen}/etc/systemd/system/aspen-vault.service")
@@ -1149,8 +2260,7 @@ def main():
         "kek_key_stat": kek_stat,
     }
 
-    # Gate 5: rtkit-daemon.service active (if present), dnsmasq.service active (if present),
-    #         aspen3-power-profile.service NOT failed (if present)
+    # Gate 5
     gate5_units = {}
     gate5_pass = True
     for unit_name, req_mode in (
@@ -1181,11 +2291,7 @@ def main():
             gate5_pass = False
     gate5 = {"passed": gate5_pass, "units": gate5_units}
 
-    # Gate 6: ZERO stuck activating credential-consumer units + full systemctl --failed report
-    # A unit hung inside systemd's LoadCredential=...:/run/onix-creds/socket fetch has its
-    # MainPID/ControlPID still in systemd's pre-exec state (comm wrapped in parens, e.g. "(nu)",
-    # "(kiln-fleet)"), whereas a unit running ExecStartPre/ExecStart in an airgapped VM has
-    # already passed LoadCredential= and execve'd its real binary.
+    # Gate 6
     all_activating = [u for u in list_services_by_state("activating") if u != VERIFY_UNIT]
     activating_details = []
     stuck_credential_units = []
@@ -1227,9 +2333,18 @@ def main():
         "failed_units": failed_units,
     }
 
-    # Gate 7: Desktop session end-to-end proof (when greetd is present: user targets,
-    #         portals/fontconfig/OpenGL/xwayland/ALSA, and live PAM greetd -> niri-session -> Wayland + NIRI_SOCKET)
+    # Gate 7
+    log_stage("running gate7 desktop session")
     gate7 = check_desktop_session(gen, libpam_path, user, test_pw)
+    log_stage(f"gate7 passed={gate7.get('passed')}")
+
+    # Gate 9 (Live-Switch & Rollback Proof inside QEMU)
+    if cfg.get("live_switch_enabled"):
+        log_stage("running gate9 live-switch and rollback")
+        gate9 = check_live_switch_and_rollback(cfg, pre_failed_units=failed_units, pre_activating_units=all_activating)
+        log_stage(f"gate9 passed={gate9.get('passed')}")
+    else:
+        gate9 = {"enabled": False, "skipped": True, "passed": True}
 
     gates = {
         "gate1_user_password_unit": gate1,
@@ -1239,25 +2354,28 @@ def main():
         "gate5_platform_services": gate5,
         "gate6_no_stuck_activating_creds": gate6,
         "gate7_desktop_session": gate7,
+        "gate9_live_switch_and_rollback": gate9,
     }
     failed_gates = [name for name, g in gates.items() if not g["passed"]]
     overall_pass = len(failed_gates) == 0
 
     report = {
-        "schema": "onixos.boot-login-gate.v1",
+        "schema": "onixos.boot-login-gate.v2",
         "overall": "PASS" if overall_pass else "FAIL",
         "passed": overall_pass,
         "failed_gates": failed_gates,
-        "generation": gen,
+        "generation": cfg["target_gen"],
+        "booted_generation": gen,
         "machine": machine,
         "user": user,
         "waited_secs": waited_secs,
         "settled_early": settled_early,
+        "boot_glibc_interp": cfg.get("boot_glibc_interp", ""),
+        "target_glibc_interp": cfg.get("target_glibc_interp", ""),
         "multi_user_target": systemctl_show("multi-user.target", ["ActiveState", "SubState"]),
         "gates": gates,
     }
 
-    # Print diagnostic journal snippets on failure for immediate root-cause visibility.
     if not overall_pass:
         print("=== ONIXOS BOOT-LOGIN GATE DIAGNOSTICS (FAILED UNITS) ===")
         for u in sorted(set([user_pw_unit, "aspen-vault.service", "onix-creds-agent.service",
@@ -1269,8 +2387,6 @@ def main():
                     print(f"--- journalctl -u {u} ---")
                     print(jout)
 
-    # Emit compact single-line JSON + verdict directly to /dev/ttyS0 (avoids kmsg 1024B
-    # truncation, kmsg prefixes, and multi-line console interleaving).
     payload = json.dumps(report, separators=(",", ":"), sort_keys=True)
     verdict_line = f"ONIXOS_BOOT_LOGIN_GATE={'PASS' if overall_pass else 'FAIL'}"
     try:
@@ -1285,14 +2401,17 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--pam-only":
         main()
-    except Exception as exc:
-        print(f"ONIXOS_BOOT_LOGIN_VERIFY_ERROR: {exc}", file=sys.stderr)
-        print("ONIXOS_BOOT_LOGIN_GATE=FAIL")
-        sys.stdout.flush()
-    finally:
-        poweroff_vm()
+    else:
+        try:
+            main()
+        except Exception as exc:
+            print(f"ONIXOS_BOOT_LOGIN_VERIFY_ERROR: {exc}", file=sys.stderr)
+            print("ONIXOS_BOOT_LOGIN_GATE=FAIL")
+            sys.stdout.flush()
+        finally:
+            poweroff_vm()
 PYEOF
 chmod 0755 "$ROOTFS/usr/local/libexec/onixos-boot-login-verify.py"
 
@@ -1303,25 +2422,27 @@ DefaultDependencies=no
 After=basic.target onixos-vm-seed-perms.service
 
 [Service]
-Type=oneshot
+Type=simple
 StandardOutput=journal+console
 StandardError=journal+console
 ExecStart=$VM_PYTHON_EXEC /usr/local/libexec/onixos-boot-login-verify.py
+ExecStopPost=-/run/current-system/sw/bin/systemctl poweroff --force --force
 EOF
 ln -s ../onixos-boot-login-verify.service \
   "$ROOTFS/usr/local/lib/systemd/system/multi-user.target.wants/onixos-boot-login-verify.service"
 
 # Create 128 MiB sparse ext4 root filesystem image from $ROOTFS.
 truncate -s 128M "$WORK/root.img"
-mkfs.ext4 -q -F -d "$ROOTFS" -L onixos-verify "$WORK/root.img"
+"$MKFS_EXT4_BIN" -q -F -d "$ROOTFS" -L onixos-verify "$WORK/root.img"
 
-# Build tiny VM-only initrd overlay (concatenated onto REAL $GEN/initrd, NEVER modifying $GEN)
-# that loads virtio/ext4/9p modules from $GEN/kernel-modules, mounts /dev/vda -> /mnt-root,
-# mounts host /nix/store read-only via 9p onto /mnt-root/nix/store, and switch_roots into REAL $GEN/init!
+# Build tiny VM-only initrd overlay (concatenated onto REAL $BOOT_GEN/initrd, NEVER modifying $GEN)
+# that loads virtio/ext4/9p modules from $BOOT_GEN/kernel-modules, mounts /dev/vda -> /mnt-root,
+# mounts host /nix/store read-only via 9p onto /mnt-root/nix/store, filters SOPS-encrypted artifacts
+# in the VM mount namespace for both booted and target generations, and switch_roots into REAL $BOOT_GEN/init!
 OVERLAY="$WORK/overlay"
 mkdir -p "$OVERLAY/lib/modules-vm"
 
-"$HOST_PYTHON" - "$GEN/kernel-modules" "$OVERLAY/lib/modules-vm" <<'PYEOF'
+"$HOST_PYTHON" - "$BOOT_GEN/kernel-modules" "$OVERLAY/lib/modules-vm" "${ZSTD_BIN:-zstd}" <<'PYEOF'
 import gzip
 import lzma
 import os
@@ -1329,7 +2450,7 @@ import shutil
 import subprocess
 import sys
 
-kmod_root, out_dir = sys.argv[1], sys.argv[2]
+kmod_root, out_dir, zstd_bin = sys.argv[1], sys.argv[2], sys.argv[3]
 mod_base = os.path.join(kmod_root, "lib", "modules")
 kvers = [d for d in os.listdir(mod_base) if os.path.isdir(os.path.join(mod_base, d))]
 if not kvers:
@@ -1393,7 +2514,7 @@ for rel in ordered:
             shutil.copyfileobj(fin, fout)
     elif rel.endswith(".ko.zst"):
         with open(dst, "wb") as fout:
-            subprocess.check_call(["zstd", "-dc", src], stdout=fout)
+            subprocess.check_call([zstd_bin, "-dc", src], stdout=fout)
     else:
         shutil.copy2(src, dst)
     load_names.append(ko_name)
@@ -1417,10 +2538,12 @@ done
 
 init=
 gen=
+target_gen=
 for x in $(cat /proc/cmdline); do
   case "$x" in
     init=*) init=${x#init=} ;;
     onixos.verify_gen=*) gen=${x#onixos.verify_gen=} ;;
+    onixos.verify_target_gen=*) target_gen=${x#onixos.verify_target_gen=} ;;
   esac
 done
 
@@ -1455,15 +2578,23 @@ mount -t 9p -o trans=virtio,version=9p2000.L,msize=1048576,ro nixstore /mnt-root
   poweroff -f
 }
 
-# If the generation still has legacy SOPS-encrypted artifacts (encrypted=1 in artifacts.plan),
-# filter them out in the VM's ephemeral mount namespace ONLY (never touching $GEN) because
-# bare-metal host SOPS private keys must never be copied into the verification VM.
-if [ -n "$gen" ] && [ -f "/mnt-root$gen/artifacts.plan" ]; then
-  if awk '$2 == "1" { found=1 } END { exit !found }' "/mnt-root$gen/artifacts.plan" 2>/dev/null; then
-    awk '$2 != "1" { print }' "/mnt-root$gen/artifacts.plan" > /mnt-root/var/lib/onixos-vm-harness/artifacts.plan
-    mount --bind /mnt-root/var/lib/onixos-vm-harness/artifacts.plan "/mnt-root$gen/artifacts.plan" || true
-    echo "onixos-vm-initrd: filtered SOPS-encrypted artifacts in VM ephemeral mount namespace"
+# Filter legacy SOPS-encrypted artifacts in the VM's ephemeral mount namespace ONLY
+# (never touching host /nix/store) for BOTH booted and target generations.
+filter_sops_plan() {
+  local g="$1"
+  local tag="$2"
+  if [ -n "$g" ] && [ -f "/mnt-root$g/artifacts.plan" ]; then
+    if awk '$2 == "1" { found=1 } END { exit !found }' "/mnt-root$g/artifacts.plan" 2>/dev/null; then
+      awk '$2 != "1" { print }' "/mnt-root$g/artifacts.plan" > "/mnt-root/var/lib/onixos-vm-harness/artifacts-${tag}.plan"
+      mount --bind "/mnt-root/var/lib/onixos-vm-harness/artifacts-${tag}.plan" "/mnt-root$g/artifacts.plan" || true
+      echo "onixos-vm-initrd: filtered SOPS-encrypted artifacts for ${tag} in VM ephemeral mount namespace"
+    fi
   fi
+}
+
+filter_sops_plan "$gen" "boot"
+if [ -n "$target_gen" ] && [ "$target_gen" != "$gen" ]; then
+  filter_sops_plan "$target_gen" "target"
 fi
 
 umount /proc /sys
@@ -1474,14 +2605,19 @@ chmod 0755 "$OVERLAY/init"
 
 (
   cd "$OVERLAY"
-  find . | cpio -H newc -o --quiet | gzip -1 >"$WORK/overlay.cpio.gz"
+  find . | "$CPIO_BIN" -H newc -o --quiet | "$GZIP_BIN" -1 >"$WORK/overlay.cpio.gz"
 )
-cat "$GEN/initrd" "$WORK/overlay.cpio.gz" >"$WORK/initrd.img"
+cat "$BOOT_GEN/initrd" "$WORK/overlay.cpio.gz" >"$WORK/initrd.img"
 
 SERIAL_LOG="$WORK/serial.log"
 QEMU_RC=0
-timeout --foreground "${TIMEOUT_SECS}s" \
-  qemu-system-x86_64 \
+CMDLINE="console=ttyS0,115200 panic=1 fstab=no systemd.show_status=true init=${BOOT_GEN}/init onixos.verify_gen=${BOOT_GEN}"
+if [ "$GEN" != "$BOOT_GEN" ]; then
+  CMDLINE="${CMDLINE} onixos.verify_target_gen=${GEN}"
+fi
+
+"$TIMEOUT_BIN" --foreground "${TIMEOUT_SECS}s" \
+  "$QEMU_BIN" \
     -enable-kvm \
     -M q35 \
     -cpu host \
@@ -1489,9 +2625,9 @@ timeout --foreground "${TIMEOUT_SECS}s" \
     -smp 2 \
     -nographic \
     -no-reboot \
-    -kernel "$GEN/kernel" \
+    -kernel "$BOOT_GEN/kernel" \
     -initrd "$WORK/initrd.img" \
-    -append "console=ttyS0,115200 panic=1 fstab=no systemd.show_status=true init=${GEN}/init onixos.verify_gen=${GEN}" \
+    -append "$CMDLINE" \
     -drive "file=${WORK}/root.img,format=raw,if=virtio" \
     -virtfs "local,path=/nix/store,mount_tag=nixstore,security_model=none,readonly=on" \
     -device "virtio-gpu-pci" \
@@ -1503,55 +2639,12 @@ if [ -n "$KEEP_LOG" ]; then
   cp "$SERIAL_LOG" "$KEEP_LOG"
 fi
 
-# Extract structured JSON report and verdict from serial log.
 GATE_VERDICT="$(grep -oE 'ONIXOS_BOOT_LOGIN_GATE=(PASS|FAIL)' "$SERIAL_LOG" | tail -n 1 || true)"
 
-"$HOST_PYTHON" - "$SERIAL_LOG" "${JSON_OUT:-}" "$GEN" "$MACHINE" "$TARGET_USER" "$QEMU_RC" <<'PYEOF'
-import json
-import sys
+REPORT_RC=0
+emit_report_and_receipt "vm_done" "$SERIAL_LOG" "$QEMU_RC" || REPORT_RC=$?
 
-log_path, json_out, gen, machine, user, qemu_rc = sys.argv[1:7]
-text = open(log_path, "r", encoding="utf-8", errors="replace").read().replace("\r\n", "\n")
-begin_marker = "---ONIXOS_BOOT_LOGIN_JSON_BEGIN---"
-end_marker = "---ONIXOS_BOOT_LOGIN_JSON_END---"
-
-report = None
-if begin_marker in text and end_marker in text:
-    chunk = text.split(begin_marker, 1)[1].split(end_marker, 1)[0].strip()
-    try:
-        report = json.loads(chunk)
-    except Exception as exc:
-        report = {
-            "schema": "onixos.boot-login-gate.v1",
-            "overall": "FAIL",
-            "passed": False,
-            "generation": gen,
-            "machine": machine,
-            "user": user,
-            "error": f"failed to parse VM JSON payload: {exc}",
-            "qemu_exit_code": int(qemu_rc),
-        }
-else:
-    tail_lines = text.splitlines()[-60:]
-    report = {
-        "schema": "onixos.boot-login-gate.v1",
-        "overall": "FAIL",
-        "passed": False,
-        "generation": gen,
-        "machine": machine,
-        "user": user,
-        "error": f"VM did not emit boot-login verification JSON (qemu_rc={qemu_rc})",
-        "serial_tail": tail_lines,
-    }
-
-rendered = json.dumps(report, indent=2, sort_keys=True)
-if json_out:
-    with open(json_out, "w", encoding="utf-8") as fh:
-        fh.write(rendered + "\n")
-print(rendered)
-PYEOF
-
-if [ "$GATE_VERDICT" = "ONIXOS_BOOT_LOGIN_GATE=PASS" ]; then
+if [ "$GATE_VERDICT" = "ONIXOS_BOOT_LOGIN_GATE=PASS" ] && [ "$REPORT_RC" -eq 0 ]; then
   echo "ONIXOS_BOOT_LOGIN_GATE=PASS"
   exit 0
 fi

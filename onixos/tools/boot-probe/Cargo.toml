@@ -1,0 +1,14 @@
+[package]
+name = "boot-probe"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency OnixOS boot verification helper (ELF PT_INTERP, Gate 8 static closure, PAM probe)"
+
+[[bin]]
+name = "boot-probe"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true
