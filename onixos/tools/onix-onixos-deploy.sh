@@ -621,13 +621,24 @@ check_dry_activate_disruption() {
   return 0
 }
 
+read_shadow_hash() {
+  local want_user="$1" s_user s_hash _s_rest
+  while IFS=: read -r s_user s_hash _s_rest; do
+    if [ "$s_user" = "$want_user" ]; then
+      printf '%s\n' "$s_hash"
+      return 0
+    fi
+  done < /etc/shadow
+  return 1
+}
+
 probe_live_health() {
   local failures=()
   # 1. /etc/shadow unlocked for TARGET_USER
   local shadow_ok=0
   if [ -r /etc/shadow ]; then
     local pw_field
-    pw_field="$(awk -F: -v u="$TARGET_USER" '$1 == u { print $2; exit }' /etc/shadow)"
+    pw_field="$(read_shadow_hash "$TARGET_USER" || true)"
     case "$pw_field" in
       '$'*) [ "${#pw_field}" -ge 20 ] && shadow_ok=1 ;;
     esac
@@ -677,7 +688,7 @@ do_live_switch_with_rollback() {
   # If rolling back to a legacy pre-fix generation that wiped /etc/shadow, restore via user-password-<user>.service
   if [ -r /etc/shadow ]; then
     local rb_pw
-    rb_pw="$(awk -F: -v u="$TARGET_USER" '$1 == u { print $2; exit }' /etc/shadow)"
+    rb_pw="$(read_shadow_hash "$TARGET_USER" || true)"
     case "$rb_pw" in
       '$'*) ;;
       *)
