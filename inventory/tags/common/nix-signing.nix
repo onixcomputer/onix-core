@@ -17,9 +17,6 @@ let
 
   varsDir = "${self}/vars/per-machine";
   machines = lib.attrNames (builtins.readDir varsDir);
-  aspen1BinaryCacheHost = "100.100.103.95";
-  harmoniaPort = 5000;
-  aspen1BinaryCacheUrl = "http://${aspen1BinaryCacheHost}:${builtins.toString harmoniaPort}";
 
   # Read public signing keys from all machines that have generated one
   allMachineSigningKeys = lib.flatten (
@@ -57,12 +54,8 @@ in
     # Trust substituters from flake config if present
     substituters = flake.nixConfig.extra-substituters or [ ];
 
-    # Harmonia binary cache on aspen1 — skip on aspen1 itself to avoid
-    # a circular substituter loop (nix-daemon → harmonia → nix-daemon)
-    # that deadlocks curl threads during nix copy. Use the Tailscale IP here
-    # so nix-daemon does not depend on mDNS resolution for substituter access.
-    extra-substituters = lib.mkIf (config.networking.hostName != "aspen1") [
-      aspen1BinaryCacheUrl
-    ];
+    # Removed unreachable http://100.100.103.95:5000 Harmonia extra-substituter:
+    # harmonia.service on aspen1 actively listens on LAN 192.168.1.239:5000
+    # (not Tailscale 100.100.103.95:5000), causing fleet-wide Nix timeouts.
   };
 }
