@@ -94,9 +94,11 @@ def main [
   for k in ($next_index_pkgs | columns | sort) {
     $sorted_index_pkgs = ($sorted_index_pkgs | insert $k ($next_index_pkgs | get $k))
   }
+  let index_schema = ($current_index.schema? | default "onixos-host-package-index-v1")
   let next_index_doc = {
     caches: $current_index.caches
     packages: $sorted_index_pkgs
+    schema: $index_schema
   }
 
   # Deterministic alphabetical key ordering for aspen3-catalog.lock.ncl.
@@ -126,6 +128,9 @@ def main [
   let parsed_staged_lock = ($eval_res.stdout | from json)
   let parsed_staged_index = (open $staged_index)
 
+  if ($parsed_staged_index.schema? | default "") != "onixos-host-package-index-v1" {
+    error make { msg: "staged aspen3-packages.json missing required schema=onixos-host-package-index-v1" }
+  }
   if ("nix" in ($parsed_staged_index.packages | columns)) or ("nix-store" in ($parsed_staged_index.packages | columns)) {
     error make { msg: "zero-Nix violation: staged aspen3-packages.json contains nix/nix-store" }
   }

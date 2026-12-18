@@ -192,5 +192,6 @@
     "zfs": "/nix/store/lz1snr2xkdakmmyghc0avl9lwvhjngnz-zfs-user-2.4.4",
     "zfs-kernel-modules": "/nix/store/ra3d62i6dg1m07a5nmfiaxrz2acx2gj5-zfs-kernel-2.4.4-6.18.60",
     "zram-generator": "/nix/store/fvj3i3vwp3cqh5h0v15438z0bd0ab63d-zram-generator-1.2.1"
-  }
+  },
+  "schema": "onixos-host-package-index-v1"
 }
