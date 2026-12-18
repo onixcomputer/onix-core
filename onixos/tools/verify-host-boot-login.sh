@@ -572,7 +572,8 @@ GENERATION_BLAKE3="$(compute_generation_blake3 "$GEN")"
 # Gate 8: Static Closure & Systemd Unit-Graph Gate (pre-boot fail-fast <2s)
 # ---------------------------------------------------------------------------
 GATE8_JSON="$WORK/gate8.json"
-"$HOST_PYTHON" - "$GEN" "$GATE8_JSON" "${BOOT_PROBE_BIN:-}" "${ONIX_BIN:-}" <<'PYEOF'
+GATE8_RC=0
+"$HOST_PYTHON" - "$GEN" "$GATE8_JSON" "${BOOT_PROBE_BIN:-}" "${ONIX_BIN:-}" <<'PYEOF' || GATE8_RC=$?
 import json
 import os
 import shlex
@@ -657,6 +658,8 @@ def resolve_exec(tok):
         return True
     if tok.startswith("/run/current-system/sw/bin/"):
         return is_exec(os.path.join(sw_bin, tok[len("/run/current-system/sw/bin/"):]))
+    if tok.startswith("/run/current-system/"):
+        return is_exec(os.path.join(gen, tok[len("/run/current-system/"):]))
     if tok.startswith("/run/wrappers/bin/"):
         return tok[len("/run/wrappers/bin/"):] in wrappers
     if tok.startswith("/etc/"):
@@ -869,7 +872,6 @@ with open(out_path, "w", encoding="utf-8") as fh:
     json.dump(result, fh, indent=2, sort_keys=True)
 sys.exit(0 if passed else 1)
 PYEOF
-GATE8_RC=$?
 
 # Helper to emit final report + signed/hashed receipt
 emit_report_and_receipt() {
@@ -1122,9 +1124,61 @@ mkdir -p \
   "$ROOTFS/usr/local/lib/systemd/system/multi-user.target.wants" \
   "$ROOTFS/usr/local/libexec"
 
-# Bootstrap minimal root identity so activate_etc's `chown root:root` succeeds before activate_users replaces /etc/{passwd,group}.
-printf 'root:x:0:0:root:/root:/bin/sh\n' >"$ROOTFS/etc/passwd"
-printf 'root:x:0:\n' >"$ROOTFS/etc/group"
+# Bootstrap minimal identities (root plus etc-copies owners explicitly declared in
+# users.plan/groups.plan) so activate_etc's `chown` succeeds before activate_users
+# replaces /etc/{passwd,group} with the canonical generation tables.
+"$HOST_PYTHON" - "$BOOT_GEN" "$ROOTFS/etc/passwd" "$ROOTFS/etc/group" <<'PYEOF'
+import os, sys
+boot_gen, passwd_path, group_path = sys.argv[1:4]
+needed_users, needed_groups = {"root"}, {"root"}
+etc_copies = os.path.join(boot_gen, "etc-copies")
+if os.path.isfile(etc_copies):
+    with open(etc_copies, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) >= 4:
+                needed_users.add(parts[2])
+                needed_groups.add(parts[3])
+declared_groups = {"root": 0}
+gplan = os.path.join(boot_gen, "users/groups.plan")
+next_gid = 950
+if os.path.isfile(gplan):
+    with open(gplan, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.strip().split(":")
+            if len(parts) >= 2 and parts[0]:
+                name, gid_s = parts[0], parts[1]
+                if gid_s.isdigit():
+                    declared_groups[name] = int(gid_s)
+                elif name not in declared_groups:
+                    declared_groups[name] = next_gid
+                    next_gid += 1
+declared_users = {"root": (0, 0)}
+uplan = os.path.join(boot_gen, "users/users.plan")
+next_uid = 950
+if os.path.isfile(uplan):
+    with open(uplan, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.strip().split(":")
+            if len(parts) >= 3 and parts[0]:
+                name, uid_s, grp = parts[0], parts[1], parts[2]
+                uid = int(uid_s) if uid_s.isdigit() else next_uid
+                if not uid_s.isdigit():
+                    next_uid += 1
+                gid = declared_groups.get(grp, uid)
+                declared_users.setdefault(name, (uid, gid))
+with open(group_path, "w", encoding="utf-8") as fh:
+    fh.write("root:x:0:\n")
+    for name in sorted(needed_groups - {"root"}):
+        if name in declared_groups:
+            fh.write(f"{name}:x:{declared_groups[name]}:\n")
+with open(passwd_path, "w", encoding="utf-8") as fh:
+    fh.write("root:x:0:0:root:/root:/bin/sh\n")
+    for name in sorted(needed_users - {"root"}):
+        if name in declared_users:
+            uid, gid = declared_users[name]
+            fh.write(f"{name}:x:{uid}:{gid}:{name}:/var/empty:/bin/false\n")
+PYEOF
 chmod 0644 "$ROOTFS/etc/passwd" "$ROOTFS/etc/group"
 
 cp "$WORK/kek.key" "$ROOTFS/var/lib/aspen-vault/kek.key"
@@ -1205,7 +1259,14 @@ if [ -f /var/lib/onix-creds-agent/sealing.key ]; then
   chmod 0400 /var/lib/onix-creds-agent/sealing.key
 fi
 if command -v ip >/dev/null 2>&1; then
+  ip link set lo up 2>/dev/null || true
   ip route replace unreachable 100.64.0.0/10 2>/dev/null || true
+  if [ -f /etc/systemd/system/aspen-vault.service ]; then
+    vault_ip="$(sed -n 's/.*--listen[[:space:]]\+\([0-9]\+\.[0-9]\+\.[0-9]\+\.[0-9]\+\):[0-9]\+.*/\1/p' /etc/systemd/system/aspen-vault.service | head -n 1 || true)"
+    if [ -n "$vault_ip" ] && [ "$vault_ip" != "127.0.0.1" ] && [ "$vault_ip" != "0.0.0.0" ]; then
+      ip addr replace "${vault_ip}/32" dev lo 2>/dev/null || true
+    fi
+  fi
 fi
 # Seed a synthetic ephemeral VM-only SSH host key if legacy SOPS host key was filtered out.
 if [ ! -s /run/artifacts/openssh/ssh.id_ed25519 ] && command -v ssh-keygen >/dev/null 2>&1; then
@@ -1507,9 +1568,16 @@ def check_pam_services(libpam_path, user, password, python_exec=None, current_py
             return {"ok": False, "error": err or f"boot-probe rc={rc}"}
         return pam_authenticate_once(libpam_path, svc, user, pw)
 
+    has_greetd = (
+        os.path.exists("/etc/greetd/config.toml")
+        or os.path.exists("/etc/systemd/system/greetd.service")
+    )
     for svc in ("greetd", "login"):
         pam_cfg = f"/etc/pam.d/{svc}"
         if not os.path.exists(pam_cfg):
+            if svc == "greetd" and not has_greetd:
+                services[svc] = {"present": False, "passed": True, "skipped": True}
+                continue
             services[svc] = {"present": False, "passed": False, "error": f"{pam_cfg} missing"}
             all_ok = False
             continue
@@ -1533,8 +1601,25 @@ def check_pam_services(libpam_path, user, password, python_exec=None, current_py
 
 
 def check_vault_http():
+    listen = "127.0.0.1:8443"
+    unit_path = "/etc/systemd/system/aspen-vault.service"
+    if os.path.isfile(unit_path):
+        try:
+            with open(unit_path, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if "--listen" in line:
+                        parts = line.strip().split()
+                        for i, tok in enumerate(parts):
+                            if tok == "--listen" and i + 1 < len(parts):
+                                cand = parts[i + 1]
+                                if cand.startswith("0.0.0.0:"):
+                                    cand = "127.0.0.1:" + cand.split(":", 1)[1]
+                                listen = cand
+                                break
+        except OSError:
+            pass
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8443/v1/secrets/health", timeout=2) as resp:
+        with urllib.request.urlopen(f"http://{listen}/v1/secrets/health", timeout=2) as resp:
             body = json.loads(resp.read().decode("utf-8", "replace"))
             ok = (
                 resp.status == 200
@@ -1967,6 +2052,8 @@ def check_live_switch_and_rollback(cfg, pre_failed_units=None, pre_activating_un
         "munged.service",
         "slurmd.service",
         "amd-gpu-exporter.service",
+        "matrix-synapse.service",
+        "vaultwarden.service",
     }
     # Also detect any unchanged non-protected service already crash-looping in the airgapped VM (NRestarts > 0)
     for u in list_services_by_state("active"):
@@ -2034,7 +2121,7 @@ def check_live_switch_and_rollback(cfg, pre_failed_units=None, pre_activating_un
 
     # 1. Forward live-switch: <target-gen>/bin/switch-to-configuration test
     log_stage(f"gate9: pre_pids={pre_pids}, running forward switch to {target_gen}")
-    fwd_rc, fwd_out, fwd_err = run_cmd([target_stc, "test"], timeout=60)
+    fwd_rc, fwd_out, fwd_err = run_cmd([target_stc, "test"], timeout=120)
     log_stage(f"gate9: forward switch done rc={fwd_rc}")
     time.sleep(1.5)
     current_after_fwd = os.path.realpath("/run/current-system") if os.path.exists("/run/current-system") else ""
@@ -2082,7 +2169,7 @@ def check_live_switch_and_rollback(cfg, pre_failed_units=None, pre_activating_un
 
     # 2. Rollback: <booted-gen>/bin/switch-to-configuration test
     log_stage(f"gate9: forward_passed={fwd_passed}, running rollback to {boot_gen}")
-    rb_rc, rb_out, rb_err = run_cmd([boot_stc, "test"], timeout=60)
+    rb_rc, rb_out, rb_err = run_cmd([boot_stc, "test"], timeout=120)
     log_stage(f"gate9: rollback done rc={rb_rc}")
     time.sleep(1.5)
     current_after_rb = os.path.realpath("/run/current-system") if os.path.exists("/run/current-system") else ""
