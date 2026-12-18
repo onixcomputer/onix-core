@@ -2954,9 +2954,21 @@ fun onix =>
     |> std.test.assert_all
   in
   let llm_agents_mantle_recipes_tests =
-    let versions = import "packages/llm-agents/versions.ncl" in
+    let pkg_set = import "packages/llm-agents/default.ncl" in
+    let versions = pkg_set.versions in
+    let wrappers = pkg_set.wrappers in
     let wf = import "workflows/update-llm-agents.ncl" in
     let expected_pkgs = ["antigravity-cli", "antigravity-hub", "claude-code", "codex", "omp"] in
+    let expected_wrappers = [
+      "agy-rex-osc7501-setup",
+      "agy-second",
+      "antigravity-second",
+      "claude-rex-osc7501-setup",
+      "codex-rex-osc7501-setup",
+      "gemini-rex-osc7501-setup",
+      "rex-osc7501-hook",
+    ]
+    in
     let pkg_names = std.record.fields versions.packages |> std.array.sort std.string.compare in
     let all_sri =
       expected_pkgs
@@ -2968,14 +2980,42 @@ fun onix =>
         && (std.string.length p.binary_name > 0)
       )
     in
+    let all_wrappers_valid =
+      expected_wrappers
+      |> std.array.all (fun name =>
+        let drv = std.record.get name pkg_set in
+        std.record.has_field name wrappers
+        && drv.name == name
+        && drv.system == 'x86_64-linux
+        && drv.sandbox == 'native
+        && drv.outputs == ["out"]
+        && std.array.length drv.inputs >= 2
+      )
+    in
+    let daily_trigger = std.array.first wf.triggers in
     [
       versions.schema_version == 1,
       pkg_names == expected_pkgs,
       all_sri,
+      all_wrappers_valid,
+      # agy-second & antigravity-second bind directly to Mantle-built antigravity-cli / antigravity-hub derivations
+      (std.array.at 1 pkg_set."agy-second".inputs).name == "antigravity-cli-%{versions.packages."antigravity-cli".version}",
+      (std.array.at 1 pkg_set."antigravity-second".inputs).name == "antigravity-hub-%{versions.packages."antigravity-hub".version}",
+      # antigravity-hub wraps Electron with GIO/GDK-pixbuf/GSettings + full LD_LIBRARY_PATH
+      std.string.contains "GIO_EXTRA_MODULES" (std.array.at 1 pkg_set."antigravity-hub".args),
+      std.string.contains "GDK_PIXBUF_MODULE_FILE" (std.array.at 1 pkg_set."antigravity-hub".args),
+      std.string.contains "libglvnd" (std.array.at 1 pkg_set."antigravity-hub".args),
+      # Closed-loop 15-node Lattice DAG + disabled-by-default daily schedule trigger
       wf.meta.name == "update-llm-agents",
-      std.array.length wf.nodes == 12,
-      std.array.length wf.edges == 15,
-      std.array.length wf.configs == 12,
+      std.array.length wf.nodes == 15,
+      std.array.length wf.edges == 18,
+      std.array.length wf.configs == 15,
+      std.array.length wf.triggers == 1,
+      daily_trigger.id == "daily-llm-agents-check",
+      daily_trigger.workflow_name == "update-llm-agents",
+      daily_trigger.enabled == false,
+      daily_trigger.kind == "schedule",
+      daily_trigger.schedule_interval_secs == 86400,
     ]
     |> std.test.assert_all
   in

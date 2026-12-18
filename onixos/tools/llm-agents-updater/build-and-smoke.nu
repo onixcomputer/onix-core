@@ -45,13 +45,26 @@ def main [
     error make { msg: $"built output missing bin/($bin) at ($disk_path)" }
   }
 
-  # Smoke test: run --version for CLI agents; verify desktop entry + binary for antigravity-hub.
+  # Smoke test: run --version for CLI agents; verify desktop entry + wrapper syntax + clean ELF linkage for antigravity-hub.
   let smoke_out = if $pkg == "antigravity-hub" {
     let desktop = ($disk_path | path join "share/applications/antigravity-hub.desktop")
     if not ($desktop | path exists) {
       error make { msg: $"missing desktop entry ($desktop)" }
     }
-    $"desktop-entry-ok: ($desktop)"
+    let syntax_res = (^bash -n $bin_path | complete)
+    if $syntax_res.exit_code != 0 {
+      error make { msg: $"antigravity wrapper failed bash -n: ($syntax_res.stderr)" }
+    }
+    let elf_bin = ($disk_path | path join "share/antigravity/antigravity")
+    let ldd_res = (^ldd $elf_bin | complete)
+    if $ldd_res.exit_code != 0 {
+      error make { msg: $"ldd failed for ($elf_bin): ($ldd_res.stderr)" }
+    }
+    let missing = ($ldd_res.stdout | lines | where {|l| $l | str contains "not found" })
+    if ($missing | length) > 0 {
+      error make { msg: $"antigravity-hub missing shared libraries: ($missing | str join '; ')" }
+    }
+    $"desktop+wrapper+ldd-clean: ($desktop)"
   } else {
     let wrapped = ($disk_path | path join "bin" $".($bin)-wrapped")
     let res = if ($wrapped | path exists) {

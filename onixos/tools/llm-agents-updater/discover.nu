@@ -8,6 +8,80 @@ def hex-to-sri [algo: string, hex_str: string] {
   $"($algo)-($b64)"
 }
 
+def github-headers [] {
+  let tok = if ($env.GITHUB_TOKEN? | default "" | is-not-empty) {
+    $env.GITHUB_TOKEN
+  } else if ($env.GH_TOKEN? | default "" | is-not-empty) {
+    $env.GH_TOKEN
+  } else {
+    let gh_bin = (which gh | get -o 0.path | default "")
+    if ($gh_bin | is-not-empty) {
+      let r = (^$gh_bin auth token | complete)
+      if $r.exit_code == 0 { ($r.stdout | str trim) } else { "" }
+    } else {
+      ""
+    }
+  }
+  if ($tok | is-not-empty) {
+    [User-Agent "onixos-llm-agents-updater" Authorization $"Bearer ($tok)"]
+  } else {
+    [User-Agent "onixos-llm-agents-updater"]
+  }
+}
+
+def discover-github-release [
+  repo_slug: string
+  asset_name: string
+  tag_prefix_re: string
+  binary_name: string
+  current_entry: record
+] {
+  let headers = (github-headers)
+  let api_url = $"https://api.github.com/repos/($repo_slug)/releases/latest"
+  let api_res = (try {
+    { ok: true, data: (http get --headers $headers $api_url) }
+  } catch {|e|
+    { ok: false, err: ($e | get -o msg | default "api error") }
+  })
+  if $api_res.ok {
+    let rel = $api_res.data
+    let tag = $rel.tag_name
+    let ver = ($tag | str replace --regex $tag_prefix_re '')
+    let asset = ($rel.assets | where name == $asset_name | first)
+    let hex = ($asset.digest | str replace --regex '^sha256:' '')
+    {
+      version: $ver
+      release_id: $tag
+      url: $asset.browser_download_url
+      hash: (hex-to-sri "sha256" $hex)
+      binary_name: $binary_name
+    }
+  } else {
+    # Fallback when api.github.com is rate-limited (403): resolve latest tag via
+    # non-API releases/latest redirect (no 60/hr API quota).
+    let redir = (^curl -fsSI -o /dev/null -w '%{redirect_url}' $"https://github.com/($repo_slug)/releases/latest" | complete)
+    if $redir.exit_code != 0 {
+      error make { msg: $"github discovery failed for ($repo_slug): api=($api_res.err); redirect=($redir.stderr)" }
+    }
+    let tag = ($redir.stdout | str trim | split row "/" | last)
+    let ver = ($tag | str replace --regex $tag_prefix_re '')
+    let dl_url = $"https://github.com/($repo_slug)/releases/download/($tag)/($asset_name)"
+    let hash = if ($current_entry.url == $dl_url) {
+      $current_entry.hash
+    } else {
+      let raw_hex = (http get --raw $dl_url | hash sha256)
+      hex-to-sri "sha256" $raw_hex
+    }
+    {
+      version: $ver
+      release_id: $tag
+      url: $dl_url
+      hash: $hash
+      binary_name: $binary_name
+    }
+  }
+}
+
 def main [
   --repo: string = "/home/brittonr/git/onix-core"
   --out-dir: string = "/tmp/onixos-llm-agents-updater"
@@ -58,32 +132,10 @@ def main [
   }
 
   # 4. codex
-  let codex_rel = (http get --headers [User-Agent "onixos-llm-agents-updater"] "https://api.github.com/repos/openai/codex/releases/latest")
-  let codex_tag = $codex_rel.tag_name
-  let codex_ver = ($codex_tag | str replace --regex '^rust-v' '')
-  let codex_asset = ($codex_rel.assets | where name == "codex-x86_64-unknown-linux-musl.tar.gz" | first)
-  let codex_hex = ($codex_asset.digest | str replace --regex '^sha256:' '')
-  let codex_latest = {
-    version: $codex_ver
-    release_id: $codex_tag
-    url: $codex_asset.browser_download_url
-    hash: (hex-to-sri "sha256" $codex_hex)
-    binary_name: "codex"
-  }
+  let codex_latest = (discover-github-release "openai/codex" "codex-x86_64-unknown-linux-musl.tar.gz" '^rust-v' "codex" $current.codex)
 
   # 5. omp
-  let omp_rel = (http get --headers [User-Agent "onixos-llm-agents-updater"] "https://api.github.com/repos/can1357/oh-my-pi/releases/latest")
-  let omp_tag = $omp_rel.tag_name
-  let omp_ver = ($omp_tag | str replace --regex '^v' '')
-  let omp_asset = ($omp_rel.assets | where name == "omp-linux-x64" | first)
-  let omp_hex = ($omp_asset.digest | str replace --regex '^sha256:' '')
-  let omp_latest = {
-    version: $omp_ver
-    release_id: $omp_tag
-    url: $omp_asset.browser_download_url
-    hash: (hex-to-sri "sha256" $omp_hex)
-    binary_name: "omp"
-  }
+  let omp_latest = (discover-github-release "can1357/oh-my-pi" "omp-linux-x64" '^v' "omp" $current.omp)
 
   let upstream = {
     "antigravity-cli": $agy_latest

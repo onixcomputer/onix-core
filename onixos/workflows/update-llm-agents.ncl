@@ -1,9 +1,10 @@
-# Typed 12-node Lattice Nickel DAG for Zero-Nix Mantle Coding Agent Updates
-# (`agy`, `antigravity`, `claude`, `codex`, `omp`).
+# Typed 15-node Lattice Nickel DAG for Zero-Nix Mantle Coding Agent Updates
+# (`agy`, `antigravity`, `claude`, `codex`, `omp` + all 7 local wrapper utilities).
 #
 # Import & run with:
 #   lattice import onixos/workflows/update-llm-agents.ncl
-#   lattice run update-llm-agents
+#   lattice run update-llm-agents --allow-local-effects \
+#     --root llm_agents_updater=/tmp/onixos-llm-agents-updater
 #
 # DAG topology:
 #   Node 0  : Discover latest upstream release manifests (discover.nu)
@@ -19,6 +20,9 @@
 #   Node 9  : Sync/verify onixos/tests.ncl & emit PASS.ok sentinel (sync-catalog.nu)
 #   Node 10 : Condition (UPDATER_VERDICT=PASS vs FAIL)
 #   Node 11 : File capability gate reading PASS.ok from root `llm_agents_updater`
+#   Node 12 : Publish built agent + wrapper closures to Mantle store & compute NAR/BLAKE3 (publish-cas.nu)
+#   Node 13 : Stage catalog lockfile promotion & provenance receipt (promote-catalog.nu --check)
+#   Node 14 : File capability gate reading PROMOTION_READY.ok from root `llm_agents_updater`
 let repo_dir = "/home/brittonr/git/onix-core" in
 let onixos_lib = "/home/brittonr/git/onixos/lib" in
 let out_root = "/tmp/onixos-llm-agents-updater" in
@@ -110,7 +114,7 @@ let make_merge = fun id inputs =>
   }
 in
 
-let make_pass_gate = fun id =>
+let make_file_gate = fun id rel_path =>
   base_node_config
   & {
     node_id = id,
@@ -118,7 +122,7 @@ let make_pass_gate = fun id =>
     runtime_kind = "",
     runtime_key = "",
     file_operation = "read",
-    file_path = "PASS.ok",
+    file_path = rel_path,
     allowed_roots = ["llm_agents_updater"],
     timeout_secs = 30,
   }
@@ -138,13 +142,19 @@ in
 let sync_cmd =
   "nu -c '%{env_setup}; ^nu --no-config-file ($repo | path join \"onixos/tools/llm-agents-updater/sync-catalog.nu\") --repo $repo --onixos-lib $olib --out-dir $out'"
 in
+let publish_cmd =
+  "nu -c '%{env_setup}; ^nu --no-config-file ($repo | path join \"onixos/tools/llm-agents-updater/publish-cas.nu\") --repo $repo --out-dir $out'"
+in
+let promote_cmd =
+  "nu -c '%{env_setup}; ^nu --no-config-file ($repo | path join \"onixos/tools/llm-agents-updater/promote-catalog.nu\") --repo $repo --onixos-lib $olib --out-dir $out --check'"
+in
 
 {
   meta = {
     name = "update-llm-agents",
-    description = "Typed 12-node zero-Nix Lattice DAG discovering upstream coding-agent releases (agy, antigravity, claude, codex, omp), validating versions.ncl, building & smoke-testing via Mantle in parallel, and gating on onixos/tests.ncl.",
+    description = "Typed 15-node closed-loop zero-Nix Lattice DAG discovering upstream coding-agent releases (agy, antigravity, claude, codex, omp), building & smoke-testing via Mantle in parallel, building all 7 native wrappers, publishing closures to Mantle CAS/systemd-host store with NAR/BLAKE3 hashes, and staging validated catalog lockfile promotions.",
     created = "2026-12-17T23:25:00+00:00",
-    modified = "2026-12-17T23:25:00+00:00",
+    modified = "2026-12-18T01:45:00+00:00",
   },
   nodes = [
     { id = 0, label = "Discover Upstream Agent Releases", x = 0, y = 0, input_ports = [{ id = 0, label = "stdin", type_tag = "string" }], output_ports = [{ id = 1, label = "stdout", type_tag = "string" }, { id = 2, label = "stderr", type_tag = "string" }, { id = 3, label = "exit", type_tag = "exitcode" }] },
@@ -159,6 +169,9 @@ in
     { id = 9, label = "Verify onixos/tests.ncl & Emit PASS.ok", x = 1380, y = 0, input_ports = [{ id = 37, label = "stdin", type_tag = "string" }], output_ports = [{ id = 38, label = "stdout", type_tag = "string" }, { id = 39, label = "stderr", type_tag = "string" }, { id = 40, label = "exit", type_tag = "exitcode" }] },
     { id = 10, label = "Gate Updater Verdict (PASS vs FAIL)", x = 1640, y = 0, input_ports = [{ id = 41, label = "value", type_tag = "any" }], output_ports = [{ id = 42, label = "pass", type_tag = "any" }, { id = 43, label = "fail", type_tag = "any" }] },
     { id = 11, label = "Verify PASS.ok via Capability Root", x = 1900, y = 0, input_ports = [{ id = 44, label = "trigger", type_tag = "any" }], output_ports = [{ id = 45, label = "content", type_tag = "string" }, { id = 46, label = "metadata", type_tag = "json" }, { id = 47, label = "bytes_written", type_tag = "string" }] },
+    { id = 12, label = "Publish Built Closures to Mantle Store & Compute NAR/BLAKE3", x = 2160, y = 0, input_ports = [{ id = 48, label = "stdin", type_tag = "string" }], output_ports = [{ id = 49, label = "stdout", type_tag = "string" }, { id = 50, label = "stderr", type_tag = "string" }, { id = 51, label = "exit", type_tag = "exitcode" }] },
+    { id = 13, label = "Stage Catalog Lockfile Promotion & Provenance Receipt", x = 2420, y = 0, input_ports = [{ id = 52, label = "stdin", type_tag = "string" }], output_ports = [{ id = 53, label = "stdout", type_tag = "string" }, { id = 54, label = "stderr", type_tag = "string" }, { id = 55, label = "exit", type_tag = "exitcode" }] },
+    { id = 14, label = "Verify PROMOTION_READY.ok via Capability Root", x = 2680, y = 0, input_ports = [{ id = 56, label = "trigger", type_tag = "any" }], output_ports = [{ id = 57, label = "content", type_tag = "string" }, { id = 58, label = "metadata", type_tag = "json" }, { id = 59, label = "bytes_written", type_tag = "string" }] },
   ],
   edges = [
     { source = 1, target = 4 },
@@ -176,6 +189,9 @@ in
     { source = 36, target = 37 },
     { source = 38, target = 41 },
     { source = 42, target = 44 },
+    { source = 45, target = 48 },
+    { source = 49, target = 52 },
+    { source = 53, target = 56 },
   ],
   configs = [
     make_shell 0 repo_dir discover_cmd 120,
@@ -189,7 +205,32 @@ in
     make_merge 8 ["agy", "hub", "claude", "codex", "omp"],
     make_shell 9 repo_dir sync_cmd 180,
     make_condition 10 "UPDATER_VERDICT" "PASS" "FAIL",
-    make_pass_gate 11,
+    make_file_gate 11 "PASS.ok",
+    make_shell 12 repo_dir publish_cmd 600,
+    make_shell 13 repo_dir promote_cmd 180,
+    make_file_gate 14 "PROMOTION_READY.ok",
   ],
-  triggers = [],
+  triggers = [
+    {
+      id = "daily-llm-agents-check",
+      workflow_name = "update-llm-agents",
+      enabled = false,
+      kind = "schedule",
+      webhook_method = "",
+      webhook_path = "",
+      webhook_content_types = [],
+      auth_kind = "none",
+      auth_provider = "",
+      auth_key = "",
+      auth_field = [],
+      auth_header = "",
+      schedule_interval_secs = 86400,
+      schedule_next_run_epoch_ms = 0,
+      schedule_missed_run_policy = "skip",
+      input_bindings = [],
+      overlap_policy = "forbid",
+      idempotency_policy = "none",
+      idempotency_json_pointer = "",
+    },
+  ],
 }
