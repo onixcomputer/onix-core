@@ -105,7 +105,7 @@
     "kernel-modules": "/nix/store/718gy34dy9dsc3bv669agsfwz2a9z1qc-linux-6.18.60-modules",
     "kiln": "/nix/store/lnbkd1ylgnk7vpn6if4dpyz52pi9cakm-kiln-0.1.0",
     "kiln-branchfs-fuse": "/nix/store/h1d7wp75x1zbw6ssxxcp038s0r04rz1l-kiln-branchfs-fuse-0.1.0",
-    "kiln-fleet": "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+    "kiln-fleet": "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
     "kitty-terminfo": "/nix/store/qsq7rvb1x94j82va6vjz8nl4bvnmmpg1-kitty-0.50.0-terminfo",
     "kmod": "/nix/store/d03jsfz5lq08cc8s9f4bdnnxs91bb40r-kmod-31",
     "kmod-blacklist-ubuntu": "/nix/store/glxrcx23z0nvwz1bhynh3m3i6z9ssxai-kmod-blacklist-31+20240202-2ubuntu8",
