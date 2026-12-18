@@ -48,6 +48,7 @@ fun onix =>
     llm-agents = (import "services/llm-agents.ncl") onix,
     loki = (import "services/loki.ncl") onix,
     mac-pro-mlx-serve = (import "services/mac-pro-mlx-serve.ncl") onix,
+    mantle-devshell = (import "services/mantle-devshell.ncl") onix,
     mantle-fleet = (import "services/mantle-fleet.ncl") onix,
     matrix-synapse = (import "services/matrix-synapse.ncl") onix,
     mesh-llm = (import "services/mesh-llm.ncl") onix,
@@ -120,6 +121,7 @@ fun onix =>
     service_catalog.llm-agents,
     service_catalog.loki,
     service_catalog.mac-pro-mlx-serve,
+    service_catalog.mantle-devshell,
     service_catalog.mantle-fleet,
     service_catalog.matrix-synapse,
     service_catalog.mesh-llm,
@@ -3019,6 +3021,61 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let mantle_devshell_fleet_tests =
+    let wf = import "workflows/warm-devshells.ncl" in
+    let daily_trigger = std.array.first wf.triggers in
+    let node_labels = wf.nodes |> std.array.map (fun n => n.label) in
+    let default_out = (eval_service "mantle-devshell" 'default "aspen3" "mantle-devshell" {}).host | onix.host.HostOutput in
+    let shims_out =
+      (
+        eval_service
+          "mantle-devshell"
+          'default
+          "aspen3"
+          "mantle-devshell"
+          {
+            enable_compat_shims = true,
+            devshell_cache_urls = ["http://192.168.1.252:7780"],
+            remote_eval_host = "brittonr@britton-desktop",
+          }
+      ).host
+      | onix.host.HostOutput
+    in
+    [
+      # Service module default & compat-shim wiring
+      std.record.has_field "mantle/devshell.toml" default_out.files,
+      std.record.has_field "direnv/lib/zz-mantle-direnv.sh" default_out.files,
+      std.record.has_field "profile.d/mantle-devshell.sh" default_out.files,
+      !(std.record.has_field "mantle/compat-shims.json" default_out.files),
+      !(std.record.has_field "mantle-devshell-setup.service" default_out.units),
+      std.record.has_field "mantle/compat-shims.json" shims_out.files,
+      std.record.has_field "mantle-devshell-setup.service" shims_out.units,
+      shims_out.environment.MANTLE_DEVSHELL_CACHE_URLS == "http://192.168.1.252:7780",
+      shims_out.environment.MANTLE_REMOTE_EVAL_HOST == "brittonr@britton-desktop",
+      # Typed 14-node Lattice fleet pre-warmer DAG
+      wf.meta.name == "warm-devshells",
+      std.array.length wf.nodes == 14,
+      std.array.length wf.edges == 19,
+      std.array.length wf.configs == 14,
+      std.array.length wf.triggers == 1,
+      std.array.elem "discover-repos" node_labels,
+      std.array.elem "warm-repo-lattice" node_labels,
+      std.array.elem "warm-repo-mneme" node_labels,
+      std.array.elem "warm-repo-compiler-lab" node_labels,
+      std.array.elem "warm-repo-systems-lab" node_labels,
+      std.array.elem "warm-repo-data-lab" node_labels,
+      std.array.elem "warm-repo-rwkv-clm" node_labels,
+      std.array.elem "warm-repo-mantle" node_labels,
+      std.array.elem "verify-closures" node_labels,
+      std.array.elem "report-readiness" node_labels,
+      daily_trigger.id == "daily-warm-devshells",
+      daily_trigger.workflow_name == "warm-devshells",
+      daily_trigger.enabled == false,
+      daily_trigger.kind == "schedule",
+      daily_trigger.schedule_interval_secs == 86400,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -3029,6 +3086,7 @@ fun onix =>
     swarm_worker_toolchain = swarm_worker_toolchain_tests,
     aspen3_desktop_stack = aspen3_desktop_stack_tests,
     llm_agents_mantle_recipes = llm_agents_mantle_recipes_tests,
+    mantle_devshell_fleet = mantle_devshell_fleet_tests,
     britton_desktop_p0_stack = britton_desktop_p0_stack_tests,
     britton_desktop_p0_p1_stack = britton_desktop_p0_p1_stack_tests,
     aspen1_catalog_lock = aspen1_catalog_lock_tests,
