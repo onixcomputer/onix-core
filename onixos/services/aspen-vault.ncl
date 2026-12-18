@@ -345,8 +345,8 @@ fun onix =>
       'Error { message = "aspen-vault iroh_fleet_registry rejects path traversal '..'" }
     else if has_iroh_fleet_registry && !(credentials.is_valid_non_store_secret_path cfg.iroh_fleet_registry) then
       'Error { message = "aspen-vault iroh_fleet_registry must be a non-store absolute path" }
-    else if iroh_transport_enabled && std.record.has_field "lan_interface" cfg && cfg.lan_interface == "tailscale0" then
-      'Error { message = "aspen-vault forbids tailscale0 as lan_interface when iroh_enabled = true" }
+    else if (iroh_transport_enabled || (std.record.has_field "open_iroh_firewall" cfg && cfg.open_iroh_firewall)) && std.record.has_field "lan_interface" cfg && cfg.lan_interface == "tailscale0" then
+      'Error { message = "aspen-vault forbids tailscale0 as lan_interface when Iroh firewall is enabled" }
     else if cfg.tasks_max <= 0 then
       'Error { message = "aspen-vault tasks_max must be positive" }
     else
@@ -1274,6 +1274,9 @@ fun onix =>
           "path traversal",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { iroh_enabled = true, lan_interface = "tailscale0" }) "aspen1")
+          "forbids tailscale0",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { open_iroh_firewall | force = true, lan_interface = "tailscale0" }) "aspen1")
           "forbids tailscale0",
 
         # Positive: aspen-vault paired with onix-creds-agent using merged mappings_map

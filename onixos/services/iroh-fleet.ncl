@@ -55,7 +55,8 @@ fun onix =>
     role | onix.NonEmptyString,
     raft_voter | Bool,
     verify_kvm | Bool | default = false,
-    store_blobs_port | onix.Port | default = 7781,
+    store_blobs_port | onix.Port | default = 9426,
+    http_cas_port | onix.Port | optional,
     vault_alpn | AlpnId | default = "/onix/vault/1",
   }
   in
@@ -74,10 +75,10 @@ fun onix =>
     "/onix/herdr/1",
     "/onix/deploy/1",
     "/onix/vault/1",
-    "/onix/store-blobs/1",
     "/onix/fleet-state/1",
-    "/onix/verify/1",
+    "/onix/store-blobs/1",
     "/onix/eval-cache/1",
+    "/onix/verify/1",
   ]
   in
   let has_duplicates = fun xs =>
@@ -110,11 +111,33 @@ fun onix =>
         std.record.has_field "store_blobs_port" p && !(is_valid_port p.store_blobs_port)
       )
     in
+    let bad_peer_http_cas_port =
+      cfg.peers
+      |> std.array.filter (fun p =>
+        std.record.has_field "http_cas_port" p && !(is_valid_port p.http_cas_port)
+      )
+    in
     let bad_peer_vault_alpn =
       cfg.peers
       |> std.array.filter (fun p =>
         std.record.has_field "vault_alpn" p && !(is_alpn_id p.vault_alpn)
       )
+    in
+    let store_blobs_alpn_entries =
+      cfg.alpns |> std.array.filter (fun a => a.alpn == "/onix/store-blobs/1")
+    in
+    let has_store_blobs_alpn = std.array.length store_blobs_alpn_entries > 0 in
+    let store_blobs_alpn_port =
+      if has_store_blobs_alpn then (std.array.first store_blobs_alpn_entries).udp_port else 9426
+    in
+    let mismatched_peer_store_blobs_port =
+      if !has_store_blobs_alpn then
+        []
+      else
+        cfg.peers
+        |> std.array.filter (fun p =>
+          std.record.has_field "store_blobs_port" p && p.store_blobs_port != store_blobs_alpn_port
+        )
     in
     let bad_alpn = cfg.alpns |> std.array.filter (fun a => !(is_alpn_id a.alpn)) in
     let missing_canonical =
@@ -131,12 +154,20 @@ fun onix =>
       'Error { message = "iroh-fleet EndpointIds must be 64-character lowercase hex Ed25519 keys" }
     else if std.array.length bad_peer_port > 0 then
       'Error { message = "iroh-fleet peer store_blobs_port must be an integer port in 1..=65535" }
+    else if std.array.length bad_peer_http_cas_port > 0 then
+      'Error { message = "iroh-fleet peer http_cas_port must be an integer port in 1..=65535" }
     else if std.array.length bad_peer_vault_alpn > 0 then
       'Error { message = "iroh-fleet peer vault_alpn must match /onix/<service>/<version>" }
     else if std.array.length bad_alpn > 0 then
       'Error { message = "iroh-fleet ALPN identifiers must match /onix/<service>/<version>" }
+    else if std.array.elem 7782 alpn_ports then
+      'Error { message = "iroh-fleet forbids UDP port 7782 (reserved by p2p-builder-pool.service)" }
     else if std.record.has_field "store_blobs_port" cfg && !(is_valid_port cfg.store_blobs_port) then
       'Error { message = "iroh-fleet store_blobs_port must be an integer port in 1..=65535" }
+    else if has_store_blobs_alpn && std.record.has_field "store_blobs_port" cfg && cfg.store_blobs_port != store_blobs_alpn_port then
+      'Error { message = "iroh-fleet store_blobs_port (%{std.to_string cfg.store_blobs_port}) must match /onix/store-blobs/1 ALPN udp_port (%{std.to_string store_blobs_alpn_port})" }
+    else if std.array.length mismatched_peer_store_blobs_port > 0 then
+      'Error { message = "iroh-fleet peer store_blobs_port must match /onix/store-blobs/1 ALPN udp_port (%{std.to_string store_blobs_alpn_port})" }
     else if std.record.has_field "vault_alpn" cfg && !(is_alpn_id cfg.vault_alpn) then
       'Error { message = "iroh-fleet vault_alpn must match /onix/<service>/<version>" }
     else if has_duplicates hosts then
@@ -174,7 +205,7 @@ fun onix =>
       role = "coordinator+builder",
       raft_voter = true,
       verify_kvm = true,
-      store_blobs_port = 7781,
+      store_blobs_port = 9426,
       vault_alpn = "/onix/vault/1",
     },
     {
@@ -185,7 +216,8 @@ fun onix =>
       role = "voter+builder",
       raft_voter = true,
       verify_kvm = true,
-      store_blobs_port = 7781,
+      store_blobs_port = 9426,
+      http_cas_port = 5000,
       vault_alpn = "/onix/vault/1",
     },
     {
@@ -196,7 +228,7 @@ fun onix =>
       role = "voter+builder",
       raft_voter = true,
       verify_kvm = true,
-      store_blobs_port = 7781,
+      store_blobs_port = 9426,
       vault_alpn = "/onix/vault/1",
     },
     {
@@ -207,7 +239,7 @@ fun onix =>
       role = "onixos+builder",
       raft_voter = false,
       verify_kvm = true,
-      store_blobs_port = 7781,
+      store_blobs_port = 9426,
       vault_alpn = "/onix/vault/1",
     },
   ]
@@ -256,28 +288,28 @@ fun onix =>
       description = "Aspen Vault Authority EndpointId-authenticated QUIC secrets transport",
     },
     {
-      alpn = "/onix/store-blobs/1",
-      udp_port = 7782,
-      service = "mantle-cas-http",
-      description = "Mantle direct-LAN Iroh QUIC store blob and NAR chunk transfer",
-    },
-    {
       alpn = "/onix/fleet-state/1",
       udp_port = 9425,
       service = "kiln-fleet",
       description = "Kiln Fleet replicated state and peer capability gossip over Iroh QUIC",
     },
     {
-      alpn = "/onix/verify/1",
+      alpn = "/onix/store-blobs/1",
       udp_port = 9426,
-      service = "onix-verify",
-      description = "Remote KVM/QEMU OnixOS generation verification runner over Iroh QUIC",
+      service = "mantle-cas-http",
+      description = "Mantle direct-LAN Iroh QUIC store blob and NAR chunk transfer",
     },
     {
       alpn = "/onix/eval-cache/1",
       udp_port = 9427,
-      service = "onix-eval-cache",
+      service = "kiln-eval-cache",
       description = "Distributed OnixOS Nickel/eval cache exchange over Iroh QUIC",
+    },
+    {
+      alpn = "/onix/verify/1",
+      udp_port = 9428,
+      service = "onix-verify",
+      description = "Remote KVM/QEMU OnixOS generation verification runner over Iroh QUIC",
     },
   ]
   in
@@ -323,15 +355,14 @@ fun onix =>
             | default
             = true,
           verify_kvm
-            | doc "Optional per-host capability flag advertising KVM/QEMU verification support (/onix/verify/1)."
+            | doc "Optional per-host capability override for KVM/QEMU verification support (/onix/verify/1); when unset, derived from the matching peer entry (default false if unlisted)."
             | Bool
-            | default
-            = false,
+            | optional,
           store_blobs_port
-            | doc "Optional per-host store-blobs / Mantle CAS port (default 7781)."
+            | doc "Optional per-host /onix/store-blobs/1 UDP port (default 9426; must match /onix/store-blobs/1 ALPN udp_port)."
             | onix.Port
             | default
-            = 7781,
+            = 9426,
           vault_alpn
             | doc "Optional canonical Aspen Vault Authority Iroh QUIC ALPN (default /onix/vault/1)."
             | AlpnId
@@ -356,14 +387,32 @@ fun onix =>
       let kiln_raft_port = find_alpn_port cfg.alpns "/onix/kiln-raft/1" 9420 in
       let mantle_cas_port = find_alpn_port cfg.alpns "/onix/mantle-cas/1" 7781 in
       let vault_port = find_alpn_port cfg.alpns cfg.vault_alpn 8444 in
-      let store_blobs_alpn_port = find_alpn_port cfg.alpns "/onix/store-blobs/1" 7782 in
       let fleet_state_port = find_alpn_port cfg.alpns "/onix/fleet-state/1" 9425 in
-      let verify_port = find_alpn_port cfg.alpns "/onix/verify/1" 9426 in
       let eval_cache_port = find_alpn_port cfg.alpns "/onix/eval-cache/1" 9427 in
+      let verify_port = find_alpn_port cfg.alpns "/onix/verify/1" 9428 in
+      let self_peers = cfg.peers |> std.array.filter (fun p => p.host == args.machine_name) in
+      let self_peer_verify_kvm =
+        if std.array.length self_peers > 0 then (std.array.first self_peers).verify_kvm else false
+      in
+      let effective_verify_kvm =
+        if std.record.has_field "verify_kvm" cfg then cfg.verify_kvm else self_peer_verify_kvm
+      in
       let udp_ports = cfg.alpns |> std.array.map (fun a => a.udp_port) in
       let enriched_peers =
         cfg.peers
         |> std.array.map (fun peer =>
+          let peer_verify_kvm =
+            if peer.host == args.machine_name && std.record.has_field "verify_kvm" cfg then
+              cfg.verify_kvm
+            else
+              peer.verify_kvm
+          in
+          let peer_http_cas_opt =
+            if std.record.has_field "http_cas_port" peer then
+              { http_cas_port = peer.http_cas_port }
+            else
+              {}
+          in
           {
             host = peer.host,
             lan_ipv4 = peer.lan_ipv4,
@@ -372,7 +421,7 @@ fun onix =>
             mantle_endpoint_id = peer.mantle_endpoint_id,
             role = peer.role,
             raft_voter = peer.raft_voter,
-            verify_kvm = peer.verify_kvm,
+            verify_kvm = peer_verify_kvm,
             store_blobs_port = peer.store_blobs_port,
             vault_alpn = peer.vault_alpn,
             endpoints = {
@@ -380,12 +429,13 @@ fun onix =>
               kiln_raft = "%{peer.lan_ipv4}:%{std.to_string kiln_raft_port}",
               mantle_cas = "iroh://%{peer.mantle_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string mantle_cas_port}",
               vault = "iroh://%{peer.kiln_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string vault_port}",
-              store_blobs = "iroh://%{peer.mantle_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string store_blobs_alpn_port}",
               fleet_state = "iroh://%{peer.kiln_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string fleet_state_port}",
-              verify = "iroh://%{peer.kiln_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string verify_port}",
+              store_blobs = "iroh://%{peer.mantle_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string peer.store_blobs_port}",
               eval_cache = "iroh://%{peer.kiln_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string eval_cache_port}",
+              verify = "iroh://%{peer.kiln_endpoint_id}@%{peer.lan_ipv4}:%{std.to_string verify_port}",
             },
           }
+          & peer_http_cas_opt
         )
       in
       let registry_json =
@@ -396,7 +446,7 @@ fun onix =>
           host = args.machine_name,
           lan_subnet = cfg.lan_subnet,
           capabilities = {
-            verify_kvm = cfg.verify_kvm,
+            verify_kvm = effective_verify_kvm,
             store_blobs_port = cfg.store_blobs_port,
             vault_alpn = cfg.vault_alpn,
           },
@@ -517,26 +567,59 @@ fun onix =>
       in
       let parsed_minimal = std.deserialize 'Json minimal_peer_out.files."kiln/iroh-fleet.json".text in
       let minimal_peer0 = std.array.at 0 parsed_minimal.peers in
+      let override_kvm_false_out = run { verify_kvm = false } in
+      let parsed_override_kvm = std.deserialize 'Json override_kvm_false_out.files."kiln/iroh-fleet.json".text in
+      let override_self_peer =
+        std.array.first (parsed_override_kvm.peers |> std.array.filter (fun p => p.host == "aspen2"))
+      in
       let default_peer0 = std.array.at 0 parsed_registry.peers in
-      let expected_udp_ports = [9421, 9420, 7781, 9422, 9423, 9424, 8444, 7782, 9425, 9426, 9427] in
+      let default_aspen1 =
+        std.array.first (parsed_registry.peers |> std.array.filter (fun p => p.host == "aspen1"))
+      in
+      let default_self_peer =
+        std.array.first (parsed_registry.peers |> std.array.filter (fun p => p.host == "aspen2"))
+      in
+      let colliding_7782_alpns =
+        default_alpns
+        |> std.array.map (fun a =>
+          if a.alpn == "/onix/store-blobs/1" then a & { udp_port | force = 7782 } else a
+        )
+      in
+      let mismatched_peer_blob_port = [
+        (std.array.at 0 default_peers) & { store_blobs_port | force = 7781 },
+      ]
+      in
+      let expected_udp_ports = [9421, 9420, 7781, 9422, 9423, 9424, 8444, 9425, 9426, 9427, 9428] in
       [
-        # Positive: canonical 4 hosts, LAN IPv4 addresses, Ed25519 EndpointIds, 11 ALPNs
+        # Positive: canonical 4 hosts, LAN IPv4 addresses, Ed25519 EndpointIds, 11 ALPNs (zero 7782 collision!)
         parsed_registry.schema == "onix.iroh-fleet.v1",
         parsed_registry.transport_underlay == "direct-lan-iroh",
         parsed_registry.tailscale_required == false,
         std.array.length parsed_registry.peers == 4,
         std.array.length parsed_registry.alpns == 11,
+        !(std.array.elem 7782 expected_udp_ports),
+        !(std.array.elem 7782 sample.firewall.allowed_udp_ports),
         default_peer0.endpoint_id == "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
         default_peer0.lan_ipv4 == "192.168.1.252",
         default_peer0.verify_kvm == true,
-        default_peer0.store_blobs_port == 7781,
+        default_peer0.store_blobs_port == 9426,
+        default_peer0.endpoints.store_blobs == "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398@192.168.1.252:9426",
+        default_peer0.endpoints.eval_cache == "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9427",
+        default_peer0.endpoints.verify == "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9428",
         default_peer0.vault_alpn == "/onix/vault/1",
-        parsed_registry.peers |> std.array.all (fun p => p.verify_kvm == true && p.store_blobs_port == 7781 && p.vault_alpn == "/onix/vault/1"),
+        default_aspen1.http_cas_port == 5000,
+        !(std.record.has_field "http_cas_port" default_peer0),
+        parsed_registry.peers |> std.array.all (fun p => p.verify_kvm == true && p.store_blobs_port == 9426 && p.vault_alpn == "/onix/vault/1"),
         minimal_peer0.verify_kvm == false,
-        minimal_peer0.store_blobs_port == 7781,
+        minimal_peer0.store_blobs_port == 9426,
         minimal_peer0.vault_alpn == "/onix/vault/1",
-        parsed_registry.capabilities.verify_kvm == false,
-        parsed_registry.capabilities.store_blobs_port == 7781,
+        parsed_minimal.capabilities.verify_kvm == false,
+        # capabilities.verify_kvm always agrees with peers[self].verify_kvm!
+        parsed_registry.capabilities.verify_kvm == true,
+        parsed_registry.capabilities.verify_kvm == default_self_peer.verify_kvm,
+        parsed_override_kvm.capabilities.verify_kvm == false,
+        override_self_peer.verify_kvm == false,
+        parsed_registry.capabilities.store_blobs_port == 9426,
         parsed_registry.capabilities.vault_alpn == "/onix/vault/1",
         std.string.contains "\"192.168.1.252\"" registry,
         std.string.contains "\"192.168.1.239\"" registry,
@@ -561,6 +644,7 @@ fun onix =>
         std.string.contains "\"/onix/fleet-state/1\"" registry,
         std.string.contains "\"/onix/verify/1\"" registry,
         std.string.contains "\"/onix/eval-cache/1\"" registry,
+        std.string.contains "\"kiln-eval-cache\"" registry,
         std.string.contains "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421" registry,
         !(std.string.contains "100." registry),
         sample.environment.ONIX_IROH_FLEET_REGISTRY == "/etc/kiln/iroh-fleet.json",
@@ -596,6 +680,15 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { alpns | force = missing_new_alpn_list }))
           "/onix/vault/1",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { alpns | force = colliding_7782_alpns }))
+          "forbids UDP port 7782",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { store_blobs_port = 7781 }))
+          "must match /onix/store-blobs/1 ALPN udp_port",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { peers | force = mismatched_peer_blob_port }))
+          "must match /onix/store-blobs/1 ALPN udp_port",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { vault_alpn = "invalid-alpn" }))
           "vault_alpn must match",

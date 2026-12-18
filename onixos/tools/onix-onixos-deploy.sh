@@ -43,9 +43,12 @@ Optional:
   --cas-url <URL>            Optional LAN Mantle CAS HTTP(S) URL for pre-pulling missing store paths
                              (also configurable via ONIX_MANTLE_CAS_URL; no-op if unset)
   --iroh-fleet-json <PATH>   Optional path to Iroh fleet registry JSON (e.g. /etc/kiln/iroh-fleet.json)
-                             for validated zero-IP LAN CAS peer discovery (also ONIX_IROH_FLEET_JSON)
-  --iroh-peer-cas            Enable automatic peer CAS discovery from /etc/kiln/iroh-fleet.json when
+                             for validated zero-IP LAN HTTP CAS peer discovery (also ONIX_IROH_FLEET_JSON)
+  --iroh-peer-cas            Enable automatic peer HTTP CAS discovery from /etc/kiln/iroh-fleet.json when
                              --cas-url is unset and the registry file is present (also ONIX_IROH_PEER_CAS=1)
+  --iroh-cas-port <PORT>     Explicit TCP HTTP binary-cache port override for discovered Iroh fleet peers
+                             (1..65535; also ONIX_IROH_CAS_PORT; peers without http_cas_port are skipped
+                             when unset — never dials UDP QUIC ports over HTTP)
   --min-free-mb <N>          Minimum free MiB required on / and $STORE_DIR before staging/switching
                              (default: 1024; also configurable via ONIX_MIN_FREE_MB)
   --max-disk-used-pct <N>    Maximum allowed disk used % (1..100, fails closed at >= N;
@@ -85,9 +88,15 @@ IROH_CAS_PORT="${ONIX_IROH_CAS_PORT:-}"
 DEFAULT_IROH_FLEET_JSON="${ONIX_DEFAULT_IROH_FLEET_JSON:-/etc/kiln/iroh-fleet.json}"
 MIN_FREE_MB="${ONIX_MIN_FREE_MB:-1024}"
 MAX_DISK_USED_PCT="${ONIX_MAX_DISK_USED_PCT:-95}"
-STORE_DIR="${ONIX_STORE_DIR:-/nix/store}"
-ROOT_DIR="${ONIX_ROOT_DIR:-/}"
-DF_BIN="${ONIX_DF_BIN:-df}"
+STORE_DIR="${ONIX_STORE_DIR-/nix/store}"
+ROOT_DIR="${ONIX_ROOT_DIR-/}"
+DF_BIN_EXPLICIT=0
+if [ "${ONIX_DF_BIN+x}" = "x" ]; then
+  DF_BIN="$ONIX_DF_BIN"
+  DF_BIN_EXPLICIT=1
+else
+  DF_BIN="df"
+fi
 VERIFY_LIVE_UNITS="${ONIX_VERIFY_LIVE_UNITS:-kiln-fleet.service aspen-vault.service onix-creds-agent.service herdr-kiln.service}"
 VERIFY_LIVE_WAIT_SECS="${ONIX_VERIFY_LIVE_WAIT_SECS:-10}"
 SYSTEMCTL_BIN="${ONIX_SYSTEMCTL_BIN:-systemctl}"
@@ -172,6 +181,11 @@ while [ "$#" -gt 0 ]; do
     --iroh-peer-cas)
       IROH_PEER_CAS="1"
       shift
+      ;;
+    --iroh-cas-port)
+      [ "$#" -ge 2 ] || { echo "error: --iroh-cas-port requires a value" >&2; exit 2; }
+      IROH_CAS_PORT="$2"
+      shift 2
       ;;
     --min-free-mb)
       [ "$#" -ge 2 ] || { echo "error: --min-free-mb requires a value" >&2; exit 2; }
@@ -441,10 +455,12 @@ resolve_iroh_fleet_cas_peers() {
   peers_out="$("$HOST_PYTHON" - "$fleet_path" "$HOST" "${IROH_CAS_PORT:-}" <<'PYEOF'
 import ipaddress
 import json
+import os
 import re
 import sys
 
 fleet_path, self_host, port_override_raw = sys.argv[1:4]
+MAX_FLEET_JSON_BYTES = 262144  # 256 KiB hard cap before JSON decode
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 IPV4_RE = re.compile(r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$")
 SAFE_URL_RE = re.compile(r"^http://[0-9]{1,3}(?:\.[0-9]{1,3}){3}:[0-9]{1,5}$")
@@ -454,6 +470,11 @@ RFC1918_NETS = (
     ipaddress.IPv4Network("192.168.0.0/16"),
 )
 CGNAT_NET = ipaddress.IPv4Network("100.64.0.0/10")
+
+def safe_label(val):
+    if not isinstance(val, str) or not val:
+        return "unnamed"
+    return re.sub(r"[^A-Za-z0-9._-]", "?", val)[:64]
 
 def is_valid_port(val):
     return isinstance(val, int) and not isinstance(val, bool) and 1 <= val <= 65535
@@ -472,8 +493,24 @@ def is_valid_lan_ipv4(val):
     return any(ip in net for net in RFC1918_NETS)
 
 try:
-    with open(fleet_path, "r", encoding="utf-8") as fh:
-        doc = json.load(fh)
+    st = os.stat(fleet_path)
+    if st.st_size > MAX_FLEET_JSON_BYTES:
+        print(
+            f"error: iroh-fleet JSON {fleet_path} exceeds maximum allowed size ({st.st_size} > {MAX_FLEET_JSON_BYTES} bytes)",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    with open(fleet_path, "rb") as fh:
+        raw = fh.read(MAX_FLEET_JSON_BYTES + 1)
+    if len(raw) > MAX_FLEET_JSON_BYTES:
+        print(
+            f"error: iroh-fleet JSON {fleet_path} exceeds maximum allowed size (> {MAX_FLEET_JSON_BYTES} bytes)",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    doc = json.loads(raw.decode("utf-8"))
+except SystemExit:
+    raise
 except Exception as exc:
     print(f"error: failed to parse iroh-fleet JSON {fleet_path}: {exc}", file=sys.stderr)
     sys.exit(2)
@@ -482,23 +519,33 @@ if not isinstance(doc, dict):
     print(f"error: iroh-fleet JSON {fleet_path} must be a JSON object", file=sys.stderr)
     sys.exit(2)
 
+if doc.get("schema") != "onix.iroh-fleet.v1":
+    print(
+        f"error: iroh-fleet JSON {fleet_path} has unsupported schema {doc.get('schema')!r} (expected 'onix.iroh-fleet.v1')",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+if doc.get("transport_underlay") != "direct-lan-iroh":
+    print(
+        f"error: iroh-fleet JSON {fleet_path} has unsupported transport_underlay {doc.get('transport_underlay')!r} (expected 'direct-lan-iroh')",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+if doc.get("tailscale_required") is not False:
+    print(
+        f"error: iroh-fleet JSON {fleet_path} must declare tailscale_required=false (got {doc.get('tailscale_required')!r})",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
 peers = doc.get("peers")
 if not isinstance(peers, list):
     print(f"error: iroh-fleet JSON {fleet_path} missing valid 'peers' array", file=sys.stderr)
     sys.exit(2)
 
-default_port = None
-if port_override_raw:
-    default_port = int(port_override_raw, 10)
-else:
-    alpns = doc.get("alpns")
-    if isinstance(alpns, list):
-        for entry in alpns:
-            if isinstance(entry, dict) and entry.get("alpn") == "/onix/mantle-cas/1":
-                p = entry.get("udp_port")
-                if is_valid_port(p):
-                    default_port = p
-                    break
+override_port = int(port_override_raw, 10) if port_override_raw else None
 
 seen = set()
 for idx, peer in enumerate(peers):
@@ -512,6 +559,7 @@ for idx, peer in enumerate(peers):
         continue
     if peer_host and peer_host == self_host:
         continue
+    label = safe_label(peer_host)
 
     if "endpoint_id" in peer:
         eid = peer["endpoint_id"]
@@ -521,38 +569,37 @@ for idx, peer in enumerate(peers):
         eid = peer.get("kiln_endpoint_id")
 
     if not isinstance(eid, str) or not HEX64_RE.fullmatch(eid):
-        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid 64-hex endpoint_id", file=sys.stderr)
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({label}): invalid 64-hex endpoint_id", file=sys.stderr)
         continue
 
     if "mantle_endpoint_id" in peer:
         meid = peer["mantle_endpoint_id"]
         if not isinstance(meid, str) or not HEX64_RE.fullmatch(meid):
-            print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid 64-hex mantle_endpoint_id", file=sys.stderr)
+            print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({label}): invalid 64-hex mantle_endpoint_id", file=sys.stderr)
             continue
 
     lan_ip = peer.get("lan_ipv4")
     if not is_valid_lan_ipv4(lan_ip):
-        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid direct LAN IPv4", file=sys.stderr)
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({label}): invalid direct LAN IPv4", file=sys.stderr)
         continue
 
-    if port_override_raw:
-        port = default_port
+    # Only build HTTP CAS URLs from an explicit TCP HTTP binary-cache port
+    # (`http_cas_port` on the peer or `--iroh-cas-port` / `ONIX_IROH_CAS_PORT`).
+    # NEVER synthesize `http://<ip>:<udp_port>` targeting UDP QUIC ports like 7781 or 9426!
+    if override_port is not None:
+        port = override_port
+    elif "http_cas_port" in peer and peer["http_cas_port"] is not None:
+        port = peer["http_cas_port"]
     else:
-        port = None
-        for key in ("cas_port", "store_blobs_port", "port"):
-            if key in peer and peer[key] is not None:
-                port = peer[key]
-                break
-        if port is None:
-            port = default_port
+        continue
 
     if not is_valid_port(port):
-        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid port", file=sys.stderr)
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({label}): invalid http_cas_port", file=sys.stderr)
         continue
 
     url = f"http://{lan_ip}:{port}"
     if not SAFE_URL_RE.fullmatch(url):
-        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): unsafe URL", file=sys.stderr)
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({label}): unsafe URL", file=sys.stderr)
         continue
 
     if url not in seen:
@@ -601,32 +648,40 @@ check_disk_headroom() {
   local overall_ok=1
 
   local df_exec=""
-  if [ -x "$DF_BIN" ]; then
+  if [ "$DF_BIN_EXPLICIT" -eq 1 ]; then
+    if [ -n "$DF_BIN" ]; then
+      if [[ "$DF_BIN" == */* ]]; then
+        [ -x "$DF_BIN" ] && df_exec="$DF_BIN"
+      else
+        df_exec="$(command -v -- "$DF_BIN" 2>/dev/null || true)"
+      fi
+    fi
+  elif [ "$DF_BIN" = "df" ]; then
+    df_exec="$(command -v df 2>/dev/null || discover_tool df coreutils 2>/dev/null || true)"
+  elif [ -x "$DF_BIN" ]; then
     df_exec="$DF_BIN"
-  else
-    df_exec="$(command -v "$DF_BIN" 2>/dev/null || discover_tool df coreutils 2>/dev/null || true)"
   fi
   if [ -z "$df_exec" ] || [ ! -x "$df_exec" ]; then
     overall_ok=0
-    printf 'pre-ENOSPC gate failed: df binary not found (%s)\n' "$DF_BIN" >> "$failures_file"
+    printf 'pre-ENOSPC gate failed: df binary not found or not executable (%s)\n' "$DF_BIN" >> "$failures_file"
   else
     local -A seen_mounts=()
     local -a targets=("$ROOT_DIR" "$STORE_DIR")
     local target probe_path df_out df_rc line data_line line_no
-    local fs _blocks _used avail_kb cap_pct mountpoint
+    local fs avail_kb cap_pct mountpoint
     local avail_kb_dec free_mb used_pct_str used_pct_dec mount_key mount_ok
-    local int_re='^[0-9]+$'
-    local pct_re='^[0-9]+%$'
+    local checked_mounts=0
+    local df_line_re='^(.+)[[:space:]]+([0-9]+)[[:space:]]+([0-9]+)[[:space:]]+([0-9]+)[[:space:]]+([0-9]+%)[[:space:]]+(/.*)$'
 
     for target in "${targets[@]}"; do
       [ -n "$target" ] || continue
       probe_path="$target"
       while [ ! -e "$probe_path" ] && [ "$probe_path" != "/" ] && [ "$probe_path" != "." ]; do
-        probe_path="$(dirname "$probe_path")"
+        probe_path="$(dirname -- "$probe_path")"
       done
 
       df_rc=0
-      df_out="$("$df_exec" -Pk "$probe_path" 2>&1)" || df_rc=$?
+      df_out="$("$df_exec" -Pk -- "$probe_path" 2>&1)" || df_rc=$?
       if [ "$df_rc" -ne 0 ]; then
         overall_ok=0
         printf 'pre-ENOSPC gate failed on %s: df -Pk exited %s (%s)\n' "$target" "$df_rc" "$df_out" >> "$failures_file"
@@ -647,15 +702,19 @@ check_disk_headroom() {
         continue
       fi
 
-      fs=""
-      _blocks=""
-      _used=""
-      avail_kb=""
-      cap_pct=""
-      mountpoint=""
-      read -r fs _blocks _used avail_kb cap_pct mountpoint <<< "$data_line"
+      if [[ ! "$data_line" =~ $df_line_re ]]; then
+        overall_ok=0
+        printf 'pre-ENOSPC gate failed on %s: unparseable df -Pk output (%s)\n' "$target" "$data_line" >> "$failures_file"
+        continue
+      fi
 
-      if [ -z "$fs" ] || [ -z "$mountpoint" ] || [[ ! "$avail_kb" =~ $int_re ]] || [[ ! "$cap_pct" =~ $pct_re ]]; then
+      fs="${BASH_REMATCH[1]}"
+      fs="${fs%"${fs##*[![:space:]]}"}"
+      avail_kb="${BASH_REMATCH[4]}"
+      cap_pct="${BASH_REMATCH[5]}"
+      mountpoint="${BASH_REMATCH[6]}"
+
+      if [ -z "$fs" ] || [ -z "$mountpoint" ]; then
         overall_ok=0
         printf 'pre-ENOSPC gate failed on %s: unparseable df -Pk output (%s)\n' "$target" "$data_line" >> "$failures_file"
         continue
@@ -666,6 +725,7 @@ check_disk_headroom() {
         continue
       fi
       seen_mounts["$mount_key"]=1
+      checked_mounts=$((checked_mounts + 1))
 
       avail_kb_dec=$((10#$avail_kb))
       free_mb=$((avail_kb_dec / 1024))
@@ -689,6 +749,11 @@ check_disk_headroom() {
       printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
         "$target" "$fs" "$mountpoint" "$avail_kb_dec" "$free_mb" "$used_pct_dec" "$mount_ok" >> "$mounts_file"
     done
+
+    if [ "$checked_mounts" -eq 0 ] && [ "$overall_ok" -eq 1 ]; then
+      overall_ok=0
+      printf 'pre-ENOSPC gate failed: zero target mounts checked (ROOT_DIR=%s, STORE_DIR=%s)\n' "$ROOT_DIR" "$STORE_DIR" >> "$failures_file"
+    fi
   fi
 
   if [ "$overall_ok" -eq 1 ]; then
@@ -1897,10 +1962,11 @@ adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, bc_ready, gru
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
 dh = json.load(open(dh_path, "r", encoding="utf-8"))
 cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
+dh_passed = bool(dh.get("passed"))
 report = {
     "schema": "onixos.deploy.v1",
     "mode": mode,
-    "status": "DRY_RUN_PASS",
+    "status": "DRY_RUN_PASS" if dh_passed else "DRY_RUN_FAIL",
     "admission": adm,
     "disk_headroom": dh,
     "planned": {
@@ -1910,7 +1976,7 @@ report = {
         "grub_script_check_bin": grub_check or None,
         "grub_script_check_passed": bool(grub_check),
         "boot_commit_ready": bc_ready == "true",
-        "disk_headroom_passed": bool(dh.get("passed")),
+        "disk_headroom_passed": dh_passed,
         "dry_activate_protected_units_safe": True,
         "cas_url": cas_url or None,
         "cas_urls": cas_urls,
@@ -1920,6 +1986,9 @@ report = {
 }
 print(json.dumps(report, indent=2, sort_keys=True))
 PYEOF
+    if [ "$DISK_HEADROOM_PASSED" != "true" ]; then
+      exit 1
+    fi
     exit 0
     ;;
   live)
