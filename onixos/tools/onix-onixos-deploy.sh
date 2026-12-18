@@ -5,15 +5,18 @@
 #   1. Clean-commit guard (refuses -dirty revisions unless --allow-dirty)
 #   2. Receipt-bound admission (overall==PASS, Gate 8 + Gate 9 passed & non-skipped,
 #      receipt_blake3 integrity, and exact generation_blake3 match against <gen>)
-#   3. Optional LAN Mantle CAS pre-pull (--cas-url / ONIX_MANTLE_CAS_URL) +
+#   3. Pre-ENOSPC disk headroom gate (df -Pk on / and $STORE_DIR, fails closed
+#      before staging or switching if free MiB < MIN_FREE_MB or used% >= MAX_DISK_USED_PCT)
+#   4. Optional LAN Mantle CAS pre-pull (--cas-url / ONIX_MANTLE_CAS_URL or
+#      zero-IP --iroh-fleet-json / --iroh-peer-cas peer discovery) +
 #      atomic /nix/store install + GC root pinning (idempotent, 0:0, a-w, atomic mv)
-#   4. Atomic GRUB drop-ins under /boot/grub/onixos.d/ verified by grub-script-check
+#   5. Atomic GRUB drop-ins under /boot/grub/onixos.d/ verified by grub-script-check
 #      (NEVER regex-edits /boot/grub/grub.cfg in place; keeps default 0 intact)
-#   5. Live-switch with dry-activate protected-unit guard, immediate post-switch health
+#   6. Live-switch with dry-activate protected-unit guard, immediate post-switch health
 #      probe (/etc/shadow + onix-creds-agent + aspen-vault + greetd + sshd), post-switch
 #      live binary identity verification (bounces stale PIDs once, fails closed), and
 #      automatic rollback to $PREV_GEN on any failure
-#   6. One-shot boot-commit mode via grub-reboot + onixos-boot-commit readiness verification
+#   7. One-shot boot-commit mode via grub-reboot + onixos-boot-commit readiness verification
 
 set -euo pipefail
 
@@ -39,10 +42,23 @@ Optional:
   --current-system <PATH>    Override /run/current-system symlink path (for testing)
   --cas-url <URL>            Optional LAN Mantle CAS HTTP(S) URL for pre-pulling missing store paths
                              (also configurable via ONIX_MANTLE_CAS_URL; no-op if unset)
+  --iroh-fleet-json <PATH>   Optional path to Iroh fleet registry JSON (e.g. /etc/kiln/iroh-fleet.json)
+                             for validated zero-IP LAN CAS peer discovery (also ONIX_IROH_FLEET_JSON)
+  --iroh-peer-cas            Enable automatic peer CAS discovery from /etc/kiln/iroh-fleet.json when
+                             --cas-url is unset and the registry file is present (also ONIX_IROH_PEER_CAS=1)
+  --min-free-mb <N>          Minimum free MiB required on / and $STORE_DIR before staging/switching
+                             (default: 1024; also configurable via ONIX_MIN_FREE_MB)
+  --max-disk-used-pct <N>    Maximum allowed disk used % (1..100, fails closed at >= N;
+                             default: 95; also configurable via ONIX_MAX_DISK_USED_PCT)
   -h, --help                 Show this help message
 
 Environment:
   ONIX_MANTLE_CAS_URL        Optional LAN Mantle CAS URL (overridden by --cas-url)
+  ONIX_IROH_FLEET_JSON       Optional path to Iroh fleet registry JSON (overridden by --iroh-fleet-json)
+  ONIX_IROH_PEER_CAS         Set to 1 to auto-discover peers from /etc/kiln/iroh-fleet.json when --cas-url is unset
+  ONIX_IROH_CAS_PORT         Optional port override for discovered Iroh fleet CAS peers (1..65535)
+  ONIX_MIN_FREE_MB           Pre-ENOSPC minimum free MiB gate threshold (default: 1024)
+  ONIX_MAX_DISK_USED_PCT     Pre-ENOSPC maximum disk used % threshold, fail closed at >= N (default: 95)
   ONIX_VERIFY_LIVE_UNITS     Space-separated systemd units checked for live binary identity
                              after live-switch (default: kiln-fleet.service aspen-vault.service
                              onix-creds-agent.service herdr-kiln.service)
@@ -63,11 +79,21 @@ GC_ROOTS_DIR="/nix/var/onixos/gcroots"
 CURRENT_SYSTEM="/run/current-system"
 CAS_URL="${ONIX_MANTLE_CAS_URL:-}"
 CAS_TIMEOUT="${ONIX_MANTLE_CAS_TIMEOUT:-120}"
+IROH_FLEET_JSON="${ONIX_IROH_FLEET_JSON:-}"
+IROH_PEER_CAS="${ONIX_IROH_PEER_CAS:-0}"
+IROH_CAS_PORT="${ONIX_IROH_CAS_PORT:-}"
+DEFAULT_IROH_FLEET_JSON="${ONIX_DEFAULT_IROH_FLEET_JSON:-/etc/kiln/iroh-fleet.json}"
+MIN_FREE_MB="${ONIX_MIN_FREE_MB:-1024}"
+MAX_DISK_USED_PCT="${ONIX_MAX_DISK_USED_PCT:-95}"
 STORE_DIR="${ONIX_STORE_DIR:-/nix/store}"
+ROOT_DIR="${ONIX_ROOT_DIR:-/}"
+DF_BIN="${ONIX_DF_BIN:-df}"
 VERIFY_LIVE_UNITS="${ONIX_VERIFY_LIVE_UNITS:-kiln-fleet.service aspen-vault.service onix-creds-agent.service herdr-kiln.service}"
 VERIFY_LIVE_WAIT_SECS="${ONIX_VERIFY_LIVE_WAIT_SECS:-10}"
 SYSTEMCTL_BIN="${ONIX_SYSTEMCTL_BIN:-systemctl}"
 PROC_ROOT="${ONIX_PROC_ROOT:-/proc}"
+declare -a CAS_URLS=()
+EFFECTIVE_IROH_FLEET_JSON=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -138,6 +164,25 @@ while [ "$#" -gt 0 ]; do
       CAS_URL="$2"
       shift 2
       ;;
+    --iroh-fleet-json)
+      [ "$#" -ge 2 ] || { echo "error: --iroh-fleet-json requires a value" >&2; exit 2; }
+      IROH_FLEET_JSON="$2"
+      shift 2
+      ;;
+    --iroh-peer-cas)
+      IROH_PEER_CAS="1"
+      shift
+      ;;
+    --min-free-mb)
+      [ "$#" -ge 2 ] || { echo "error: --min-free-mb requires a value" >&2; exit 2; }
+      MIN_FREE_MB="$2"
+      shift 2
+      ;;
+    --max-disk-used-pct)
+      [ "$#" -ge 2 ] || { echo "error: --max-disk-used-pct requires a value" >&2; exit 2; }
+      MAX_DISK_USED_PCT="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -176,6 +221,33 @@ esac
 case "$VERIFY_LIVE_WAIT_SECS" in
   ''|*[!0-9]*) echo "error: ONIX_VERIFY_LIVE_WAIT_SECS must be a non-negative integer" >&2; exit 2 ;;
 esac
+
+case "$MIN_FREE_MB" in
+  ''|*[!0-9]*) echo "error: --min-free-mb / ONIX_MIN_FREE_MB must be a non-negative integer" >&2; exit 2 ;;
+esac
+
+case "$MAX_DISK_USED_PCT" in
+  ''|*[!0-9]*) echo "error: --max-disk-used-pct / ONIX_MAX_DISK_USED_PCT must be an integer in 1..100" >&2; exit 2 ;;
+esac
+if (( 10#$MAX_DISK_USED_PCT < 1 || 10#$MAX_DISK_USED_PCT > 100 )); then
+  echo "error: --max-disk-used-pct / ONIX_MAX_DISK_USED_PCT must be in 1..100 (got ${MAX_DISK_USED_PCT})" >&2
+  exit 2
+fi
+
+case "$IROH_PEER_CAS" in
+  0|1) ;;
+  *) echo "error: ONIX_IROH_PEER_CAS must be 0 or 1" >&2; exit 2 ;;
+esac
+
+if [ -n "$IROH_CAS_PORT" ]; then
+  case "$IROH_CAS_PORT" in
+    ''|*[!0-9]*) echo "error: ONIX_IROH_CAS_PORT must be an integer port in 1..65535" >&2; exit 2 ;;
+  esac
+  if (( 10#$IROH_CAS_PORT < 1 || 10#$IROH_CAS_PORT > 65535 )); then
+    echo "error: ONIX_IROH_CAS_PORT must be in 1..65535 (got ${IROH_CAS_PORT})" >&2
+    exit 2
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # Zero-Nix host tool auto-discovery + optional LAN Mantle CAS pre-pull helpers
@@ -333,11 +405,364 @@ collect_missing_store_paths() {
   done
 }
 
-cas_prepull_missing_paths() {
-  [ -n "$CAS_URL" ] || return 0
-  [ "$#" -gt 0 ] || return 0
+resolve_iroh_fleet_cas_peers() {
+  CAS_URLS=()
+  EFFECTIVE_IROH_FLEET_JSON=""
 
-  validate_cas_url "$CAS_URL" || return 0
+  local -A seen_urls=()
+  if [ -n "$CAS_URL" ]; then
+    validate_cas_url "$CAS_URL" || exit 2
+    CAS_URLS+=("$CAS_URL")
+    seen_urls["$CAS_URL"]=1
+  fi
+
+  local fleet_path=""
+  local explicit_fleet=0
+  if [ -n "$IROH_FLEET_JSON" ]; then
+    fleet_path="$IROH_FLEET_JSON"
+    explicit_fleet=1
+  elif [ -z "$CAS_URL" ] && [ "$IROH_PEER_CAS" = "1" ] && [ -r "$DEFAULT_IROH_FLEET_JSON" ]; then
+    fleet_path="$DEFAULT_IROH_FLEET_JSON"
+  fi
+
+  [ -n "$fleet_path" ] || return 0
+
+  if [ ! -f "$fleet_path" ] || [ ! -r "$fleet_path" ]; then
+    if [ "$explicit_fleet" -eq 1 ]; then
+      echo "error: --iroh-fleet-json file does not exist or is unreadable: $fleet_path" >&2
+      exit 2
+    fi
+    return 0
+  fi
+
+  EFFECTIVE_IROH_FLEET_JSON="$fleet_path"
+  local peers_out=""
+  local parse_rc=0
+  peers_out="$("$HOST_PYTHON" - "$fleet_path" "$HOST" "${IROH_CAS_PORT:-}" <<'PYEOF'
+import ipaddress
+import json
+import re
+import sys
+
+fleet_path, self_host, port_override_raw = sys.argv[1:4]
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+IPV4_RE = re.compile(r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$")
+SAFE_URL_RE = re.compile(r"^http://[0-9]{1,3}(?:\.[0-9]{1,3}){3}:[0-9]{1,5}$")
+RFC1918_NETS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+)
+CGNAT_NET = ipaddress.IPv4Network("100.64.0.0/10")
+
+def is_valid_port(val):
+    return isinstance(val, int) and not isinstance(val, bool) and 1 <= val <= 65535
+
+def is_valid_lan_ipv4(val):
+    if not isinstance(val, str) or not val:
+        return False
+    if "@" in val or not IPV4_RE.fullmatch(val):
+        return False
+    try:
+        ip = ipaddress.IPv4Address(val)
+    except ValueError:
+        return False
+    if ip.is_unspecified or ip in CGNAT_NET:
+        return False
+    return any(ip in net for net in RFC1918_NETS)
+
+try:
+    with open(fleet_path, "r", encoding="utf-8") as fh:
+        doc = json.load(fh)
+except Exception as exc:
+    print(f"error: failed to parse iroh-fleet JSON {fleet_path}: {exc}", file=sys.stderr)
+    sys.exit(2)
+
+if not isinstance(doc, dict):
+    print(f"error: iroh-fleet JSON {fleet_path} must be a JSON object", file=sys.stderr)
+    sys.exit(2)
+
+peers = doc.get("peers")
+if not isinstance(peers, list):
+    print(f"error: iroh-fleet JSON {fleet_path} missing valid 'peers' array", file=sys.stderr)
+    sys.exit(2)
+
+default_port = None
+if port_override_raw:
+    default_port = int(port_override_raw, 10)
+else:
+    alpns = doc.get("alpns")
+    if isinstance(alpns, list):
+        for entry in alpns:
+            if isinstance(entry, dict) and entry.get("alpn") == "/onix/mantle-cas/1":
+                p = entry.get("udp_port")
+                if is_valid_port(p):
+                    default_port = p
+                    break
+
+seen = set()
+for idx, peer in enumerate(peers):
+    if not isinstance(peer, dict):
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}]: entry is not an object", file=sys.stderr)
+        continue
+
+    peer_host = peer.get("host", "")
+    if peer_host is not None and not isinstance(peer_host, str):
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}]: non-string host", file=sys.stderr)
+        continue
+    if peer_host and peer_host == self_host:
+        continue
+
+    if "endpoint_id" in peer:
+        eid = peer["endpoint_id"]
+    elif "mantle_endpoint_id" in peer:
+        eid = peer["mantle_endpoint_id"]
+    else:
+        eid = peer.get("kiln_endpoint_id")
+
+    if not isinstance(eid, str) or not HEX64_RE.fullmatch(eid):
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid 64-hex endpoint_id", file=sys.stderr)
+        continue
+
+    if "mantle_endpoint_id" in peer:
+        meid = peer["mantle_endpoint_id"]
+        if not isinstance(meid, str) or not HEX64_RE.fullmatch(meid):
+            print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid 64-hex mantle_endpoint_id", file=sys.stderr)
+            continue
+
+    lan_ip = peer.get("lan_ipv4")
+    if not is_valid_lan_ipv4(lan_ip):
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid direct LAN IPv4", file=sys.stderr)
+        continue
+
+    if port_override_raw:
+        port = default_port
+    else:
+        port = None
+        for key in ("cas_port", "store_blobs_port", "port"):
+            if key in peer and peer[key] is not None:
+                port = peer[key]
+                break
+        if port is None:
+            port = default_port
+
+    if not is_valid_port(port):
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): invalid port", file=sys.stderr)
+        continue
+
+    url = f"http://{lan_ip}:{port}"
+    if not SAFE_URL_RE.fullmatch(url):
+        print(f"WARNING: skipping invalid iroh-fleet peer[{idx}] ({peer_host or 'unnamed'}): unsafe URL", file=sys.stderr)
+        continue
+
+    if url not in seen:
+        seen.add(url)
+        print(url)
+PYEOF
+  )" || parse_rc=$?
+
+  if [ "$parse_rc" -ne 0 ]; then
+    if [ "$explicit_fleet" -eq 1 ]; then
+      exit 2
+    fi
+    echo "WARNING: ignoring malformed default iroh-fleet JSON at $fleet_path" >&2
+    return 0
+  fi
+
+  local u
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    if validate_cas_url "$u"; then
+      if [ -z "${seen_urls[$u]:-}" ]; then
+        seen_urls["$u"]=1
+        CAS_URLS+=("$u")
+      fi
+    fi
+  done <<< "$peers_out"
+
+  if [ -z "$CAS_URL" ] && [ "${#CAS_URLS[@]}" -gt 0 ]; then
+    CAS_URL="${CAS_URLS[0]}"
+  fi
+  return 0
+}
+
+DISK_HEADROOM_JSON=""
+DISK_HEADROOM_PASSED="false"
+
+check_disk_headroom() {
+  DISK_HEADROOM_JSON="$WORK/disk-headroom.json"
+  local mounts_file="$WORK/headroom-mounts.txt"
+  local failures_file="$WORK/headroom-failures.txt"
+  : > "$mounts_file"
+  : > "$failures_file"
+
+  local min_free_dec=$((10#$MIN_FREE_MB))
+  local max_used_dec=$((10#$MAX_DISK_USED_PCT))
+  local overall_ok=1
+
+  local df_exec=""
+  if [ -x "$DF_BIN" ]; then
+    df_exec="$DF_BIN"
+  else
+    df_exec="$(command -v "$DF_BIN" 2>/dev/null || discover_tool df coreutils 2>/dev/null || true)"
+  fi
+  if [ -z "$df_exec" ] || [ ! -x "$df_exec" ]; then
+    overall_ok=0
+    printf 'pre-ENOSPC gate failed: df binary not found (%s)\n' "$DF_BIN" >> "$failures_file"
+  else
+    local -A seen_mounts=()
+    local -a targets=("$ROOT_DIR" "$STORE_DIR")
+    local target probe_path df_out df_rc line data_line line_no
+    local fs _blocks _used avail_kb cap_pct mountpoint
+    local avail_kb_dec free_mb used_pct_str used_pct_dec mount_key mount_ok
+    local int_re='^[0-9]+$'
+    local pct_re='^[0-9]+%$'
+
+    for target in "${targets[@]}"; do
+      [ -n "$target" ] || continue
+      probe_path="$target"
+      while [ ! -e "$probe_path" ] && [ "$probe_path" != "/" ] && [ "$probe_path" != "." ]; do
+        probe_path="$(dirname "$probe_path")"
+      done
+
+      df_rc=0
+      df_out="$("$df_exec" -Pk "$probe_path" 2>&1)" || df_rc=$?
+      if [ "$df_rc" -ne 0 ]; then
+        overall_ok=0
+        printf 'pre-ENOSPC gate failed on %s: df -Pk exited %s (%s)\n' "$target" "$df_rc" "$df_out" >> "$failures_file"
+        continue
+      fi
+
+      data_line=""
+      line_no=0
+      while IFS= read -r line; do
+        line_no=$((line_no + 1))
+        [ "$line_no" -eq 1 ] && continue
+        [ -n "$line" ] && data_line="$line"
+      done <<< "$df_out"
+
+      if [ -z "$data_line" ]; then
+        overall_ok=0
+        printf 'pre-ENOSPC gate failed on %s: df -Pk returned no filesystem line\n' "$target" >> "$failures_file"
+        continue
+      fi
+
+      fs=""
+      _blocks=""
+      _used=""
+      avail_kb=""
+      cap_pct=""
+      mountpoint=""
+      read -r fs _blocks _used avail_kb cap_pct mountpoint <<< "$data_line"
+
+      if [ -z "$fs" ] || [ -z "$mountpoint" ] || [[ ! "$avail_kb" =~ $int_re ]] || [[ ! "$cap_pct" =~ $pct_re ]]; then
+        overall_ok=0
+        printf 'pre-ENOSPC gate failed on %s: unparseable df -Pk output (%s)\n' "$target" "$data_line" >> "$failures_file"
+        continue
+      fi
+
+      mount_key="${fs}|${mountpoint}"
+      if [ -n "${seen_mounts[$mount_key]:-}" ]; then
+        continue
+      fi
+      seen_mounts["$mount_key"]=1
+
+      avail_kb_dec=$((10#$avail_kb))
+      free_mb=$((avail_kb_dec / 1024))
+      used_pct_str="${cap_pct%\%}"
+      used_pct_dec=$((10#$used_pct_str))
+
+      mount_ok=1
+      if (( free_mb < min_free_dec )); then
+        mount_ok=0
+        overall_ok=0
+        printf 'pre-ENOSPC gate failed on %s (device=%s): free=%sMiB < required min_free_mb=%sMiB (used=%s%%, max_disk_used_pct=%s%%)\n' \
+          "$mountpoint" "$fs" "$free_mb" "$min_free_dec" "$used_pct_dec" "$max_used_dec" >> "$failures_file"
+      fi
+      if (( used_pct_dec >= max_used_dec )); then
+        mount_ok=0
+        overall_ok=0
+        printf 'pre-ENOSPC gate failed on %s (device=%s): used=%s%% >= max_disk_used_pct=%s%% (free=%sMiB, required min_free_mb=%sMiB)\n' \
+          "$mountpoint" "$fs" "$used_pct_dec" "$max_used_dec" "$free_mb" "$min_free_dec" >> "$failures_file"
+      fi
+
+      printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+        "$target" "$fs" "$mountpoint" "$avail_kb_dec" "$free_mb" "$used_pct_dec" "$mount_ok" >> "$mounts_file"
+    done
+  fi
+
+  if [ "$overall_ok" -eq 1 ]; then
+    DISK_HEADROOM_PASSED="true"
+  else
+    DISK_HEADROOM_PASSED="false"
+  fi
+
+  "$HOST_PYTHON" - "$mounts_file" "$failures_file" "$DISK_HEADROOM_JSON" \
+    "$DISK_HEADROOM_PASSED" "$min_free_dec" "$max_used_dec" <<'PYEOF'
+import json
+import sys
+
+mounts_path, failures_path, out_path, passed_str, min_free_s, max_used_s = sys.argv[1:7]
+
+mounts = []
+with open(mounts_path, "r", encoding="utf-8") as fh:
+    raw_lines = [line.rstrip("\n") for line in fh]
+for i in range(0, len(raw_lines) - (len(raw_lines) % 7), 7):
+    path_s, dev_s, mnt_s, avail_kb_s, free_mb_s, used_pct_s, ok_s = raw_lines[i:i+7]
+    mounts.append({
+        "path": path_s,
+        "device": dev_s,
+        "mountpoint": mnt_s,
+        "avail_kb": int(avail_kb_s, 10),
+        "free_mb": int(free_mb_s, 10),
+        "used_pct": int(used_pct_s, 10),
+        "passed": ok_s == "1",
+    })
+
+failures = []
+with open(failures_path, "r", encoding="utf-8") as fh:
+    for line in fh:
+        s = line.rstrip("\n")
+        if s:
+            failures.append(s)
+
+doc = {
+    "passed": passed_str == "true",
+    "min_free_mb": int(min_free_s, 10),
+    "max_disk_used_pct": int(max_used_s, 10),
+    "mounts": mounts,
+    "failures": failures,
+}
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump(doc, fh, indent=2, sort_keys=True)
+PYEOF
+
+  if [ "$overall_ok" -ne 1 ]; then
+    local err_line
+    while IFS= read -r err_line; do
+      [ -n "$err_line" ] || continue
+      if [ "$MODE" = "dry-run" ]; then
+        echo "WARNING: $err_line" >&2
+      else
+        echo "error: $err_line" >&2
+      fi
+    done < "$failures_file"
+    if [ "$MODE" != "dry-run" ]; then
+      return 1
+    fi
+  fi
+  return 0
+}
+
+cas_prepull_missing_paths() {
+  local -a urls=()
+  if [ "${#CAS_URLS[@]}" -gt 0 ]; then
+    urls=("${CAS_URLS[@]}")
+  elif [ -n "$CAS_URL" ]; then
+    urls=("$CAS_URL")
+  fi
+  [ "${#urls[@]}" -gt 0 ] || return 0
+  [ "$#" -gt 0 ] || return 0
 
   if [ "$MODE" = "dry-run" ]; then
     return 0
@@ -357,43 +782,56 @@ cas_prepull_missing_paths() {
     mantle_bin="$(discover_tool mantle mantle 2>/dev/null || true)"
   fi
   if [ -z "$mantle_bin" ] || [ ! -x "$mantle_bin" ]; then
-    echo "WARNING: Mantle CAS URL configured ($CAS_URL) but mantle binary not found; falling back to existing store transfer/install path" >&2
+    echo "WARNING: Mantle CAS URL(s) configured (${urls[*]}) but mantle binary not found; falling back to existing store transfer/install path" >&2
     return 0
-  fi
-
-  local -a base_cmd=("$mantle_bin" store pull --nix-compat "--store=${STORE_DIR}" --closure "--from=${CAS_URL}")
-  if [ -n "${ONIX_MANTLE_STATE_DIR:-}" ]; then
-    base_cmd+=("--state-dir=${ONIX_MANTLE_STATE_DIR}")
-  fi
-  if [ -n "${ONIX_MANTLE_CAS_TRUSTED_KEYS:-}" ]; then
-    base_cmd+=("--trusted-public-keys=${ONIX_MANTLE_CAS_TRUSTED_KEYS}")
-  fi
-  if [ -n "${ONIX_MANTLE_REMOTE_BINDING_CONFIG:-}" ]; then
-    base_cmd+=("--remote-binding-config=${ONIX_MANTLE_REMOTE_BINDING_CONFIG}")
   fi
 
   local timeout_bin=""
   timeout_bin="$(discover_tool timeout coreutils 2>/dev/null || true)"
 
-  # Pull one store root per invocation so a single missing narinfo never aborts
-  # remaining cached paths, and so single-root --closure Mantle builds work cleanly.
+  # Pull one store root per invocation across each validated LAN CAS peer URL so a
+  # single missing narinfo never aborts remaining cached paths, and so single-root
+  # --closure Mantle builds work cleanly.
   local failed_calls=0
   local last_err_rc=0
-  local p rc
-  for p in "${missing[@]}"; do
-    if store_path_present_locally "$p"; then
-      continue
+  local peer_url p rc
+  for peer_url in "${urls[@]}"; do
+    validate_cas_url "$peer_url" || continue
+
+    local -a still_missing=()
+    for p in "${missing[@]}"; do
+      if ! store_path_present_locally "$p"; then
+        still_missing+=("$p")
+      fi
+    done
+    [ "${#still_missing[@]}" -gt 0 ] || break
+
+    local -a base_cmd=("$mantle_bin" store pull --nix-compat "--store=${STORE_DIR}" --closure "--from=${peer_url}")
+    if [ -n "${ONIX_MANTLE_STATE_DIR:-}" ]; then
+      base_cmd+=("--state-dir=${ONIX_MANTLE_STATE_DIR}")
     fi
-    rc=0
-    if (( 10#$CAS_TIMEOUT > 0 )) && [ -n "$timeout_bin" ] && [ -x "$timeout_bin" ]; then
-      "$timeout_bin" "$((10#$CAS_TIMEOUT))" "${base_cmd[@]}" -- "$p" >&2 || rc=$?
-    else
-      "${base_cmd[@]}" -- "$p" >&2 || rc=$?
+    if [ -n "${ONIX_MANTLE_CAS_TRUSTED_KEYS:-}" ]; then
+      base_cmd+=("--trusted-public-keys=${ONIX_MANTLE_CAS_TRUSTED_KEYS}")
     fi
-    if [ "$rc" -ne 0 ]; then
-      failed_calls=$((failed_calls + 1))
-      last_err_rc="$rc"
+    if [ -n "${ONIX_MANTLE_REMOTE_BINDING_CONFIG:-}" ]; then
+      base_cmd+=("--remote-binding-config=${ONIX_MANTLE_REMOTE_BINDING_CONFIG}")
     fi
+
+    for p in "${still_missing[@]}"; do
+      if store_path_present_locally "$p"; then
+        continue
+      fi
+      rc=0
+      if (( 10#$CAS_TIMEOUT > 0 )) && [ -n "$timeout_bin" ] && [ -x "$timeout_bin" ]; then
+        "$timeout_bin" "$((10#$CAS_TIMEOUT))" "${base_cmd[@]}" -- "$p" >&2 || rc=$?
+      else
+        "${base_cmd[@]}" -- "$p" >&2 || rc=$?
+      fi
+      if [ "$rc" -ne 0 ]; then
+        failed_calls=$((failed_calls + 1))
+        last_err_rc="$rc"
+      fi
+    done
   done
 
   local -a remaining=()
@@ -407,21 +845,42 @@ cas_prepull_missing_paths() {
   local rem_count="${#remaining[@]}"
   local pulled=$((total - rem_count))
 
-  if [ "$failed_calls" -gt 0 ]; then
-    echo "WARNING: Mantle CAS pre-pull from ${CAS_URL} had ${failed_calls} failed call(s) (last_rc=${last_err_rc}, pulled=${pulled}/${total}, remaining=${rem_count}); falling back to existing store transfer/install path" >&2
-  elif [ "$rem_count" -gt 0 ]; then
-    echo "WARNING: Mantle CAS pre-pull from ${CAS_URL} left ${rem_count}/${total} store path(s) missing; falling back for remaining paths" >&2
+  if [ "$rem_count" -eq 0 ]; then
+    echo "info: Mantle CAS pre-pull satisfied all ${pulled} missing store path(s) from ${urls[*]} (peer_misses=${failed_calls})" >&2
+  elif [ "$failed_calls" -gt 0 ]; then
+    echo "WARNING: Mantle CAS pre-pull from ${urls[*]} had ${failed_calls} failed call(s) (last_rc=${last_err_rc}, pulled=${pulled}/${total}, remaining=${rem_count}); falling back to existing store transfer/install path" >&2
   else
-    echo "info: Mantle CAS pre-pull satisfied all ${pulled} missing store path(s) from ${CAS_URL}" >&2
+    echo "WARNING: Mantle CAS pre-pull from ${urls[*]} left ${rem_count}/${total} store path(s) missing; falling back for remaining paths" >&2
   fi
   return 0
 }
 
-if [ -n "$CAS_URL" ]; then
-  validate_cas_url "$CAS_URL" || exit 2
+HOST_PYTHON="$(discover_tool python3 python3 2>/dev/null || true)"
+if [ -z "$HOST_PYTHON" ]; then
+  for cand in /nix/store/*-python3-*/bin/python3; do
+    [ -x "$cand" ] || continue
+    case "$cand" in *-python3-minimal-*) continue ;; esac
+    HOST_PYTHON="$cand"
+    break
+  done
 fi
+if [ -z "$HOST_PYTHON" ]; then
+  echo "error: unable to locate python3 in PATH or /nix/store" >&2
+  exit 2
+fi
+PYTHON_BIN="$HOST_PYTHON"
 
-if [ -n "$CAS_URL" ] && [ "$MODE" != "dry-run" ] && [ ! -d "$GEN" ]; then
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/onix-onixos-deploy.XXXXXX")"
+# shellcheck disable=SC2329
+cleanup() {
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+resolve_iroh_fleet_cas_peers
+check_disk_headroom
+
+if [ "${#CAS_URLS[@]}" -gt 0 ] && [ "$MODE" != "dry-run" ] && [ ! -d "$GEN" ]; then
   if pre_gen_root="$(extract_store_root "$GEN")"; then
     cas_prepull_missing_paths "$pre_gen_root"
     if [ "$STORE_DIR" != "/nix/store" ]; then
@@ -446,26 +905,6 @@ fi
 B3SUM_BIN="$(discover_tool b3sum b3sum 2>/dev/null || true)"
 GRUB_CHECK_BIN="$(discover_tool grub-script-check grub 2>/dev/null || true)"
 GRUB_REBOOT_BIN="$(discover_tool grub-reboot grub 2>/dev/null || true)"
-PYTHON_BIN="$(discover_tool python3 python3 2>/dev/null || true)"
-if [ -z "$PYTHON_BIN" ]; then
-  for cand in /nix/store/*-python3-*/bin/python3; do
-    [ -x "$cand" ] || continue
-    case "$cand" in *-python3-minimal-*) continue ;; esac
-    PYTHON_BIN="$cand"
-    break
-  done
-fi
-if [ -z "$PYTHON_BIN" ]; then
-  echo "error: unable to locate python3 in PATH or /nix/store" >&2
-  exit 2
-fi
-
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/onix-onixos-deploy.XXXXXX")"
-# shellcheck disable=SC2329
-cleanup() {
-  rm -rf "$WORK"
-}
-trap cleanup EXIT
 
 # ---------------------------------------------------------------------------
 # 1. Clean-commit guard + 2. Receipt-bound admission (with exact BLAKE3 match)
@@ -667,7 +1106,7 @@ install_store_and_gc_root() {
     return 0
   fi
 
-  if [ -n "$CAS_URL" ]; then
+  if [ "${#CAS_URLS[@]}" -gt 0 ] || [ -n "$CAS_URL" ]; then
     # Pre-pull missing referenced store dependencies per-path (never bundle
     # an unpushed local $TARGET_STORE_PATH with dependencies).
     local -a cas_missing=()
@@ -1443,18 +1882,27 @@ if check_boot_commit_readiness >/dev/null 2>&1; then
   BOOT_COMMIT_READY=true
 fi
 
+CAS_URLS_FILE="$WORK/cas-urls.txt"
+: > "$CAS_URLS_FILE"
+if [ "${#CAS_URLS[@]}" -gt 0 ]; then
+  printf '%s\n' "${CAS_URLS[@]}" > "$CAS_URLS_FILE"
+fi
+
 case "$MODE" in
   dry-run)
     check_dry_activate_disruption
-    "$PYTHON_BIN" - "$ADMISSION_JSON" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "$BOOT_COMMIT_READY" "${GRUB_CHECK_BIN:-}" "${CAS_URL:-}" "${VERIFY_LIVE_UNITS:-}" <<'PYEOF'
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "$BOOT_COMMIT_READY" "${GRUB_CHECK_BIN:-}" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "${VERIFY_LIVE_UNITS:-}" <<'PYEOF'
 import json, sys
-adm_path, mode, entry_id, dropin, gc_root, bc_ready, grub_check, cas_url, verify_units = sys.argv[1:10]
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, bc_ready, grub_check, cas_url, fleet_json, verify_units = sys.argv[1:13]
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
+dh = json.load(open(dh_path, "r", encoding="utf-8"))
+cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
 report = {
     "schema": "onixos.deploy.v1",
     "mode": mode,
     "status": "DRY_RUN_PASS",
     "admission": adm,
+    "disk_headroom": dh,
     "planned": {
         "gc_root": gc_root,
         "grub_entry_id": entry_id,
@@ -1462,8 +1910,11 @@ report = {
         "grub_script_check_bin": grub_check or None,
         "grub_script_check_passed": bool(grub_check),
         "boot_commit_ready": bc_ready == "true",
+        "disk_headroom_passed": bool(dh.get("passed")),
         "dry_activate_protected_units_safe": True,
         "cas_url": cas_url or None,
+        "cas_urls": cas_urls,
+        "iroh_fleet_json": fleet_json or None,
         "verify_live_units": verify_units.split(),
     },
 }
@@ -1473,19 +1924,24 @@ PYEOF
     ;;
   live)
     do_live_switch_with_rollback
-    "$PYTHON_BIN" - "$ADMISSION_JSON" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" <<'PYEOF'
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" <<'PYEOF'
 import json, sys
-adm_path, mode, entry_id, dropin, gc_root, cas_url = sys.argv[1:7]
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, cas_url, fleet_json = sys.argv[1:10]
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
+dh = json.load(open(dh_path, "r", encoding="utf-8"))
+cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
 print(json.dumps({
     "schema": "onixos.deploy.v1",
     "mode": mode,
     "status": "LIVE_DEPLOY_PASS",
     "admission": adm,
+    "disk_headroom": dh,
     "gc_root": gc_root,
     "grub_entry_id": entry_id,
     "grub_dropin_file": dropin,
     "cas_url": cas_url or None,
+    "cas_urls": cas_urls,
+    "iroh_fleet_json": fleet_json or None,
     "live_binary_identity_verified": True,
 }, indent=2, sort_keys=True))
 PYEOF
@@ -1493,19 +1949,24 @@ PYEOF
     ;;
   boot-commit)
     do_boot_commit_stage
-    "$PYTHON_BIN" - "$ADMISSION_JSON" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" <<'PYEOF'
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" <<'PYEOF'
 import json, sys
-adm_path, mode, entry_id, dropin, gc_root, cas_url = sys.argv[1:7]
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, cas_url, fleet_json = sys.argv[1:10]
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
+dh = json.load(open(dh_path, "r", encoding="utf-8"))
+cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
 print(json.dumps({
     "schema": "onixos.deploy.v1",
     "mode": mode,
     "status": "BOOT_COMMIT_STAGED",
     "admission": adm,
+    "disk_headroom": dh,
     "gc_root": gc_root,
     "grub_entry_id": entry_id,
     "grub_dropin_file": dropin,
     "cas_url": cas_url or None,
+    "cas_urls": cas_urls,
+    "iroh_fleet_json": fleet_json or None,
     "next_boot_one_shot": True,
 }, indent=2, sort_keys=True))
 PYEOF

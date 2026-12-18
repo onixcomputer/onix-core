@@ -113,6 +113,22 @@ fun onix =>
         |> std.contract.blame
     )
   in
+  let is_alpn_id = fun v =>
+    std.is_string v && std.string.is_match "^/onix/[a-z0-9-]+/[0-9]+$" v
+  in
+  let is_valid_port = fun v =>
+    std.is_number v && std.number.is_integer v && v >= 1 && v <= 65535
+  in
+  let AlpnId =
+    std.contract.custom (fun label value =>
+      if is_alpn_id value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid iroh_alpn '%{std.to_string value}': expected /onix/<service>/<version>"
+        |> std.contract.blame
+    )
+  in
   let HostKeyPath = credentials.NonStoreSecretPath in
   let pad3 = fun n =>
     let s = std.to_string n in
@@ -176,6 +192,11 @@ fun onix =>
     let has_iroh_key = has_iroh_source || has_iroh_file in
     let has_peer_map = std.record.has_field "peer_map_file" cfg in
     let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
+    let has_iroh_enabled = std.record.has_field "iroh_enabled" cfg in
+    let iroh_transport_enabled = if has_iroh_enabled then cfg.iroh_enabled else false in
+    let has_iroh_alpn = std.record.has_field "iroh_alpn" cfg in
+    let has_iroh_port = std.record.has_field "iroh_port" cfg in
+    let has_iroh_fleet_registry = std.record.has_field "iroh_fleet_registry" cfg in
     let kek_source_check =
       if has_kek_source then
         credentials.validate_credential_source cfg.kek_source
@@ -308,6 +329,24 @@ fun onix =>
       'Error {
         message = "aspen-vault invalid iroh_listen '%{std.to_string cfg.iroh_listen}': expected IPv4:port or [IPv6]:port with port 1..=65535",
       }
+    else if has_iroh_enabled && !(std.is_bool cfg.iroh_enabled) then
+      'Error { message = "aspen-vault iroh_enabled must be a Bool" }
+    else if has_iroh_alpn && !(is_alpn_id cfg.iroh_alpn) then
+      'Error {
+        message = "aspen-vault invalid iroh_alpn '%{std.to_string cfg.iroh_alpn}': expected /onix/<service>/<version>",
+      }
+    else if has_iroh_port && !(is_valid_port cfg.iroh_port) then
+      'Error {
+        message = "aspen-vault invalid iroh_port '%{std.to_string cfg.iroh_port}': expected integer port 1..=65535",
+      }
+    else if has_iroh_fleet_registry && credentials.is_forbidden_secret_path cfg.iroh_fleet_registry then
+      'Error { message = "aspen-vault iroh_fleet_registry rejects raw /run/secrets paths" }
+    else if has_iroh_fleet_registry && credentials.has_path_traversal cfg.iroh_fleet_registry then
+      'Error { message = "aspen-vault iroh_fleet_registry rejects path traversal '..'" }
+    else if has_iroh_fleet_registry && !(credentials.is_valid_non_store_secret_path cfg.iroh_fleet_registry) then
+      'Error { message = "aspen-vault iroh_fleet_registry must be a non-store absolute path" }
+    else if iroh_transport_enabled && std.record.has_field "lan_interface" cfg && cfg.lan_interface == "tailscale0" then
+      'Error { message = "aspen-vault forbids tailscale0 as lan_interface when iroh_enabled = true" }
     else if cfg.tasks_max <= 0 then
       'Error { message = "aspen-vault tasks_max must be positive" }
     else
@@ -392,6 +431,26 @@ fun onix =>
           | doc "Optional explicit UDP bind address for the Iroh `/onix/secrets/1` endpoint (requires iroh_key_file)."
           | SocketAddr
           | optional,
+        iroh_enabled
+          | doc "Enable EndpointId-ready Iroh QUIC transport configuration (/etc/aspen-vault/iroh-transport.json) and LAN UDP firewall rule for iroh_port. Default false preserves zero behavioral change on existing hosts."
+          | Bool
+          | default
+          = false,
+        iroh_alpn
+          | doc "Canonical Onix Iroh QUIC ALPN for Aspen Vault Authority transport (default /onix/vault/1)."
+          | AlpnId
+          | default
+          = "/onix/vault/1",
+        iroh_port
+          | doc "LAN UDP port opened for Aspen Vault Iroh QUIC transport when iroh_enabled = true (default 8444)."
+          | onix.Port
+          | default
+          = 8444,
+        iroh_fleet_registry
+          | doc "Non-store absolute path to the canonical Iroh fleet EndpointId allowlist JSON (default /etc/kiln/iroh-fleet.json)."
+          | HostKeyPath
+          | default
+          = "/etc/kiln/iroh-fleet.json",
         open_iroh_firewall
           | doc "Open the configured iroh_listen UDP port in the host firewall (never opens HTTP listen_addr)."
           | Bool
@@ -567,8 +626,9 @@ fun onix =>
         else
           {}
       in
+      let iroh_transport_enabled = cfg.iroh_enabled in
       let address_families =
-        if has_iroh_key then
+        if has_iroh_key || iroh_transport_enabled then
           ["AF_INET", "AF_INET6", "AF_UNIX", "AF_NETLINK"]
         else
           ["AF_INET", "AF_INET6", "AF_UNIX"]
@@ -579,22 +639,55 @@ fun onix =>
         else
           { artifacts = bound_sources.artifacts }
       in
-      let firewall_out =
+      let iroh_files_out =
+        if iroh_transport_enabled then
+          {
+            files = {
+              "aspen-vault/iroh-transport.json".text =
+                std.serialize 'Json {
+                  schema = "onix.aspen-vault.iroh-transport.v1",
+                  enabled = true,
+                  machine = args.machine_name,
+                  alpn = cfg.iroh_alpn,
+                  udp_port = cfg.iroh_port,
+                  endpoint_id_allowlist_path = cfg.iroh_fleet_registry,
+                  iroh_fleet_registry = cfg.iroh_fleet_registry,
+                  peer_map_file = if has_peer_map then cfg.peer_map_file else null,
+                  iroh_listen = if has_iroh_listen then cfg.iroh_listen else null,
+                }
+                ++ "\n",
+            },
+          }
+        else
+          {}
+      in
+      let listen_udp_ports =
         if cfg.open_iroh_firewall && has_iroh_listen then
-          let udp_port = extract_socket_port cfg.iroh_listen in
+          [extract_socket_port cfg.iroh_listen]
+        else
+          []
+      in
+      let iroh_udp_ports =
+        if iroh_transport_enabled && !(std.array.elem cfg.iroh_port listen_udp_ports) then
+          listen_udp_ports @ [cfg.iroh_port]
+        else
+          listen_udp_ports
+      in
+      let firewall_out =
+        if std.array.length iroh_udp_ports > 0 then
           if std.record.has_field "lan_interface" cfg then
             {
               allowed_tcp_ports = [],
               allowed_udp_ports = [],
               interfaces."%{cfg.lan_interface}" = {
                 allowed_tcp_ports = [],
-                allowed_udp_ports = [udp_port],
+                allowed_udp_ports = iroh_udp_ports,
               },
             }
           else
             {
               allowed_tcp_ports = [],
-              allowed_udp_ports = [udp_port],
+              allowed_udp_ports = iroh_udp_ports,
             }
         else
           {
@@ -605,67 +698,69 @@ fun onix =>
       {
         output =
           {
-            host = {
-              packages = host_packages,
-              users."%{cfg.user}" = {
-                group = cfg.group,
-                home = cfg.state_dir,
-                description = "Aspen Vault Authority daemon",
-              },
-              groups."%{cfg.group}" = {},
-              tmpfiles = [
-                "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
-                "Z %{cfg.state_dir} - %{cfg.user} %{cfg.group} -",
-              ],
-              units."aspen-vault.service" = {
-                sections = {
-                  Unit = {
-                    Description = "Aspen Vault Authority (%{cfg.listen_addr})",
-                    After = unit_ordering.After,
-                    Wants = unit_ordering.Wants,
-                  },
-                  Service =
-                    {
-                      Type = "simple",
-                      User = cfg.user,
-                      Group = cfg.group,
-                      WorkingDirectory = cfg.state_dir,
-                      ExecStart = std.string.join " " exec_start_args,
-                      LoadCredential = load_credentials,
-                      ReadWritePaths = [cfg.state_dir],
-                      UMask = "0077",
-                      NoNewPrivileges = "true",
-                      ProtectSystem = "strict",
-                      ProtectHome = "true",
-                      PrivateTmp = "true",
-                      PrivateDevices = "true",
-                      ProtectClock = "true",
-                      ProtectHostname = "true",
-                      ProtectKernelTunables = "true",
-                      ProtectKernelModules = "true",
-                      ProtectKernelLogs = "true",
-                      ProtectControlGroups = "true",
-                      LockPersonality = "true",
-                      MemoryDenyWriteExecute = "true",
-                      RestrictNamespaces = "true",
-                      RestrictRealtime = "true",
-                      RestrictSUIDSGID = "true",
-                      RestrictAddressFamilies = address_families,
-                      InaccessiblePaths = ["/run/secrets"],
-                      SystemCallArchitectures = "native",
-                      SystemCallFilter = ["@system-service", "~@privileged"],
-                      MemoryMax = cfg.memory_max,
-                      TasksMax = std.to_string cfg.tasks_max,
-                      Restart = "always",
-                      RestartSec = "2s",
-                    }
-                    & state_dir_opts
-                    & ro_paths_opt,
+            host =
+              {
+                packages = host_packages,
+                users."%{cfg.user}" = {
+                  group = cfg.group,
+                  home = cfg.state_dir,
+                  description = "Aspen Vault Authority daemon",
                 },
-                wanted_by = ["multi-user.target"],
-              },
-              firewall = firewall_out,
-            },
+                groups."%{cfg.group}" = {},
+                tmpfiles = [
+                  "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
+                  "Z %{cfg.state_dir} - %{cfg.user} %{cfg.group} -",
+                ],
+                units."aspen-vault.service" = {
+                  sections = {
+                    Unit = {
+                      Description = "Aspen Vault Authority (%{cfg.listen_addr})",
+                      After = unit_ordering.After,
+                      Wants = unit_ordering.Wants,
+                    },
+                    Service =
+                      {
+                        Type = "simple",
+                        User = cfg.user,
+                        Group = cfg.group,
+                        WorkingDirectory = cfg.state_dir,
+                        ExecStart = std.string.join " " exec_start_args,
+                        LoadCredential = load_credentials,
+                        ReadWritePaths = [cfg.state_dir],
+                        UMask = "0077",
+                        NoNewPrivileges = "true",
+                        ProtectSystem = "strict",
+                        ProtectHome = "true",
+                        PrivateTmp = "true",
+                        PrivateDevices = "true",
+                        ProtectClock = "true",
+                        ProtectHostname = "true",
+                        ProtectKernelTunables = "true",
+                        ProtectKernelModules = "true",
+                        ProtectKernelLogs = "true",
+                        ProtectControlGroups = "true",
+                        LockPersonality = "true",
+                        MemoryDenyWriteExecute = "true",
+                        RestrictNamespaces = "true",
+                        RestrictRealtime = "true",
+                        RestrictSUIDSGID = "true",
+                        RestrictAddressFamilies = address_families,
+                        InaccessiblePaths = ["/run/secrets"],
+                        SystemCallArchitectures = "native",
+                        SystemCallFilter = ["@system-service", "~@privileged"],
+                        MemoryMax = cfg.memory_max,
+                        TasksMax = std.to_string cfg.tasks_max,
+                        Restart = "always",
+                        RestartSec = "2s",
+                      }
+                      & state_dir_opts
+                      & ro_paths_opt,
+                  },
+                  wanted_by = ["multi-user.target"],
+                },
+                firewall = firewall_out,
+              }
+              & iroh_files_out,
           }
           & artifacts_out,
       },
@@ -797,6 +892,29 @@ fun onix =>
       let shamir_uki_out = run_output "aspen2" shamir_uki_settings in
       let shamir_uki_host = shamir_uki_out.host | onix.host.HostOutput in
       let shamir_uki_svc = shamir_uki_host.units."aspen-vault.service" in
+      let iroh_transport_out =
+        run_output
+          "aspen1"
+          {
+            aspen_vault_bin = standalone_bin,
+            iroh_enabled | force = true,
+            lan_interface = "enp191s0",
+          }
+      in
+      let iroh_transport_host = iroh_transport_out.host | onix.host.HostOutput in
+      let iroh_transport_svc = iroh_transport_host.units."aspen-vault.service" in
+      let iroh_transport_cfg =
+        std.deserialize 'Json iroh_transport_host.files."aspen-vault/iroh-transport.json".text
+      in
+      let iroh_transport_unscoped_out =
+        run_output
+          "aspen3"
+          {
+            iroh_enabled | force = true,
+            iroh_port | force = 8445,
+          }
+      in
+      let iroh_transport_unscoped_host = iroh_transport_unscoped_out.host | onix.host.HostOutput in
       let plain_cfg = {
         user = "aspen-vault",
         group = "aspen-vault",
@@ -897,9 +1015,27 @@ fun onix =>
         ],
         local_host.firewall.allowed_tcp_ports == [],
         local_host.firewall.allowed_udp_ports == [],
+        !(std.record.has_field "files" local_out.host),
         !(std.record.has_field "artifacts" local_out),
         credentials.assert_no_dangling_credentials local_out,
         credentials.assert_zero_clan_vars local_out,
+
+        # Positive: EndpointId-ready iroh_enabled = true emits /etc/aspen-vault/iroh-transport.json and LAN UDP firewall rule
+        iroh_transport_cfg.schema == "onix.aspen-vault.iroh-transport.v1",
+        iroh_transport_cfg.enabled == true,
+        iroh_transport_cfg.machine == "aspen1",
+        iroh_transport_cfg.alpn == "/onix/vault/1",
+        iroh_transport_cfg.udp_port == 8444,
+        iroh_transport_cfg.endpoint_id_allowlist_path == "/etc/kiln/iroh-fleet.json",
+        iroh_transport_cfg.iroh_fleet_registry == "/etc/kiln/iroh-fleet.json",
+        iroh_transport_host.firewall.interfaces.enp191s0.allowed_udp_ports == [8444],
+        iroh_transport_host.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
+        iroh_transport_host.firewall.allowed_udp_ports == [],
+        std.array.elem "AF_NETLINK" iroh_transport_svc.sections.Service.RestrictAddressFamilies,
+        iroh_transport_unscoped_host.firewall.allowed_udp_ports == [8445],
+        iroh_transport_unscoped_host.firewall.allowed_tcp_ports == [],
+        credentials.assert_no_dangling_credentials iroh_transport_out,
+        credentials.assert_zero_clan_vars iroh_transport_out,
 
         # Positive: Iroh mode with peer_map, ReadOnlyPaths, and LAN-scoped UDP firewall
         iroh_svc.sections.Service.ExecStart
@@ -1113,6 +1249,32 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { private_key = "leaked" }) "aspen1")
           "inline secret fields",
+        onix.testing.assert_ok (
+          _validate_settings_impl
+            (plain_cfg & { iroh_enabled = true, iroh_alpn = "/onix/vault/1", iroh_port = 8444, iroh_fleet_registry = "/etc/kiln/iroh-fleet.json" })
+            "aspen1"
+        ),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_alpn = "bad-alpn" }) "aspen1")
+          "invalid iroh_alpn",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_port = 0 }) "aspen1")
+          "invalid iroh_port",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_port = 70000 }) "aspen1")
+          "invalid iroh_port",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_fleet_registry = "/run/secrets/iroh.json" }) "aspen1")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_fleet_registry = "/nix/store/aaaa-iroh.json" }) "aspen1")
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_fleet_registry = "/etc/kiln/../shadow" }) "aspen1")
+          "path traversal",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_enabled = true, lan_interface = "tailscale0" }) "aspen1")
+          "forbids tailscale0",
 
         # Positive: aspen-vault paired with onix-creds-agent using merged mappings_map
         # produces zero Clan vars/ artifacts and passes assert_zero_clan_vars
