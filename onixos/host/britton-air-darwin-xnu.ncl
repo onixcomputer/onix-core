@@ -127,12 +127,7 @@ fun onix =>
         name = "onix-creds-agent",
         subpath = "bin/onix-creds-agent",
       },
-      args = [
-        "--socket",
-        "/opt/onix/run/creds/agent.sock",
-        "--vault-endpoint",
-        "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444",
-      ],
+      args = ["--socket", "/opt/onix/run/creds/agent.sock", "--vault-endpoint", "http://100.100.103.95:8443"],
       env = {
         RUST_LOG = "info",
         ONIX_HOST = "britton-air",

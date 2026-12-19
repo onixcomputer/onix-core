@@ -336,6 +336,11 @@ fun onix =>
       else
         ["<non-array>"]
     in
+    let has_iroh_endpoint =
+      std.is_array cfg.vault_endpoints
+      && (cfg.vault_endpoints |> std.array.any (fun ep => std.is_string ep && std.string.is_match "^iroh://" ep))
+    in
+    let has_iroh_key_file = std.record.has_field "iroh_key_file" cfg in
     let has_mappings_map = std.record.has_field "mappings_map" cfg in
     let mappings_map_valid_type = !has_mappings_map || std.is_record cfg.mappings_map in
     let all_mappings =
@@ -384,6 +389,14 @@ fun onix =>
       'Error { message = "onix-creds-agent sealing_key_file rejects path traversal '..'" }
     else if !(credentials.is_valid_non_store_secret_path cfg.sealing_key_file) then
       'Error { message = "onix-creds-agent sealing_key_file must be a non-store absolute path" }
+    else if has_iroh_endpoint && !has_iroh_key_file then
+      'Error { message = "onix-creds-agent requires iroh_key_file when vault_endpoints contains iroh:// endpoints so VaultIrohServer peer-map authentication succeeds" }
+    else if has_iroh_key_file && credentials.is_forbidden_secret_path cfg.iroh_key_file then
+      'Error { message = "onix-creds-agent iroh_key_file rejects raw /run/secrets paths" }
+    else if has_iroh_key_file && credentials.has_path_traversal cfg.iroh_key_file then
+      'Error { message = "onix-creds-agent iroh_key_file rejects path traversal '..'" }
+    else if has_iroh_key_file && !(credentials.is_valid_non_store_secret_path cfg.iroh_key_file) then
+      'Error { message = "onix-creds-agent iroh_key_file must be a non-store absolute path (rejects /nix/store and /run/secrets)" }
     else if !(is_valid_peer_policy cfg.peer_policy) then
       'Error { message = "onix-creds-agent invalid peer_policy '%{cfg.peer_policy}' (expected 'strict_systemd' or 'allow_uid:<uid>')" }
     else if std.array.length bad_units > 0 then
@@ -448,6 +461,10 @@ fun onix =>
           | credentials.NonStoreSecretPath
           | default
           = "/run/artifacts/onix-creds-agent/sealing.key",
+        iroh_key_file
+          | doc "Optional absolute non-store path to the host's Ed25519 Iroh client identity key (required when vault_endpoints contains iroh:// endpoints; loaded via systemd LoadCredential=iroh-key:<path> and exported as ONIX_CREDS_IROH_KEY_FILE=%d/iroh-key)."
+          | credentials.NonStoreSecretPath
+          | optional,
         peer_policy
           | doc "Peer verification policy ('strict_systemd' for production cgroup + UID 0 enforcement, or 'allow_uid:<uid>')."
           | PeerPolicy
@@ -490,23 +507,35 @@ fun onix =>
             []
         )
       in
+      let has_iroh_key_file = std.record.has_field "iroh_key_file" cfg in
       let config_path = "/etc/onix-creds-agent/config.json" in
       let config_json =
-        std.serialize 'Json {
-          machine_name = resolved_machine_name,
-          vault_endpoints = cfg.vault_endpoints,
-          cache_path = cfg.cache_path,
-          peer_policy = cfg.peer_policy,
-          mappings =
-            resolved_mappings
-            |> std.array.map (fun m => {
-              unit = m.unit,
-              credential_name = m.credential_name,
-              scope = m.scope,
-              artifact = m.artifact,
-              file = m.file,
-            }),
-        }
+        std.serialize 'Json (
+          {
+            machine_name = resolved_machine_name,
+            vault_endpoints = cfg.vault_endpoints,
+            cache_path = cfg.cache_path,
+            peer_policy = cfg.peer_policy,
+            mappings =
+              resolved_mappings
+              |> std.array.map (fun m => {
+                unit = m.unit,
+                credential_name = m.credential_name,
+                scope = m.scope,
+                artifact = m.artifact,
+                file = m.file,
+              }),
+          }
+          & (
+            if has_iroh_key_file then
+              {
+                iroh_key_file = cfg.iroh_key_file,
+                iroh_key_credential = "%d/iroh-key",
+              }
+            else
+              {}
+          )
+        )
         ++ "\n"
       in
       let socket_dir = parent_dir cfg.socket_path in
@@ -520,10 +549,24 @@ fun onix =>
         |> std.array.any (fun ep => std.string.is_match "^iroh://" ep)
       in
       let address_families =
-        if has_iroh_endpoint then
+        if has_iroh_endpoint || has_iroh_key_file then
           ["AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"]
         else
           ["AF_UNIX", "AF_INET", "AF_INET6"]
+      in
+      let load_credentials =
+        ["sealing-key:%{cfg.sealing_key_file}"]
+        @ (if has_iroh_key_file then ["iroh-key:%{cfg.iroh_key_file}"] else [])
+      in
+      let iroh_env_opt =
+        if has_iroh_key_file then
+          { Environment = ["ONIX_CREDS_IROH_KEY_FILE=%d/iroh-key"] }
+        else
+          {}
+      in
+      let artifact_paths =
+        [{ path = cfg.sealing_key_file, secret = true }]
+        @ (if has_iroh_key_file then [{ path = cfg.iroh_key_file, secret = true }] else [])
       in
       let exec_start_args = [
         "%{p."onix-creds-agent"}/bin/onix-creds-agent",
@@ -571,39 +614,41 @@ fun onix =>
                       Requires = ["onix-creds-agent.socket"],
                       X-Restart-Triggers = std.hash 'Sha256 config_json,
                     },
-                    Service = {
-                      Type = "simple",
-                      ExecStartPre = "%{p."onix-creds-agent"}/bin/onix-creds-agent check-config --config %{shell_arg config_path}",
-                      ExecStart = std.string.join " " exec_start_args,
-                      LoadCredential = ["sealing-key:%{cfg.sealing_key_file}"],
-                      RuntimeDirectory = "onix-creds",
-                      RuntimeDirectoryMode = "0700",
-                      StateDirectory = "onix-creds-agent",
-                      StateDirectoryMode = "0700",
-                      UMask = "0077",
-                      NoNewPrivileges = "true",
-                      ProtectSystem = "strict",
-                      ProtectHome = "true",
-                      PrivateTmp = "true",
-                      PrivateDevices = "true",
-                      ProtectClock = "true",
-                      ProtectHostname = "true",
-                      ProtectKernelTunables = "true",
-                      ProtectKernelModules = "true",
-                      ProtectKernelLogs = "true",
-                      ProtectControlGroups = "true",
-                      LockPersonality = "true",
-                      MemoryDenyWriteExecute = "true",
-                      RestrictNamespaces = "true",
-                      RestrictRealtime = "true",
-                      RestrictSUIDSGID = "true",
-                      RestrictAddressFamilies = address_families,
-                      SystemCallArchitectures = "native",
-                      SystemCallFilter = ["@system-service", "~@privileged"],
-                      ReadWritePaths = rw_paths,
-                      Restart = "always",
-                      RestartSec = "2s",
-                    },
+                    Service =
+                      {
+                        Type = "simple",
+                        ExecStartPre = "%{p."onix-creds-agent"}/bin/onix-creds-agent check-config --config %{shell_arg config_path}",
+                        ExecStart = std.string.join " " exec_start_args,
+                        LoadCredential = load_credentials,
+                        RuntimeDirectory = "onix-creds",
+                        RuntimeDirectoryMode = "0700",
+                        StateDirectory = "onix-creds-agent",
+                        StateDirectoryMode = "0700",
+                        UMask = "0077",
+                        NoNewPrivileges = "true",
+                        ProtectSystem = "strict",
+                        ProtectHome = "true",
+                        PrivateTmp = "true",
+                        PrivateDevices = "true",
+                        ProtectClock = "true",
+                        ProtectHostname = "true",
+                        ProtectKernelTunables = "true",
+                        ProtectKernelModules = "true",
+                        ProtectKernelLogs = "true",
+                        ProtectControlGroups = "true",
+                        LockPersonality = "true",
+                        MemoryDenyWriteExecute = "true",
+                        RestrictNamespaces = "true",
+                        RestrictRealtime = "true",
+                        RestrictSUIDSGID = "true",
+                        RestrictAddressFamilies = address_families,
+                        SystemCallArchitectures = "native",
+                        SystemCallFilter = ["@system-service", "~@privileged"],
+                        ReadWritePaths = rw_paths,
+                        Restart = "always",
+                        RestartSec = "2s",
+                      }
+                      & iroh_env_opt,
                   },
                   wanted_by = ["multi-user.target"],
                 },
@@ -614,7 +659,7 @@ fun onix =>
               },
             },
           }
-          & credentials.from_paths onix [{ path = cfg.sealing_key_file, secret = true }],
+          & credentials.from_paths onix artifact_paths,
       },
 
     tests | not_exported =
@@ -662,6 +707,7 @@ fun onix =>
               "http://127.0.0.1:8443",
               "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444",
             ],
+            iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
             mappings | force = sample_mappings,
           }
       in
@@ -788,7 +834,11 @@ fun onix =>
         == "/nix/store/00000000000000000000000000000000-onix-creds-agent/bin/onix-creds-agent check-config --config /etc/onix-creds-agent/config.json",
         svc.sections.Service.ExecStart
         == "/nix/store/00000000000000000000000000000000-onix-creds-agent/bin/onix-creds-agent serve --config /etc/onix-creds-agent/config.json --socket /run/onix-creds/socket --key-file /run/artifacts/onix-creds-agent/sealing.key",
-        svc.sections.Service.LoadCredential == ["sealing-key:/run/artifacts/onix-creds-agent/sealing.key"],
+        svc.sections.Service.LoadCredential
+        == ["sealing-key:/run/artifacts/onix-creds-agent/sealing.key", "iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
+        svc.sections.Service.Environment == ["ONIX_CREDS_IROH_KEY_FILE=%d/iroh-key"],
+        parsed_cfg.iroh_key_file == "/var/lib/kiln-fleet/iroh-secret.key",
+        parsed_cfg.iroh_key_credential == "%d/iroh-key",
         svc.sections.Service.RuntimeDirectory == "onix-creds",
         svc.sections.Service.StateDirectory == "onix-creds-agent",
         svc.sections.Service.ProtectSystem == "strict",
@@ -856,6 +906,18 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://127.0.0.1:8443", "http://127.0.0.1:8443"] }) "aspen1")
           "duplicate entries",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://127.0.0.1:8443", "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444"] }) "aspen1")
+          "requires iroh_key_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/run/secrets/iroh.key" }) "aspen1")
+          "/run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/nix/store/aaaa-iroh.key" }) "aspen1")
+          "non-store absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/var/lib/../etc/shadow" }) "aspen1")
+          "path traversal",
         std.array.elem "AF_NETLINK" svc.sections.Service.RestrictAddressFamilies,
         !(std.array.elem "AF_NETLINK" custom.units."onix-creds-agent.service".sections.Service.RestrictAddressFamilies),
         onix.testing.assert_error_contains

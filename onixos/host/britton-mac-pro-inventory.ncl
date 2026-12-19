@@ -170,6 +170,7 @@ fun onix =>
             "iroh://7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa@192.168.1.130:8444",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
+          iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
           mappings = [
             {
               unit = "user-password-brittonr.service",

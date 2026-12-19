@@ -723,6 +723,7 @@ fun onix =>
             "iroh://9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846@192.168.1.52:8444",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
+          iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
           mappings_map = {
             borgbackup_repokey = {
               unit = "borgbackup-job-aspen1.service",

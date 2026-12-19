@@ -1334,9 +1334,32 @@ fun onix =>
       && std.array.length (std.record.fields peer_map.peers) == 5
       && std.record.get fleet_peer.kiln_endpoint_id peer_map.peers == host_name
     in
-    let check_creds_iroh_alignment = fun creds_cfg =>
+    let check_creds_iroh_alignment = fun host_name creds_out =>
+      let creds_cfg = std.deserialize 'Json creds_out.host.files."onix-creds-agent/config.json".text in
+      let creds_svc = creds_out.host.units."onix-creds-agent.service".sections.Service in
+      let self_vault_pol =
+        std.deserialize 'Json (std.record.get host_name fleet_vault_outputs).host.files."aspen-vault/replication-policy.json".text
+      in
+      let self_eid = (std.record.get host_name iroh_fleet_peers_by_host).kiln_endpoint_id in
+      let client_key_matches_self_vault =
+        creds_cfg.iroh_key_file == self_vault_pol.iroh_key_file
+        && creds_cfg.iroh_key_file == "/var/lib/kiln-fleet/iroh-secret.key"
+        && creds_cfg.iroh_key_credential == "%d/iroh-key"
+        && std.array.elem "iroh-key:/var/lib/kiln-fleet/iroh-secret.key" creds_svc.LoadCredential
+        && creds_svc.Environment == ["ONIX_CREDS_IROH_KEY_FILE=%d/iroh-key"]
+      in
+      let client_eid_authorized_on_all_servers =
+        fleet_vault_outputs
+        |> std.record.values
+        |> std.array.all (fun srv =>
+          let pm = std.deserialize 'Json srv.host.files."aspen-vault/peer-map.json".text in
+          std.record.has_field self_eid pm.peers && std.record.get self_eid pm.peers == host_name
+        )
+      in
       let iroh_eps = creds_cfg.vault_endpoints |> std.array.filter (fun ep => std.string.is_match "^iroh://" ep) in
-      std.array.first creds_cfg.vault_endpoints == "http://127.0.0.1:8443"
+      client_key_matches_self_vault
+      && client_eid_authorized_on_all_servers
+      && std.array.first creds_cfg.vault_endpoints == "http://127.0.0.1:8443"
       && std.array.length iroh_eps == 4
       && (
         iroh_eps
@@ -1764,14 +1787,14 @@ fun onix =>
       credentials.assert_no_dangling_credentials aspen1_vault,
       credentials.assert_zero_clan_vars aspen1_vault,
       check_replicated_vault "aspen1" aspen1_vault,
-      check_creds_iroh_alignment aspen1_creds_cfg,
+      check_creds_iroh_alignment "aspen1" aspen1_creds,
 
       # aspen1 onix-creds-agent (local loopback primary + 4 direct-LAN Iroh /onix/vault/1 peers, zero Tailscale SPOF, zero Clan vars)
       aspen1_creds_cfg.machine_name == "aspen1",
       aspen1_creds_cfg.vault_endpoints == expected_aspen1_vault_endpoints,
       aspen1_creds_cfg.mappings == expected_aspen1_mappings,
       aspen1_creds.host.units."onix-creds-agent.service".sections.Service.LoadCredential
-      == ["sealing-key:/var/lib/onix-creds-agent/sealing.key"],
+      == ["sealing-key:/var/lib/onix-creds-agent/sealing.key", "iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
       !(std.record.has_field "artifacts" aspen1_creds),
       credentials.assert_no_dangling_credentials aspen1_creds,
       credentials.assert_zero_clan_vars aspen1_creds,
@@ -1853,10 +1876,10 @@ fun onix =>
       aspen2_creds_cfg.machine_name == "aspen2",
       aspen2_creds_cfg.vault_endpoints == expected_aspen2_vault_endpoints,
       check_replicated_vault "aspen2" aspen2_vault,
-      check_creds_iroh_alignment aspen2_creds_cfg,
+      check_creds_iroh_alignment "aspen2" aspen2_creds,
       aspen2_creds_cfg.mappings == expected_aspen2_mappings,
       aspen2_creds.host.units."onix-creds-agent.service".sections.Service.LoadCredential
-      == ["sealing-key:/var/lib/onix-creds-agent/sealing.key"],
+      == ["sealing-key:/var/lib/onix-creds-agent/sealing.key", "iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
       !(std.record.has_field "artifacts" aspen2_creds),
       credentials.assert_no_dangling_credentials aspen2_creds,
       credentials.assert_zero_clan_vars aspen2_creds,
@@ -1884,9 +1907,9 @@ fun onix =>
       check_replicated_vault "aspen3" aspen3_vault,
       check_replicated_vault "britton-desktop" desktop_vault,
       check_replicated_vault "britton-mac-pro" mac_pro_vault,
-      check_creds_iroh_alignment aspen3_creds_cfg,
-      check_creds_iroh_alignment desktop_creds_cfg,
-      check_creds_iroh_alignment mac_pro_creds_cfg,
+      check_creds_iroh_alignment "aspen3" aspen3_creds,
+      check_creds_iroh_alignment "britton-desktop" desktop_creds,
+      check_creds_iroh_alignment "britton-mac-pro" mac_pro_creds,
       # britton-mac-pro iroh-fleet inherits canonical 5-host default_peers
       std.array.length mac_pro_iroh_cfg.peers == 5,
       mac_pro_iroh_cfg.capabilities.verify_kvm == false,
