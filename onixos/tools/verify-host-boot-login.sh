@@ -7,7 +7,7 @@
 # unprivileged QEMU/KVM against read-only host /nix/store, with synthetic seeded local
 # aspen-vault (127.0.0.1:8443) and 0:0 0400 kek.key / sealing.key.
 #
-# Enforces up to 10 hard gates before emitting machine-readable JSON + signed/hashed receipt +
+# Enforces up to 11 hard gates before emitting machine-readable JSON + signed/hashed receipt +
 # ONIXOS_BOOT_LOGIN_GATE=PASS|FAIL:
 #   1. user-password-<user>.service == active (exited)
 #   2. /etc/shadow for <user> has a real $-prefixed password hash (not !, *, or empty)
@@ -23,6 +23,8 @@
 #   9. Live-switch & rollback proof inside QEMU (when --from-gen or --test-live-switch is set)
 #  10. Pure-OnixOS GC safety (nix-gc.timer/nix-gc.service absent/masked/inactive) +
 #      /etc/passwd login shells for root and <user> resolve to live executables (test -x)
+#  11. Watchdog drop-in (90-onixos-watchdog.conf) + onixos-boot-bless.service unit validity
+#      when configured (skipped cleanly when neither is configured)
 
 set -euo pipefail
 
@@ -985,6 +987,7 @@ else:
             "gate8_static_closure",
             "gate9_live_switch_and_rollback",
             "gate10_gc_safety_and_login_shells",
+            "gate11_watchdog_and_boot_bless",
         )
     )
     overall_pass = has_all_vm_gates and len(failed_gates) == 0 and ("error" not in report)
@@ -2057,6 +2060,269 @@ def check_gc_safety_and_login_shells(user):
     }
 
 
+def check_watchdog_and_boot_bless(boot_gen, target_gen):
+    expected_watchdog = {
+        "RuntimeWatchdogSec": "60s",
+        "RebootWatchdogSec": "2min",
+        "KExecWatchdogSec": "2min",
+    }
+
+    def inspect_generation(gen_dir, check_live_systemd):
+        wd_path = os.path.join(gen_dir, "etc/systemd/system.conf.d/90-onixos-watchdog.conf")
+        unit_path = os.path.join(gen_dir, "etc/systemd/system/onixos-boot-bless.service")
+        script_path = os.path.join(gen_dir, "etc/onix/bin/onixos-boot-bless.nu")
+        wants_path = os.path.join(gen_dir, "etc/systemd/system/multi-user.target.wants/onixos-boot-bless.service")
+        policy_path = os.path.join(gen_dir, "etc/onix/boot-bless-policy.json")
+
+        has_wd = os.path.lexists(wd_path)
+        has_unit = os.path.lexists(unit_path)
+        if not (has_wd or has_unit):
+            return {
+                "configured": False,
+                "skipped": True,
+                "passed": True,
+                "generation": gen_dir,
+            }
+
+        errors = []
+        watchdog_values = {}
+        live_watchdog = {}
+        unit_details = {}
+        rollback_guard_info = {}
+        state_dir = "/var/lib/onixos-boot"
+        max_rollback_attempts = 1
+
+        # 1. Watchdog drop-in validation (exact 60s / 2min / 2min required)
+        if not has_wd or not os.path.isfile(wd_path) or os.path.realpath(wd_path) == "/dev/null":
+            errors.append("missing or invalid etc/systemd/system.conf.d/90-onixos-watchdog.conf")
+        else:
+            in_manager = False
+            try:
+                with open(wd_path, "r", encoding="utf-8", errors="replace") as fh:
+                    for raw in fh:
+                        line = raw.strip()
+                        if not line or line.startswith(("#", ";")):
+                            continue
+                        if line.startswith("[") and line.endswith("]"):
+                            in_manager = (line == "[Manager]")
+                            continue
+                        if in_manager and "=" in line:
+                            k, v = line.split("=", 1)
+                            watchdog_values[k.strip()] = v.strip()
+            except OSError as exc:
+                errors.append(f"failed to read 90-onixos-watchdog.conf: {exc}")
+
+            for req_key, req_val in expected_watchdog.items():
+                val = watchdog_values.get(req_key, "")
+                if val != req_val:
+                    errors.append(f"watchdog drop-in {req_key}={val!r} != required {req_val!r}")
+
+        if check_live_systemd:
+            if not os.path.isfile("/etc/systemd/system.conf.d/90-onixos-watchdog.conf"):
+                errors.append("live /etc/systemd/system.conf.d/90-onixos-watchdog.conf missing")
+            rc, out, err = run_cmd([
+                "systemctl", "show", "--no-pager",
+                "-p", "RuntimeWatchdogUSec",
+                "-p", "RebootWatchdogUSec",
+                "-p", "KExecWatchdogUSec",
+            ], timeout=10)
+            if rc != 0:
+                errors.append(f"systemctl show manager watchdog properties failed: {err or f'rc={rc}'}")
+            else:
+                for line in out.splitlines():
+                    if "=" in line:
+                        k, v = line.split("=", 1)
+                        live_watchdog[k.strip()] = v.strip()
+                for prop in ("RuntimeWatchdogUSec", "RebootWatchdogUSec", "KExecWatchdogUSec"):
+                    val = live_watchdog.get(prop, "")
+                    if not val or val in ("0", "0s", "infinity", "off"):
+                        errors.append(f"live systemd PID 1 watchdog {prop}={val!r} is disabled")
+
+        # 2. onixos-boot-bless.service unit & script validation
+        if not has_unit or not os.path.isfile(unit_path) or os.path.realpath(unit_path) == "/dev/null":
+            errors.append("missing or masked etc/systemd/system/onixos-boot-bless.service")
+        else:
+            unit_type = ""
+            exec_starts = []
+            wanted_by = []
+            after_vals = []
+            section = ""
+            try:
+                with open(unit_path, "r", encoding="utf-8", errors="replace") as fh:
+                    for raw in fh:
+                        line = raw.strip()
+                        if not line or line.startswith(("#", ";")):
+                            continue
+                        if line.startswith("[") and line.endswith("]"):
+                            section = line
+                            continue
+                        if "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        k, v = k.strip(), v.strip()
+                        if section == "[Service]" and k == "Type":
+                            unit_type = v
+                        elif section == "[Service]" and k == "ExecStart":
+                            if not v:
+                                exec_starts = []
+                            else:
+                                exec_starts.append(v)
+                        elif section == "[Install]" and k == "WantedBy":
+                            wanted_by.extend(v.split())
+                        elif section == "[Unit]" and k == "After":
+                            after_vals.extend(v.split())
+            except OSError as exc:
+                errors.append(f"failed to read onixos-boot-bless.service: {exc}")
+
+            if unit_type != "oneshot":
+                errors.append(f"onixos-boot-bless.service Type must be 'oneshot' (got {unit_type!r})")
+            if not exec_starts:
+                errors.append("onixos-boot-bless.service missing ExecStart")
+            else:
+                joined_exec = " ".join(exec_starts)
+                if "/etc/onix/bin/onixos-boot-bless.nu" not in joined_exec:
+                    errors.append("onixos-boot-bless.service ExecStart does not invoke /etc/onix/bin/onixos-boot-bless.nu")
+                try:
+                    exec_tok = shlex.split(exec_starts[0])[0].lstrip("-@+!:")
+                except Exception:
+                    exec_tok = exec_starts[0].split()[0].lstrip("-@+!:")
+                resolved_tok = exec_tok
+                if exec_tok.startswith("/run/current-system/"):
+                    resolved_tok = os.path.join(gen_dir, exec_tok[len("/run/current-system/"):])
+                elif exec_tok.startswith("/etc/"):
+                    resolved_tok = os.path.join(gen_dir, exec_tok.lstrip("/"))
+                if resolved_tok.startswith("/") and not (os.path.isfile(resolved_tok) and os.access(resolved_tok, os.X_OK)):
+                    errors.append(f"onixos-boot-bless.service ExecStart binary not executable: {exec_tok}")
+
+            if not (os.path.isfile(script_path) and os.access(script_path, os.X_OK)):
+                errors.append("missing or non-executable etc/onix/bin/onixos-boot-bless.nu")
+
+            wired = os.path.exists(wants_path) or ("multi-user.target" in wanted_by)
+            if not wired:
+                errors.append("onixos-boot-bless.service not wired to multi-user.target")
+
+            if "multi-user.target" not in after_vals and "network-online.target" not in after_vals:
+                errors.append("onixos-boot-bless.service missing After=network-online.target/multi-user.target ordering")
+
+            unit_details = {
+                "type": unit_type,
+                "exec_starts": exec_starts,
+                "wanted_by": wanted_by,
+                "after": after_vals,
+                "wants_symlink_present": os.path.exists(wants_path),
+                "script_executable": os.path.isfile(script_path) and os.access(script_path, os.X_OK),
+            }
+
+        if os.path.exists(policy_path):
+            try:
+                pol = json.load(open(policy_path, "r", encoding="utf-8"))
+                if not isinstance(pol, dict) or pol.get("schema") != "onix.boot-bless-policy.v1":
+                    errors.append("etc/onix/boot-bless-policy.json has invalid schema")
+                else:
+                    pol_state_dir = pol.get("state_dir")
+                    if isinstance(pol_state_dir, str) and pol_state_dir.startswith("/") and ".." not in pol_state_dir.split("/"):
+                        state_dir = pol_state_dir
+                    pol_cap = pol.get("max_rollback_attempts")
+                    if isinstance(pol_cap, int) and not isinstance(pol_cap, bool) and 1 <= pol_cap <= 3:
+                        max_rollback_attempts = pol_cap
+            except Exception as exc:
+                errors.append(f"etc/onix/boot-bless-policy.json parse error: {exc}")
+
+        live_unit = {}
+        if check_live_systemd:
+            live_unit = systemctl_show(
+                "onixos-boot-bless.service",
+                ["LoadState", "LoadError", "ActiveState", "SubState", "Result", "Type", "UnitFileState", "FragmentPath"],
+            )
+            if "_error" in live_unit:
+                errors.append(f"systemctl show onixos-boot-bless.service failed: {live_unit['_error']}")
+            else:
+                if live_unit.get("LoadState") != "loaded":
+                    errors.append(f"live onixos-boot-bless.service LoadState={live_unit.get('LoadState')!r} != 'loaded'")
+                if live_unit.get("LoadError", ""):
+                    errors.append(f"live onixos-boot-bless.service LoadError={live_unit.get('LoadError')!r}")
+                if live_unit.get("Type") != "oneshot":
+                    errors.append(f"live onixos-boot-bless.service Type={live_unit.get('Type')!r} != 'oneshot'")
+                if live_unit.get("ActiveState") == "failed" or live_unit.get("Result") == "failed":
+                    errors.append(
+                        f"live onixos-boot-bless.service is in failed state (ActiveState={live_unit.get('ActiveState')!r}, Result={live_unit.get('Result')!r})"
+                    )
+
+            # 3. Rollback-attempts guard state validation (when present: non-symlink, valid JSON, within cap)
+            guard_path = os.path.join(state_dir, "rollback-attempts")
+            rollback_guard_info = {"path": guard_path, "present": os.path.lexists(guard_path), "cap": max_rollback_attempts}
+            if os.path.lexists(guard_path):
+                if os.path.islink(guard_path):
+                    errors.append(f"rollback-attempts guard {guard_path} is a symlink")
+                    rollback_guard_info["is_symlink"] = True
+                elif not os.path.isfile(guard_path):
+                    errors.append(f"rollback-attempts guard {guard_path} is not a regular file")
+                else:
+                    try:
+                        guard_doc = json.load(open(guard_path, "r", encoding="utf-8"))
+                        if not isinstance(guard_doc, dict):
+                            errors.append(f"rollback-attempts guard {guard_path} is not a JSON object")
+                        else:
+                            rollback_guard_info["entries"] = guard_doc
+                            for g_key, g_val in guard_doc.items():
+                                if not isinstance(g_val, int) or isinstance(g_val, bool) or g_val < 0:
+                                    errors.append(f"rollback-attempts guard {guard_path} has invalid count for {g_key!r}: {g_val!r}")
+                                elif g_val > max_rollback_attempts:
+                                    errors.append(
+                                        f"rollback-attempts guard {guard_path} exceeded cap for {g_key!r}: {g_val} > {max_rollback_attempts}"
+                                    )
+                    except Exception as exc:
+                        errors.append(f"rollback-attempts guard {guard_path} parse error: {exc}")
+
+            blessed_path = os.path.join(state_dir, "blessed-generation")
+            if os.path.lexists(blessed_path):
+                if os.path.islink(blessed_path):
+                    errors.append(f"blessed-generation file {blessed_path} is a symlink")
+                elif os.path.isfile(blessed_path):
+                    try:
+                        bdoc = json.load(open(blessed_path, "r", encoding="utf-8"))
+                        if not isinstance(bdoc, dict) or bdoc.get("schema") != "onix.boot-blessed-generation.v1":
+                            errors.append(f"blessed-generation file {blessed_path} has invalid schema")
+                    except Exception as exc:
+                        errors.append(f"blessed-generation file {blessed_path} parse error: {exc}")
+
+        return {
+            "configured": True,
+            "skipped": False,
+            "passed": len(errors) == 0,
+            "generation": gen_dir,
+            "checked_live_systemd": check_live_systemd,
+            "watchdog_dropin": watchdog_values,
+            "live_watchdog": live_watchdog,
+            "unit": unit_details,
+            "live_unit": live_unit,
+            "rollback_guard": rollback_guard_info,
+            "errors": errors,
+        }
+
+    same_gen = (boot_gen == target_gen)
+    target_res = inspect_generation(target_gen, check_live_systemd=same_gen)
+    if same_gen:
+        return target_res
+    boot_res = inspect_generation(boot_gen, check_live_systemd=True)
+    configured = bool(target_res.get("configured")) or bool(boot_res.get("configured"))
+    if not configured:
+        return {
+            "configured": False,
+            "skipped": True,
+            "passed": True,
+            "boot_gen": boot_res,
+            "target_gen": target_res,
+        }
+    return {
+        "configured": True,
+        "skipped": False,
+        "passed": bool(target_res.get("passed")) and bool(boot_res.get("passed")),
+        "boot_gen": boot_res,
+        "target_gen": target_res,
+    }
+
+
 def log_stage(msg):
     line = f"[onixos-verify] {msg}\n"
     try:
@@ -2505,6 +2771,11 @@ def main():
     gate10 = check_gc_safety_and_login_shells(user)
     log_stage(f"gate10 passed={gate10.get('passed')}")
 
+    # Gate 11 (Watchdog drop-in + onixos-boot-bless unit validity when configured)
+    log_stage("running gate11 watchdog and boot-bless")
+    gate11 = check_watchdog_and_boot_bless(gen, cfg["target_gen"])
+    log_stage(f"gate11 passed={gate11.get('passed')} configured={gate11.get('configured')}")
+
     # Gate 9 (Live-Switch & Rollback Proof inside QEMU)
     if cfg.get("live_switch_enabled"):
         log_stage("running gate9 live-switch and rollback")
@@ -2523,6 +2794,7 @@ def main():
         "gate7_desktop_session": gate7,
         "gate9_live_switch_and_rollback": gate9,
         "gate10_gc_safety_and_login_shells": gate10,
+        "gate11_watchdog_and_boot_bless": gate11,
     }
     failed_gates = [name for name, g in gates.items() if not g["passed"]]
     overall_pass = len(failed_gates) == 0

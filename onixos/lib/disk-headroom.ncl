@@ -93,48 +93,59 @@ let _DiskUsedPct = fun field_name min_pct max_pct =>
   )
 in
 
-let _nu_check_df_headroom_fn : String -> String = fun coreutils_path =>
+let _nu_check_df_headroom_impl
+  : String -> String -> String -> String -> String -> String -> Bool -> String
+  = fun coreutils_path fn_name min_arg max_arg unit_label divisor exit_on_error =>
+    let on_err : String -> String = fun msg =>
+      if exit_on_error then
+        "print -e %{msg}\n        exit 1"
+      else
+        "return [%{msg}]"
+    in
   m%"
-    def check_df_headroom [label: string, min_free_gb: int, max_used_pct: int, targets: list<string>] {
+    def %{fn_name} [label: string, %{min_arg}: int, %{max_arg}: int, targets: list<string>] {
       if ($targets | is-empty) {
-        print -e $"($label): no filesystem targets supplied"
-        exit 1
+        %{on_err "$\"($label): no filesystem targets supplied\""}
       }
       let df_res = (^%{coreutils_path}/bin/df -Pk -- ...$targets | complete)
       if $df_res.exit_code != 0 {
-        print -e $"($label): df -Pk failed: ($df_res.stderr | str trim)"
-        exit 1
+        %{on_err "$\"($label): df -Pk failed: ($df_res.stderr | str trim)\""}
       }
       let rows = ($df_res.stdout | lines | skip 1 | where {|line| ($line | str trim | is-not-empty) })
       if ($rows | is-empty) {
-        print -e $"($label): df -Pk returned no filesystem rows"
-        exit 1
+        %{on_err "$\"($label): df -Pk returned no filesystem rows\""}
       }
       mut parsed_count = 0
       mut breaches = []
       for row in $rows {
         let parsed = ($row | parse --regex '(?P<avail_kb>\d+)\s+(?P<used_pct>\d+)%\s+(?P<mount>/.*)$')
         if ($parsed | is-empty) {
-          print -e $"($label): unparseable df -Pk row: ($row)"
-          exit 1
+          %{on_err "$\"($label): unparseable df -Pk row: ($row)\""}
         }
         $parsed_count = $parsed_count + 1
         let entry = ($parsed | first)
         let avail_kb = ($entry.avail_kb | into int)
-        let free_gb = ($avail_kb // 1048576)
+        let free_units = ($avail_kb // %{divisor})
         let used_pct = ($entry.used_pct | into int)
         let mount = $entry.mount
-        if ($free_gb < $min_free_gb) or ($used_pct >= $max_used_pct) {
-          $breaches = ($breaches | append $"($mount): free=($free_gb)GiB < ($min_free_gb)GiB or used=($used_pct)% >= ($max_used_pct)%")
+        if ($free_units < $%{min_arg}) or ($used_pct >= $%{max_arg}) {
+          $breaches = ($breaches | append $"($mount): free=($free_units)%{unit_label} < ($%{min_arg})%{unit_label} or used=($used_pct)% >= ($%{max_arg})%")
         }
       }
       if $parsed_count == 0 {
-        print -e $"($label): parsed zero filesystem rows from df -Pk"
-        exit 1
+        %{on_err "$\"($label): parsed zero filesystem rows from df -Pk\""}
       }
       $breaches
     }
   "%
+in
+
+let _nu_check_df_headroom_fn : String -> String = fun coreutils_path =>
+  _nu_check_df_headroom_impl coreutils_path "check_df_headroom" "min_free_gb" "max_used_pct" "GiB" "1048576" true
+in
+
+let _nu_check_df_headroom_mb_fn : String -> String = fun coreutils_path =>
+  _nu_check_df_headroom_impl coreutils_path "check_df_headroom_mb" "min_free_mb" "critical_used_pct" "MiB" "1024" false
 in
 
 {
@@ -153,6 +164,7 @@ in
   SystemdCalendar = _SystemdCalendar,
   DiskUsedPct = _DiskUsedPct,
 
-  # Shared fail-closed Nushell df -Pk headroom probe helper
+  # Shared fail-closed Nushell df -Pk headroom probe helpers
   nu_check_df_headroom_fn = _nu_check_df_headroom_fn,
+  nu_check_df_headroom_mb_fn = _nu_check_df_headroom_mb_fn,
 }

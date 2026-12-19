@@ -18,6 +18,7 @@
 #      post-switch live binary identity verification (bounces stale PIDs once, fails
 #      closed), and automatic rollback to $PREV_GEN on any failure
 #   7. One-shot boot-commit mode via grub-reboot + onixos-boot-commit readiness verification
+#   8. Autonomous --trial-boot mode via grub-reboot + onixos-boot-bless & watchdog readiness
 
 set -euo pipefail
 
@@ -31,7 +32,9 @@ Required:
   --receipt <PATH>           Gate receipt JSON from verify-host-boot-login.sh --write-receipt
 
 Optional:
-  --mode <MODE>              Deployment mode: live | boot-commit | dry-run (default: live)
+  --mode <MODE>              Deployment mode: live | boot-commit | trial-boot | dry-run (default: live)
+  --trial-boot               Stage one-shot GRUB trial boot via grub-reboot (requires onixos-boot-bless
+                             and 90-onixos-watchdog.conf in <gen>; compatible with --dry-run)
   --dry-run                  Shorthand for --mode dry-run
   --allow-dirty              Allow deploying a generation whose configuration-revision ends in -dirty
   --allow-disruptive         Allow live-switch even if dry-activate would stop a protected unit
@@ -76,6 +79,8 @@ HOST=""
 GEN=""
 RECEIPT=""
 MODE="live"
+MODE_EXPLICIT=0
+TRIAL_BOOT=0
 ALLOW_DIRTY=0
 ALLOW_DISRUPTIVE=0
 KEEP_COUNT="5"
@@ -132,10 +137,19 @@ while [ "$#" -gt 0 ]; do
     --mode)
       [ "$#" -ge 2 ] || { echo "error: --mode requires a value" >&2; exit 2; }
       MODE="$2"
+      MODE_EXPLICIT=1
+      if [ "$MODE" = "trial-boot" ]; then
+        TRIAL_BOOT=1
+      fi
       shift 2
+      ;;
+    --trial-boot)
+      TRIAL_BOOT=1
+      shift
       ;;
     --dry-run)
       MODE="dry-run"
+      MODE_EXPLICIT=1
       shift
       ;;
     --allow-dirty)
@@ -224,9 +238,18 @@ if [ -z "$HOST" ] || [ -z "$GEN" ] || [ -z "$RECEIPT" ]; then
   exit 2
 fi
 
+if [ "$TRIAL_BOOT" -eq 1 ]; then
+  if [ "$MODE_EXPLICIT" -eq 0 ]; then
+    MODE="trial-boot"
+  elif [ "$MODE" != "trial-boot" ] && [ "$MODE" != "dry-run" ]; then
+    echo "error: --trial-boot cannot be combined with --mode '$MODE'" >&2
+    exit 2
+  fi
+fi
+
 case "$MODE" in
-  live|boot-commit|dry-run) ;;
-  *) echo "error: invalid --mode '$MODE' (expected live, boot-commit, or dry-run)" >&2; exit 2 ;;
+  live|boot-commit|trial-boot|dry-run) ;;
+  *) echo "error: invalid --mode '$MODE' (expected live, boot-commit, trial-boot, or dry-run)" >&2; exit 2 ;;
 esac
 
 case "$KEEP_COUNT" in
@@ -2178,17 +2201,88 @@ do_boot_commit_stage() {
 }
 
 # ---------------------------------------------------------------------------
+# 7. Autonomous --trial-boot mode (grub-reboot + onixos-boot-bless readiness)
+# ---------------------------------------------------------------------------
+check_boot_bless_readiness() {
+  local bless_unit="$GEN/etc/systemd/system/onixos-boot-bless.service"
+  local watchdog_conf="$GEN/etc/systemd/system.conf.d/90-onixos-watchdog.conf"
+  local bless_script="$GEN/etc/onix/bin/onixos-boot-bless.nu"
+  local wants_link="$GEN/etc/systemd/system/multi-user.target.wants/onixos-boot-bless.service"
+
+  if [ ! -e "$bless_unit" ] || [ "$(readlink -f "$bless_unit" 2>/dev/null || true)" = "/dev/null" ] || [ ! -s "$bless_unit" ]; then
+    echo "error: trial-boot mode requires non-masked $bless_unit" >&2
+    return 1
+  fi
+  if ! grep -Eq '^[[:space:]]*Type[[:space:]]*=[[:space:]]*oneshot[[:space:]]*$' "$bless_unit"; then
+    echo "error: trial-boot mode requires Type=oneshot in $bless_unit" >&2
+    return 1
+  fi
+  if ! grep -Eq '^[[:space:]]*ExecStart[[:space:]]*=.*(/etc/onix/bin/onixos-boot-bless\.nu)' "$bless_unit"; then
+    echo "error: trial-boot mode requires ExecStart invoking /etc/onix/bin/onixos-boot-bless.nu in $bless_unit" >&2
+    return 1
+  fi
+  if [ ! -f "$watchdog_conf" ]; then
+    echo "error: trial-boot mode requires watchdog drop-in $watchdog_conf" >&2
+    return 1
+  fi
+  if ! grep -Eq '^[[:space:]]*RuntimeWatchdogSec[[:space:]]*=[[:space:]]*[1-9][0-9]*(us|ms|s|sec|min|m|h|hr|d)?[[:space:]]*$' "$watchdog_conf"; then
+    echo "error: trial-boot mode requires positive RuntimeWatchdogSec in $watchdog_conf" >&2
+    return 1
+  fi
+  if [ ! -f "$bless_script" ] || [ ! -x "$bless_script" ]; then
+    echo "error: trial-boot mode requires executable $bless_script" >&2
+    return 1
+  fi
+  local wired=0
+  if [ -e "$wants_link" ]; then
+    wired=1
+  elif grep -Eq '^[[:space:]]*WantedBy[[:space:]]*=.*multi-user\.target' "$bless_unit"; then
+    wired=1
+  fi
+  if [ "$wired" -ne 1 ]; then
+    echo "error: trial-boot mode requires onixos-boot-bless.service wired to multi-user.target" >&2
+    return 1
+  fi
+  return 0
+}
+
+do_trial_boot_stage() {
+  check_boot_bless_readiness
+  if [ "$MODE" = "dry-run" ]; then
+    return 0
+  fi
+  if [ -z "$GRUB_REBOOT_BIN" ] || [ ! -x "$GRUB_REBOOT_BIN" ]; then
+    echo "error: grub-reboot not found in PATH or /nix/store" >&2
+    return 1
+  fi
+  local entry_id_re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+  if [[ ! "$ENTRY_ID" =~ $entry_id_re ]]; then
+    echo "error: unsafe GRUB entry id '$ENTRY_ID'" >&2
+    return 1
+  fi
+  "$GRUB_REBOOT_BIN" --boot-directory="$BOOT_DIR" "$ENTRY_ID"
+}
+
+# ---------------------------------------------------------------------------
 # Execute mode
 # ---------------------------------------------------------------------------
 install_store_and_gc_root
 if [ "$MODE" != "dry-run" ]; then
   verify_login_shells_in_generation
 fi
+if [ "$MODE" = "trial-boot" ]; then
+  check_boot_bless_readiness
+fi
 stage_grub_dropins
 
 BOOT_COMMIT_READY=false
 if check_boot_commit_readiness >/dev/null 2>&1; then
   BOOT_COMMIT_READY=true
+fi
+
+BOOT_BLESS_READY=false
+if check_boot_bless_readiness >/dev/null 2>&1; then
+  BOOT_BLESS_READY=true
 fi
 
 CAS_URLS_FILE="$WORK/cas-urls.txt"
@@ -2201,15 +2295,20 @@ case "$MODE" in
   dry-run)
     check_dry_activate_disruption
     verify_login_shells_in_generation || true
-    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "$BOOT_COMMIT_READY" "${GRUB_CHECK_BIN:-}" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "${VERIFY_LIVE_UNITS:-}" "$LOGIN_SHELLS_VERIFIED" <<'PYEOF'
+    if [ "$TRIAL_BOOT" -eq 1 ] && [ "$BOOT_BLESS_READY" != "true" ]; then
+      check_boot_bless_readiness || true
+    fi
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "$BOOT_COMMIT_READY" "$BOOT_BLESS_READY" "$TRIAL_BOOT" "${GRUB_CHECK_BIN:-}" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "${VERIFY_LIVE_UNITS:-}" "$LOGIN_SHELLS_VERIFIED" <<'PYEOF'
 import json, sys
-adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, bc_ready, grub_check, cas_url, fleet_json, verify_units, login_shells_v = sys.argv[1:14]
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, bc_ready, bb_ready, trial_boot_flag, grub_check, cas_url, fleet_json, verify_units, login_shells_v = sys.argv[1:16]
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
 dh = json.load(open(dh_path, "r", encoding="utf-8"))
 cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
 dh_passed = bool(dh.get("passed"))
 shells_ok = login_shells_v == "true"
-all_ok = dh_passed and shells_ok
+trial_req = trial_boot_flag == "1"
+bb_ok = bb_ready == "true"
+all_ok = dh_passed and shells_ok and ((not trial_req) or bb_ok)
 report = {
     "schema": "onixos.deploy.v1",
     "mode": mode,
@@ -2224,6 +2323,8 @@ report = {
         "grub_script_check_bin": grub_check or None,
         "grub_script_check_passed": bool(grub_check),
         "boot_commit_ready": bc_ready == "true",
+        "boot_bless_ready": bb_ok,
+        "trial_boot_requested": trial_req,
         "disk_headroom_passed": dh_passed,
         "login_shells_verified": shells_ok,
         "dry_activate_protected_units_safe": True,
@@ -2235,7 +2336,7 @@ report = {
 }
 print(json.dumps(report, indent=2, sort_keys=True))
 PYEOF
-    if [ "$DISK_HEADROOM_PASSED" != "true" ] || [ "$LOGIN_SHELLS_VERIFIED" != "true" ]; then
+    if [ "$DISK_HEADROOM_PASSED" != "true" ] || [ "$LOGIN_SHELLS_VERIFIED" != "true" ] || { [ "$TRIAL_BOOT" -eq 1 ] && [ "$BOOT_BLESS_READY" != "true" ]; }; then
       exit 1
     fi
     exit 0
@@ -2288,6 +2389,36 @@ print(json.dumps({
     "cas_urls": cas_urls,
     "iroh_fleet_json": fleet_json or None,
     "login_shells_verified": login_shells_v == "true",
+    "next_boot_one_shot": True,
+}, indent=2, sort_keys=True))
+PYEOF
+    exit 0
+    ;;
+  trial-boot)
+    verify_login_shells_in_generation
+    mask_legacy_nix_gc_units
+    do_trial_boot_stage
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "$LOGIN_SHELLS_VERIFIED" <<'PYEOF'
+import json, sys
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, cas_url, fleet_json, login_shells_v = sys.argv[1:11]
+adm = json.load(open(adm_path, "r", encoding="utf-8"))
+dh = json.load(open(dh_path, "r", encoding="utf-8"))
+cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
+print(json.dumps({
+    "schema": "onixos.deploy.v1",
+    "mode": mode,
+    "status": "TRIAL_BOOT_STAGED",
+    "admission": adm,
+    "disk_headroom": dh,
+    "gc_root": gc_root,
+    "grub_entry_id": entry_id,
+    "grub_dropin_file": dropin,
+    "cas_url": cas_url or None,
+    "cas_urls": cas_urls,
+    "iroh_fleet_json": fleet_json or None,
+    "login_shells_verified": login_shells_v == "true",
+    "boot_bless_ready": True,
+    "trial_boot": True,
     "next_boot_one_shot": True,
 }, indent=2, sort_keys=True))
 PYEOF
