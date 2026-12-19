@@ -7,7 +7,7 @@
 # unprivileged QEMU/KVM against read-only host /nix/store, with synthetic seeded local
 # aspen-vault (127.0.0.1:8443) and 0:0 0400 kek.key / sealing.key.
 #
-# Enforces up to 9 hard gates before emitting machine-readable JSON + signed/hashed receipt +
+# Enforces up to 10 hard gates before emitting machine-readable JSON + signed/hashed receipt +
 # ONIXOS_BOOT_LOGIN_GATE=PASS|FAIL:
 #   1. user-password-<user>.service == active (exited)
 #   2. /etc/shadow for <user> has a real $-prefixed password hash (not !, *, or empty)
@@ -21,6 +21,8 @@
 #      live PAM greetd -> niri-session -> Wayland + NIRI_SOCKET)
 #   8. Static closure & systemd unit-graph gate (pre-boot fail-fast on target --gen)
 #   9. Live-switch & rollback proof inside QEMU (when --from-gen or --test-live-switch is set)
+#  10. Pure-OnixOS GC safety (nix-gc.timer/nix-gc.service absent/masked/inactive) +
+#      /etc/passwd login shells for root and <user> resolve to live executables (test -x)
 
 set -euo pipefail
 
@@ -236,7 +238,6 @@ TIMEOUT_BIN="$(discover_tool timeout coreutils)" || {
   echo "error: required host tool timeout not found in PATH or /nix/store" >&2
   exit 2
 }
-MKSQUASHFS_BIN="$(discover_tool mksquashfs squashfs-tools 2>/dev/null || true)"
 B3SUM_BIN="$(discover_tool b3sum b3sum 2>/dev/null || true)"
 READELF_BIN="$(discover_tool readelf binutils 2>/dev/null || true)"
 ZSTD_BIN="$(discover_tool zstd zstd 2>/dev/null || true)"
@@ -983,6 +984,7 @@ else:
             "gate7_desktop_session",
             "gate8_static_closure",
             "gate9_live_switch_and_rollback",
+            "gate10_gc_safety_and_login_shells",
         )
     )
     overall_pass = has_all_vm_gates and len(failed_gates) == 0 and ("error" not in report)
@@ -1986,6 +1988,72 @@ def check_desktop_session(gen, libpam_path, user, password):
     return result
 
 
+def check_gc_safety_and_login_shells(user):
+    legacy_units = {}
+    legacy_ok = True
+    for unit_name in ("nix-gc.timer", "nix-gc.service"):
+        info = systemctl_show(unit_name, ["LoadState", "ActiveState", "SubState", "UnitFileState"])
+        load_state = info.get("LoadState", "unknown")
+        active_state = info.get("ActiveState", "unknown")
+        sub_state = info.get("SubState", "unknown")
+        unit_file_state = info.get("UnitFileState", "")
+        is_active = active_state in ("active", "activating", "reloading", "waiting")
+        is_enabled = unit_file_state in ("enabled", "enabled-runtime")
+        unit_ok = (not is_active) and (not is_enabled)
+        if not unit_ok:
+            legacy_ok = False
+        legacy_units[unit_name] = {
+            "passed": unit_ok,
+            "load_state": load_state,
+            "active_state": active_state,
+            "sub_state": sub_state,
+            "unit_file_state": unit_file_state,
+        }
+
+    target_users = ["root"]
+    if user and user != "root":
+        target_users.append(user)
+
+    shells = {}
+    shells_ok = True
+    current_system_real = os.path.realpath("/run/current-system") if os.path.exists("/run/current-system") else ""
+    for uname in target_users:
+        try:
+            pw_entry = pwd.getpwnam(uname)
+        except KeyError:
+            shells[uname] = {"passed": False, "error": "user not found in /etc/passwd"}
+            shells_ok = False
+            continue
+        sh = pw_entry.pw_shell or ""
+        non_interactive = sh.endswith("/nologin") or sh.endswith("/false")
+        exists = bool(sh) and os.path.isfile(sh)
+        executable = exists and os.access(sh, os.X_OK)
+        real_path = os.path.realpath(sh) if exists else ""
+        in_current_system = sh.startswith("/run/current-system/") or (
+            bool(current_system_real) and real_path.startswith(current_system_real + "/")
+        )
+        ok = bool(sh) and sh.startswith("/") and (not non_interactive) and exists and executable
+        if not ok:
+            shells_ok = False
+        shells[uname] = {
+            "passed": ok,
+            "shell": sh,
+            "realpath": real_path,
+            "exists": exists,
+            "executable": executable,
+            "in_current_system": in_current_system,
+            "non_interactive": non_interactive,
+        }
+
+    return {
+        "passed": legacy_ok and shells_ok,
+        "legacy_nix_gc_absent_or_masked": legacy_ok,
+        "legacy_nix_gc_units": legacy_units,
+        "login_shells_executable": shells_ok,
+        "login_shells": shells,
+    }
+
+
 def log_stage(msg):
     line = f"[onixos-verify] {msg}\n"
     try:
@@ -2142,11 +2210,13 @@ def check_live_switch_and_rollback(cfg, pre_failed_units=None, pre_activating_un
         if not unchanged:
             fwd_units_unchanged = False
 
-    # Forward switch MUST preserve /etc/shadow natively without restarting user-password-<user>.service!
+    # Forward switch MUST preserve /etc/shadow natively without restarting user-password-<user>.service,
+    # keep legacy nix-gc absent/masked, and keep all login shells executable!
     fwd_shadow = check_shadow_user(user)
     fwd_pam = check_pam_services(
         target_libpam, user, test_pw, python_exec=target_py, current_python_exec=boot_py
     )
+    fwd_gc_shells = check_gc_safety_and_login_shells(user)
 
     fwd_passed = (
         fwd_rc == 0
@@ -2154,6 +2224,7 @@ def check_live_switch_and_rollback(cfg, pre_failed_units=None, pre_activating_un
         and fwd_units_unchanged
         and bool(fwd_shadow.get("passed"))
         and bool(fwd_pam.get("passed"))
+        and bool(fwd_gc_shells.get("passed"))
     )
     result["forward_switch"] = {
         "passed": fwd_passed,
@@ -2163,6 +2234,7 @@ def check_live_switch_and_rollback(cfg, pre_failed_units=None, pre_activating_un
         "protected_units": fwd_units,
         "shadow": fwd_shadow,
         "pam": fwd_pam,
+        "gc_safety_and_login_shells": fwd_gc_shells,
         "stdout_tail": fwd_out[-1000:],
         "stderr_tail": fwd_err[-1000:],
     }
@@ -2425,6 +2497,11 @@ def main():
     gate7 = check_desktop_session(gen, libpam_path, user, test_pw)
     log_stage(f"gate7 passed={gate7.get('passed')}")
 
+    # Gate 10 (Pure-OnixOS GC safety + /etc/passwd login shells executable)
+    log_stage("running gate10 gc safety and login shells")
+    gate10 = check_gc_safety_and_login_shells(user)
+    log_stage(f"gate10 passed={gate10.get('passed')}")
+
     # Gate 9 (Live-Switch & Rollback Proof inside QEMU)
     if cfg.get("live_switch_enabled"):
         log_stage("running gate9 live-switch and rollback")
@@ -2442,6 +2519,7 @@ def main():
         "gate6_no_stuck_activating_creds": gate6,
         "gate7_desktop_session": gate7,
         "gate9_live_switch_and_rollback": gate9,
+        "gate10_gc_safety_and_login_shells": gate10,
     }
     failed_gates = [name for name, g in gates.items() if not g["passed"]]
     overall_pass = len(failed_gates) == 0

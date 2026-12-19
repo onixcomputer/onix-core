@@ -39,10 +39,26 @@ fun onix =>
   let is_bucket_name = fun v =>
     std.is_string v && std.string.is_match "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" v
   in
+  let is_positive_int = fun v =>
+    std.is_number v && std.number.is_integer v && v >= 1
+  in
+  let is_valid_disk_used_pct = fun v =>
+    std.is_number v && std.number.is_integer v && v >= 50 && v <= 98
+  in
   let AbsolutePath = std.contract.from_predicate is_absolute_path in
   let SafeToken = std.contract.from_predicate is_safe_token in
   let Ipv4 = std.contract.from_predicate is_ipv4 in
   let BucketName = std.contract.from_predicate is_bucket_name in
+  let DiskUsedPct =
+    std.contract.custom (fun label value =>
+      if is_valid_disk_used_pct value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid rustfs_max_disk_used_pct '%{std.to_string value}': must be an integer in 50..=98"
+        |> std.contract.blame
+    )
+  in
 
   let default_cluster_endpoints = [
     "http://100.100.103.95:39000/var/lib/rustfs-cluster",
@@ -58,6 +74,10 @@ fun onix =>
       'Error { message = "rustfs-celld-kache: rustfs_mode must be 'distributed' or 'single'" }
     else if cfg.rustfs_mode == "distributed" && std.array.length cfg.cluster_endpoints < 2 then
       'Error { message = "rustfs-celld-kache: distributed rustfs_mode requires >= 2 cluster_endpoints" }
+    else if !(is_positive_int cfg.rustfs_min_free_gb) then
+      'Error { message = "rustfs-celld-kache: rustfs_min_free_gb must be a positive integer (>= 1)" }
+    else if !(is_valid_disk_used_pct cfg.rustfs_max_disk_used_pct) then
+      'Error { message = "rustfs-celld-kache: rustfs_max_disk_used_pct must be an integer in 50..=98" }
     else if cfg.api_port == cfg.console_port then
       'Error { message = "rustfs-celld-kache: api_port and console_port must be distinct" }
     else if cfg.backup_enable && std.array.length cfg.backup_buckets == 0 then
@@ -152,6 +172,16 @@ fun onix =>
             | default
             = "distributed",
           rustfs_data_dir | AbsolutePath | default = "/datapool/rustfs-cluster",
+          rustfs_min_free_gb
+            | doc "Minimum free GiB required on the filesystem backing rustfs_data_dir before rustfs.service starts."
+            | onix.PositiveInteger
+            | default
+            = 25,
+          rustfs_max_disk_used_pct
+            | doc "Maximum allowed disk utilization percentage (50..=98) on rustfs_data_dir before rustfs.service refuses to start."
+            | DiskUsedPct
+            | default
+            = 90,
           api_port | onix.Port | default = 39000,
           console_port | onix.Port | default = 39001,
           enable_console | Bool | default = true,
@@ -272,6 +302,49 @@ fun onix =>
       in
       let celld_site_cred =
         (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket "celld-site-env" cfg.celld_site_env_path).directive
+      in
+
+      let check_rustfs_headroom_nu = m%"
+        #!%{p.nushell}/bin/nu
+        let data_dir = %{nu_quote cfg.rustfs_data_dir}
+        let min_free_gb = %{std.to_string cfg.rustfs_min_free_gb}
+        let max_used_pct = %{std.to_string cfg.rustfs_max_disk_used_pct}
+        let probe_path = if ($data_dir | path exists) { $data_dir } else { ($data_dir | path dirname) }
+
+        let df_res = (^%{p.coreutils}/bin/df -Pk -- $probe_path | complete)
+        if $df_res.exit_code != 0 {
+          print -e $"rustfs disk headroom guard: df -Pk failed on ($probe_path): ($df_res.stderr | str trim)"
+          exit 1
+        }
+        let rows = ($df_res.stdout | lines | skip 1 | where {|line| ($line | str trim | is-not-empty) })
+        if ($rows | is-empty) {
+          print -e $"rustfs disk headroom guard: df -Pk returned no filesystem row for ($probe_path)"
+          exit 1
+        }
+        let parsed = ($rows | last | parse --regex '(?P<avail_kb>\d+)\s+(?P<used_pct>\d+)%\s+(?P<mount>/.*)$')
+        if ($parsed | is-empty) {
+          print -e $"rustfs disk headroom guard: unable to parse df -Pk output for ($probe_path)"
+          exit 1
+        }
+        let entry = ($parsed | first)
+        let avail_kb = ($entry.avail_kb | into int)
+        let free_gb = ($avail_kb // 1048576)
+        let used_pct = ($entry.used_pct | into int)
+        let mount = $entry.mount
+        if ($free_gb < $min_free_gb) or ($used_pct >= $max_used_pct) {
+          print -e $"rustfs disk headroom guard REFUSED start on ($data_dir) \(mount ($mount)\): free=($free_gb)GiB < min ($min_free_gb)GiB or used=($used_pct)% >= max ($max_used_pct)%"
+          exit 1
+        }
+      "% in
+
+      let rustfs_headroom_policy_json =
+        std.serialize 'Json {
+          schema = "onix.rustfs-headroom-policy.v1",
+          data_dir = cfg.rustfs_data_dir,
+          min_free_gb = cfg.rustfs_min_free_gb,
+          max_disk_used_pct = cfg.rustfs_max_disk_used_pct,
+          fail_closed = true,
+        }
       in
 
       let run_rustfs_nu = m%"
@@ -633,7 +706,10 @@ fun onix =>
                     "RUSTFS_CONSOLE_ADDRESS=%{cfg.bind_address}:%{std.to_string cfg.console_port}",
                     "RUSTFS_CONSOLE_ENABLE=%{if cfg.enable_console then "true" else "false"}",
                     "RUSTFS_VOLUMES=%{rustfs_volumes}",
+                    "RUSTFS_MIN_FREE_GB=%{std.to_string cfg.rustfs_min_free_gb}",
+                    "RUSTFS_MAX_DISK_USED_PCT=%{std.to_string cfg.rustfs_max_disk_used_pct}",
                   ],
+                  ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/rustfs/bin/check-disk-headroom.nu",
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/rustfs/bin/run-rustfs.nu",
                   LimitNOFILE = "1048576",
                   LimitNPROC = "32768",
@@ -1117,6 +1193,8 @@ fun onix =>
                 "celld/policy.json".text = mk_celld_policy_json cfg.celld_bucket,
                 "celld-site/policy.json".text = mk_celld_policy_json cfg.celld_site_bucket,
                 "celld-site/ingress.conf".text = celld_site_ingress_conf,
+                "rustfs/headroom-policy.json".text = rustfs_headroom_policy_json,
+                "rustfs/bin/check-disk-headroom.nu" = { text = check_rustfs_headroom_nu, mode = "0755" },
                 "rustfs/bin/run-rustfs.nu" = { text = run_rustfs_nu, mode = "0755" },
                 "rustfs/bin/authority-backup.nu" = { text = backup_nu, mode = "0755" },
                 "rustfs/bin/authority-restore-probe.nu" = { text = restore_probe_nu, mode = "0755" },
@@ -1183,6 +1261,9 @@ fun onix =>
         ).output
       in
       let sample = sample_out.host | onix.host.HostOutput in
+      let headroom_policy = std.deserialize 'Json sample.files."rustfs/headroom-policy.json".text in
+      let headroom_script = sample.files."rustfs/bin/check-disk-headroom.nu".text in
+      let rustfs_svc = sample.units."rustfs.service".sections.Service in
       let plain_defaults = std.deserialize 'Json (std.serialize 'Json defaults) in
       let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
       [
@@ -1193,8 +1274,19 @@ fun onix =>
         !(std.record.has_field "artifacts" sample_out),
 
         # All expected services & timers present; kache-nix-rust retired
-        sample.units."rustfs.service".sections.Service.Type == "notify",
-        sample.units."rustfs.service".sections.Service.LoadCredential == ["rustfs-env:/run/onix-creds/socket"],
+        rustfs_svc.Type == "notify",
+        rustfs_svc.LoadCredential == ["rustfs-env:/run/onix-creds/socket"],
+        std.string.contains "/etc/rustfs/bin/check-disk-headroom.nu" rustfs_svc.ExecStartPre,
+        std.array.elem "RUSTFS_MIN_FREE_GB=25" rustfs_svc.Environment,
+        std.array.elem "RUSTFS_MAX_DISK_USED_PCT=90" rustfs_svc.Environment,
+        std.string.contains "df -Pk -- $probe_path" headroom_script,
+        std.string.contains "let min_free_gb = 25" headroom_script,
+        std.string.contains "let max_used_pct = 90" headroom_script,
+        headroom_policy.schema == "onix.rustfs-headroom-policy.v1",
+        headroom_policy.data_dir == "/datapool/rustfs-cluster",
+        headroom_policy.min_free_gb == 25,
+        headroom_policy.max_disk_used_pct == 90,
+        headroom_policy.fail_closed == true,
         sample.units."rustfs-authority-backup.timer".wanted_by == ["timers.target"],
         std.record.has_field "rustfs-authority-restore-probe.service" sample.units,
         std.record.has_field "drift-rustfs-provision.service" sample.units,
@@ -1213,6 +1305,15 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { rustfs_mode | force = "distributed", cluster_endpoints | force = ["http://127.0.0.1:39000/a"] }))
           "requires >= 2 cluster_endpoints",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { rustfs_min_free_gb | force = 0 }))
+          "rustfs_min_free_gb must be a positive integer",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { rustfs_max_disk_used_pct | force = 49 }))
+          "rustfs_max_disk_used_pct must be an integer in 50..=98",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { rustfs_max_disk_used_pct | force = 99 }))
+          "rustfs_max_disk_used_pct must be an integer in 50..=98",
       ]
       |> std.test.assert_all,
   }

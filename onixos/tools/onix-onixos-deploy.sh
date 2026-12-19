@@ -7,15 +7,16 @@
 #      receipt_blake3 integrity, and exact generation_blake3 match against <gen>)
 #   3. Pre-ENOSPC disk headroom gate (df -Pk on / and $STORE_DIR, fails closed
 #      before staging or switching if free MiB < MIN_FREE_MB or used% >= MAX_DISK_USED_PCT)
-#   4. Optional LAN Mantle CAS pre-pull (--cas-url / ONIX_MANTLE_CAS_URL or
-#      zero-IP --iroh-fleet-json / --iroh-peer-cas peer discovery) +
-#      atomic /nix/store install + GC root pinning (idempotent, 0:0, a-w, atomic mv)
+#   4. Exclusive /nix/var/onixos/gc.lock coordination (flock), optional LAN Mantle CAS
+#      pre-pull (--cas-url / ONIX_MANTLE_CAS_URL or zero-IP --iroh-fleet-json /
+#      --iroh-peer-cas peer discovery), atomic /nix/store install, and GC root pinning
 #   5. Atomic GRUB drop-ins under /boot/grub/onixos.d/ verified by grub-script-check
 #      (NEVER regex-edits /boot/grub/grub.cfg in place; keeps default 0 intact)
-#   6. Live-switch with dry-activate protected-unit guard, immediate post-switch health
-#      probe (/etc/shadow + onix-creds-agent + aspen-vault + greetd + sshd), post-switch
-#      live binary identity verification (bounces stale PIDs once, fails closed), and
-#      automatic rollback to $PREV_GEN on any failure
+#   6. Pre-switch login-shell closure verification (root + --user), legacy nix-gc
+#      masking, live-switch with dry-activate protected-unit guard, immediate post-switch
+#      health probe (/etc/shadow + onix-creds-agent + aspen-vault + greetd + sshd),
+#      post-switch live binary identity verification (bounces stale PIDs once, fails
+#      closed), and automatic rollback to $PREV_GEN on any failure
 #   7. One-shot boot-commit mode via grub-reboot + onixos-boot-commit readiness verification
 
 set -euo pipefail
@@ -62,6 +63,9 @@ Environment:
   ONIX_IROH_CAS_PORT         Optional port override for discovered Iroh fleet CAS peers (1..65535)
   ONIX_MIN_FREE_MB           Pre-ENOSPC minimum free MiB gate threshold (default: 1024)
   ONIX_MAX_DISK_USED_PCT     Pre-ENOSPC maximum disk used % threshold, fail closed at >= N (default: 95)
+  ONIX_GC_LOCK_FILE          Exclusive flock path coordinating deploy with native onix gc
+                             (default: <gc-roots-dir>/../gc.lock)
+  ONIX_GC_LOCK_TIMEOUT       Optional flock wait timeout in seconds (default: wait indefinitely)
   ONIX_VERIFY_LIVE_UNITS     Space-separated systemd units checked for live binary identity
                              after live-switch (default: kiln-fleet.service aspen-vault.service
                              onix-creds-agent.service herdr-kiln.service)
@@ -80,6 +84,10 @@ GRUB_DIR="/boot/grub"
 BOOT_DIR="/boot"
 GC_ROOTS_DIR="/nix/var/onixos/gcroots"
 CURRENT_SYSTEM="/run/current-system"
+CURRENT_SYSTEM_OVERRIDDEN=0
+GC_LOCK_TIMEOUT="${ONIX_GC_LOCK_TIMEOUT:-}"
+GC_LOCK_FD=""
+LOGIN_SHELLS_VERIFIED="false"
 CAS_URL="${ONIX_MANTLE_CAS_URL:-}"
 CAS_TIMEOUT="${ONIX_MANTLE_CAS_TIMEOUT:-120}"
 IROH_FLEET_JSON="${ONIX_IROH_FLEET_JSON:-}"
@@ -166,6 +174,7 @@ while [ "$#" -gt 0 ]; do
     --current-system)
       [ "$#" -ge 2 ] || { echo "error: --current-system requires a value" >&2; exit 2; }
       CURRENT_SYSTEM="$2"
+      CURRENT_SYSTEM_OVERRIDDEN=1
       shift 2
       ;;
     --cas-url)
@@ -235,6 +244,14 @@ esac
 case "$VERIFY_LIVE_WAIT_SECS" in
   ''|*[!0-9]*) echo "error: ONIX_VERIFY_LIVE_WAIT_SECS must be a non-negative integer" >&2; exit 2 ;;
 esac
+
+if [ -n "$GC_LOCK_TIMEOUT" ]; then
+  case "$GC_LOCK_TIMEOUT" in
+    ''|*[!0-9]*) echo "error: ONIX_GC_LOCK_TIMEOUT must be a non-negative integer" >&2; exit 2 ;;
+  esac
+fi
+
+GC_LOCK_FILE="${ONIX_GC_LOCK_FILE:-${GC_ROOTS_DIR}/../gc.lock}"
 
 case "$MIN_FREE_MB" in
   ''|*[!0-9]*) echo "error: --min-free-mb / ONIX_MIN_FREE_MB must be a non-negative integer" >&2; exit 2 ;;
@@ -938,12 +955,41 @@ PYTHON_BIN="$HOST_PYTHON"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/onix-onixos-deploy.XXXXXX")"
 # shellcheck disable=SC2329
 cleanup() {
+  if [ -n "${GC_LOCK_FD:-}" ]; then
+    exec {GC_LOCK_FD}>&- 2>/dev/null || true
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 
+acquire_gc_lock() {
+  if [ "$MODE" = "dry-run" ]; then
+    return 0
+  fi
+  local flock_bin=""
+  flock_bin="$(discover_tool flock util-linux-bin util-linux 2>/dev/null || true)"
+  if [ -z "$flock_bin" ] || [ ! -x "$flock_bin" ]; then
+    echo "WARNING: flock not found; proceeding without ${GC_LOCK_FILE} coordination" >&2
+    return 0
+  fi
+  local lock_dir
+  lock_dir="$(dirname -- "$GC_LOCK_FILE")"
+  mkdir -p "$lock_dir"
+  exec {GC_LOCK_FD}>"$GC_LOCK_FILE"
+  local -a flock_args=(-x)
+  if [ -n "$GC_LOCK_TIMEOUT" ]; then
+    flock_args+=(-w "$((10#$GC_LOCK_TIMEOUT))")
+  fi
+  if ! "$flock_bin" "${flock_args[@]}" "$GC_LOCK_FD"; then
+    echo "error: failed to acquire exclusive GC lock on ${GC_LOCK_FILE}" >&2
+    return 1
+  fi
+  return 0
+}
+
 resolve_iroh_fleet_cas_peers
 check_disk_headroom
+acquire_gc_lock
 
 if [ "${#CAS_URLS[@]}" -gt 0 ] && [ "$MODE" != "dry-run" ] && [ ! -d "$GEN" ]; then
   if pre_gen_root="$(extract_store_root "$GEN")"; then
@@ -1872,6 +1918,144 @@ verify_live_binary_identities() {
   return 0
 }
 
+resolve_shell_in_generation() {
+  local shell_path="$1"
+  local cand="" target="" mapped=""
+  case "$shell_path" in
+    /run/current-system/*)
+      cand="${GEN}/${shell_path#/run/current-system/}"
+      if [ -f "$cand" ] && [ -x "$cand" ]; then
+        return 0
+      fi
+      if [ -L "$cand" ] && [ "$STORE_DIR" != "/nix/store" ]; then
+        target="$(readlink "$cand" 2>/dev/null || true)"
+        case "$target" in
+          /nix/store/*)
+            mapped="${STORE_DIR}/${target#/nix/store/}"
+            if [ -f "$mapped" ] && [ -x "$mapped" ]; then
+              return 0
+            fi
+            ;;
+        esac
+      fi
+      return 1
+      ;;
+    "${STORE_DIR}"/*)
+      [ -f "$shell_path" ] && [ -x "$shell_path" ]
+      return $?
+      ;;
+    /nix/store/*)
+      if [ -f "$shell_path" ] && [ -x "$shell_path" ]; then
+        return 0
+      fi
+      if [ "$STORE_DIR" != "/nix/store" ]; then
+        mapped="${STORE_DIR}/${shell_path#/nix/store/}"
+        if [ -f "$mapped" ] && [ -x "$mapped" ]; then
+          return 0
+        fi
+      fi
+      return 1
+      ;;
+    /*)
+      [ -f "$shell_path" ] && [ -x "$shell_path" ]
+      return $?
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+verify_login_shells_in_generation() {
+  LOGIN_SHELLS_VERIFIED="false"
+
+  local passwd_file="$GEN/etc/passwd"
+  local users_plan="$GEN/users/users.plan"
+  local source_kind=""
+  if [ -r "$passwd_file" ]; then
+    source_kind="passwd"
+  elif [ -r "$users_plan" ]; then
+    source_kind="users_plan"
+  else
+    echo "error: login-shell check failed: neither ${passwd_file} nor ${users_plan} is readable" >&2
+    return 1
+  fi
+
+  local -A user_shells=()
+  if [ "$source_kind" = "passwd" ]; then
+    local p_user _p_pw _p_uid _p_gid _p_gecos _p_home p_shell
+    while IFS=: read -r p_user _p_pw _p_uid _p_gid _p_gecos _p_home p_shell; do
+      [ -n "$p_user" ] || continue
+      user_shells["$p_user"]="$p_shell"
+    done < "$passwd_file"
+  else
+    local u_name _u_id _u_group _u_desc _u_home u_shell _u_create
+    while IFS=: read -r u_name _u_id _u_group _u_desc _u_home u_shell _u_create; do
+      [ -n "$u_name" ] || continue
+      user_shells["$u_name"]="$u_shell"
+    done < "$users_plan"
+  fi
+
+  local -a check_users=("root")
+  if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != "root" ]; then
+    check_users+=("$TARGET_USER")
+  fi
+
+  local -a failures=()
+  local u sh_path
+  for u in "${check_users[@]}"; do
+    sh_path="${user_shells[$u]:-}"
+    if [ -z "$sh_path" ]; then
+      failures+=("${u}:missing_passwd_entry")
+      continue
+    fi
+    case "$sh_path" in
+      */nologin|*/false)
+        failures+=("${u}:non_interactive_shell(${sh_path})")
+        continue
+        ;;
+    esac
+    if ! resolve_shell_in_generation "$sh_path"; then
+      failures+=("${u}:missing_or_non_executable_shell(${sh_path})")
+    fi
+  done
+
+  if [ "${#failures[@]}" -gt 0 ]; then
+    echo "error: pre-switch login-shell verification failed in ${GEN}: ${failures[*]}" >&2
+    return 1
+  fi
+
+  LOGIN_SHELLS_VERIFIED="true"
+  return 0
+}
+
+mask_legacy_nix_gc_units() {
+  if [ "$MODE" = "dry-run" ] || [ "$CURRENT_SYSTEM_OVERRIDDEN" -eq 1 ]; then
+    return 0
+  fi
+  if [ ! -x "$SYSTEMCTL_BIN" ] && ! command -v "$SYSTEMCTL_BIN" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local u load_state active_state unit_file_state
+  for u in nix-gc.timer nix-gc.service; do
+    load_state="$("$SYSTEMCTL_BIN" show -p LoadState --value -- "$u" 2>/dev/null || true)"
+    active_state="$("$SYSTEMCTL_BIN" show -p ActiveState --value -- "$u" 2>/dev/null || true)"
+    unit_file_state="$("$SYSTEMCTL_BIN" show -p UnitFileState --value -- "$u" 2>/dev/null || true)"
+    if [ "$load_state" = "masked" ]; then
+      continue
+    fi
+    case "${load_state}|${active_state}|${unit_file_state}" in
+      loaded\|*|*\|active\|*|*\|activating\|*|*\|reloading\|*|*\|waiting\|*|*\|enabled|*\|enabled-runtime|*\|static|*\|indirect|*\|generated|*\|linked|*\|linked-runtime|*\|alias)
+        echo "info: stopping and masking legacy ${u} (load=${load_state:-unknown}, active=${active_state:-unknown}, state=${unit_file_state:-unknown})" >&2
+        "$SYSTEMCTL_BIN" stop -- "$u" >&2 || true
+        "$SYSTEMCTL_BIN" mask --now -- "$u" >&2 || "$SYSTEMCTL_BIN" mask -- "$u" >&2 || true
+        ;;
+    esac
+  done
+  return 0
+}
+
 do_live_switch_with_rollback() {
   local prev_gen=""
   if [ -e "$CURRENT_SYSTEM" ]; then
@@ -1882,6 +2066,8 @@ do_live_switch_with_rollback() {
     return 1
   fi
 
+  verify_login_shells_in_generation
+  mask_legacy_nix_gc_units
   check_dry_activate_disruption
 
   local sw_rc=0
@@ -1956,19 +2142,23 @@ fi
 case "$MODE" in
   dry-run)
     check_dry_activate_disruption
-    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "$BOOT_COMMIT_READY" "${GRUB_CHECK_BIN:-}" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "${VERIFY_LIVE_UNITS:-}" <<'PYEOF'
+    verify_login_shells_in_generation || true
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "$BOOT_COMMIT_READY" "${GRUB_CHECK_BIN:-}" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "${VERIFY_LIVE_UNITS:-}" "$LOGIN_SHELLS_VERIFIED" <<'PYEOF'
 import json, sys
-adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, bc_ready, grub_check, cas_url, fleet_json, verify_units = sys.argv[1:13]
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, bc_ready, grub_check, cas_url, fleet_json, verify_units, login_shells_v = sys.argv[1:14]
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
 dh = json.load(open(dh_path, "r", encoding="utf-8"))
 cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
 dh_passed = bool(dh.get("passed"))
+shells_ok = login_shells_v == "true"
+all_ok = dh_passed and shells_ok
 report = {
     "schema": "onixos.deploy.v1",
     "mode": mode,
-    "status": "DRY_RUN_PASS" if dh_passed else "DRY_RUN_FAIL",
+    "status": "DRY_RUN_PASS" if all_ok else "DRY_RUN_FAIL",
     "admission": adm,
     "disk_headroom": dh,
+    "login_shells_verified": shells_ok,
     "planned": {
         "gc_root": gc_root,
         "grub_entry_id": entry_id,
@@ -1977,6 +2167,7 @@ report = {
         "grub_script_check_passed": bool(grub_check),
         "boot_commit_ready": bc_ready == "true",
         "disk_headroom_passed": dh_passed,
+        "login_shells_verified": shells_ok,
         "dry_activate_protected_units_safe": True,
         "cas_url": cas_url or None,
         "cas_urls": cas_urls,
@@ -1986,16 +2177,16 @@ report = {
 }
 print(json.dumps(report, indent=2, sort_keys=True))
 PYEOF
-    if [ "$DISK_HEADROOM_PASSED" != "true" ]; then
+    if [ "$DISK_HEADROOM_PASSED" != "true" ] || [ "$LOGIN_SHELLS_VERIFIED" != "true" ]; then
       exit 1
     fi
     exit 0
     ;;
   live)
     do_live_switch_with_rollback
-    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" <<'PYEOF'
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "$LOGIN_SHELLS_VERIFIED" <<'PYEOF'
 import json, sys
-adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, cas_url, fleet_json = sys.argv[1:10]
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, cas_url, fleet_json, login_shells_v = sys.argv[1:11]
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
 dh = json.load(open(dh_path, "r", encoding="utf-8"))
 cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
@@ -2011,16 +2202,18 @@ print(json.dumps({
     "cas_url": cas_url or None,
     "cas_urls": cas_urls,
     "iroh_fleet_json": fleet_json or None,
+    "login_shells_verified": login_shells_v == "true",
     "live_binary_identity_verified": True,
 }, indent=2, sort_keys=True))
 PYEOF
     exit 0
     ;;
   boot-commit)
+    verify_login_shells_in_generation
     do_boot_commit_stage
-    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" <<'PYEOF'
+    "$HOST_PYTHON" - "$ADMISSION_JSON" "$DISK_HEADROOM_JSON" "$CAS_URLS_FILE" "$MODE" "$ENTRY_ID" "$DROPIN_FILE" "$GC_ROOT_LINK" "${CAS_URL:-}" "${EFFECTIVE_IROH_FLEET_JSON:-}" "$LOGIN_SHELLS_VERIFIED" <<'PYEOF'
 import json, sys
-adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, cas_url, fleet_json = sys.argv[1:10]
+adm_path, dh_path, cas_urls_path, mode, entry_id, dropin, gc_root, cas_url, fleet_json, login_shells_v = sys.argv[1:11]
 adm = json.load(open(adm_path, "r", encoding="utf-8"))
 dh = json.load(open(dh_path, "r", encoding="utf-8"))
 cas_urls = [line.strip() for line in open(cas_urls_path, "r", encoding="utf-8") if line.strip()]
@@ -2036,6 +2229,7 @@ print(json.dumps({
     "cas_url": cas_url or None,
     "cas_urls": cas_urls,
     "iroh_fleet_json": fleet_json or None,
+    "login_shells_verified": login_shells_v == "true",
     "next_boot_one_shot": True,
 }, indent=2, sort_keys=True))
 PYEOF

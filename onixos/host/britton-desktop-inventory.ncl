@@ -335,6 +335,21 @@ fun onix =>
       },
     },
 
+    onixos-gc = {
+      service = "onixos-gc",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          schedule = "daily",
+          disk_guard_interval = "*:0/15",
+          keep_generations = 5,
+          min_free_gb = 30,
+          max_disk_used_pct = 85,
+          journal_vacuum_size = "200M",
+        },
+      },
+    },
+
     swarm-worker-toolchain = {
       service = "swarm-worker-toolchain",
       roles.host.machines = ["britton-desktop"],

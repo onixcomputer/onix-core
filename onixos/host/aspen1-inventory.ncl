@@ -279,6 +279,21 @@ fun onix =>
       },
     },
 
+    onixos-gc = {
+      service = "onixos-gc",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          schedule = "daily",
+          disk_guard_interval = "*:0/15",
+          keep_generations = 3,
+          min_free_gb = 30,
+          max_disk_used_pct = 85,
+          journal_vacuum_size = "200M",
+        },
+      },
+    },
+
     p2p-builder-pool = {
       service = "p2p-builder-pool-host",
       roles.host = {
