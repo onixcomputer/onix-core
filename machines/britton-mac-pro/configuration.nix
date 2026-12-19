@@ -1952,7 +1952,7 @@ in
       0
       989
     ];
-    casHttp.irohBindAddress = "100.106.23.67";
+    casHttp.irohBindAddress = "192.168.1.52";
   };
   clan.core.deployment.requireExplicitUpdate = true;
   # Match the existing install rather than generating a new Clan state version.

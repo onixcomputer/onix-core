@@ -101,7 +101,7 @@ let
     }
     {
       host = "britton-mac-pro";
-      address = "100.106.23.67";
+      address = "192.168.1.52";
       transport = "iroh-only";
       cache_endpoint = "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47";
       iroh_port = 7781;
@@ -121,35 +121,57 @@ let
     peers = casPeers;
   };
 
+  builders = [
+    {
+      host = "britton-desktop";
+      address = "192.168.1.252";
+      role = "coordinator+builder";
+    }
+    {
+      host = "aspen3";
+      address = "192.168.1.132";
+      role = "builder";
+    }
+    {
+      host = "aspen1";
+      address = "192.168.1.239";
+      role = "builder";
+    }
+    {
+      host = "aspen2";
+      address = "192.168.1.130";
+      role = "builder";
+    }
+    {
+      host = "britton-mac-pro";
+      address = "192.168.1.52";
+      role = "builder";
+    }
+  ];
+
+  isCgnatIpv4 =
+    addr:
+    builtins.match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}$" addr != null;
+
+  isRfc1918Ipv4 =
+    addr:
+    !(isCgnatIpv4 addr)
+    && addr != "0.0.0.0"
+    && (
+      builtins.match
+        "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
+        addr != null
+      || builtins.match
+        "^10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
+        addr != null
+      || builtins.match
+        "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
+        addr != null
+    );
+
   buildersConfig = json.generate "kiln-mantle-builders.json" {
     schema = "kiln.mantle-builders.v1";
-    builders = [
-      {
-        host = "britton-desktop";
-        address = "192.168.1.252";
-        role = "coordinator+builder";
-      }
-      {
-        host = "aspen3";
-        address = "192.168.1.132";
-        role = "builder";
-      }
-      {
-        host = "aspen1";
-        address = "192.168.1.239";
-        role = "builder";
-      }
-      {
-        host = "aspen2";
-        address = "192.168.1.130";
-        role = "builder";
-      }
-      {
-        host = "britton-mac-pro";
-        address = "100.106.23.67";
-        role = "builder";
-      }
-    ];
+    inherit builders;
   };
 
   projectsConfig = json.generate "kiln-mantle-projects.json" {
@@ -388,36 +410,41 @@ in
       }
       {
         assertion = casPeers != [ ];
-        message = "modules/mantle-fleet: mantle-cas-peers.json must declare at least one Tailscale CAS peer.";
+        message = "modules/mantle-fleet: mantle-cas-peers.json must declare at least one direct-LAN Iroh CAS peer.";
       }
       {
         assertion = builtins.all (
-          peer: peer.host != "" && peer.address != "" && peer.cache_endpoint != "" && peer.capabilities != [ ]
+          peer:
+          peer.host != ""
+          && isRfc1918Ipv4 peer.address
+          && peer.cache_endpoint != ""
+          && peer.capabilities != [ ]
         ) casPeers;
-        message = "modules/mantle-fleet: every Mantle CAS peer must declare non-empty host, address, cache_endpoint, and capabilities.";
+        message = "modules/mantle-fleet: every Mantle CAS peer must declare a strict RFC1918 direct-LAN IPv4 address (zero Tailscale CGNAT 100.64.0.0/10) and non-empty host, cache_endpoint, and capabilities.";
+      }
+      {
+        assertion = builtins.all (builder: builder.host != "" && isRfc1918Ipv4 builder.address) builders;
+        message = "modules/mantle-fleet: every Mantle builder must declare a strict RFC1918 direct-LAN IPv4 address (zero Tailscale CGNAT 100.64.0.0/10).";
       }
       {
         assertion =
           !casHttpCfg.enable
           || (
-            (lib.hasPrefix "100." casHttpCfg.bindAddress || casHttpCfg.bindAddress == "127.0.0.1")
+            (casHttpCfg.bindAddress == "127.0.0.1" || isRfc1918Ipv4 casHttpCfg.bindAddress)
+            && !(isCgnatIpv4 casHttpCfg.bindAddress)
             && casHttpCfg.bindAddress != "0.0.0.0"
           );
-        message = "modules/mantle-fleet: onix.mantleFleet.casHttp.bindAddress must start with \"100.\" or equal \"127.0.0.1\" when casHttp.enable is true (never \"0.0.0.0\").";
+        message = "modules/mantle-fleet: onix.mantleFleet.casHttp.bindAddress must be 127.0.0.1 or strict RFC1918 LAN IPv4 when casHttp.enable is true (Tailscale CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden).";
       }
       {
         assertion =
           !casHttpCfg.enable
           || (
-            (
-              lib.hasPrefix "192.168." casHttpCfg.irohBindAddress
-              || lib.hasPrefix "10." casHttpCfg.irohBindAddress
-              || lib.hasPrefix "100." casHttpCfg.irohBindAddress
-              || casHttpCfg.irohBindAddress == "127.0.0.1"
-            )
+            (casHttpCfg.irohBindAddress == "127.0.0.1" || isRfc1918Ipv4 casHttpCfg.irohBindAddress)
+            && !(isCgnatIpv4 casHttpCfg.irohBindAddress)
             && casHttpCfg.irohBindAddress != "0.0.0.0"
           );
-        message = "modules/mantle-fleet: onix.mantleFleet.casHttp.irohBindAddress must be an RFC1918 LAN, Tailscale CGNAT, or loopback IPv4 address (never \"0.0.0.0\").";
+        message = "modules/mantle-fleet: onix.mantleFleet.casHttp.irohBindAddress must be strict RFC1918 LAN IPv4 or 127.0.0.1 (Tailscale CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden).";
       }
     ];
 
@@ -448,7 +475,8 @@ in
     };
 
     networking.firewall.interfaces.${
-      fleet.lanInterfaces.${config.networking.hostName} or "tailscale0"
+      fleet.lanInterfaces.${config.networking.hostName}
+        or (if config.networking.hostName == "britton-mac-pro" then "end0" else "tailscale0")
     }.allowedUDPPorts = lib.mkIf casHttpCfg.enable [
       casHttpCfg.irohPort
     ];
@@ -509,24 +537,16 @@ in
       };
     };
 
-    systemd.services.mantle-cas-http =
-      let
-        usesTailscaleBind =
-          lib.hasPrefix "100." casHttpCfg.irohBindAddress
-          || lib.hasPrefix "100." casHttpCfg.bindAddress;
-      in
-      lib.mkIf casHttpCfg.enable {
-        description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service";
-        after = [
-          "local-fs.target"
-          "network-online.target"
-        ]
-        ++ lib.optional usesTailscaleBind "tailscaled.service";
-        wants = [
-          "network-online.target"
-        ]
-        ++ lib.optional usesTailscaleBind "tailscaled.service";
-        wantedBy = [ "multi-user.target" ];
+    systemd.services.mantle-cas-http = lib.mkIf casHttpCfg.enable {
+      description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service";
+      after = [
+        "local-fs.target"
+        "network-online.target"
+      ];
+      wants = [
+        "network-online.target"
+      ];
+      wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         Type = "simple";
         User = serviceUser;

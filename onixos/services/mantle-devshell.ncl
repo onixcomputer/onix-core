@@ -11,11 +11,14 @@
 #     exporting configured `MANTLE_SUBSTITUTERS`, `MANTLE_DEVSHELL_CACHE_URLS`,
 #     and `MANTLE_REMOTE_EVAL_HOST` when set
 #   - `RUSTC_WRAPPER` / `mantle-rust-cache` fleet integration (`enable_rust_cache_wrapper`,
-#     default true): exports `RUSTC_WRAPPER`, `MANTLE_RUST_CACHE_POLICY`,
-#     `KILN_MANTLE_RUST_CACHE_SOCKET`, and `MANTLE_RUST_CACHE_CAS_ENDPOINT`
-#     (`http://127.0.0.1:7780` backed by direct-LAN Iroh `:7781`), plus helper
-#     snippets at `/etc/mantle/rust-cache.env`, `/etc/mantle/rust-cache-env.nu`,
-#     `/etc/profile.d/mantle-rust-cache.sh`, and `/etc/fish/conf.d/mantle-rust-cache.fish`
+#     default true): exports `MANTLE_RUST_CACHE_POLICY`, `KILN_MANTLE_RUST_CACHE_SOCKET`,
+#     and `MANTLE_RUST_CACHE_CAS_ENDPOINT` (`http://127.0.0.1:7780` backed by direct-LAN
+#     Iroh `:7781`) in host environment, and installs guarded shell/fish/Nushell helper
+#     snippets (`/etc/profile.d/mantle-rust-cache.sh`, `/etc/fish/conf.d/mantle-rust-cache.fish`,
+#     `/etc/mantle/rust-cache-env.nu`, plus opt-in `/etc/mantle/rust-cache.env`) that
+#     dynamically export `RUSTC_WRAPPER` only when the wrapper binary is executable, the
+#     policy is readable, and the daemon socket is active (never unconditionally forcing
+#     `RUSTC_WRAPPER` into `/etc/pam/environment` before the wrapper binary is installed)
 #   - Optional (`enable_compat_shims = true`) `/etc/mantle/compat-shims.json` +
 #     idempotent `mantle-devshell-setup.service` oneshot installing drop-in
 #     `devenv`/`nix`/`nix-shell` shims without clobbering real Nix binaries.
@@ -31,14 +34,17 @@ fun onix =>
     && std.string.is_match "^/[A-Za-z0-9._/@:+-]+$" path
     && !(has_traversal path)
   in
-  let has_cgnat_ipv4 = fun url =>
+  let has_cgnat_or_tailnet_url = fun url =>
     std.is_string url
-    && std.string.is_match "^[A-Za-z0-9+.-]+://([^/@]+@)?100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}([:/]|$)" url
+    && (
+      std.string.is_match "^[A-Za-z0-9+.-]+://([^/@]+@)?100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}([:/]|$)" url
+      || std.string.is_match "^[A-Za-z0-9+.-]+://([^/@]+@)?[^/?#:]+\\.ts\\.net([:/]|$)" (std.string.lowercase url)
+    )
   in
   let is_valid_url = fun url =>
     std.is_string url
     && std.string.is_match "^(https?|iroh|file|s3)://[^\\s\"'\\\\]+$" url
-    && !(has_cgnat_ipv4 url)
+    && !(has_cgnat_or_tailnet_url url)
   in
   let is_valid_remote_host = fun host =>
     std.is_string host
@@ -706,8 +712,11 @@ export-env {
         & (if has_remote_eval then { MANTLE_REMOTE_EVAL_HOST = cfg.remote_eval_host } else {})
         & (
           if cfg.enable_rust_cache_wrapper then
+            # Intentionally do NOT set RUSTC_WRAPPER unconditionally in host.environment
+            # (/etc/pam/environment): mantle-rustc-wrapper is packaged separately from
+            # mantle-bin, so only the guarded profile/fish/nu snippets export RUSTC_WRAPPER
+            # once the wrapper binary is executable, policy is readable, and daemon socket is up.
             {
-              RUSTC_WRAPPER = cfg.rustc_wrapper_bin,
               MANTLE_RUST_CACHE_POLICY = cfg.rust_cache_policy_file,
               KILN_MANTLE_RUST_CACHE_SOCKET = cfg.rust_cache_socket,
               MANTLE_RUST_CACHE_CAS_ENDPOINT = cfg.rust_cache_cas_endpoint,
@@ -808,11 +817,11 @@ export-env {
       [
         # Zero-Nix invariant: no nix or nix-store packages declared
         !(std.array.any has_nix_pkg interface.packages),
-        # Default configuration: direnv stdlib + profile.d + devshell.toml + rust-cache wrapper, no compat shims unit
+        # Default configuration: direnv stdlib + profile.d + devshell.toml + guarded rust-cache wrapper, no compat shims unit
         sample.packages == [mock_packages."mantle-bin", mock_packages.direnv],
         sample.environment.MANTLE_SUBSTITUTERS == "https://cache.nixos.org",
         sample.environment.MANTLE_DEVSHELL_GC_ROOT_DIR == "/var/lib/mantle/gcroots/devshells",
-        sample.environment.RUSTC_WRAPPER == "/run/current-system/sw/bin/mantle-rustc-wrapper",
+        !(std.record.has_field "RUSTC_WRAPPER" sample.environment),
         sample.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
         sample.environment.MANTLE_RUST_CACHE_CAS_ENDPOINT == "http://127.0.0.1:7780",
@@ -897,10 +906,13 @@ export-env {
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_policy_file | force = "/etc/../shadow" })) "rust_cache_policy_file",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_socket | force = "/" })) "rust_cache_socket",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_cas_endpoint | force = "http://100.106.23.67:7780" })) "rust_cache_cas_endpoint",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_cas_endpoint | force = "http://aspen1.tail1234.ts.net:7780" })) "rust_cache_cas_endpoint",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { substituters | force = ["not-a-url"] })) "substituters",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { substituters | force = ["http://100.100.103.95:5000"] })) "substituters",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { substituters | force = ["https://aspen1.tail1234.ts.net:5000"] })) "substituters",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { devshell_cache_urls | force = ["http://bad url"] })) "devshell_cache_urls",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { devshell_cache_urls | force = ["http://100.100.103.95:39400"] })) "devshell_cache_urls",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { devshell_cache_urls | force = ["http://aspen1.tail1234.ts.net:39400"] })) "devshell_cache_urls",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { remote_eval_host | force = "host; rm -rf /" })) "remote_eval_host",
       ]
       |> std.test.assert_all,

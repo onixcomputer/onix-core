@@ -3198,7 +3198,12 @@ fun onix =>
       std.record.has_field "mantle/rust-cache-env.nu" default_out.files,
       std.record.has_field "profile.d/mantle-rust-cache.sh" default_out.files,
       std.record.has_field "fish/conf.d/mantle-rust-cache.fish" default_out.files,
-      default_out.environment.RUSTC_WRAPPER == "/run/current-system/sw/bin/mantle-rustc-wrapper",
+      # RUSTC_WRAPPER must NOT be unconditionally forced in host.environment (/etc/pam/environment)
+      # while mantle-rustc-wrapper is packaged separately from mantle-bin; only guarded snippets set it.
+      !(std.record.has_field "RUSTC_WRAPPER" default_out.environment),
+      std.string.contains "export RUSTC_WRAPPER='/run/current-system/sw/bin/mantle-rustc-wrapper'" default_out.files."profile.d/mantle-rust-cache.sh".text,
+      std.string.contains "set -gx RUSTC_WRAPPER '/run/current-system/sw/bin/mantle-rustc-wrapper'" default_out.files."fish/conf.d/mantle-rust-cache.fish".text,
+      std.string.contains "$env.RUSTC_WRAPPER = $wrapper" default_out.files."mantle/rust-cache-env.nu".text,
       default_out.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
       default_out.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
       default_out.environment.MANTLE_RUST_CACHE_CAS_ENDPOINT == "http://127.0.0.1:7780",
