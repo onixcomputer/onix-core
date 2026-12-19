@@ -27,6 +27,8 @@ fun onix =>
     && std.string.length v > 1
     && std.string.is_match "^/[A-Za-z0-9._/+:-]+$" v
     && !(std.string.is_match "/$" v)
+    && !(std.string.is_match "//" v)
+    && !(std.string.is_match "(^|/)\\.(/|$)" v)
     && !(has_path_traversal v)
   in
   let parent_dir = fun path =>
@@ -571,6 +573,15 @@ fun onix =>
           "gc_roots_dir must be a safe non-root absolute path",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { lock_file | force = "/nix/var/onixos/gc%s.lock" }))
+          "lock_file must be a safe non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lock_file | force = "/./gc.lock" }))
+          "lock_file must be a safe non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lock_file | force = "///gc.lock" }))
+          "lock_file must be a safe non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lock_file | force = "/nix/var/onixos//gc.lock" }))
           "lock_file must be a safe non-root absolute path",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { lock_file | force = "/gc.lock" }))
