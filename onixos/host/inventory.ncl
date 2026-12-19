@@ -168,6 +168,11 @@ fun onix =>
           # `onix build` (`inventory_json_view` / `nickel export`) succeeds;
           # `aspen-vault.ncl` lifts this into the `'LocalFile` CredentialSource ADT.
           kek_file = "/var/lib/aspen-vault/kek.key",
+          # Canonical host Ed25519 identity loaded read-only via systemd LoadCredential=
+          # (matches iroh-fleet kiln_endpoint_id; multiplexed by /onix/vault/1 & /onix/secrets/1 ALPNs).
+          iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+          self_endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+          iroh_listen = "192.168.1.130:8444",
           lan_interface = "enp191s0",
           replication_enable = true,
           kek_peer_quorum = 3,

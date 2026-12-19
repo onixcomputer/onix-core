@@ -33,9 +33,9 @@ fun onix =>
     && !(std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\." v)
     && !(std.string.is_match "^0\\.0\\.0\\.0/" v)
     && (
-      std.string.is_match "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([89]|1[0-9]|2[0-9]|3[0-2])$" v
+      std.string.is_match "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(1[6-9]|2[0-9]|3[0-2])$" v
       || std.string.is_match "^10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([89]|1[0-9]|2[0-9]|3[0-2])$" v
-      || std.string.is_match "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([89]|1[0-9]|2[0-9]|3[0-2])$" v
+      || std.string.is_match "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(1[2-9]|2[0-9]|3[0-2])$" v
     )
   in
   let AbsolutePath = std.contract.from_predicate is_absolute_path in
@@ -322,6 +322,24 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { lan_subnet | force = "0.0.0.0/0" }) "britton-mac-pro")
           "RFC1918 IPv4 CIDR",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "192.168.1.0/8" }) "britton-mac-pro")
+          "RFC1918 IPv4 CIDR",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "192.168.1.0/15" }) "britton-mac-pro")
+          "RFC1918 IPv4 CIDR",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "172.16.0.0/11" }) "britton-mac-pro")
+          "RFC1918 IPv4 CIDR",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "10.0.0.0/7" }) "britton-mac-pro")
+          "RFC1918 IPv4 CIDR",
+        onix.testing.assert_ok
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "192.168.0.0/16" }) "britton-mac-pro"),
+        onix.testing.assert_ok
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "172.16.0.0/12" }) "britton-mac-pro"),
+        onix.testing.assert_ok
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "10.0.0.0/8" }) "britton-mac-pro"),
         onix.testing.assert_error_contains
           (_validate_settings_impl plain_defaults "unknown-host")
           "requires non-empty lan_interfaces and peers",

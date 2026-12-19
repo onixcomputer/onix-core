@@ -68,12 +68,32 @@ fun onix =>
       else
         false
   in
+  let is_forbidden_http_host = fun host =>
+    host == "0.0.0.0"
+    || std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}$" host
+  in
+  let is_valid_http_endpoint = fun ep =>
+    if !(std.is_string ep) then
+      false
+    else if std.string.is_match "^https?://[^\\s\\n\\r]+$" ep then
+      let scheme_len = if std.string.is_match "^https://" ep then 8 else 7 in
+      let rest = std.string.substring scheme_len (std.string.length ep) ep in
+      let authority = std.array.first (std.string.split "/" rest) in
+      let host =
+        if std.string.is_match "^\\[" authority then
+          authority
+        else
+          std.array.first (std.string.split ":" authority)
+      in
+      std.string.length host > 0 && !(is_forbidden_http_host host)
+    else
+      false
+  in
   let is_valid_endpoint = fun ep =>
     std.is_string ep
     && std.string.length ep > 8
     && (
-      std.string.is_match "^http://[^\\s\\n\\r]+$" ep
-      || std.string.is_match "^https://[^\\s\\n\\r]+$" ep
+      is_valid_http_endpoint ep
       || is_valid_iroh_endpoint ep
     )
   in
@@ -345,7 +365,7 @@ fun onix =>
     else if !(std.is_array cfg.vault_endpoints) || std.array.length cfg.vault_endpoints == 0 then
       'Error { message = "onix-creds-agent vault_endpoints must contain at least one endpoint" }
     else if std.array.length bad_endpoints > 0 then
-      'Error { message = "onix-creds-agent invalid vault_endpoint '%{std.array.first bad_endpoints}' (iroh:// endpoints require 64-hex Ed25519 key and RFC1918 direct-LAN IPv4:port, rejecting Tailscale 100.64.0.0/10 and 0.0.0.0)" }
+      'Error { message = "onix-creds-agent invalid vault_endpoint '%{std.array.first bad_endpoints}' (Tailscale CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden in http(s):// and iroh:// endpoints; iroh:// requires 64-hex Ed25519 key and RFC1918 direct-LAN IPv4:port)" }
     else if fleet.has_duplicates cfg.vault_endpoints then
       'Error { message = "onix-creds-agent vault_endpoints must not contain duplicate entries" }
     else if !mappings_map_valid_type then
@@ -813,6 +833,17 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["ftp://invalid"] }) "aspen1")
           "invalid vault_endpoint",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://100.100.103.95:8443", "http://127.0.0.1:8443"] }) "aspen1")
+          "invalid vault_endpoint",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["https://100.64.0.1:8443"] }) "aspen1")
+          "invalid vault_endpoint",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://0.0.0.0:8443"] }) "aspen1")
+          "invalid vault_endpoint",
+        onix.testing.assert_ok
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://[::1]:8443"] }) "aspen1"),
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://127.0.0.1:8443", "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@100.100.103.95:8444"] }) "aspen1")
           "invalid vault_endpoint",

@@ -685,6 +685,11 @@ fun onix =>
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           kek_file = "/var/lib/aspen-vault/kek.key",
+          # Canonical host Ed25519 identity loaded read-only via systemd LoadCredential=
+          # (matches iroh-fleet kiln_endpoint_id; multiplexed by /onix/vault/1 & /onix/secrets/1 ALPNs).
+          iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+          self_endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+          iroh_listen = "192.168.1.252:8444",
           lan_interface = "enp13s0",
           replication_enable = true,
           kek_peer_quorum = 3,

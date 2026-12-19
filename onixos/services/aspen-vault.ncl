@@ -212,6 +212,14 @@ fun onix =>
     let has_iroh_alpn = std.record.has_field "iroh_alpn" cfg in
     let has_iroh_port = std.record.has_field "iroh_port" cfg in
     let has_iroh_fleet_registry = std.record.has_field "iroh_fleet_registry" cfg in
+    let has_self_endpoint_id = std.record.has_field "self_endpoint_id" cfg in
+    let effective_iroh_port = if has_iroh_port && is_valid_port cfg.iroh_port then cfg.iroh_port else 8444 in
+    let iroh_listen_ipv4 =
+      if has_iroh_listen && std.is_string cfg.iroh_listen && std.string.is_match "^[0-9.]+:[1-9][0-9]{0,4}$" cfg.iroh_listen then
+        std.array.at 0 (std.string.split ":" cfg.iroh_listen)
+      else
+        ""
+    in
     let has_replication_enable = std.record.has_field "replication_enable" cfg in
     let replication_enabled = if has_replication_enable && std.is_bool cfg.replication_enable then cfg.replication_enable else false in
     let has_replication_peers = std.record.has_field "replication_peers" cfg in
@@ -419,6 +427,20 @@ fun onix =>
       'Error { message = "aspen-vault replication_enable requires iroh_enabled = true (direct-LAN Iroh replication)" }
     else if replication_enabled && std.array.length replication_peers_list == 0 then
       'Error { message = "aspen-vault replication_enable requires at least one peer in replication_peers" }
+    else if replication_enabled && !has_iroh_key then
+      'Error { message = "aspen-vault replication_enable requires iroh_key_file or iroh_key_source so VaultIrohServer actually starts" }
+    else if replication_enabled && !has_iroh_listen then
+      'Error { message = "aspen-vault replication_enable requires iroh_listen (<direct-lan-ipv4>:<port>) so VaultIrohServer binds direct LAN UDP" }
+    else if replication_enabled && !(fleet.is_direct_lan_ipv4 iroh_listen_ipv4) then
+      'Error { message = "aspen-vault replication_enable requires iroh_listen on an RFC1918 direct LAN IPv4 address (Tailscale 100.64.0.0/10 and 0.0.0.0 are forbidden)" }
+    else if replication_enabled && extract_socket_port cfg.iroh_listen != effective_iroh_port then
+      'Error {
+        message = "aspen-vault iroh_listen port (%{std.to_string (extract_socket_port cfg.iroh_listen)}) must match iroh_port (%{std.to_string effective_iroh_port})",
+      }
+    else if has_self_endpoint_id && !(fleet.is_lower_hex64 cfg.self_endpoint_id) then
+      'Error { message = "aspen-vault self_endpoint_id must be a 64-character lowercase hex Ed25519 key" }
+    else if has_self_endpoint_id && std.array.any (fun p => p.endpoint_id == cfg.self_endpoint_id) replication_peers_list then
+      'Error { message = "aspen-vault self_endpoint_id must not duplicate a remote peer endpoint_id in replication_peers" }
     else if has_kek_peer_quorum && (!(std.is_number cfg.kek_peer_quorum) || !(std.number.is_integer cfg.kek_peer_quorum)) then
       'Error { message = "aspen-vault kek_peer_quorum must be a natural integer" }
     else if has_kek_peer_quorum && cfg.kek_peer_quorum < 2 then
@@ -541,6 +563,10 @@ fun onix =>
           | doc "Optional physical LAN interface name (e.g. enp191s0) scoping Iroh UDP firewall rules."
           | onix.NonEmptyString
           | optional,
+        self_endpoint_id
+          | doc "Optional 64-character lowercase hex Ed25519 EndpointId served by iroh_key_file (e.g. matching /var/lib/kiln-fleet/iroh-secret.key and iroh-fleet kiln_endpoint_id) for cross-host endpoint-to-key audit and peer-map emission."
+          | fleet.LowerHex64
+          | optional,
         replication_enable
           | doc "Enable multi-node direct-LAN Iroh Vault replication policy (/etc/aspen-vault/replication-policy.json) and peer quorum validation (default false)."
           | Bool
@@ -634,6 +660,17 @@ fun onix =>
       in
       let has_peer_map = std.record.has_field "peer_map_file" cfg in
       let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
+      let has_self_endpoint_id = std.record.has_field "self_endpoint_id" cfg in
+      let auto_emit_peer_map = cfg.replication_enable && !has_peer_map in
+      let effective_peer_map_file =
+        if has_peer_map then
+          cfg.peer_map_file
+        else if auto_emit_peer_map then
+          "/etc/aspen-vault/peer-map.json"
+        else
+          null
+      in
+      let has_effective_peer_map = effective_peer_map_file != null in
       let kek_credential_sources =
         if has_kek_shares then
           kek_share_entries
@@ -686,7 +723,7 @@ fun onix =>
         ]
         @ (if has_uki_policy then ["--uki-policy", shell_arg cfg.uki_policy_file] else [])
         @ (if has_iroh_key then ["--iroh-key-file", shell_arg (exec_path_of resolved_iroh_source)] else [])
-        @ (if has_peer_map then ["--peer-map", shell_arg cfg.peer_map_file] else [])
+        @ (if has_effective_peer_map then ["--peer-map", shell_arg effective_peer_map_file] else [])
         @ (if has_iroh_listen then ["--iroh-listen", shell_arg cfg.iroh_listen] else [])
       in
       let is_tailscale_socket_addr = fun addr =>
@@ -717,7 +754,7 @@ fun onix =>
         kek_ro_paths
         @ (if has_uki_policy && !(is_under_dir cfg.state_dir cfg.uki_policy_file) then [cfg.uki_policy_file] else [])
         @ (if has_iroh_key then ro_paths_of cfg.state_dir resolved_iroh_source else [])
-        @ (if has_peer_map && !(is_under_dir cfg.state_dir cfg.peer_map_file) then [cfg.peer_map_file] else [])
+        @ (if has_effective_peer_map && !(is_under_dir cfg.state_dir effective_peer_map_file) then [effective_peer_map_file] else [])
       in
       let ro_paths_opt =
         if std.array.length ro_paths > 0 then { ReadOnlyPaths = ro_paths } else {}
@@ -758,11 +795,34 @@ fun onix =>
           }
         )
       in
+      let peer_map_entries =
+        (
+          normalized_replication_peers
+          |> std.array.map (fun p => { field = p.endpoint_id, value = p.host })
+        )
+        @ (if has_self_endpoint_id then [{ field = cfg.self_endpoint_id, value = args.machine_name }] else [])
+      in
+      let peer_map_file_out =
+        if auto_emit_peer_map then
+          {
+            "aspen-vault/peer-map.json".text =
+              std.serialize 'Json {
+                peers = std.record.from_array peer_map_entries,
+              }
+              ++ "\n",
+          }
+        else
+          {}
+      in
       let replication_policy_json =
         std.serialize 'Json {
           schema = "aspen.vault-replication-policy.v1",
           enabled = cfg.replication_enable,
           machine = args.machine_name,
+          self_endpoint_id = if has_self_endpoint_id then cfg.self_endpoint_id else null,
+          iroh_key_file = if has_iroh_file then cfg.iroh_key_file else null,
+          iroh_listen = if has_iroh_listen then cfg.iroh_listen else null,
+          peer_map_file = effective_peer_map_file,
           transport_underlay = "direct-lan-iroh",
           tailscale_forbidden = true,
           alpn = cfg.iroh_alpn,
@@ -785,11 +845,12 @@ fun onix =>
                 schema = "onix.aspen-vault.iroh-transport.v1",
                 enabled = true,
                 machine = args.machine_name,
+                self_endpoint_id = if has_self_endpoint_id then cfg.self_endpoint_id else null,
                 alpn = cfg.iroh_alpn,
                 udp_port = cfg.iroh_port,
                 endpoint_id_allowlist_path = cfg.iroh_fleet_registry,
                 iroh_fleet_registry = cfg.iroh_fleet_registry,
-                peer_map_file = if has_peer_map then cfg.peer_map_file else null,
+                peer_map_file = effective_peer_map_file,
                 iroh_listen = if has_iroh_listen then cfg.iroh_listen else null,
               }
               ++ "\n",
@@ -802,17 +863,12 @@ fun onix =>
           "aspen-vault/replication-policy.json".text = replication_policy_json,
         }
         & iroh_transport_file
+        & peer_map_file_out
       in
-      let kek_bound_sources = credentials.bind_sources onix kek_credential_sources in
-      let rotate_unit_ordering =
-        credentials.socket_unit_ordering
-          (if kek_bound_sources.needs_socket_unit then 'socket else 'artifact)
-          (["aspen-vault.service"] @ base_deps)
-          ["aspen-vault.service"]
-      in
-      let rotate_ro_paths_opt =
-        if std.array.length kek_ro_paths > 0 then { ReadOnlyPaths = kek_ro_paths } else {}
-      in
+      # Rotate due secrets through the running daemon's loopback HTTP API
+      # (`aspen-vault rotate-due --server http://<listen_addr> --json`) so
+      # rotation serializes safely inside VaultAuthorityService without raw
+      # concurrent writes to state_dir or extra KEK exposure.
       let exec_rotate_args =
         (
           if has_aspen_vault_bin then
@@ -821,10 +877,10 @@ fun onix =>
             ["%{p.molten}/bin/molten", "vault", "rotate-due"]
         )
         @ [
-          "--state-dir",
-          shell_arg cfg.state_dir,
+          "--server",
+          shell_arg "http://%{cfg.listen_addr}",
+          "--json",
         ]
-        @ kek_cli_args
       in
       let rotate_units =
         if cfg.lease_rotation_enable then
@@ -832,45 +888,39 @@ fun onix =>
             "aspen-vault-rotate.service" = {
               sections = {
                 Unit = {
-                  Description = "Aspen Vault ephemeral lease rotation",
-                  After = rotate_unit_ordering.After,
-                  Wants = rotate_unit_ordering.Wants,
+                  Description = "Aspen Vault ephemeral lease rotation via local daemon API",
+                  After = ["aspen-vault.service"],
+                  Requires = ["aspen-vault.service"],
                 },
-                Service =
-                  {
-                    Type = "oneshot",
-                    User = cfg.user,
-                    Group = cfg.group,
-                    WorkingDirectory = cfg.state_dir,
-                    ExecStart = std.string.join " " exec_rotate_args,
-                    LoadCredential = kek_bound_sources.load_credentials,
-                    ReadWritePaths = [cfg.state_dir],
-                    UMask = "0077",
-                    NoNewPrivileges = "true",
-                    ProtectSystem = "strict",
-                    ProtectHome = "true",
-                    PrivateTmp = "true",
-                    PrivateDevices = "true",
-                    ProtectClock = "true",
-                    ProtectHostname = "true",
-                    ProtectKernelTunables = "true",
-                    ProtectKernelModules = "true",
-                    ProtectKernelLogs = "true",
-                    ProtectControlGroups = "true",
-                    LockPersonality = "true",
-                    MemoryDenyWriteExecute = "true",
-                    RestrictNamespaces = "true",
-                    RestrictRealtime = "true",
-                    RestrictSUIDSGID = "true",
-                    RestrictAddressFamilies = address_families,
-                    InaccessiblePaths = ["/run/secrets"],
-                    SystemCallArchitectures = "native",
-                    SystemCallFilter = ["@system-service", "~@privileged"],
-                    MemoryMax = cfg.memory_max,
-                    TasksMax = std.to_string cfg.tasks_max,
-                  }
-                  & state_dir_opts
-                  & rotate_ro_paths_opt,
+                Service = {
+                  Type = "oneshot",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  ExecStart = std.string.join " " exec_rotate_args,
+                  UMask = "0077",
+                  NoNewPrivileges = "true",
+                  ProtectSystem = "strict",
+                  ProtectHome = "true",
+                  PrivateTmp = "true",
+                  PrivateDevices = "true",
+                  ProtectClock = "true",
+                  ProtectHostname = "true",
+                  ProtectKernelTunables = "true",
+                  ProtectKernelModules = "true",
+                  ProtectKernelLogs = "true",
+                  ProtectControlGroups = "true",
+                  LockPersonality = "true",
+                  MemoryDenyWriteExecute = "true",
+                  RestrictNamespaces = "true",
+                  RestrictRealtime = "true",
+                  RestrictSUIDSGID = "true",
+                  RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                  InaccessiblePaths = ["/run/secrets"],
+                  SystemCallArchitectures = "native",
+                  SystemCallFilter = ["@system-service", "~@privileged"],
+                  MemoryMax = cfg.memory_max,
+                  TasksMax = std.to_string cfg.tasks_max,
+                },
               },
             },
             "aspen-vault-rotate.timer" = {
@@ -1056,6 +1106,9 @@ fun onix =>
         aspen_vault_bin = standalone_bin,
         listen_addr | force = "127.0.0.1:8443",
         lan_interface = "enp191s0",
+        iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+        iroh_listen = "192.168.1.239:8444",
+        self_endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
         replication_enable | force = true,
         replication_peers | force = five_node_remote_peers,
         kek_peer_quorum = 3,
@@ -1065,8 +1118,10 @@ fun onix =>
       in
       let replicated_5node_out = run_output "aspen1" replicated_5node_settings in
       let replicated_5node_host = replicated_5node_out.host | onix.host.HostOutput in
+      let replicated_5node_svc = replicated_5node_host.units."aspen-vault.service" in
       let replicated_5node_policy_raw = replicated_5node_host.files."aspen-vault/replication-policy.json".text in
       let replicated_5node_policy = std.deserialize 'Json replicated_5node_policy_raw in
+      let replicated_5node_peer_map = std.deserialize 'Json replicated_5node_host.files."aspen-vault/peer-map.json".text in
       let replicated_rotate_svc = replicated_5node_host.units."aspen-vault-rotate.service" in
       let replicated_rotate_timer = replicated_5node_host.units."aspen-vault-rotate.timer" in
       let standalone_out =
@@ -1586,11 +1641,23 @@ fun onix =>
         !(std.record.has_field "aspen-vault-rotate.service" local_host.units),
         !(std.record.has_field "aspen-vault-rotate.timer" local_host.units),
 
-        # Positive: 5-node replicated Aspen Vault + 3-of-5 Shamir peer unseal + hardened lease rotation timer/service
+        # Positive: 5-node replicated Aspen Vault + live Iroh server + auto peer-map + 3-of-5 Shamir quorum + daemon-API lease rotation
         std.is_string (std.serialize 'Json replicated_5node_settings),
+        replicated_5node_svc.sections.Service.ExecStart
+        == "%{standalone_bin} serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peer-map.json --iroh-listen 192.168.1.239:8444",
+        replicated_5node_svc.sections.Service.LoadCredential
+        == ["kek:/var/lib/aspen-vault/kek.key", "iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
+        std.array.elem "/etc/aspen-vault/peer-map.json" replicated_5node_svc.sections.Service.ReadOnlyPaths,
+        std.array.length (std.record.fields replicated_5node_peer_map.peers) == 5,
+        replicated_5node_peer_map.peers."1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94" == "aspen1",
+        replicated_5node_peer_map.peers."9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846" == "britton-mac-pro",
         replicated_5node_policy.schema == "aspen.vault-replication-policy.v1",
         replicated_5node_policy.enabled == true,
         replicated_5node_policy.machine == "aspen1",
+        replicated_5node_policy.self_endpoint_id == "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+        replicated_5node_policy.iroh_key_file == "/var/lib/kiln-fleet/iroh-secret.key",
+        replicated_5node_policy.iroh_listen == "192.168.1.239:8444",
+        replicated_5node_policy.peer_map_file == "/etc/aspen-vault/peer-map.json",
         replicated_5node_policy.transport_underlay == "direct-lan-iroh",
         replicated_5node_policy.tailscale_forbidden == true,
         replicated_5node_policy.alpn == "/onix/vault/1",
@@ -1611,23 +1678,28 @@ fun onix =>
         replicated_rotate_timer.sections.Timer.Unit == "aspen-vault-rotate.service",
         replicated_rotate_svc.sections.Service.Type == "oneshot",
         replicated_rotate_svc.sections.Service.ExecStart
-        == "%{standalone_bin} rotate-due --state-dir /var/lib/aspen-vault --kek-file %d/kek",
-        replicated_rotate_svc.sections.Service.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
+        == "%{standalone_bin} rotate-due --server http://127.0.0.1:8443 --json",
+        !(std.record.has_field "LoadCredential" replicated_rotate_svc.sections.Service),
+        !(std.record.has_field "ReadWritePaths" replicated_rotate_svc.sections.Service),
         replicated_rotate_svc.sections.Service.NoNewPrivileges == "true",
         replicated_rotate_svc.sections.Service.ProtectSystem == "strict",
         replicated_rotate_svc.sections.Service.MemoryDenyWriteExecute == "true",
         replicated_rotate_svc.sections.Service.InaccessiblePaths == ["/run/secrets"],
-        std.array.elem "aspen-vault.service" replicated_rotate_svc.sections.Unit.After,
+        replicated_rotate_svc.sections.Unit.After == ["aspen-vault.service"],
+        replicated_rotate_svc.sections.Unit.Requires == ["aspen-vault.service"],
         !(std.record.has_field "artifacts" replicated_5node_out),
         credentials.assert_no_dangling_credentials replicated_5node_out,
         credentials.assert_zero_clan_vars replicated_5node_out,
 
-        # Negative contract tests: 5-node replication, Shamir peer quorum, and lease rotation schedule
+        # Negative contract tests: 5-node replication, live Iroh enforcement, Shamir peer quorum, and lease rotation schedule
         onix.testing.assert_ok (
           _validate_settings_impl
             (
               plain_cfg
               & {
+                iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                iroh_listen = "192.168.1.239:8444",
+                self_endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
                 replication_enable = true,
                 replication_peers = five_node_remote_peers,
                 kek_peer_quorum = 3,
@@ -1638,11 +1710,76 @@ fun onix =>
             "aspen1"
         ),
         onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { replication_enable = true, replication_peers = five_node_remote_peers }) "aspen1")
+          "requires iroh_key_file or iroh_key_source",
+        onix.testing.assert_error_contains
           (
             _validate_settings_impl
               (
                 plain_cfg
                 & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  replication_enable = true,
+                  replication_peers = five_node_remote_peers,
+                }
+              )
+              "aspen1"
+          )
+          "requires iroh_listen",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "100.100.103.95:8444",
+                  replication_enable = true,
+                  replication_peers = five_node_remote_peers,
+                }
+              )
+              "aspen1"
+          )
+          "RFC1918 direct LAN IPv4",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:9422",
+                  replication_enable = true,
+                  replication_peers = five_node_remote_peers,
+                }
+              )
+              "aspen1"
+          )
+          "must match iroh_port",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
+                  self_endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+                  replication_enable = true,
+                  replication_peers = five_node_remote_peers,
+                }
+              )
+              "aspen1"
+          )
+          "must not duplicate a remote peer endpoint_id",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
                   replication_enable = true,
                   replication_peers = [
                     {
@@ -1662,6 +1799,8 @@ fun onix =>
               (
                 plain_cfg
                 & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
                   replication_enable = true,
                   replication_peers = [
                     {
@@ -1681,6 +1820,8 @@ fun onix =>
               (
                 plain_cfg
                 & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
                   replication_enable = true,
                   replication_peers = [
                     {
@@ -1700,6 +1841,8 @@ fun onix =>
               (
                 plain_cfg
                 & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
                   replication_enable = true,
                   replication_peers = [
                     {
@@ -1719,6 +1862,8 @@ fun onix =>
               (
                 plain_cfg
                 & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
                   replication_enable = true,
                   replication_peers = [
                     std.array.at 0 five_node_remote_peers,
@@ -1742,14 +1887,32 @@ fun onix =>
         onix.testing.assert_error_contains
           (
             _validate_settings_impl
-              (plain_cfg & { replication_enable = true, replication_peers = five_node_remote_peers, kek_peer_quorum = 1 })
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
+                  replication_enable = true,
+                  replication_peers = five_node_remote_peers,
+                  kek_peer_quorum = 1,
+                }
+              )
               "aspen1"
           )
           "must be >= 2",
         onix.testing.assert_error_contains
           (
             _validate_settings_impl
-              (plain_cfg & { replication_enable = true, replication_peers = five_node_remote_peers, kek_peer_quorum = 6 })
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
+                  replication_enable = true,
+                  replication_peers = five_node_remote_peers,
+                  kek_peer_quorum = 6,
+                }
+              )
               "aspen1"
           )
           "exceeds total cluster size",
