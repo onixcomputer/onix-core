@@ -1993,17 +1993,20 @@ def check_gc_safety_and_login_shells(user):
     legacy_ok = True
     for unit_name in ("nix-gc.timer", "nix-gc.service"):
         info = systemctl_show(unit_name, ["LoadState", "ActiveState", "SubState", "UnitFileState"])
+        has_error = "_error" in info
         load_state = info.get("LoadState", "unknown")
         active_state = info.get("ActiveState", "unknown")
         sub_state = info.get("SubState", "unknown")
         unit_file_state = info.get("UnitFileState", "")
+        is_absent_or_masked = load_state in ("not-found", "masked")
         is_active = active_state in ("active", "activating", "reloading", "waiting")
         is_enabled = unit_file_state in ("enabled", "enabled-runtime")
-        unit_ok = (not is_active) and (not is_enabled)
+        unit_ok = (not has_error) and is_absent_or_masked and (not is_active) and (not is_enabled)
         if not unit_ok:
             legacy_ok = False
         legacy_units[unit_name] = {
             "passed": unit_ok,
+            "error": info.get("_error", ""),
             "load_state": load_state,
             "active_state": active_state,
             "sub_state": sub_state,

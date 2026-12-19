@@ -4,8 +4,10 @@
 #   1. Legacy `nix-store --gc` does not know about OnixOS closures (which are
 #      not registered in `/nix/var/nix/db/db.sqlite`) and will delete live
 #      `/run/current-system` binaries such as `bash`/`fish`. This module masks
-#      `nix-gc.timer` and `nix-gc.service` to `/dev/null` both statically in
-#      `/etc/systemd/system` and via `systemd-tmpfiles` `L+` rules.
+#      `nix-gc.timer` and `nix-gc.service` to `/dev/null` statically via
+#      `files."systemd/system/nix-gc.{timer,service}".link = "/dev/null"`
+#      (never via `tmpfiles` `L+`, since `/etc/systemd/system` is a symlink
+#      into the read-only `/nix/store` generation tree).
 #   2. Unbounded store / journal growth filling `/` or `/nix/store` to 100%
 #      (ENOSPC). This module schedules native `onix gc` via `onixos-gc.timer`
 #      and continuously enforces a free-space floor / max-utilization ceiling
@@ -23,7 +25,7 @@ fun onix =>
   let is_safe_absolute_path = fun v =>
     std.is_string v
     && std.string.length v > 1
-    && std.string.is_match "^/[^\\n\\r\\t ]+$" v
+    && std.string.is_match "^/[A-Za-z0-9._/+:-]+$" v
     && !(std.string.is_match "/$" v)
     && !(has_path_traversal v)
   in
@@ -42,7 +44,7 @@ fun onix =>
   let is_valid_schedule = fun v =>
     std.is_string v
     && std.string.length (std.string.trim v) > 0
-    && !(std.string.is_match "[\\n\\r]" v)
+    && std.string.is_match "^[A-Za-z0-9*,./:@~ +-]+$" v
   in
   let is_valid_vacuum_size = fun v =>
     std.is_string v && std.string.is_match "^[1-9][0-9]*[KMGTP]?$" v
@@ -53,7 +55,7 @@ fun onix =>
         'Ok value
       else
         label
-        |> std.contract.label.with_message "invalid path '%{std.to_string value}': must be a non-root absolute path without '..', trailing '/', or whitespace"
+        |> std.contract.label.with_message "invalid path '%{std.to_string value}': must match ^/[A-Za-z0-9._/+:-]+$ without '..' or trailing '/'"
         |> std.contract.blame
     )
   in
@@ -83,7 +85,7 @@ fun onix =>
         'Ok value
       else
         label
-        |> std.contract.label.with_message "invalid systemd calendar schedule '%{std.to_string value}': must be a non-empty single-line string"
+        |> std.contract.label.with_message "invalid systemd calendar schedule '%{std.to_string value}': must match ^[A-Za-z0-9*,./:@~ +-]+$ and be non-empty"
         |> std.contract.blame
     )
   in
@@ -104,9 +106,9 @@ fun onix =>
     else if has_onix_bin && !(is_valid_onix_bin cfg.onix_bin) then
       'Error { message = "onixos-gc: invalid onix_bin '%{std.to_string cfg.onix_bin}' (expected /nix/store/<32-char-hash>-<name>/bin/onix)" }
     else if !(is_valid_schedule cfg.schedule) then
-      'Error { message = "onixos-gc: schedule must be a non-empty single-line systemd calendar expression" }
+      'Error { message = "onixos-gc: schedule must be a valid single-line systemd calendar expression without backslashes or control characters" }
     else if !(is_valid_schedule cfg.disk_guard_interval) then
-      'Error { message = "onixos-gc: disk_guard_interval must be a non-empty single-line systemd calendar expression" }
+      'Error { message = "onixos-gc: disk_guard_interval must be a valid single-line systemd calendar expression without backslashes or control characters" }
     else if !(is_positive_int cfg.keep_generations) then
       'Error { message = "onixos-gc: keep_generations must be a positive integer (>= 1)" }
     else if !(is_positive_int cfg.min_free_gb) then
@@ -116,9 +118,11 @@ fun onix =>
     else if !(is_valid_vacuum_size cfg.journal_vacuum_size) then
       'Error { message = "onixos-gc: journal_vacuum_size must match ^[1-9][0-9]*[KMGTP]?$" }
     else if !(is_safe_absolute_path cfg.store_dir) then
-      'Error { message = "onixos-gc: store_dir must be a non-root absolute path without '..' segments" }
+      'Error { message = "onixos-gc: store_dir must be a safe non-root absolute path without '..' or metacharacters" }
     else if !(is_safe_absolute_path cfg.gc_roots_dir) then
-      'Error { message = "onixos-gc: gc_roots_dir must be a non-root absolute path without '..' segments" }
+      'Error { message = "onixos-gc: gc_roots_dir must be a safe non-root absolute path without '..' or metacharacters" }
+    else if !(is_safe_absolute_path cfg.lock_file) then
+      'Error { message = "onixos-gc: lock_file must be a safe non-root absolute path without '..' or metacharacters" }
     else
       'Ok
   in
@@ -194,6 +198,11 @@ fun onix =>
             | SafeAbsolutePath
             | default
             = "/nix/var/onixos/gcroots",
+          lock_file
+            | doc "Exclusive flock file coordinating native onix gc with onix-onixos-deploy.sh."
+            | SafeAbsolutePath
+            | default
+            = "/nix/var/onixos/gc.lock",
         } | SettingsConsistent,
     },
 
@@ -220,15 +229,16 @@ fun onix =>
           journal_vacuum_size = cfg.journal_vacuum_size,
           store_dir = cfg.store_dir,
           gc_roots_dir = cfg.gc_roots_dir,
-          gc_lock_file = "/nix/var/onixos/gc.lock",
+          gc_lock_file = cfg.lock_file,
           legacy_nix_gc_forbidden = true,
         }
       in
       let disk_guard_nu = m%"
         #!%{p.nushell}/bin/nu
         let store_dir = %{nu_quote cfg.store_dir}
+        let gc_roots_dir = %{nu_quote cfg.gc_roots_dir}
+        let lock_file = %{nu_quote cfg.lock_file}
         let min_free_gb = %{std.to_string cfg.min_free_gb}
-        let min_free_mb = %{std.to_string min_free_mb_val}
         let max_used_pct = %{std.to_string cfg.max_disk_used_pct}
         let keep_generations = %{std.to_string cfg.keep_generations}
 
@@ -244,13 +254,16 @@ fun onix =>
           exit 1
         }
 
+        mut parsed_count = 0
         mut needs_gc = false
         mut reasons = []
         for row in $rows {
           let parsed = ($row | parse --regex '(?P<avail_kb>\d+)\s+(?P<used_pct>\d+)%\s+(?P<mount>/.*)$')
           if ($parsed | is-empty) {
-            continue
+            print -e $"onixos-disk-guard: unparseable df -Pk row: ($row)"
+            exit 1
           }
+          $parsed_count = $parsed_count + 1
           let entry = ($parsed | first)
           let avail_kb = ($entry.avail_kb | into int)
           let free_gb = ($avail_kb // 1048576)
@@ -262,17 +275,22 @@ fun onix =>
           }
         }
 
+        if $parsed_count == 0 {
+          print -e "onixos-disk-guard: parsed zero filesystem rows from df -Pk"
+          exit 1
+        }
+
         if $needs_gc {
           print -e $"onixos-disk-guard: threshold breached \(($reasons | str join '; ')\); vacuuming journal and running native onix gc"
           ^%{p.systemd}/bin/journalctl --vacuum-size=%{cfg.journal_vacuum_size} | complete | ignore
-          ^%{onix_bin_path} gc --keep-generations $keep_generations --min-free-mb $min_free_mb --json
+          ^%{onix_bin_path} gc --store-dir $store_dir --onixos-gcroots-dir $gc_roots_dir --lock-file $lock_file --keep-generations $keep_generations --json
         }
       "% in
       let rw_paths =
-        if cfg.gc_roots_dir == "/nix/var/onixos/gcroots" then
-          [cfg.store_dir, "/nix/var/onixos", "-/var/log/journal"]
-        else
-          [cfg.store_dir, "/nix/var/onixos", cfg.gc_roots_dir, "-/var/log/journal"]
+        [cfg.store_dir, "/nix/var/onixos"]
+        @ (if cfg.gc_roots_dir == "/nix/var/onixos/gcroots" then [] else [cfg.gc_roots_dir])
+        @ (if std.string.is_match "^/nix/var/onixos/" cfg.lock_file then [] else ["-%{cfg.lock_file}"])
+        @ ["-/var/log/journal"]
       in
       {
         output.host = {
@@ -280,8 +298,6 @@ fun onix =>
           tmpfiles = [
             "d /nix/var/onixos 0755 root root -",
             "d %{cfg.gc_roots_dir} 0755 root root -",
-            "L+ /etc/systemd/system/nix-gc.timer - - - - /dev/null",
-            "L+ /etc/systemd/system/nix-gc.service - - - - /dev/null",
           ],
           files = {
             "onix/gc-policy.json".text = gc_policy_json,
@@ -303,7 +319,7 @@ fun onix =>
                   Type = "oneshot",
                   ExecStart = [
                     "-%{p.systemd}/bin/journalctl --vacuum-size=%{cfg.journal_vacuum_size}",
-                    "%{onix_bin_path} gc --keep-generations %{std.to_string cfg.keep_generations} --json",
+                    "%{onix_bin_path} gc --store-dir %{cfg.store_dir} --onixos-gcroots-dir %{cfg.gc_roots_dir} --lock-file %{cfg.lock_file} --keep-generations %{std.to_string cfg.keep_generations} --json",
                   ],
                   Nice = "19",
                   IOSchedulingClass = "idle",
@@ -417,11 +433,15 @@ fun onix =>
           min_free_gb | force = 40,
           max_disk_used_pct | force = 80,
           journal_vacuum_size | force = "500M",
+          store_dir | force = "/mnt/store",
+          gc_roots_dir | force = "/var/lib/onixos/gcroots",
+          lock_file | force = "/var/lib/onixos/gc.lock",
         }
       in
       let policy = std.deserialize 'Json sample.files."onix/gc-policy.json".text in
       let custom_policy = std.deserialize 'Json custom.files."onix/gc-policy.json".text in
       let gc_exec = sample.units."onixos-gc.service".sections.Service.ExecStart in
+      let custom_gc_exec = custom.units."onixos-gc.service".sections.Service.ExecStart in
       let guard_exec = sample.units."onixos-disk-guard.service".sections.Service.ExecStart in
       let guard_script = sample.files."onix/bin/onixos-disk-guard.nu".text in
       let custom_guard_script = custom.files."onix/bin/onixos-disk-guard.nu".text in
@@ -450,34 +470,42 @@ fun onix =>
         custom_policy.onix_bin == custom_onix_bin,
         custom_policy.min_free_mb == 40960,
         custom_policy.keep_generations == 5,
+        custom_policy.store_dir == "/mnt/store",
+        custom_policy.gc_roots_dir == "/var/lib/onixos/gcroots",
+        custom_policy.gc_lock_file == "/var/lib/onixos/gc.lock",
 
-        # tmpfiles & static unit masks forbid legacy nix-gc.timer / nix-gc.service
+        # tmpfiles provisions /nix/var/onixos & gcroots ONLY (never writes L+ into read-only /etc/systemd/system)
         std.array.elem "d /nix/var/onixos 0755 root root -" sample.tmpfiles,
         std.array.elem "d /nix/var/onixos/gcroots 0755 root root -" sample.tmpfiles,
-        std.array.elem "L+ /etc/systemd/system/nix-gc.timer - - - - /dev/null" sample.tmpfiles,
-        std.array.elem "L+ /etc/systemd/system/nix-gc.service - - - - /dev/null" sample.tmpfiles,
+        !(std.array.any (fun rule => std.string.contains "/etc/systemd/system/nix-gc" rule) sample.tmpfiles),
         sample.files."systemd/system/nix-gc.timer".link == "/dev/null",
         sample.files."systemd/system/nix-gc.service".link == "/dev/null",
 
-        # Native onixos-gc.service & onixos-gc.timer (never calls nix-store)
+        # Native onixos-gc.service & onixos-gc.timer forward explicit paths and never call nix-store
         sample.units."onixos-gc.service".sections.Service.Type == "oneshot",
         std.array.any (fun cmd => std.string.contains "journalctl --vacuum-size=200M" cmd) gc_exec,
-        std.array.any (fun cmd => std.string.contains "/bin/onix gc --keep-generations 3 --json" cmd) gc_exec,
+        std.array.any (fun cmd => std.string.contains "/bin/onix gc --store-dir /nix/store --onixos-gcroots-dir /nix/var/onixos/gcroots --lock-file /nix/var/onixos/gc.lock --keep-generations 3 --json" cmd) gc_exec,
+        std.array.any (fun cmd => std.string.contains "--store-dir /mnt/store --onixos-gcroots-dir /var/lib/onixos/gcroots --lock-file /var/lib/onixos/gc.lock --keep-generations 5 --json" cmd) custom_gc_exec,
         !(std.array.any (fun cmd => std.string.contains "nix-store" cmd) gc_exec),
         sample.units."onixos-gc.timer".wanted_by == ["timers.target"],
         sample.units."onixos-gc.timer".sections.Timer.OnCalendar == "daily",
 
-        # Native onixos-disk-guard.service & onixos-disk-guard.timer (never calls nix-store)
+        # Native onixos-disk-guard.service & onixos-disk-guard.timer (never calls nix-store, omits --min-free-mb)
         sample.units."onixos-disk-guard.service".sections.Service.Type == "oneshot",
         std.string.contains "/etc/onix/bin/onixos-disk-guard.nu" guard_exec,
         !(std.string.contains "nix-store" guard_exec),
         !(std.string.contains "nix-store" guard_script),
+        !(std.string.contains "--min-free-mb" guard_script),
         std.string.contains "df -Pk -- / $store_dir" guard_script,
+        std.string.contains "unparseable df -Pk row" guard_script,
         std.string.contains "journalctl --vacuum-size=200M" guard_script,
-        std.string.contains "gc --keep-generations $keep_generations --min-free-mb $min_free_mb --json" guard_script,
-        std.string.contains "let min_free_mb = 20480" guard_script,
+        std.string.contains "gc --store-dir $store_dir --onixos-gcroots-dir $gc_roots_dir --lock-file $lock_file --keep-generations $keep_generations --json" guard_script,
+        std.string.contains "let min_free_gb = 20" guard_script,
         std.string.contains "let max_used_pct = 85" guard_script,
         std.string.contains custom_onix_bin custom_guard_script,
+        std.string.contains "let store_dir = \"/mnt/store\"" custom_guard_script,
+        std.string.contains "let gc_roots_dir = \"/var/lib/onixos/gcroots\"" custom_guard_script,
+        std.string.contains "let lock_file = \"/var/lib/onixos/gc.lock\"" custom_guard_script,
         sample.units."onixos-disk-guard.timer".wanted_by == ["timers.target"],
         sample.units."onixos-disk-guard.timer".sections.Timer.OnCalendar == "*:0/15",
         custom.units."onixos-disk-guard.timer".sections.Timer.OnCalendar == "*:0/10",
@@ -500,10 +528,19 @@ fun onix =>
           "min_free_gb must be a positive integer",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { store_dir | force = "/nix/../etc" }))
-          "store_dir must be a non-root absolute path",
+          "store_dir must be a safe non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { store_dir | force = "/nix/store;rm" }))
+          "store_dir must be a safe non-root absolute path",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { gc_roots_dir | force = "relative/gcroots" }))
-          "gc_roots_dir must be a non-root absolute path",
+          "gc_roots_dir must be a safe non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { gc_roots_dir | force = "/nix/var/$bad" }))
+          "gc_roots_dir must be a safe non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lock_file | force = "/nix/var/onixos/gc%s.lock" }))
+          "lock_file must be a safe non-root absolute path",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { onix_bin = "/nix/store/00000000000000000000000000000000-onix/../bin/onix" }))
           "path traversal",
@@ -515,10 +552,16 @@ fun onix =>
           "journal_vacuum_size",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { schedule | force = "" }))
-          "schedule must be a non-empty",
+          "schedule must be a valid single-line",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { schedule | force = "daily\\nfoo" }))
+          "schedule must be a valid single-line",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { disk_guard_interval | force = "hourly\nExecStart=/bin/sh" }))
-          "disk_guard_interval must be a non-empty",
+          "disk_guard_interval must be a valid single-line",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { disk_guard_interval | force = "*:0/15\\bad" }))
+          "disk_guard_interval must be a valid single-line",
       ]
       |> std.test.assert_all,
   }

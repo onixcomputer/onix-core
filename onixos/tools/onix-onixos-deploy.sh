@@ -251,7 +251,13 @@ if [ -n "$GC_LOCK_TIMEOUT" ]; then
   esac
 fi
 
-GC_LOCK_FILE="${ONIX_GC_LOCK_FILE:-${GC_ROOTS_DIR}/../gc.lock}"
+if [ -n "${ONIX_GC_LOCK_FILE:-}" ]; then
+  GC_LOCK_FILE="$ONIX_GC_LOCK_FILE"
+else
+  GC_ROOTS_NORM="${GC_ROOTS_DIR%/}"
+  [ -n "$GC_ROOTS_NORM" ] || GC_ROOTS_NORM="/"
+  GC_LOCK_FILE="$(dirname -- "$GC_ROOTS_NORM")/gc.lock"
+fi
 
 case "$MIN_FREE_MB" in
   ''|*[!0-9]*) echo "error: --min-free-mb / ONIX_MIN_FREE_MB must be a non-negative integer" >&2; exit 2 ;;
@@ -1918,110 +1924,157 @@ verify_live_binary_identities() {
   return 0
 }
 
-resolve_shell_in_generation() {
-  local shell_path="$1"
-  local cand="" target="" mapped=""
-  case "$shell_path" in
-    /run/current-system/*)
-      cand="${GEN}/${shell_path#/run/current-system/}"
-      if [ -f "$cand" ] && [ -x "$cand" ]; then
-        return 0
-      fi
-      if [ -L "$cand" ] && [ "$STORE_DIR" != "/nix/store" ]; then
-        target="$(readlink "$cand" 2>/dev/null || true)"
-        case "$target" in
-          /nix/store/*)
-            mapped="${STORE_DIR}/${target#/nix/store/}"
-            if [ -f "$mapped" ] && [ -x "$mapped" ]; then
-              return 0
-            fi
-            ;;
-        esac
-      fi
-      return 1
-      ;;
-    "${STORE_DIR}"/*)
-      [ -f "$shell_path" ] && [ -x "$shell_path" ]
-      return $?
-      ;;
-    /nix/store/*)
-      if [ -f "$shell_path" ] && [ -x "$shell_path" ]; then
-        return 0
-      fi
-      if [ "$STORE_DIR" != "/nix/store" ]; then
-        mapped="${STORE_DIR}/${shell_path#/nix/store/}"
-        if [ -f "$mapped" ] && [ -x "$mapped" ]; then
-          return 0
-        fi
-      fi
-      return 1
-      ;;
-    /*)
-      [ -f "$shell_path" ] && [ -x "$shell_path" ]
-      return $?
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
-
 verify_login_shells_in_generation() {
   LOGIN_SHELLS_VERIFIED="false"
 
-  local passwd_file="$GEN/etc/passwd"
-  local users_plan="$GEN/users/users.plan"
-  local source_kind=""
-  if [ -r "$passwd_file" ]; then
-    source_kind="passwd"
-  elif [ -r "$users_plan" ]; then
-    source_kind="users_plan"
-  else
-    echo "error: login-shell check failed: neither ${passwd_file} nor ${users_plan} is readable" >&2
-    return 1
-  fi
+  if ! "$PYTHON_BIN" - "$GEN" "$STORE_DIR" "$TARGET_USER" <<'PYEOF'
+from collections import deque
+import os
+import sys
 
-  local -A user_shells=()
-  if [ "$source_kind" = "passwd" ]; then
-    local p_user _p_pw _p_uid _p_gid _p_gecos _p_home p_shell
-    while IFS=: read -r p_user _p_pw _p_uid _p_gid _p_gecos _p_home p_shell; do
-      [ -n "$p_user" ] || continue
-      user_shells["$p_user"]="$p_shell"
-    done < "$passwd_file"
-  else
-    local u_name _u_id _u_group _u_desc _u_home u_shell _u_create
-    while IFS=: read -r u_name _u_id _u_group _u_desc _u_home u_shell _u_create; do
-      [ -n "$u_name" ] || continue
-      user_shells["$u_name"]="$u_shell"
-    done < "$users_plan"
-  fi
+gen_raw, store_raw, target_user = sys.argv[1:4]
+gen_real = os.path.realpath(gen_raw)
+store_real = os.path.realpath(store_raw) if os.path.exists(store_raw) else os.path.normpath(store_raw)
 
-  local -a check_users=("root")
-  if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != "root" ]; then
-    check_users+=("$TARGET_USER")
-  fi
+passwd_file = os.path.join(gen_real, "etc", "passwd")
+users_plan = os.path.join(gen_real, "users", "users.plan")
 
-  local -a failures=()
-  local u sh_path
-  for u in "${check_users[@]}"; do
-    sh_path="${user_shells[$u]:-}"
-    if [ -z "$sh_path" ]; then
-      failures+=("${u}:missing_passwd_entry")
-      continue
-    fi
-    case "$sh_path" in
-      */nologin|*/false)
-        failures+=("${u}:non_interactive_shell(${sh_path})")
+user_shells = {}
+if os.path.isfile(passwd_file) and os.access(passwd_file, os.R_OK):
+    with open(passwd_file, "r", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            line = raw.rstrip("\r\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            parts = line.split(":")
+            if len(parts) >= 7 and parts[0]:
+                user_shells[parts[0]] = parts[6]
+elif os.path.isfile(users_plan) and os.access(users_plan, os.R_OK):
+    with open(users_plan, "r", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            line = raw.rstrip("\r\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            parts = line.split(":")
+            if len(parts) >= 6 and parts[0]:
+                user_shells[parts[0]] = parts[5]
+else:
+    print(
+        f"error: login-shell check failed: neither {passwd_file} nor {users_plan} is readable",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+def is_under(path, root):
+    if root == "/":
+        return path.startswith("/")
+    return path == root or path.startswith(root + "/")
+
+def map_virtual(abs_path):
+    if not abs_path.startswith("/"):
+        return None, "non-absolute path"
+    if ".." in abs_path.split("/"):
+        return None, "path traversal '..' rejected"
+    if abs_path == "/run/current-system" or abs_path.startswith("/run/current-system/"):
+        return gen_real + abs_path[len("/run/current-system"):], None
+    if abs_path == "/nix/store" or abs_path.startswith("/nix/store/"):
+        return store_real + abs_path[len("/nix/store"):], None
+    return abs_path, None
+
+def allowed_relative_root(candidate):
+    if is_under(candidate, gen_real):
+        return gen_real
+    if is_under(candidate, store_real):
+        rel = os.path.relpath(candidate, store_real)
+        top = rel.split(os.sep, 1)[0]
+        if top and top not in (".", ".."):
+            return os.path.join(store_real, top)
+        return store_real
+    return None
+
+def resolve_shell_in_generation(shell_path):
+    mapped, err = map_virtual(shell_path)
+    if err is not None:
+        return False, err
+
+    MAX_HOPS = 40
+    hops = 0
+    built = "/"
+    remaining = deque(c for c in mapped.split("/") if c and c != ".")
+
+    while remaining:
+        comp = remaining.popleft()
+        if not comp or comp == ".":
+            continue
+        if comp == "..":
+            return False, "path traversal '..' rejected"
+        candidate = "/" + comp if built == "/" else built + "/" + comp
+        if os.path.islink(candidate):
+            hops += 1
+            if hops > MAX_HOPS:
+                return False, f"exceeded {MAX_HOPS} symlink hops"
+            try:
+                target = os.readlink(candidate)
+            except OSError as exc:
+                return False, f"readlink failed: {exc}"
+            if not target:
+                return False, "empty symlink target"
+            if target.startswith("/"):
+                next_mapped, merr = map_virtual(target)
+                if merr is not None:
+                    return False, merr
+                built = "/"
+                new_parts = [c for c in next_mapped.split("/") if c and c != "."]
+                for p in reversed(new_parts):
+                    remaining.appendleft(p)
+            else:
+                rel_root = allowed_relative_root(candidate)
+                if rel_root is None:
+                    if ".." in target.split("/"):
+                        return False, "relative symlink with '..' outside generation/store rejected"
+                    norm = os.path.normpath(os.path.join(built, target))
+                else:
+                    norm = os.path.normpath(os.path.join(built, target))
+                    if not is_under(norm, rel_root):
+                        return False, f"relative symlink '{target}' escapes allowed root {rel_root}"
+                built = "/"
+                new_parts = [c for c in norm.split("/") if c and c != "."]
+                for p in reversed(new_parts):
+                    remaining.appendleft(p)
+        else:
+            built = candidate
+
+    if not os.path.isfile(built) or os.path.islink(built):
+        return False, f"resolved path is missing or not a regular file ({built})"
+    if not os.access(built, os.X_OK):
+        return False, f"resolved path is not executable ({built})"
+    return True, built
+
+check_users = ["root"]
+if target_user and target_user != "root":
+    check_users.append(target_user)
+
+failures = []
+for u in check_users:
+    sh_path = user_shells.get(u, "")
+    if not sh_path:
+        failures.append(f"{u}:missing_passwd_entry")
         continue
-        ;;
-    esac
-    if ! resolve_shell_in_generation "$sh_path"; then
-      failures+=("${u}:missing_or_non_executable_shell(${sh_path})")
-    fi
-  done
+    if sh_path.endswith("/nologin") or sh_path.endswith("/false"):
+        failures.append(f"{u}:non_interactive_shell({sh_path})")
+        continue
+    ok, detail = resolve_shell_in_generation(sh_path)
+    if not ok:
+        failures.append(f"{u}:missing_or_non_executable_shell({sh_path}:{detail})")
 
-  if [ "${#failures[@]}" -gt 0 ]; then
-    echo "error: pre-switch login-shell verification failed in ${GEN}: ${failures[*]}" >&2
+if failures:
+    print(
+        f"error: pre-switch login-shell verification failed in {gen_real}: {' '.join(failures)}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+PYEOF
+  then
     return 1
   fi
 
@@ -2049,7 +2102,7 @@ mask_legacy_nix_gc_units() {
       loaded\|*|*\|active\|*|*\|activating\|*|*\|reloading\|*|*\|waiting\|*|*\|enabled|*\|enabled-runtime|*\|static|*\|indirect|*\|generated|*\|linked|*\|linked-runtime|*\|alias)
         echo "info: stopping and masking legacy ${u} (load=${load_state:-unknown}, active=${active_state:-unknown}, state=${unit_file_state:-unknown})" >&2
         "$SYSTEMCTL_BIN" stop -- "$u" >&2 || true
-        "$SYSTEMCTL_BIN" mask --now -- "$u" >&2 || "$SYSTEMCTL_BIN" mask -- "$u" >&2 || true
+        "$SYSTEMCTL_BIN" mask --now -- "$u" >&2 || "$SYSTEMCTL_BIN" mask -- "$u" >&2 || "$SYSTEMCTL_BIN" mask --runtime -- "$u" >&2 || true
         ;;
     esac
   done
@@ -2126,6 +2179,9 @@ do_boot_commit_stage() {
 # Execute mode
 # ---------------------------------------------------------------------------
 install_store_and_gc_root
+if [ "$MODE" != "dry-run" ]; then
+  verify_login_shells_in_generation
+fi
 stage_grub_dropins
 
 BOOT_COMMIT_READY=false
