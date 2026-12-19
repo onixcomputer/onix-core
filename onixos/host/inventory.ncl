@@ -128,7 +128,7 @@ fun onix =>
         settings = {
           enable = true,
           mode = "observe_only",
-          kiln_bin = "/nix/store/sx9sr1qas6c4awaiibyr6b7rlfk8gjca-kiln-0.1.0-8394473d/bin/kiln",
+          kiln_bin = "/nix/store/q510hvvmv74sf4pss7hk7921dzirzclc-kiln-0.1.0-1ce2f2f5/bin/kiln",
           fleet_manifest_path = "/etc/kiln/iroh-fleet.json",
           iroh_secret_key_path = "/var/lib/kiln-fleet/iroh-secret.key",
           authority_keys = [
@@ -163,8 +163,8 @@ fun onix =>
       roles.host = {
         machines = ["aspen2"],
         settings = {
-          # Standalone minimal-TCB 5-node HA replicated + peer-Shamir aspen-vault (wave72 eb05236a5).
-          aspen_vault_bin = "/nix/store/a6xmi5j11k6ksf47gwv1knpk79r7a7zn-aspen-vault-0.1.0-eb05236a5/bin/aspen-vault",
+          # Standalone minimal-TCB 5-node HA replicated + peer-Shamir aspen-vault (wave72 ad3d7e728).
+          aspen_vault_bin = "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault",
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so

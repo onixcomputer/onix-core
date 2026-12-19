@@ -631,8 +631,8 @@ fun onix =>
       roles.host = {
         machines = ["aspen1"],
         settings = {
-          # Standalone minimal-TCB 5-node HA replicated + peer-Shamir aspen-vault (wave72 eb05236a5).
-          aspen_vault_bin = "/nix/store/a6xmi5j11k6ksf47gwv1knpk79r7a7zn-aspen-vault-0.1.0-eb05236a5/bin/aspen-vault",
+          # Standalone minimal-TCB 5-node HA replicated + peer-Shamir aspen-vault (wave72 ad3d7e728).
+          aspen_vault_bin = "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault",
           listen_addr = "192.168.1.239:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so
