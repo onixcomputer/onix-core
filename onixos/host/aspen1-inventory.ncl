@@ -294,6 +294,57 @@ fun onix =>
       },
     },
 
+    onixos-boot-bless = {
+      service = "onixos-boot-bless",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          runtime_watchdog_sec = "60s",
+          reboot_watchdog_sec = "2min",
+          kexec_watchdog_sec = "2min",
+          required_units = ["sshd.service"],
+          min_free_mb = 1024,
+          critical_used_pct = 95,
+          auto_rollback_on_failure = true,
+          max_rollback_attempts = 1,
+        },
+      },
+    },
+
+    # Flip enable = true once aspen1's catalog lock pins kiln with `iroh-converge daemon`.
+    onixos-converged = {
+      service = "onixos-converged",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          enable = false,
+          mode = "observe_only",
+          fleet_manifest_path = "/etc/kiln/iroh-fleet.json",
+          iroh_secret_key_path = "/var/lib/kiln-fleet/iroh-secret.key",
+          gc_lock_file = "/nix/var/onixos/gc.lock",
+          watermark_file = "/var/lib/onixos-converged/watermark.json",
+          pending_switch_file = "/var/lib/onixos-converged/pending-switch.json",
+          quorum_policy = "peer-health-majority",
+          lan_interface = "enp191s0",
+          open_firewall = false,
+        },
+      },
+    },
+
+    # Flip enable = true + rescue_source_bin once the static onixos-rescue binary ships in closure.
+    onixos-rescue-iroh = {
+      service = "onixos-rescue-iroh",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          enable = false,
+          bind_addr = "192.168.1.239",
+          lan_interface = "enp191s0",
+          open_firewall = false,
+        },
+      },
+    },
+
     p2p-builder-pool = {
       service = "p2p-builder-pool-host",
       roles.host = {
@@ -326,6 +377,12 @@ fun onix =>
           dns_enable = true,
           backup_enable = true,
           backup_dir = "/var/backups/renews-swarm",
+          ha_replication = true,
+          gossip_bootstrap_peers = {
+            aspen2 = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+            aspen3 = "0ce1b3d2b06fc83fc41107d536bf810a323f1aa6d829910a6ef0f86fc36d4e7b",
+            britton-desktop = "b4350ab53a20549ef67c715eb1ba1d92723ee43dea17d39e64b86737bfa4ee25",
+          },
           credentials_mode = 'socket,
         },
       },
@@ -336,6 +393,13 @@ fun onix =>
       roles.host = {
         machines = ["aspen1"],
         settings = {
+          self_endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+          ha_replication = true,
+          gossip_bootstrap_peers = {
+            aspen2 = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+            aspen3 = "0ce1b3d2b06fc83fc41107d536bf810a323f1aa6d829910a6ef0f86fc36d4e7b",
+            britton-desktop = "b4350ab53a20549ef67c715eb1ba1d92723ee43dea17d39e64b86737bfa4ee25",
+          },
           credentials_mode = 'socket,
         },
       },

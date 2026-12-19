@@ -238,8 +238,8 @@ fun onix =>
     let voter_vals = std.record.values cfg.cluster_nodes in
     let voter_ips = voter_vals |> std.array.map (fun n => n.lan_ipv4) in
     let voter_ids = voter_vals |> std.array.map (fun n => n.endpoint_id) in
-    if cfg.cluster_enable && voter_count != 3 && voter_count != 5 then
-      'Error { message = "kiln-fleet-coordinator requires 3 or 5 Molten Raft voters when cluster_enable is true" }
+    if cfg.cluster_enable && !(fleet.is_odd_quorum_size voter_count) then
+      'Error { message = "kiln-fleet-coordinator requires an odd number >= 3 of Molten Raft voters (e.g. 3 or 5) when cluster_enable is true" }
     else if !(std.record.has_field node_id cfg.cluster_nodes) then
       'Error { message = "kiln-fleet-coordinator node_id '%{node_id}' is not declared in cluster_nodes" }
     else if cfg.transport_policy != "iroh_only" then

@@ -41,8 +41,16 @@ fun onix =>
     let voter_ids = voter_vals |> std.array.map (fun n => n.endpoint_id) in
     let bad_ip = voter_vals |> std.array.filter (fun n => !(is_direct_lan_ipv4 n.lan_ipv4)) in
     let bad_id = voter_vals |> std.array.filter (fun n => !(is_lower_hex64 n.endpoint_id)) in
-    if voter_count != 3 && voter_count != 5 then
-      'Error { message = "kiln-fleet-cluster requires 3 or 5 Molten Raft voters, got %{std.to_string voter_count}" }
+    let colliding_ports =
+      voter_vals
+      |> std.array.filter (fun n =>
+        let rp = if std.record.has_field "raft_port" n then n.raft_port else 9420 in
+        let ip = if std.record.has_field "iroh_rpc_port" n then n.iroh_rpc_port else 9421 in
+        rp == ip
+      )
+    in
+    if !(fleet.is_odd_quorum_size voter_count) then
+      'Error { message = "kiln-fleet-cluster requires an odd number >= 3 of Molten Raft voters (e.g. 3 or 5), got %{std.to_string voter_count}" }
     else if !(std.record.has_field node_id cfg.cluster_nodes) then
       'Error { message = "kiln-fleet-cluster node_id '%{node_id}' is not declared in cluster_nodes" }
     else if cfg.transport_policy != "iroh_only" then
@@ -53,6 +61,8 @@ fun onix =>
       'Error { message = "kiln-fleet-cluster requires RFC1918 direct LAN IPv4 addresses for all voters" }
     else if std.array.length bad_id > 0 then
       'Error { message = "kiln-fleet-cluster requires 64-hex Ed25519 EndpointIds for all voters" }
+    else if std.array.length colliding_ports > 0 then
+      'Error { message = "kiln-fleet-cluster voter raft_port and iroh_rpc_port must be distinct" }
     else if has_duplicates voter_ips then
       'Error { message = "kiln-fleet-cluster voter lan_ipv4 addresses must be distinct" }
     else if has_duplicates voter_ids then
@@ -209,7 +219,7 @@ fun onix =>
           | default
           = false,
         cluster_nodes
-          | doc "3- or 5-node static Molten Raft voter map over direct LAN IPv4."
+          | doc "Odd >= 3 static Molten Raft voter map over direct LAN IPv4 (e.g. britton-desktop/aspen1/aspen3 or britton-desktop/aspen2/aspen3)."
           | { _ : fleet.VoterNode onix }
           | default
           = default_cluster_nodes,
@@ -267,7 +277,13 @@ fun onix =>
         |> std.array.map (fun entry => { field = entry.value.endpoint_id, value = entry.field })
         |> std.record.from_array
       in
-      let all_iroh_peers = voter_iroh_peers & cfg.extra_iroh_peers in
+      let filtered_extra_iroh_peers =
+        cfg.extra_iroh_peers
+        |> std.record.to_array
+        |> std.array.filter (fun entry => !(std.record.has_field entry.field voter_iroh_peers))
+        |> std.record.from_array
+      in
+      let all_iroh_peers = voter_iroh_peers & filtered_extra_iroh_peers in
       let enrollment_path = "/etc/kiln/kiln-fleet-standby-enrollment.json" in
       let inventory_path = "/etc/kiln/kiln-fleet-standby-inventory.json" in
       let config_path = "/etc/kiln/kiln-fleet-standby.json" in
@@ -531,10 +547,42 @@ fun onix =>
       let unit_a1 = aspen1.units."kiln-fleet.service" in
       let exec_a1 = unit_a1.sections.Service.ExecStart in
       let exec_leader = leader.units."kiln-fleet.service".sections.Service.ExecStart in
+      let aspen2_quorum = run "aspen2" { cluster_nodes | force = fleet.ha_cluster_nodes_aspen2 } in
+      let cfg_a2 = std.deserialize 'Json aspen2_quorum.files."kiln/kiln-fleet-standby.json".text in
+      let exec_a2 = aspen2_quorum.units."kiln-fleet.service".sections.Service.ExecStart in
+      let single_node_cluster = {
+        britton-desktop = default_cluster_nodes.britton-desktop,
+      }
+      in
       let two_node_cluster = {
         britton-desktop = default_cluster_nodes.britton-desktop,
         aspen1 = default_cluster_nodes.aspen1,
       }
+      in
+      let four_node_cluster = fleet.known_fleet_voters in
+      let five_node_cluster =
+        fleet.known_fleet_voters
+        & {
+          aspen4 = {
+            lan_ipv4 = "192.168.1.134",
+            endpoint_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            raft_port = 9420,
+            iroh_rpc_port = 9421,
+            api_port = 8095,
+          },
+        }
+      in
+      let dup_eid_cluster =
+        default_cluster_nodes
+        & {
+          aspen3 = default_cluster_nodes.aspen3 & { endpoint_id | force = default_cluster_nodes.aspen1.endpoint_id },
+        }
+      in
+      let dup_ip_cluster =
+        default_cluster_nodes
+        & {
+          aspen3 = default_cluster_nodes.aspen3 & { lan_ipv4 | force = default_cluster_nodes.aspen1.lan_ipv4 },
+        }
       in
       let plain_cfg = {
         service_user = "kiln-fleet",
@@ -608,15 +656,38 @@ fun onix =>
         aspen3.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
         aspen3.firewall.interfaces.enp191s0.allowed_udp_ports == [9420, 9421],
 
+        # Positive: HA 3-voter quorum with britton-desktop + aspen2 + aspen3 (aspen2 api_port 8096, zero extra_iroh_peers collision)
+        cfg_a2.machine == "aspen2",
+        cfg_a2.listen == ["127.0.0.1:8096"],
+        cfg_a2.iroh_bind_addr == "192.168.1.130:9421",
+        std.string.contains "--cluster-node-id aspen2" exec_a2,
+        std.string.contains "--cluster-listen 192.168.1.130:9420" exec_a2,
+        std.string.contains "--cluster-peer aspen3=192.168.1.132:9420" exec_a2,
+        std.string.contains "--cluster-peer britton-desktop=192.168.1.252:9420" exec_a2,
+
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg "aspen1"),
+        onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { cluster_nodes | force = fleet.ha_cluster_nodes_aspen2 }) "aspen2"),
+        onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { cluster_nodes | force = five_node_cluster }) "aspen2"),
         onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { bootstrap | force = true }) "britton-desktop"),
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { bootstrap | force = true }) "aspen1")
           "bootstrap may only be true on preferred_leader",
         onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { cluster_nodes | force = single_node_cluster }) "britton-desktop")
+          "odd number >= 3",
+        onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { cluster_nodes | force = two_node_cluster }) "aspen1")
-          "3 or 5 Molten Raft voters",
+          "odd number >= 3",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { cluster_nodes | force = four_node_cluster }) "aspen1")
+          "odd number >= 3",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { cluster_nodes | force = dup_eid_cluster }) "aspen1")
+          "endpoint_id values must be distinct",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { cluster_nodes | force = dup_ip_cluster }) "aspen1")
+          "lan_ipv4 addresses must be distinct",
         onix.testing.assert_error_contains
           (_validate_settings_impl plain_cfg "aspen2")
           "not declared in cluster_nodes",

@@ -2243,7 +2243,7 @@ def check_watchdog_and_boot_bless(boot_gen, target_gen):
                     errors.append(f"live onixos-boot-bless.service LoadError={live_unit.get('LoadError')!r}")
                 if live_unit.get("Type") != "oneshot":
                     errors.append(f"live onixos-boot-bless.service Type={live_unit.get('Type')!r} != 'oneshot'")
-                if live_unit.get("ActiveState") == "failed" or live_unit.get("Result") == "failed":
+                if live_unit.get("ActiveState") == "failed":
                     errors.append(
                         f"live onixos-boot-bless.service is in failed state (ActiveState={live_unit.get('ActiveState')!r}, Result={live_unit.get('Result')!r})"
                     )

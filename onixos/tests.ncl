@@ -62,6 +62,7 @@ fun onix =>
     onix-creds-agent = (import "services/onix-creds-agent.ncl") onix,
     onixos-boot-bless = (import "services/onixos-boot-bless.ncl") onix,
     onixos-builder = (import "services/onixos-builder.ncl") onix,
+    onixos-converged = (import "services/onixos-converged.ncl") onix,
     onixos-gc = (import "services/onixos-gc.ncl") onix,
     onixos-rescue-iroh = (import "services/onixos-rescue-iroh.ncl") onix,
     openssh-keys = (import "services/openssh-keys.ncl") onix,
@@ -137,6 +138,7 @@ fun onix =>
     service_catalog.onix-creds-agent,
     service_catalog.onixos-boot-bless,
     service_catalog.onixos-builder,
+    service_catalog.onixos-converged,
     service_catalog.onixos-gc,
     service_catalog.onixos-rescue-iroh,
     service_catalog.openssh-keys,
@@ -3082,12 +3084,64 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let ha_fleet_wiring_tests =
+    let hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory },
+      { name = "aspen2", inv = host_inventory },
+      { name = "aspen3", inv = aspen3_host_inventory },
+      { name = "britton-desktop", inv = britton_desktop_host_inventory },
+    ]
+    in
+    let all_have_reliability_stack =
+      hosts
+      |> std.array.all (fun h =>
+        let gc = (eval_inventory_instance h.name h.inv "onixos-gc" "host").host | onix.host.HostOutput in
+        let bless = (eval_inventory_instance h.name h.inv "onixos-boot-bless" "host").host | onix.host.HostOutput in
+        let conv = (eval_inventory_instance h.name h.inv "onixos-converged" "host").host | onix.host.HostOutput in
+        let rescue = (eval_inventory_instance h.name h.inv "onixos-rescue-iroh" "host").host | onix.host.HostOutput in
+        let wd = bless.files."systemd/system.conf.d/90-onixos-watchdog.conf".text in
+        let conv_pol = std.deserialize 'Json conv.files."onix/converged-policy.json".text in
+        let rescue_pol = std.deserialize 'Json rescue.files."onix/rescue-iroh-policy.json".text in
+        gc.files."systemd/system/nix-gc.timer".link == "/dev/null"
+        && gc.files."systemd/system/nix-gc.service".link == "/dev/null"
+        && std.record.has_field "onixos-gc.timer" gc.units
+        && std.record.has_field "onixos-disk-guard.timer" gc.units
+        && std.record.has_field "onixos-boot-bless.service" bless.units
+        && std.string.contains "RuntimeWatchdogSec=60s" wd
+        && std.string.contains "RebootWatchdogSec=2min" wd
+        && std.string.contains "KExecWatchdogSec=2min" wd
+        && conv_pol.schema == "onix.converged-policy.v1"
+        && conv_pol.enabled == false
+        && conv_pol.mode == "observe_only"
+        && conv_pol.unauthenticated_http_forbidden == true
+        && rescue_pol.schema == "onix.rescue-iroh-policy.v1"
+        && rescue_pol.enabled == false
+        && rescue_pol.unauthenticated_http_forbidden == true
+      )
+    in
+    let aspen1_swarm_toml =
+      ((eval_inventory_instance "aspen1" aspen1_host_inventory "swarm-news" "host").host | onix.host.HostOutput).files."swarm-news/renews.toml".text
+    in
+    let aspen1_renews_toml =
+      ((eval_inventory_instance "aspen1" aspen1_host_inventory "renews-iroh" "host").host | onix.host.HostOutput).files."renews-iroh/renews.toml".text
+    in
+    [
+      all_have_reliability_stack,
+      std.string.contains "bootstrap_peers = [" aspen1_swarm_toml,
+      std.string.contains "bootstrap_peers = [" aspen1_renews_toml,
+      std.string.contains "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa" aspen1_swarm_toml,
+      std.string.contains "0ce1b3d2b06fc83fc41107d536bf810a323f1aa6d829910a6ef0f86fc36d4e7b" aspen1_swarm_toml,
+      std.string.contains "b4350ab53a20549ef67c715eb1ba1d92723ee43dea17d39e64b86737bfa4ee25" aspen1_swarm_toml,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
     host_vault_wiring = host_vault_wiring_tests,
+    ha_fleet_wiring = ha_fleet_wiring_tests,
     p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
     swarm_worker_toolchain = swarm_worker_toolchain_tests,
     aspen3_desktop_stack = aspen3_desktop_stack_tests,

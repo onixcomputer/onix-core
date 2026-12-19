@@ -350,6 +350,57 @@ fun onix =>
       },
     },
 
+    onixos-boot-bless = {
+      service = "onixos-boot-bless",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          runtime_watchdog_sec = "60s",
+          reboot_watchdog_sec = "2min",
+          kexec_watchdog_sec = "2min",
+          required_units = ["sshd.service"],
+          min_free_mb = 1024,
+          critical_used_pct = 95,
+          auto_rollback_on_failure = true,
+          max_rollback_attempts = 1,
+        },
+      },
+    },
+
+    # Flip enable = true once britton-desktop's catalog lock pins kiln with `iroh-converge daemon`.
+    onixos-converged = {
+      service = "onixos-converged",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          enable = false,
+          mode = "observe_only",
+          fleet_manifest_path = "/etc/kiln/iroh-fleet.json",
+          iroh_secret_key_path = "/var/lib/kiln-fleet/iroh-secret.key",
+          gc_lock_file = "/nix/var/onixos/gc.lock",
+          watermark_file = "/var/lib/onixos-converged/watermark.json",
+          pending_switch_file = "/var/lib/onixos-converged/pending-switch.json",
+          quorum_policy = "peer-health-majority",
+          lan_interface = "enp13s0",
+          open_firewall = false,
+        },
+      },
+    },
+
+    # Flip enable = true + rescue_source_bin once the static onixos-rescue binary ships in closure.
+    onixos-rescue-iroh = {
+      service = "onixos-rescue-iroh",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          enable = false,
+          bind_addr = "192.168.1.252",
+          lan_interface = "enp13s0",
+          open_firewall = false,
+        },
+      },
+    },
+
     swarm-worker-toolchain = {
       service = "swarm-worker-toolchain",
       roles.host.machines = ["britton-desktop"],

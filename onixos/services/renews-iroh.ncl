@@ -100,7 +100,7 @@ fun onix =>
     || cfg.join_requests.ttl_days <= 0 then
       'Error { message = "renews-iroh join_requests limits must be positive" }
     else
-      'Ok
+      fleet.validate_gossip_bootstrap "renews-iroh" cfg
   in
   let default_admin_peers = {
     grokbot-admin = "bc107ccce7c689737c822e4c1815a71afa74b33edecb5e5a49c7cf0781132bc8",
@@ -185,6 +185,20 @@ fun onix =>
           | Bool
           | default
           = true,
+        self_endpoint_id
+          | doc "Optional 64-hex Ed25519 Iroh EndpointId of this host; rejected if also listed in gossip_bootstrap_peers (prevents self-only SPOF)."
+          | Hex64
+          | optional,
+        gossip_bootstrap_peers
+          | doc "Map of remote peer host label to distinct 64-hex Ed25519 Iroh EndpointId for multi-host iroh-gossip replication bootstrap (merged into allowed_peers)."
+          | { _ : Hex64 }
+          | default
+          = {},
+        ha_replication
+          | doc "Enforce >= 3-host HA gossip replication (requires gossip_enable = true, explicit self_endpoint_id, and >= 2 distinct remote gossip_bootstrap_peers)."
+          | Bool
+          | default
+          = false,
         groups
           | doc "Newsgroups ensured on startup via `renews admin add-group`."
           | Array onix.NonEmptyString
@@ -311,6 +325,15 @@ fun onix =>
             ""
         )
       in
+      let effective_allowed_peers =
+        fleet.merge_peer_records cfg.allowed_peers cfg.gossip_bootstrap_peers
+      in
+      let gossip_bootstrap_toml =
+        if std.array.length (std.record.fields cfg.gossip_bootstrap_peers) > 0 then
+          "\nbootstrap_peers = [\n%{format_peer_list cfg.gossip_bootstrap_peers}\n]"
+        else
+          ""
+      in
       let renews_toml =
         m%"
           addr = %{toml_str cfg.listen_address}
@@ -329,7 +352,7 @@ fun onix =>
           key_path = %{toml_str "%{cfg.state_dir}/iroh.key"}
           localhost_tcp = true%{bind_addr_line}%{relay_lines}
           allowed_peers = [
-          %{format_peer_list cfg.allowed_peers}
+          %{format_peer_list effective_allowed_peers}
           ]
           admin_peers = [
           %{format_peer_list cfg.admin_peers}
@@ -343,7 +366,7 @@ fun onix =>
           ttl_days = %{std.to_string cfg.join_requests.ttl_days}
 
           [iroh.gossip]
-          enable = %{if cfg.gossip_enable then "true" else "false"}
+          enable = %{if cfg.gossip_enable then "true" else "false"}%{gossip_bootstrap_toml}
 
           [user_limits]
           post_rate_per_minute = %{std.to_string cfg.post_rate_per_minute}
@@ -572,6 +595,19 @@ fun onix =>
             },
           }
       in
+      let ha_replicated =
+        run
+          "britton-desktop"
+          {
+            self_endpoint_id = fleet.default_swarm_replication_peers."britton-desktop",
+            gossip_bootstrap_peers | force = {
+              aspen2 = fleet.default_swarm_replication_peers.aspen2,
+              aspen3 = fleet.default_swarm_replication_peers.aspen3,
+            },
+            ha_replication | force = true,
+          }
+      in
+      let ha_toml = ha_replicated.files."renews-iroh/renews.toml".text in
       let unit = aspen1.units."renews-iroh.service" in
       let svc = unit.sections.Service in
       let unpriv_svc = unpriv.units."renews-iroh.service".sections.Service in
@@ -585,6 +621,8 @@ fun onix =>
         relays = true,
         relay_urls = [],
         gossip_enable = true,
+        gossip_bootstrap_peers = {},
+        ha_replication = false,
         groups = ["bots.general", "bots.announce"],
         group_descriptions = {},
         bots_can_create_groups = true,
@@ -664,8 +702,110 @@ fun onix =>
         std.string.contains "iroh.key" unpriv.files."renews-iroh/init.nu".text,
         std.string.contains "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" unpriv.files."renews-iroh/renews.toml".text,
 
+        # Positive: HA multi-host gossip bootstrap peers (britton-desktop + aspen2 + aspen3)
+        std.string.contains "bootstrap_peers = [" ha_toml,
+        std.string.contains fleet.default_swarm_replication_peers.aspen2 ha_toml,
+        std.string.contains fleet.default_swarm_replication_peers.aspen3 ha_toml,
+        !(std.string.contains fleet.default_swarm_replication_peers."britton-desktop" ha_toml),
+
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg),
+        onix.testing.assert_ok (
+          _validate_settings_impl (
+            plain_cfg
+            & {
+              self_endpoint_id = fleet.default_swarm_replication_peers."britton-desktop",
+              gossip_bootstrap_peers | force = {
+                aspen2 = fleet.default_swarm_replication_peers.aspen2,
+                aspen3 = fleet.default_swarm_replication_peers.aspen3,
+              },
+              ha_replication | force = true,
+            }
+          )
+        ),
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              plain_cfg
+              & {
+                self_endpoint_id = fleet.default_swarm_replication_peers."britton-desktop",
+                gossip_bootstrap_peers | force = {
+                  self = fleet.default_swarm_replication_peers."britton-desktop",
+                  aspen2 = fleet.default_swarm_replication_peers.aspen2,
+                },
+                ha_replication | force = true,
+              }
+            )
+          )
+          "must not include self_endpoint_id",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              plain_cfg
+              & {
+                self_endpoint_id = fleet.default_swarm_replication_peers."britton-desktop",
+                gossip_bootstrap_peers | force = {
+                  aspen2 = fleet.default_swarm_replication_peers.aspen2,
+                  aspen2_dup = fleet.default_swarm_replication_peers.aspen2,
+                },
+                ha_replication | force = true,
+              }
+            )
+          )
+          "must be distinct",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              plain_cfg
+              & {
+                self_endpoint_id = fleet.default_swarm_replication_peers."britton-desktop",
+                gossip_bootstrap_peers | force = {
+                  aspen2 = fleet.default_swarm_replication_peers.aspen2,
+                },
+                ha_replication | force = true,
+              }
+            )
+          )
+          "at least 2 distinct remote gossip_bootstrap_peers",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              plain_cfg
+              & {
+                gossip_bootstrap_peers | force = {
+                  aspen2 = fleet.default_swarm_replication_peers.aspen2,
+                  aspen3 = fleet.default_swarm_replication_peers.aspen3,
+                },
+                ha_replication | force = true,
+              }
+            )
+          )
+          "requires self_endpoint_id",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              plain_cfg
+              & {
+                gossip_enable | force = false,
+                gossip_bootstrap_peers | force = {
+                  aspen2 = fleet.default_swarm_replication_peers.aspen2,
+                },
+              }
+            )
+          )
+          "requires gossip_enable = true",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              plain_cfg
+              & {
+                gossip_bootstrap_peers | force = {
+                  bad = "not-64-hex",
+                },
+              }
+            )
+          )
+          "64-hex",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { password = "inline-secret" }))
           "inline secret fields",

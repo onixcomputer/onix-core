@@ -36,10 +36,6 @@
 fun onix =>
   let disk_headroom = import "../lib/disk-headroom.ncl" in
   let fleet_contracts = import "../lib/fleet-contracts.ncl" in
-  let is_valid_watchdog_duration = fun v =>
-    std.is_string v
-    && std.string.is_match "^[1-9][0-9]*(us|ms|s|sec|min|m|h|hr|d)?$" v
-  in
   let is_valid_unit_name = fun v =>
     std.is_string v
     && !(std.string.is_match "^-" v)
@@ -56,13 +52,13 @@ fun onix =>
   let is_valid_settle_timeout = fun v =>
     std.is_number v && std.number.is_integer v && v >= 1 && v <= 120
   in
-  let WatchdogDuration =
+  let ExactWatchdogValue = fun field_name expected =>
     std.contract.custom (fun label value =>
-      if is_valid_watchdog_duration value then
+      if std.is_string value && value == expected then
         'Ok value
       else
         label
-        |> std.contract.label.with_message "invalid watchdog duration '%{std.to_string value}': expected positive systemd timespan like 60s or 2min"
+        |> std.contract.label.with_message "invalid %{field_name} '%{std.to_string value}': Gate 11 contract requires exact value '%{expected}'"
         |> std.contract.blame
     )
   in
@@ -110,12 +106,12 @@ fun onix =>
     let bad_units =
       cfg.required_units |> std.array.filter (fun u => !(is_valid_unit_name u))
     in
-    if !(is_valid_watchdog_duration cfg.runtime_watchdog_sec) then
-      'Error { message = "onixos-boot-bless: runtime_watchdog_sec must be a positive systemd timespan (e.g. 60s)" }
-    else if !(is_valid_watchdog_duration cfg.reboot_watchdog_sec) then
-      'Error { message = "onixos-boot-bless: reboot_watchdog_sec must be a positive systemd timespan (e.g. 2min)" }
-    else if !(is_valid_watchdog_duration cfg.kexec_watchdog_sec) then
-      'Error { message = "onixos-boot-bless: kexec_watchdog_sec must be a positive systemd timespan (e.g. 2min)" }
+    if !(std.is_string cfg.runtime_watchdog_sec && cfg.runtime_watchdog_sec == "60s") then
+      'Error { message = "onixos-boot-bless: runtime_watchdog_sec must be '60s' (Gate 11 contract)" }
+    else if !(std.is_string cfg.reboot_watchdog_sec && cfg.reboot_watchdog_sec == "2min") then
+      'Error { message = "onixos-boot-bless: reboot_watchdog_sec must be '2min' (Gate 11 contract)" }
+    else if !(std.is_string cfg.kexec_watchdog_sec && cfg.kexec_watchdog_sec == "2min") then
+      'Error { message = "onixos-boot-bless: kexec_watchdog_sec must be '2min' (Gate 11 contract)" }
     else if std.array.length cfg.required_units == 0 then
       'Error { message = "onixos-boot-bless: required_units must contain at least one fleet reachability unit (e.g. sshd.service)" }
     else if std.array.length bad_units > 0 then
@@ -171,18 +167,18 @@ fun onix =>
       roles.host =
         {
           runtime_watchdog_sec
-            | doc "Systemd RuntimeWatchdogSec hardware watchdog interval."
-            | WatchdogDuration
+            | doc "Systemd RuntimeWatchdogSec hardware watchdog interval (locked to '60s' by Gate 11 contract)."
+            | (ExactWatchdogValue "runtime_watchdog_sec" "60s")
             | default
             = "60s",
           reboot_watchdog_sec
-            | doc "Systemd RebootWatchdogSec hardware watchdog timeout during reboot."
-            | WatchdogDuration
+            | doc "Systemd RebootWatchdogSec hardware watchdog timeout during reboot (locked to '2min' by Gate 11 contract)."
+            | (ExactWatchdogValue "reboot_watchdog_sec" "2min")
             | default
             = "2min",
           kexec_watchdog_sec
-            | doc "Systemd KExecWatchdogSec hardware watchdog timeout during kexec."
-            | WatchdogDuration
+            | doc "Systemd KExecWatchdogSec hardware watchdog timeout during kexec (locked to '2min' by Gate 11 contract)."
+            | (ExactWatchdogValue "kexec_watchdog_sec" "2min")
             | default
             = "2min",
           required_units
@@ -525,16 +521,25 @@ fun onix =>
               []
             }
           )
+          let entries_type = if $entries == null { "nothing" } else { $entries | describe }
+          if not (($entries_type | str starts-with "list") or ($entries_type | str starts-with "table")) {
+            print -e $"onixos-boot-bless: bootctl list JSON is not an array \(got ($entries_type)\)"
+            return ""
+          }
           let init_needle = $"init=($target_gen)/init"
           for entry in $entries {
+            if not (($entry | describe) | str starts-with "record") {
+              continue
+            }
             let opts = ($entry | get -o options | default "")
             let opts_str = if (($opts | describe) | str starts-with "list") {
               $opts | str join " "
             } else {
               $opts | into string
             }
-            if ($opts_str | str contains $init_needle) {
-              let eid = ($entry | get -o id | default "" | str trim)
+            let tokens = ($opts_str | str replace --all --regex '\s+' ' ' | str trim | split row ' ')
+            if ($tokens | any {|t| $t == $init_needle }) {
+              let eid = ($entry | get -o id | default "" | into string | str trim)
               if ($eid =~ '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
                 return $eid
               }
@@ -893,9 +898,6 @@ fun onix =>
       let sample = run {} in
       let custom =
         run {
-          runtime_watchdog_sec | force = "45s",
-          reboot_watchdog_sec | force = "3min",
-          kexec_watchdog_sec | force = "90s",
           required_units | force = ["sshd.service", "kiln-fleet.service", "tailscaled.service"],
           min_free_mb | force = 2048,
           critical_used_pct | force = 90,
@@ -918,14 +920,14 @@ fun onix =>
         std.is_string (std.serialize 'Json defaults),
         !(std.array.any has_nix_pkg interface.packages),
 
-        # Systemd hardware watchdog drop-in defaults & overrides
+        # Systemd hardware watchdog drop-in locked strictly to 60s/2min/2min (Gate 11 contract)
         std.string.contains "[Manager]" watchdog_text,
         std.string.contains "RuntimeWatchdogSec=60s" watchdog_text,
         std.string.contains "RebootWatchdogSec=2min" watchdog_text,
         std.string.contains "KExecWatchdogSec=2min" watchdog_text,
-        std.string.contains "RuntimeWatchdogSec=45s" custom_watchdog,
-        std.string.contains "RebootWatchdogSec=3min" custom_watchdog,
-        std.string.contains "KExecWatchdogSec=90s" custom_watchdog,
+        std.string.contains "RuntimeWatchdogSec=60s" custom_watchdog,
+        std.string.contains "RebootWatchdogSec=2min" custom_watchdog,
+        std.string.contains "KExecWatchdogSec=2min" custom_watchdog,
 
         # Policy JSON schema & fields
         policy.schema == "onix.boot-bless-policy.v1",
@@ -988,8 +990,17 @@ fun onix =>
           (_validate_settings_impl (plain_defaults & { runtime_watchdog_sec | force = "0s" }))
           "runtime_watchdog_sec",
         onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { runtime_watchdog_sec | force = "45s" }))
+          "60s",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { reboot_watchdog_sec | force = "3min" }))
+          "2min",
+        onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { reboot_watchdog_sec | force = "2min\nExecStart=/bin/sh" }))
           "reboot_watchdog_sec",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { kexec_watchdog_sec | force = "90s" }))
+          "2min",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { kexec_watchdog_sec | force = "off" }))
           "kexec_watchdog_sec",

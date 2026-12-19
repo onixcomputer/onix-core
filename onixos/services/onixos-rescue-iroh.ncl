@@ -11,11 +11,12 @@
 #        GC reach via explicit systemd `tmpfiles`.
 #      - Runs `onixos-rescue-sync.service` (pure Nushell `onixos-rescue-sync.nu`,
 #        zero Python/bash) on boot/deploy to fail-closed verify that
-#        `rescue_source_bin` is a static ELF64 binary (rejecting `PT_INTERP` /
-#        `PT_DYNAMIC` / scripts), verify `/var/lib/onixos-rescue/{,bin,etc,state}`
-#        are real non-symlink directories, strictly validate every peer in
-#        `/etc/kiln/iroh-fleet.json`, and atomically stage the static rescue
-#        binary + Ed25519 allowlist snapshot into `/var/lib/onixos-rescue/`.
+#        `rescue_source_bin` is a static or static-PIE ELF64 binary (rejecting
+#        `PT_INTERP`, `DT_NEEDED`/`DT_RPATH`/`DT_RUNPATH`, and scripts), verify
+#        `/var/lib/onixos-rescue/{,bin,etc,state}` are real non-symlink
+#        directories, strictly validate every peer in `/etc/kiln/iroh-fleet.json`,
+#        and atomically stage the static rescue binary + Ed25519 allowlist
+#        snapshot into `/var/lib/onixos-rescue/`.
 #      - Runs `onixos-rescue-iroh.service` directly from the staged binary in
 #        `/var/lib/onixos-rescue/bin/onixos-rescue` (zero `/nix/store` runtime
 #        path in `ExecStart`, hardened with `ProtectSystem=strict` and
@@ -389,6 +390,7 @@ fun onix =>
               exit 1
             }
             mut saw_load = false
+            mut dyn_segments: list<record<offset: int, filesz: int>> = []
             for idx in 0..<$e_phnum {
               let off = $e_phoff + ($idx * $e_phentsize)
               let p_type = ($buf | bytes at $off..<($off + 4) | into int --endian little)
@@ -397,8 +399,9 @@ fun onix =>
                 exit 1
               }
               if $p_type == 2 {
-                print -e $"onixos-rescue-sync: source binary has PT_DYNAMIC segment \(not GC-immune\); static ELF64 binary required: ($bin_path)"
-                exit 1
+                let p_offset = ($buf | bytes at ($off + 8)..<($off + 16) | into int --endian little)
+                let p_filesz = ($buf | bytes at ($off + 32)..<($off + 40) | into int --endian little)
+                $dyn_segments = ($dyn_segments | append { offset: $p_offset, filesz: $p_filesz })
               }
               if $p_type == 1 {
                 $saw_load = true
@@ -407,6 +410,47 @@ fun onix =>
             if not $saw_load {
               print -e $"onixos-rescue-sync: source binary has no PT_LOAD segment: ($bin_path)"
               exit 1
+            }
+            # Allow static-PIE binaries (Rust musl default) that carry PT_DYNAMIC
+            # strictly for self-relocations ONLY when zero PT_INTERP is present AND
+            # every Elf64_Dyn table has zero DT_NEEDED / DT_RPATH / DT_RUNPATH entries.
+            for seg in $dyn_segments {
+              if ($seg.offset < 64) or ($seg.filesz < 16) or (($seg.filesz mod 16) != 0) or ($seg.filesz > 1048576) {
+                print -e $"onixos-rescue-sync: invalid PT_DYNAMIC segment bounds in ($bin_path) \(offset=($seg.offset), filesz=($seg.filesz)\)"
+                exit 1
+              }
+              let dyn_res = (^%{p.coreutils}/bin/dd $"if=($bin_path)" iflag=skip_bytes,count_bytes $"skip=($seg.offset)" $"count=($seg.filesz)" status=none | complete)
+              if $dyn_res.exit_code != 0 {
+                print -e $"onixos-rescue-sync: failed to read PT_DYNAMIC segment of ($bin_path)"
+                exit 1
+              }
+              let dyn_buf = ($dyn_res.stdout | into binary)
+              if ($dyn_buf | bytes length) != $seg.filesz {
+                print -e $"onixos-rescue-sync: truncated PT_DYNAMIC segment in ($bin_path)"
+                exit 1
+              }
+              let entry_count = ($seg.filesz // 16)
+              mut saw_dt_null = false
+              for didx in 0..<$entry_count {
+                let doff = $didx * 16
+                let d_tag = ($dyn_buf | bytes at $doff..<($doff + 8) | into int --endian little)
+                if $d_tag == 0 {
+                  $saw_dt_null = true
+                  break
+                }
+                if $d_tag == 1 {
+                  print -e $"onixos-rescue-sync: PT_DYNAMIC contains DT_NEEDED shared library dependency \(not GC-immune\): ($bin_path)"
+                  exit 1
+                }
+                if ($d_tag == 15) or ($d_tag == 29) {
+                  print -e $"onixos-rescue-sync: PT_DYNAMIC contains DT_RPATH/DT_RUNPATH \(not GC-immune\): ($bin_path)"
+                  exit 1
+                }
+              }
+              if not $saw_dt_null {
+                print -e $"onixos-rescue-sync: unterminated PT_DYNAMIC table \(missing DT_NULL\) in ($bin_path)"
+                exit 1
+              }
             }
           }
 
@@ -767,7 +811,9 @@ fun onix =>
         !(std.string.contains "/bin/bash" sync_script),
         std.string.contains "assert_static_elf64" sync_script,
         std.string.contains "PT_INTERP dynamic linker" sync_script,
-        std.string.contains "PT_DYNAMIC segment" sync_script,
+        std.string.contains "DT_NEEDED shared library dependency" sync_script,
+        std.string.contains "DT_RPATH/DT_RUNPATH" sync_script,
+        std.string.contains "missing DT_NULL" sync_script,
         std.string.contains "refusing symlinked rescue slot directory" sync_script,
         std.string.contains "onix.iroh-fleet.v1" sync_script,
         std.string.contains "onix.rescue-allowlist.v1" sync_script,

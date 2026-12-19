@@ -165,7 +165,66 @@ let _has_duplicates = fun xs =>
   unique_count != std.array.length xs
 in
 
-let _default_cluster_nodes = {
+let _is_odd_quorum_size = fun count =>
+  std.is_number count && std.number.is_integer count && count >= 3 && (count % 2) == 1
+in
+
+let _merge_peer_records = fun primary secondary =>
+  let existing_lower =
+    primary
+    |> std.record.values
+    |> std.array.map std.string.lowercase
+  in
+  let filtered_secondary =
+    secondary
+    |> std.record.to_array
+    |> std.array.filter (fun entry =>
+      !(std.record.has_field entry.field primary)
+      && !(std.array.elem (std.string.lowercase entry.value) existing_lower)
+    )
+    |> std.record.from_array
+  in
+  primary & filtered_secondary
+in
+
+let _validate_gossip_bootstrap = fun service_name cfg =>
+  let has_self = std.record.has_field "self_endpoint_id" cfg in
+  let has_peers = std.record.has_field "gossip_bootstrap_peers" cfg in
+  let peers = if has_peers then cfg.gossip_bootstrap_peers else {} in
+  let peer_vals = std.record.values peers in
+  let bad_peer_ids = peer_vals |> std.array.filter (fun id => !(_is_hex64 id)) in
+  let lower_peer_ids = peer_vals |> std.array.map std.string.lowercase in
+  let peer_count = std.array.length lower_peer_ids in
+  let self_lower =
+    if has_self && std.is_string cfg.self_endpoint_id then
+      std.string.lowercase cfg.self_endpoint_id
+    else
+      ""
+  in
+  let ha_mode =
+    if std.record.has_field "ha_replication" cfg then cfg.ha_replication else false
+  in
+  if has_self && !(_is_hex64 cfg.self_endpoint_id) then
+    'Error { message = "%{service_name} self_endpoint_id must be a 64-hex Ed25519 endpoint id" }
+  else if std.array.length bad_peer_ids > 0 then
+    'Error { message = "%{service_name} gossip_bootstrap_peers values must be 64-hex Ed25519 endpoint ids" }
+  else if _has_duplicates lower_peer_ids then
+    'Error { message = "%{service_name} gossip_bootstrap_peers endpoint ids must be distinct" }
+  else if peer_count > 0 && !(cfg.gossip_enable) then
+    'Error { message = "%{service_name} gossip_bootstrap_peers requires gossip_enable = true" }
+  else if has_self && std.array.elem self_lower lower_peer_ids then
+    'Error { message = "%{service_name} gossip_bootstrap_peers must not include self_endpoint_id (zero self-only SPOF)" }
+  else if ha_mode && !(cfg.gossip_enable) then
+    'Error { message = "%{service_name} ha_replication requires gossip_enable = true" }
+  else if ha_mode && !has_self then
+    'Error { message = "%{service_name} ha_replication requires self_endpoint_id to prevent self-only SPOF" }
+  else if ha_mode && peer_count < 2 then
+    'Error { message = "%{service_name} ha_replication requires at least 2 distinct remote gossip_bootstrap_peers (>= 3 total hosts to survive single-node loss)" }
+  else
+    'Ok
+in
+
+let _known_fleet_voters = {
   britton-desktop = {
     lan_ipv4 = "192.168.1.252",
     endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
@@ -180,6 +239,13 @@ let _default_cluster_nodes = {
     iroh_rpc_port = 9421,
     api_port = 8096,
   },
+  aspen2 = {
+    lan_ipv4 = "192.168.1.130",
+    endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+    raft_port = 9420,
+    iroh_rpc_port = 9421,
+    api_port = 8096,
+  },
   aspen3 = {
     lan_ipv4 = "192.168.1.132",
     endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
@@ -190,8 +256,30 @@ let _default_cluster_nodes = {
 }
 in
 
+let _default_cluster_nodes = {
+  britton-desktop = _known_fleet_voters.britton-desktop,
+  aspen1 = _known_fleet_voters.aspen1,
+  aspen3 = _known_fleet_voters.aspen3,
+}
+in
+
+let _ha_cluster_nodes_aspen2 = {
+  britton-desktop = _known_fleet_voters.britton-desktop,
+  aspen2 = _known_fleet_voters.aspen2,
+  aspen3 = _known_fleet_voters.aspen3,
+}
+in
+
 let _default_extra_iroh_peers = {
   "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa" = "aspen2",
+}
+in
+
+let _default_swarm_replication_peers = {
+  aspen1 = "3fe4286bc15b7dd1ff002cd61d74e2ef4752914d72dee28d9855da3978c10b6d",
+  aspen2 = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+  aspen3 = "0ce1b3d2b06fc83fc41107d536bf810a323f1aa6d829910a6ef0f86fc36d4e7b",
+  britton-desktop = "b4350ab53a20549ef67c715eb1ba1d92723ee43dea17d39e64b86737bfa4ee25",
 }
 in
 
@@ -204,6 +292,8 @@ in
   state_dir_basename = _state_dir_basename,
   dedup_strings = _dedup_strings,
   has_duplicates = _has_duplicates,
+  merge_peer_records = _merge_peer_records,
+  validate_gossip_bootstrap = _validate_gossip_bootstrap,
 
   # Predicates
   is_direct_lan_ipv4 = _is_direct_lan_ipv4,
@@ -213,6 +303,7 @@ in
   extract_port = _extract_port,
   is_loopback_addr_port = _is_loopback_addr_port,
   is_addr_port = _is_addr_port,
+  is_odd_quorum_size = _is_odd_quorum_size,
 
   # Scalar contracts
   DirectLanIpv4 = _DirectLanIpv4,
@@ -230,6 +321,9 @@ in
 
   # Canonical constants & defaults
   forbidden_secret_fields = _forbidden_secret_fields,
+  known_fleet_voters = _known_fleet_voters,
   default_cluster_nodes = _default_cluster_nodes,
+  ha_cluster_nodes_aspen2 = _ha_cluster_nodes_aspen2,
   default_extra_iroh_peers = _default_extra_iroh_peers,
+  default_swarm_replication_peers = _default_swarm_replication_peers,
 }
