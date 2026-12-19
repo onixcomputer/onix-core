@@ -729,7 +729,11 @@ fun onix =>
         machines = ["britton-desktop"],
         settings = {
           machine_name = "britton-desktop",
+          # Safe zero-Tailscale cutover order: direct-LAN aspen1 HTTP first until
+          # Track 1 catalog replication lands & parity is verified, then local
+          # loopback standby, followed by pre-wired direct-LAN Iroh peers.
           vault_endpoints = [
+            "http://192.168.1.239:8443",
             "http://127.0.0.1:8443",
             "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444",
             "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444",

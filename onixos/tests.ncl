@@ -1292,11 +1292,11 @@ fun onix =>
     let ep_aspen3 = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444" in
     let ep_aspen2 = "iroh://7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa@192.168.1.130:8444" in
     let ep_mac_pro = "iroh://9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846@192.168.1.52:8444" in
-    let expected_aspen1_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen3, ep_aspen2, ep_mac_pro] in
-    let expected_aspen2_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen3, ep_mac_pro] in
-    let expected_aspen3_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen2, ep_mac_pro] in
-    let expected_desktop_vault_endpoints = ["http://127.0.0.1:8443", ep_aspen1, ep_aspen3, ep_aspen2, ep_mac_pro] in
-    let expected_mac_pro_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen3, ep_aspen2] in
+    let expected_aspen1_vault_endpoints = ["http://192.168.1.239:8443", ep_desktop, ep_aspen3, ep_aspen2, ep_mac_pro] in
+    let expected_aspen2_vault_endpoints = ["http://192.168.1.239:8443", "http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen3, ep_mac_pro] in
+    let expected_aspen3_vault_endpoints = ["http://192.168.1.239:8443", "http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen2, ep_mac_pro] in
+    let expected_desktop_vault_endpoints = ["http://192.168.1.239:8443", "http://127.0.0.1:8443", ep_aspen1, ep_aspen3, ep_aspen2, ep_mac_pro] in
+    let expected_mac_pro_vault_endpoints = ["http://192.168.1.239:8443", "http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen3, ep_aspen2] in
     let fleet_vault_outputs = {
       "britton-desktop" = desktop_vault,
       "aspen1" = aspen1_vault,
@@ -1357,9 +1357,19 @@ fun onix =>
         )
       in
       let iroh_eps = creds_cfg.vault_endpoints |> std.array.filter (fun ep => std.string.is_match "^iroh://" ep) in
+      let expected_http_prefix_ok =
+        if host_name == "aspen1" then
+          std.array.at 0 creds_cfg.vault_endpoints == "http://192.168.1.239:8443"
+          && std.array.length creds_cfg.vault_endpoints == 5
+        else
+          std.array.at 0 creds_cfg.vault_endpoints == "http://192.168.1.239:8443"
+          && std.array.at 1 creds_cfg.vault_endpoints == "http://127.0.0.1:8443"
+          && std.array.length creds_cfg.vault_endpoints == 6
+      in
       client_key_matches_self_vault
       && client_eid_authorized_on_all_servers
-      && std.array.first creds_cfg.vault_endpoints == "http://127.0.0.1:8443"
+      && expected_http_prefix_ok
+      && !(creds_cfg.vault_endpoints |> std.array.any (fun ep => std.string.contains "100." ep))
       && std.array.length iroh_eps == 4
       && (
         iroh_eps
@@ -1776,10 +1786,15 @@ fun onix =>
       std.array.elem "onix-creds-agent" aspen2_host_instance_names,
       std.array.elem "onix-creds-agent" britton_mac_pro_host_instance_names,
 
-      # aspen1 5-node replicated Aspen Vault (standalone minimal-TCB aspen-vault serve, loopback HTTP + live Iroh :8444, zero Tailscale SPOF, zero Clan vars)
+      # aspen1 5-node replicated Aspen Vault (direct-LAN RFC1918 HTTP firewalled to enp191s0 + 192.168.1.0/24, live Iroh :8444, zero Tailscale SPOF, zero Clan vars)
       std.is_string (std.serialize 'Json aspen1_host_inventory.instances),
       aspen1_vault_svc.ExecStart
-      == "%{expected_aspen_vault_bin} serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peer-map.json --iroh-listen 192.168.1.239:8444",
+      == "%{expected_aspen_vault_bin} serve --listen 192.168.1.239:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peer-map.json --iroh-listen 192.168.1.239:8444",
+      aspen1_vault.host.firewall.allowed_tcp_ports == [],
+      aspen1_vault.host.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
+      aspen1_vault.host.firewall.extra_input_rules
+      == ["iifname \"enp191s0\" ip saddr 192.168.1.0/24 tcp dport 8443 counter accept comment \"aspen-vault direct-LAN HTTP\""],
+      !(std.array.elem "tailscaled.service" aspen1_vault.host.units."aspen-vault.service".sections.Unit.After),
       aspen1_vault.host.packages == [expected_aspen_vault_store],
       aspen1_vault_svc.LoadCredential
       == ["kek:/var/lib/aspen-vault/kek.key", "iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],

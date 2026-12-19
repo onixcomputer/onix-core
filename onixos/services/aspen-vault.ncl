@@ -131,6 +131,17 @@ fun onix =>
         |> std.contract.blame
     )
   in
+  let is_rfc1918_cidr = fun v =>
+    std.is_string v
+    && !(std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\." v)
+    && !(std.string.is_match "^0\\.0\\.0\\.0/" v)
+    && (
+      std.string.is_match "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(1[6-9]|2[0-9]|3[0-2])$" v
+      || std.string.is_match "^10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([89]|1[0-9]|2[0-9]|3[0-2])$" v
+      || std.string.is_match "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(1[2-9]|2[0-9]|3[0-2])$" v
+    )
+  in
+  let Rfc1918Cidr = std.contract.from_predicate is_rfc1918_cidr in
   let HostKeyPath = credentials.NonStoreSecretPath in
   let ReplicationPeer = {
     host | onix.NonEmptyString,
@@ -213,6 +224,15 @@ fun onix =>
     let has_iroh_port = std.record.has_field "iroh_port" cfg in
     let has_iroh_fleet_registry = std.record.has_field "iroh_fleet_registry" cfg in
     let has_self_endpoint_id = std.record.has_field "self_endpoint_id" cfg in
+    let has_http_lan_subnet = std.record.has_field "http_lan_subnet" cfg in
+    let has_lan_interface = std.record.has_field "lan_interface" cfg in
+    let listen_ipv4 =
+      if std.is_string cfg.listen_addr && std.string.is_match "^[0-9.]+:[1-9][0-9]{0,4}$" cfg.listen_addr then
+        std.array.at 0 (std.string.split ":" cfg.listen_addr)
+      else
+        ""
+    in
+    let listen_is_direct_lan = fleet.is_direct_lan_ipv4 listen_ipv4 in
     let effective_iroh_port = if has_iroh_port && is_valid_port cfg.iroh_port then cfg.iroh_port else 8444 in
     let iroh_listen_ipv4 =
       if has_iroh_listen && std.is_string cfg.iroh_listen && std.string.is_match "^[0-9.]+:[1-9][0-9]{0,4}$" cfg.iroh_listen then
@@ -417,8 +437,14 @@ fun onix =>
       'Error { message = "aspen-vault iroh_fleet_registry rejects path traversal '..'" }
     else if has_iroh_fleet_registry && !(credentials.is_valid_non_store_secret_path cfg.iroh_fleet_registry) then
       'Error { message = "aspen-vault iroh_fleet_registry must be a non-store absolute path" }
-    else if iroh_transport_enabled && std.record.has_field "lan_interface" cfg && cfg.lan_interface == "tailscale0" then
+    else if iroh_transport_enabled && has_lan_interface && cfg.lan_interface == "tailscale0" then
       'Error { message = "aspen-vault forbids tailscale0 as lan_interface when Iroh firewall is enabled" }
+    else if listen_is_direct_lan && !has_lan_interface then
+      'Error { message = "aspen-vault direct-LAN RFC1918 listen_addr requires lan_interface to scope the TCP firewall rule" }
+    else if listen_is_direct_lan && cfg.lan_interface == "tailscale0" then
+      'Error { message = "aspen-vault direct-LAN RFC1918 listen_addr forbids tailscale0 as lan_interface" }
+    else if has_http_lan_subnet && !(is_rfc1918_cidr cfg.http_lan_subnet) then
+      'Error { message = "aspen-vault http_lan_subnet must be a valid RFC1918 IPv4 CIDR (Tailscale CGNAT 100.64.0.0/10 and 0.0.0.0/0 are forbidden)" }
     else if has_replication_enable && !(std.is_bool cfg.replication_enable) then
       'Error { message = "aspen-vault replication_enable must be a Bool" }
     else if replication_peers_check != 'Ok then
@@ -560,9 +586,14 @@ fun onix =>
           | default
           = "/etc/kiln/iroh-fleet.json",
         lan_interface
-          | doc "Optional physical LAN interface name (e.g. enp191s0) scoping Iroh UDP firewall rules."
+          | doc "Optional physical LAN interface name (e.g. enp191s0) scoping Iroh UDP and direct-LAN HTTP firewall rules."
           | onix.NonEmptyString
           | optional,
+        http_lan_subnet
+          | doc "RFC1918 IPv4 CIDR permitted to reach direct-LAN HTTP listen_addr when listen_addr binds a non-loopback RFC1918 LAN IP (default 192.168.1.0/24; never Tailscale CGNAT 100.64.0.0/10 or 0.0.0.0/0)."
+          | Rfc1918Cidr
+          | default
+          = "192.168.1.0/24",
         self_endpoint_id
           | doc "Optional 64-character lowercase hex Ed25519 EndpointId served by iroh_key_file (e.g. matching /var/lib/kiln-fleet/iroh-secret.key and iroh-fleet kiln_endpoint_id) for cross-host endpoint-to-key audit and peer-map emission."
           | fleet.LowerHex64
@@ -953,27 +984,50 @@ fun onix =>
         else
           listen_udp_ports
       in
+      let listen_ipv4 =
+        if std.string.is_match "^[0-9.]+:[1-9][0-9]{0,4}$" cfg.listen_addr then
+          std.array.at 0 (std.string.split ":" cfg.listen_addr)
+        else
+          ""
+      in
+      let direct_lan_http_rules =
+        if fleet.is_direct_lan_ipv4 listen_ipv4 && std.record.has_field "lan_interface" cfg then
+          [
+            "iifname \"%{cfg.lan_interface}\" ip saddr %{cfg.http_lan_subnet} tcp dport %{std.to_string (extract_socket_port cfg.listen_addr)} counter accept comment \"aspen-vault direct-LAN HTTP\"",
+          ]
+        else
+          []
+      in
+      let extra_input_rules_opt =
+        if std.array.length direct_lan_http_rules > 0 then
+          { extra_input_rules = direct_lan_http_rules }
+        else
+          {}
+      in
       let firewall_out =
-        if std.array.length iroh_udp_ports > 0 then
-          if std.record.has_field "lan_interface" cfg then
-            {
-              allowed_tcp_ports = [],
-              allowed_udp_ports = [],
-              interfaces."%{cfg.lan_interface}" = {
+        (
+          if std.array.length iroh_udp_ports > 0 then
+            if std.record.has_field "lan_interface" cfg then
+              {
+                allowed_tcp_ports = [],
+                allowed_udp_ports = [],
+                interfaces."%{cfg.lan_interface}" = {
+                  allowed_tcp_ports = [],
+                  allowed_udp_ports = iroh_udp_ports,
+                },
+              }
+            else
+              {
                 allowed_tcp_ports = [],
                 allowed_udp_ports = iroh_udp_ports,
-              },
-            }
+              }
           else
             {
               allowed_tcp_ports = [],
-              allowed_udp_ports = iroh_udp_ports,
+              allowed_udp_ports = [],
             }
-        else
-          {
-            allowed_tcp_ports = [],
-            allowed_udp_ports = [],
-          }
+        )
+        & extra_input_rules_opt
       in
       {
         output =
@@ -1124,6 +1178,17 @@ fun onix =>
       let replicated_5node_peer_map = std.deserialize 'Json replicated_5node_host.files."aspen-vault/peer-map.json".text in
       let replicated_rotate_svc = replicated_5node_host.units."aspen-vault-rotate.service" in
       let replicated_rotate_timer = replicated_5node_host.units."aspen-vault-rotate.timer" in
+      let direct_lan_http_out =
+        run_output
+          "aspen1"
+          (
+            (std.record.remove "listen_addr" replicated_5node_settings)
+            & {
+              listen_addr | force = "192.168.1.239:8443",
+            }
+          )
+      in
+      let direct_lan_http_host = direct_lan_http_out.host | onix.host.HostOutput in
       let standalone_out =
         run_output
           "aspen2"
@@ -1925,6 +1990,25 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { lease_rotation_enable = true, lease_rotation_schedule = "hourly; rm -rf /" }) "aspen1")
           "invalid lease_rotation_schedule",
+
+        # Positive & negative tests: direct-LAN RFC1918 HTTP listener firewall scoping
+        direct_lan_http_host.firewall.allowed_tcp_ports == [],
+        direct_lan_http_host.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
+        direct_lan_http_host.firewall.extra_input_rules
+        == ["iifname \"enp191s0\" ip saddr 192.168.1.0/24 tcp dport 8443 counter accept comment \"aspen-vault direct-LAN HTTP\""],
+        !(std.array.elem "tailscaled.service" direct_lan_http_host.units."aspen-vault.service".sections.Unit.After),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "192.168.1.239:8443" }) "aspen1")
+          "requires lan_interface",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "192.168.1.239:8443", iroh_enabled = false, lan_interface = "tailscale0" }) "aspen1")
+          "forbids tailscale0",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "192.168.1.239:8443", lan_interface = "enp191s0", http_lan_subnet = "100.64.0.0/10" }) "aspen1")
+          "RFC1918 IPv4 CIDR",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "192.168.1.239:8443", lan_interface = "enp191s0", http_lan_subnet = "192.168.1.0/8" }) "aspen1")
+          "RFC1918 IPv4 CIDR",
       ]
       |> std.test.assert_all,
   }

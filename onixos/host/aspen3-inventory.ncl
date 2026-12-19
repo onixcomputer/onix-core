@@ -715,7 +715,11 @@ fun onix =>
         machines = ["aspen3"],
         settings = {
           machine_name = "aspen3",
+          # Safe zero-Tailscale cutover order: direct-LAN aspen1 HTTP first until
+          # Track 1 catalog replication lands & parity is verified, then local
+          # loopback standby, followed by pre-wired direct-LAN Iroh peers.
           vault_endpoints = [
+            "http://192.168.1.239:8443",
             "http://127.0.0.1:8443",
             "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444",
             "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444",
