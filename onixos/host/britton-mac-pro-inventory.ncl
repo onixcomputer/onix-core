@@ -396,6 +396,112 @@ fun onix =>
         },
       },
     },
+
+    aspen-vault = {
+      service = "aspen-vault",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          aspen_vault_bin = "/nix/store/z0wivkjwaaazf5cdc48pn5lsjmv380ch-aspen-vault-0.1.0-5be194086-aarch64/bin/aspen-vault",
+          listen_addr = "127.0.0.1:8443",
+          state_dir = "/var/lib/aspen-vault",
+          kek_file = "/var/lib/aspen-vault/kek.key",
+        },
+      },
+    },
+
+    iroh-fleet = {
+      service = "iroh-fleet",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          lan_interface = "end0",
+          open_firewall = true,
+          verify_kvm = false,
+          peers = [
+            {
+              host = "britton-desktop",
+              lan_ipv4 = "192.168.1.252",
+              kiln_endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+              mantle_endpoint_id = "28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
+              role = "coordinator+builder",
+              raft_voter = true,
+              verify_kvm = true,
+              store_blobs_port = 9426,
+              vault_alpn = "/onix/vault/1",
+            },
+            {
+              host = "aspen1",
+              lan_ipv4 = "192.168.1.239",
+              kiln_endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+              mantle_endpoint_id = "9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4",
+              role = "voter+builder",
+              raft_voter = true,
+              verify_kvm = true,
+              store_blobs_port = 9426,
+              http_cas_port = 5000,
+              vault_alpn = "/onix/vault/1",
+            },
+            {
+              host = "aspen3",
+              lan_ipv4 = "192.168.1.132",
+              kiln_endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
+              mantle_endpoint_id = "0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71",
+              role = "voter+builder",
+              raft_voter = true,
+              verify_kvm = true,
+              store_blobs_port = 9426,
+              vault_alpn = "/onix/vault/1",
+            },
+            {
+              host = "aspen2",
+              lan_ipv4 = "192.168.1.130",
+              kiln_endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+              mantle_endpoint_id = "666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17",
+              role = "onixos+builder",
+              raft_voter = false,
+              verify_kvm = true,
+              store_blobs_port = 9426,
+              vault_alpn = "/onix/vault/1",
+            },
+            {
+              host = "britton-mac-pro",
+              lan_ipv4 = "192.168.1.52",
+              kiln_endpoint_id = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
+              mantle_endpoint_id = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+              role = "onixos+builder",
+              raft_voter = false,
+              verify_kvm = false,
+              store_blobs_port = 9426,
+              vault_alpn = "/onix/vault/1",
+            },
+          ],
+        },
+      },
+    },
+
+    onixos-converged = {
+      service = "onixos-converged",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          enable = true,
+          mode = "observe_only",
+          kiln_bin = "/nix/store/dyrmmd47wp9s7q212bc2x5ivv1lmfvyv-kiln-0.1.0-834b857a-aarch64/bin/kiln",
+          fleet_manifest_path = "/etc/kiln/iroh-fleet.json",
+          iroh_secret_key_path = "/var/lib/kiln-fleet/iroh-secret.key",
+          authority_keys = [
+            "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+          ],
+          gc_lock_file = "/nix/var/onixos/gc.lock",
+          watermark_file = "/var/lib/onixos-converged/watermark.json",
+          pending_switch_file = "/var/lib/onixos-converged/pending-switch.json",
+          quorum_policy = "peer-health-majority",
+          lan_interface = "end0",
+          open_firewall = false,
+        },
+      },
+    },
   }
   in
   {
