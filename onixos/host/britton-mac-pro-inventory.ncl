@@ -41,12 +41,14 @@ fun onix =>
           hostname = "britton-mac-pro",
           domain = "clan",
           timezone = "America/New_York",
-          # Live Apple SSD AP8192Z GPT PARTUUIDs (nvme0n1p6 root, nvme0n1p4 ESP).
-          root_device = "/dev/disk/by-partuuid/4e583a4c-4e39-43a7-ae98-0cc848ab3f84",
+          # Live Apple SSD AP8192Z filesystem UUIDs (nvme0n1p6 ext4 root,
+          # nvme0n1p4 vfat ESP). Using by-uuid so onixos-initrd's busybox
+          # findfs resolves root without udev.
+          root_device = "/dev/disk/by-uuid/43bdc768-b4cf-4fec-9acd-a94d141951f2",
           root_fs_type = "ext4",
           filesystems = [
             {
-              device = "/dev/disk/by-partuuid/bf543ab3-cba7-40a6-bde2-15ac314e94d4",
+              device = "/dev/disk/by-uuid/08D3-19F8",
               mount_point = "/boot",
               fs_type = "vfat",
               options = "umask=0077",
@@ -67,14 +69,13 @@ fun onix =>
             },
           ],
           # Apple Silicon m1n1 -> U-Boot -> GRUB AA64 chain at /boot/EFI/BOOT/grub.cfg
-          # preserving /boot/EFI/BOOT/grub-recovery.cfg as rescue submenu.
-          # OnixResearch/onixos@2f642596 consumes grub_dir, fallback_config, and
-          # esp_uuid in boot_loader, and top-level kernel_image = "Image".
+          # preserving /boot/EFI/BOOT/grub-clan-pre-onixos.cfg (working Clan gen-200
+          # linux-asahi-7.3.7 with Tailscale + Wi-Fi + fixed end0) as rollback entry.
           boot_loader = {
             kind = 'grub,
             esp = "/boot",
             grub_dir = "EFI/BOOT",
-            fallback_config = "grub-recovery.cfg",
+            fallback_config = "grub-clan-pre-onixos.cfg",
             esp_uuid = "08D3-19F8",
             timeout = 7,
             generations = 2,
@@ -94,17 +95,13 @@ fun onix =>
             "systemd.show_status=1",
             "rd.systemd.show_status=1",
           ],
-          initrd_modules = ["nvme-apple", "nvme", "ext4"],
+          initrd_modules = ["apple-dart", "nvme-apple", "nvme", "ext4", "macsmc-reboot"],
           kernel_modules = [
-            "apple_avd",
             "apple_dart",
             "appledrm",
             "asahi",
             "atlantic",
             "atkbd",
-            "brcmfmac",
-            "cpufreq_schedutil",
-            "hci_bcm4377",
             "loop",
             "macsmc_hwmon",
             "r8152",
@@ -139,6 +136,7 @@ fun onix =>
           machines = ["britton-mac-pro"],
           settings = {
             certificate.enable = false,
+            host_keys.ed25519_path = "/etc/ssh/ssh_host_ed25519_key",
           },
         },
         client = {
@@ -330,6 +328,71 @@ fun onix =>
           node_name = "britton-mac-pro",
           backend_unit = "mac-pro-mlx-serve.service",
           backend_externally_managed = false,
+        },
+      },
+    },
+
+    onixos-gc = {
+      service = "onixos-gc",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          schedule = "daily",
+          disk_guard_interval = "*:0/15",
+          keep_generations = 3,
+          min_free_gb = 20,
+          max_disk_used_pct = 85,
+          journal_vacuum_size = "200M",
+        },
+      },
+    },
+
+    onixos-boot-bless = {
+      service = "onixos-boot-bless",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          runtime_watchdog_sec = "60s",
+          reboot_watchdog_sec = "2min",
+          kexec_watchdog_sec = "2min",
+          required_units = ["sshd.service", "tailscaled.service"],
+          grub_dir = "/boot/EFI/BOOT",
+          min_free_mb = 1024,
+          critical_used_pct = 95,
+          auto_rollback_on_failure = true,
+          max_rollback_attempts = 1,
+        },
+      },
+    },
+
+    onixos-rescue-iroh = {
+      service = "onixos-rescue-iroh",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          enable = false,
+          bind_addr = "192.168.1.52",
+          lan_interface = "end0",
+          open_firewall = false,
+        },
+      },
+    },
+
+    mantle-fleet = {
+      service = "mantle-fleet",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          uid = 1555,
+          home = "/home/brittonr",
+          cas_http_enable = true,
+          cas_bind_address = "127.0.0.1",
+          cas_iroh_bind_address = "192.168.1.52",
+          cas_iroh_interface = "end0",
+          cas_port = 7780,
+          cas_iroh_port = 7781,
         },
       },
     },

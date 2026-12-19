@@ -59,6 +59,15 @@ fun onix =>
         | Bool
         | priority -5
         = false,
+      host_keys.ed25519_path
+        | doc "Path to the ed25519 SSH host private key on OnixOS systemd hosts (defaults to the placed Clan artifact path; override to /etc/ssh/ssh_host_ed25519_key on zero-Clan-vars hosts)."
+        | std.contract.from_predicate (fun p =>
+          std.is_string p
+          && std.string.is_match "^/[A-Za-z0-9._/@+-]+$" p
+          && !(std.string.is_match "(^|/)\\.\\.(/|$)" p)
+        )
+        | priority -5
+        = "/run/artifacts/openssh/ssh.id_ed25519",
       host_keys.rsa.enable
         | doc "Also generate and serve an RSA host key (artifact openssh-rsa)."
         | Bool
@@ -322,7 +331,7 @@ fun onix =>
     let machine = args.machine_name in
     let search_domains = unique ([cfg.domain] @ cfg.certificate.search_domains) in
     let key_lines =
-      ["HostKey %{placed "openssh" "ssh.id_ed25519"}"]
+      ["HostKey %{cfg.host_keys.ed25519_path}"]
       @ (if cfg.host_keys.rsa.enable then ["HostKey %{placed "openssh-rsa" "ssh.id_rsa"}"] else [])
       @ (if cfg.certificate.enable then ["HostCertificate %{placed "openssh-cert" "ssh.id_ed25519-cert.pub"}"] else [])
     in
@@ -506,6 +515,9 @@ fun onix =>
       [
         # OnixOS systemd host: keys and certificate from placed artifacts, known_hosts at activation.
         std.string.contains "HostKey /run/artifacts/openssh/ssh.id_ed25519\n" host_server_config,
+        std.string.contains
+          "HostKey /etc/ssh/ssh_host_ed25519_key\n"
+          (run_host 'server (server_defaults & { host_keys.ed25519_path = "/etc/ssh/ssh_host_ed25519_key", certificate.enable = false })).files."ssh/sshd_config".text,
         std.string.contains "HostCertificate /run/artifacts/openssh-cert/ssh.id_ed25519-cert.pub\n" host_server_config,
         std.string.contains "Subsystem sftp %{openssh_pkg}/libexec/sftp-server" host_server_config,
         host_server.units."sshd.service".sections.Service.ExecStart == "%{openssh_pkg}/bin/sshd -D -f /etc/ssh/sshd_config",

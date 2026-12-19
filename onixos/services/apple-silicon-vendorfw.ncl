@@ -290,8 +290,11 @@ fun onix =>
             Description = "Extract Apple Silicon vendor firmware from ESP cpio archive",
             DefaultDependencies = "no",
             RequiresMountsFor = [cfg.esp_mount_point],
-            After = ["local-fs-pre.target"],
-            Before = ["systemd-udevd.service", "systemd-udev-trigger.service", "sysinit.target"],
+            # Must run AFTER systemd-udevd + local-fs.target so udev can populate
+            # /dev/disk/by-uuid/* for /boot before boot.mount runs (ordering this
+            # Before=systemd-udevd.service with RequiresMountsFor=/boot deadlocks).
+            After = ["local-fs.target", "systemd-udevd.service", "systemd-udev-trigger.service"],
+            Before = ["sysinit.target", "network-pre.target"],
             ConditionPathExists = cfg.cpio_path,
           },
           Service = {
@@ -547,11 +550,13 @@ fun onix =>
         !(std.string.contains "/bin/sh" nvme_nu),
         !(std.string.contains "/bin/bash" nvme_nu),
 
-        # Positive: early-boot vendorfw ordering, read-only /boot protection, and idempotent extraction
+        # Positive: early-boot vendorfw ordering (deadlock-free: after udevd + local-fs.target), read-only /boot protection, and idempotent extraction
         fw_unit.wanted_by == ["sysinit.target"],
         fw_unit.sections.Unit.DefaultDependencies == "no",
         fw_unit.sections.Unit.RequiresMountsFor == ["/boot"],
-        std.array.elem "systemd-udevd.service" fw_unit.sections.Unit.Before,
+        std.array.elem "local-fs.target" fw_unit.sections.Unit.After,
+        std.array.elem "systemd-udevd.service" fw_unit.sections.Unit.After,
+        !(std.array.elem "systemd-udevd.service" fw_unit.sections.Unit.Before),
         std.array.elem "sysinit.target" fw_unit.sections.Unit.Before,
         fw_unit.sections.Unit.ConditionPathExists == "/boot/vendorfw/firmware.cpio",
         fw_unit.sections.Service.Type == "oneshot",
