@@ -1973,6 +1973,8 @@ def is_under(path, root):
 def map_virtual(abs_path):
     if not abs_path.startswith("/"):
         return None, "non-absolute path"
+    if abs_path != "/" and abs_path.endswith("/"):
+        return None, "trailing '/' on shell path rejected"
     if ".." in abs_path.split("/"):
         return None, "path traversal '..' rejected"
     if abs_path == "/run/current-system" or abs_path.startswith("/run/current-system/"):

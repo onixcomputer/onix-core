@@ -29,6 +29,17 @@ fun onix =>
     && !(std.string.is_match "/$" v)
     && !(has_path_traversal v)
   in
+  let parent_dir = fun path =>
+    let parts = std.string.split "/" path in
+    let len = std.array.length parts in
+    if len <= 2 then
+      "/"
+    else
+      std.array.slice 0 (len - 1) parts |> std.string.join "/"
+  in
+  let is_under_onixos_var = fun path =>
+    path == "/nix/var/onixos" || std.string.is_match "^/nix/var/onixos/" path
+  in
   let is_valid_onix_bin = fun v =>
     std.is_string v
     && !(std.string.is_match "[\\s\\n\\r]" v)
@@ -56,6 +67,16 @@ fun onix =>
       else
         label
         |> std.contract.label.with_message "invalid path '%{std.to_string value}': must match ^/[A-Za-z0-9._/+:-]+$ without '..' or trailing '/'"
+        |> std.contract.blame
+    )
+  in
+  let LockFilePath =
+    std.contract.custom (fun label value =>
+      if is_safe_absolute_path value && parent_dir value != "/" then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid lock_file '%{std.to_string value}': must be a safe path inside a non-root parent directory"
         |> std.contract.blame
     )
   in
@@ -123,6 +144,8 @@ fun onix =>
       'Error { message = "onixos-gc: gc_roots_dir must be a safe non-root absolute path without '..' or metacharacters" }
     else if !(is_safe_absolute_path cfg.lock_file) then
       'Error { message = "onixos-gc: lock_file must be a safe non-root absolute path without '..' or metacharacters" }
+    else if parent_dir cfg.lock_file == "/" then
+      'Error { message = "onixos-gc: lock_file must live inside a non-root parent directory (cannot be directly under '/')" }
     else
       'Ok
   in
@@ -199,8 +222,8 @@ fun onix =>
             | default
             = "/nix/var/onixos/gcroots",
           lock_file
-            | doc "Exclusive flock file coordinating native onix gc with onix-onixos-deploy.sh."
-            | SafeAbsolutePath
+            | doc "Exclusive flock file coordinating native onix gc with onix-onixos-deploy.sh (must reside in a non-root parent directory)."
+            | LockFilePath
             | default
             = "/nix/var/onixos/gc.lock",
         } | SettingsConsistent,
@@ -286,19 +309,22 @@ fun onix =>
           ^%{onix_bin_path} gc --store-dir $store_dir --onixos-gcroots-dir $gc_roots_dir --lock-file $lock_file --keep-generations $keep_generations --json
         }
       "% in
+      let lock_dir = parent_dir cfg.lock_file in
+      let tmpfiles_list =
+        ["d /nix/var/onixos 0755 root root -"]
+        @ (if lock_dir != "/nix/var/onixos" && lock_dir != cfg.gc_roots_dir then ["d %{lock_dir} 0755 root root -"] else [])
+        @ (if cfg.gc_roots_dir != "/nix/var/onixos" then ["d %{cfg.gc_roots_dir} 0755 root root -"] else [])
+      in
       let rw_paths =
         [cfg.store_dir, "/nix/var/onixos"]
-        @ (if cfg.gc_roots_dir == "/nix/var/onixos/gcroots" then [] else [cfg.gc_roots_dir])
-        @ (if std.string.is_match "^/nix/var/onixos/" cfg.lock_file then [] else ["-%{cfg.lock_file}"])
+        @ (if !(is_under_onixos_var lock_dir) && lock_dir != cfg.store_dir then [lock_dir] else [])
+        @ (if !(is_under_onixos_var cfg.gc_roots_dir) && cfg.gc_roots_dir != lock_dir && cfg.gc_roots_dir != cfg.store_dir then [cfg.gc_roots_dir] else [])
         @ ["-/var/log/journal"]
       in
       {
         output.host = {
           packages = [p.onix],
-          tmpfiles = [
-            "d /nix/var/onixos 0755 root root -",
-            "d %{cfg.gc_roots_dir} 0755 root root -",
-          ],
+          tmpfiles = tmpfiles_list,
           files = {
             "onix/gc-policy.json".text = gc_policy_json,
             "onix/bin/onixos-disk-guard.nu" = {
@@ -474,9 +500,14 @@ fun onix =>
         custom_policy.gc_roots_dir == "/var/lib/onixos/gcroots",
         custom_policy.gc_lock_file == "/var/lib/onixos/gc.lock",
 
-        # tmpfiles provisions /nix/var/onixos & gcroots ONLY (never writes L+ into read-only /etc/systemd/system)
+        # tmpfiles provisions /nix/var/onixos, custom lock_dir & gcroots ONLY (never writes L+ into read-only /etc/systemd/system)
         std.array.elem "d /nix/var/onixos 0755 root root -" sample.tmpfiles,
         std.array.elem "d /nix/var/onixos/gcroots 0755 root root -" sample.tmpfiles,
+        std.array.elem "d /var/lib/onixos 0755 root root -" custom.tmpfiles,
+        std.array.elem "d /var/lib/onixos/gcroots 0755 root root -" custom.tmpfiles,
+        std.array.elem "/var/lib/onixos" custom.units."onixos-gc.service".sections.Service.ReadWritePaths,
+        std.array.elem "/var/lib/onixos" custom.units."onixos-disk-guard.service".sections.Service.ReadWritePaths,
+        !(std.array.elem "-/var/lib/onixos/gc.lock" custom.units."onixos-gc.service".sections.Service.ReadWritePaths),
         !(std.array.any (fun rule => std.string.contains "/etc/systemd/system/nix-gc" rule) sample.tmpfiles),
         sample.files."systemd/system/nix-gc.timer".link == "/dev/null",
         sample.files."systemd/system/nix-gc.service".link == "/dev/null",
@@ -541,6 +572,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { lock_file | force = "/nix/var/onixos/gc%s.lock" }))
           "lock_file must be a safe non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lock_file | force = "/gc.lock" }))
+          "non-root parent directory",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { onix_bin = "/nix/store/00000000000000000000000000000000-onix/../bin/onix" }))
           "path traversal",
