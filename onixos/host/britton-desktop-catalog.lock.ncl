@@ -43,11 +43,11 @@
       outputs = ["out"],
     },
     aspen-vault = {
-      store_path = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
-      blake3 = "bccfa1ba017dfc89f697944a0a186fa7ba7003db30b6b1a4df8f87cfbdb506c9",
+      store_path = "/nix/store/a6xmi5j11k6ksf47gwv1knpk79r7a7zn-aspen-vault-0.1.0-eb05236a5",
+      blake3 = "a1e8e5fda05a0b200a184da37ccf5a1b26bccc83c214cd1cca75d5e786509577",
       system = 'X86_64Linux,
-      source_rev = "834723235d09493f91980fbf51747d6975b34f9f",
-      nar_hash = "sha256-hos0l3/thjkNi3RRWTHPvDZFarDz61z3KwxhBmcVDck=",
+      source_rev = "eb05236a53e979e0c1e960d2c568afc785ea1443",
+      nar_hash = "sha256-RLDsmxEOiWIlh/605xySCV3y0xuXs+gDe7frkwbJVwU=",
       outputs = ["out"],
     },
     avahi = {

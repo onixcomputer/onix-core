@@ -1285,7 +1285,7 @@ fun onix =>
     let mac_pro_iroh_cfg = std.deserialize 'Json mac_pro_iroh.host.files."kiln/iroh-fleet.json".text in
     let aspen1_vault_svc = aspen1_vault.host.units."aspen-vault.service".sections.Service in
     let aspen2_vault_svc = aspen2_vault.host.units."aspen-vault.service".sections.Service in
-    let expected_aspen_vault_store = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235" in
+    let expected_aspen_vault_store = "/nix/store/a6xmi5j11k6ksf47gwv1knpk79r7a7zn-aspen-vault-0.1.0-eb05236a5" in
     let expected_aspen_vault_bin = "%{expected_aspen_vault_store}/bin/aspen-vault" in
     let ep_desktop = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444" in
     let ep_aspen1 = "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444" in
@@ -2057,9 +2057,9 @@ fun onix =>
       index_parity_ok,
       std.array.length aspen2_service_pkg_keys > 0,
       aspen2_unit_packages_covered,
-      lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
+      lock.packages.aspen-vault.store_path == "/nix/store/a6xmi5j11k6ksf47gwv1knpk79r7a7zn-aspen-vault-0.1.0-eb05236a5",
       lock.packages.onix-creds-agent.store_path == "/nix/store/5z9i21z1qzcgqd0bfpvh3gp9620zw9gx-onix-creds-agent-0.1.0-ced9c060",
-      lock.packages.kiln-fleet.store_path == "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+      lock.packages.kiln-fleet.store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
       lock.packages.molten.store_path == "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
       lock.packages.mantle.store_path == "/nix/store/qh7sfhs79vn2lvwmrfly0jmxawx5pnqr-mantle-0.1.0",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
@@ -2274,9 +2274,9 @@ fun onix =>
       index_parity_ok,
       std.array.length aspen1_service_pkg_keys > 0,
       aspen1_unit_packages_covered,
-      lock.packages.aspen-vault.store_path == "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235",
+      lock.packages.aspen-vault.store_path == "/nix/store/a6xmi5j11k6ksf47gwv1knpk79r7a7zn-aspen-vault-0.1.0-eb05236a5",
       lock.packages.onix-creds-agent.store_path == "/nix/store/5z9i21z1qzcgqd0bfpvh3gp9620zw9gx-onix-creds-agent-0.1.0-ced9c060",
-      lock.packages.kiln-fleet.store_path == "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+      lock.packages.kiln-fleet.store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
       lock.packages.molten.store_path == "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2",
       lock.packages.mantle.store_path == "/nix/store/qh7sfhs79vn2lvwmrfly0jmxawx5pnqr-mantle-0.1.0",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
@@ -2738,7 +2738,7 @@ fun onix =>
       std.string.contains "syncthing-" lock.packages.syncthing.store_path,
       std.string.contains "cloud-hypervisor-" lock.packages."cloud-hypervisor".store_path,
       std.string.contains "dnsmasq-" lock.packages.dnsmasq.store_path,
-      lock.packages."kiln-fleet".store_path == "/nix/store/9mqf2jyw134gd05fhf706kwkipvhls7m-kiln-fleet",
+      lock.packages."kiln-fleet".store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
       std.record.has_field "kanata-default.service" aspen3_audit.merged_output.units,
       std.record.has_field "syncthing.service" aspen3_audit.merged_output.units,
       std.record.has_field "cloud-hypervisor-network.service" aspen3_audit.merged_output.units,
@@ -3250,7 +3250,7 @@ fun onix =>
         && std.string.contains "RebootWatchdogSec=2min" wd
         && std.string.contains "KExecWatchdogSec=2min" wd
         && conv_pol.schema == "onix.converged-policy.v1"
-        && conv_pol.enabled == false
+        && conv_pol.enabled == (h.name == "aspen2")
         && conv_pol.mode == "observe_only"
         && conv_pol.unauthenticated_http_forbidden == true
         && rescue_pol.schema == "onix.rescue-iroh-policy.v1"

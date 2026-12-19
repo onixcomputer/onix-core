@@ -121,16 +121,19 @@ fun onix =>
       },
     },
 
-    # Flip enable = true once aspen2's catalog lock pins kiln with `iroh-converge daemon`.
     onixos-converged = {
       service = "onixos-converged",
       roles.host = {
         machines = ["aspen2"],
         settings = {
-          enable = false,
+          enable = true,
           mode = "observe_only",
+          kiln_bin = "/nix/store/sx9sr1qas6c4awaiibyr6b7rlfk8gjca-kiln-0.1.0-8394473d/bin/kiln",
           fleet_manifest_path = "/etc/kiln/iroh-fleet.json",
           iroh_secret_key_path = "/var/lib/kiln-fleet/iroh-secret.key",
+          authority_keys = [
+            "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+          ],
           gc_lock_file = "/nix/var/onixos/gc.lock",
           watermark_file = "/var/lib/onixos-converged/watermark.json",
           pending_switch_file = "/var/lib/onixos-converged/pending-switch.json",
@@ -160,8 +163,8 @@ fun onix =>
       roles.host = {
         machines = ["aspen2"],
         settings = {
-          # Standalone minimal-TCB Shamir + UKI-attested aspen-vault binary pinned on aspen1 Harmonia (Wave 27).
-          aspen_vault_bin = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235/bin/aspen-vault",
+          # Standalone minimal-TCB 5-node HA replicated + peer-Shamir aspen-vault (wave72 eb05236a5).
+          aspen_vault_bin = "/nix/store/a6xmi5j11k6ksf47gwv1knpk79r7a7zn-aspen-vault-0.1.0-eb05236a5/bin/aspen-vault",
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so
