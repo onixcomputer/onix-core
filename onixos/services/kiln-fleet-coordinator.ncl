@@ -16,31 +16,10 @@
 #   - Pure Nickel + Nushell helpers (zero Bash/POSIX shell wrappers).
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
-  let nu_quote = fun s =>
-    let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
-    "\"%{escaped}\""
-  in
-  let shell_arg = fun word =>
-    if std.string.is_match "^[A-Za-z0-9,._+:@%/=-]+$" word then
-      word
-    else
-      let escaped = std.string.replace "'" "'\\''" word in
-      "'%{escaped}'"
-  in
+  let fleet = import "../lib/fleet-contracts.ncl" in
+  let nu_quote = fleet.nu_quote in
+  let shell_arg = fleet.shell_arg in
   let slug_for = fun name => std.string.replace "/" "__" name in
-  let is_direct_lan_ipv4 = fun address =>
-    std.is_string address
-    && address != "0.0.0.0"
-    && !(std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}$" address)
-    && (
-      std.string.is_match "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$" address
-      || std.string.is_match "^10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$" address
-      || std.string.is_match "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$" address
-    )
-  in
-  let is_lower_hex64 = fun v =>
-    std.is_string v && std.string.is_match "^[0-9a-f]{64}$" v
-  in
   let is_absolute_path = fun v =>
     std.is_string v
     && std.string.is_match "^/[^\\n\\r]*$" v
@@ -54,22 +33,13 @@ fun onix =>
     && std.string.length v > 0
     && !(std.string.is_match ".*[ \\t\\r\\n'\"].*" v)
   in
-  let DirectLanIpv4 = std.contract.from_predicate is_direct_lan_ipv4 in
-  let LowerHex64 = std.contract.from_predicate is_lower_hex64 in
+  let LowerHex64 = fleet.LowerHex64 in
   let AbsolutePath = std.contract.from_predicate is_absolute_path in
   let OwnerRepo = std.contract.from_predicate is_owner_repo in
   let SafeToken = std.contract.from_predicate is_safe_token in
-  let LoopbackOnly = std.contract.from_predicate (fun v => v == "127.0.0.1") in
-  let IrohOnlyPolicy = std.contract.from_predicate (fun v => v == "iroh_only") in
+  let LoopbackOnly = fleet.LoopbackOnly in
+  let IrohOnlyPolicy = fleet.IrohOnlyPolicy in
 
-  let VoterNode = {
-    lan_ipv4 | DirectLanIpv4,
-    endpoint_id | LowerHex64,
-    raft_port | onix.Port | default = 9420,
-    iroh_rpc_port | onix.Port | default = 9421,
-    api_port | onix.Port | default = 8095,
-  }
-  in
   let AgentHostSpec = {
     herdr_machine | String | default = "",
     ssh_target | SafeToken,
@@ -107,34 +77,8 @@ fun onix =>
   }
   in
 
-  let default_cluster_nodes = {
-    britton-desktop = {
-      lan_ipv4 = "192.168.1.252",
-      endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
-      raft_port = 9420,
-      iroh_rpc_port = 9421,
-      api_port = 8095,
-    },
-    aspen1 = {
-      lan_ipv4 = "192.168.1.239",
-      endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
-      raft_port = 9420,
-      iroh_rpc_port = 9421,
-      api_port = 8096,
-    },
-    aspen3 = {
-      lan_ipv4 = "192.168.1.132",
-      endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
-      raft_port = 9420,
-      iroh_rpc_port = 9421,
-      api_port = 8095,
-    },
-  }
-  in
-  let default_extra_iroh_peers = {
-    "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa" = "aspen2",
-  }
-  in
+  let default_cluster_nodes = fleet.default_cluster_nodes in
+  let default_extra_iroh_peers = fleet.default_extra_iroh_peers in
   let default_tailscale_peers = {
     "britton-desktop.bison-tailor.ts.net." = "britton-desktop",
     "aspen3-1.bison-tailor.ts.net." = "aspen3",
@@ -285,15 +229,8 @@ fun onix =>
   }
   in
 
-  let dedup_strings = fun xs =>
-    xs
-    |> std.array.fold_left
-      (fun acc x => if std.array.elem x acc then acc else acc @ [x])
-      []
-  in
-  let has_duplicates = fun xs =>
-    std.array.length (dedup_strings xs) != std.array.length xs
-  in
+  let dedup_strings = fleet.dedup_strings in
+  let has_duplicates = fleet.has_duplicates in
   let _validate_settings_impl = fun cfg machine_name =>
     let node_id = if cfg.node_id != "" then cfg.node_id else machine_name in
     let voter_names = std.record.fields cfg.cluster_nodes in
@@ -513,7 +450,7 @@ fun onix =>
           = "/var/lib/kiln-fleet/raft",
         cluster_nodes
           | doc "Static Molten Raft voter map (3 or 5 nodes) on direct RFC1918 LAN."
-          | { _ : VoterNode }
+          | { _ : fleet.VoterNode onix }
           | default
           = default_cluster_nodes,
         extra_iroh_peers

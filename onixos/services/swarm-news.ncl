@@ -15,88 +15,30 @@
 # renews nix/renews-iroh.nix (upgraded to pure Nushell, zero bash/Python).
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
-  let nu_quote = fun s =>
-    let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
-    "\"%{escaped}\""
-  in
-  let toml_str = fun s =>
-    let escaped =
-      s
-      |> std.string.replace "\\" "\\\\"
-      |> std.string.replace "\"" "\\\""
-      |> std.string.replace "\n" "\\n"
-      |> std.string.replace "\r" "\\r"
-      |> std.string.replace "\t" "\\t"
-    in
-    "\"%{escaped}\""
-  in
+  let fleet = import "../lib/fleet-contracts.ncl" in
+  let nu_quote = fleet.nu_quote in
+  let toml_str = fleet.toml_str in
   let is_absolute_path = fun v =>
     std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
   in
   let is_secret_file_path = credentials.is_valid_non_store_secret_path in
-  let is_hex64 = fun v =>
-    std.is_string v && std.string.is_match "^[0-9a-fA-F]{64}$" v
-  in
-  let is_bot_name = fun v =>
-    std.is_string v && std.string.is_match "^[A-Za-z0-9._-]+$" v
-  in
-  let extract_port = fun addr =>
-    let parts = std.string.split ":" addr in
-    let port_str = std.array.last parts in
-    if std.string.is_match "^[1-9][0-9]{0,4}$" port_str then
-      let p = std.string.to_number port_str in
-      if p >= 1 && p <= 65535 then p else 0
-    else
-      0
-  in
-  let is_loopback_addr_port = fun v =>
-    std.is_string v
-    && (
-      std.string.is_match "^127\\.0\\.0\\.1:[1-9][0-9]{0,4}$" v
-      || std.string.is_match "^\\[::1\\]:[1-9][0-9]{0,4}$" v
-    )
-    && extract_port v > 0
-  in
-  let is_addr_port = fun v =>
-    std.is_string v
-    && !(std.string.is_match "^0\\.0\\.0\\.0:" v)
-    && std.string.is_match "^.+:[1-9][0-9]{0,4}$" v
-    && extract_port v > 0
-  in
+  let is_hex64 = fleet.is_hex64 in
+  let is_bot_name = fleet.is_bot_name in
+  let extract_port = fleet.extract_port in
+  let is_loopback_addr_port = fleet.is_loopback_addr_port in
+  let is_addr_port = fleet.is_addr_port in
   let is_tailnet_addr_port = fun v =>
     std.is_string v
     && std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}:[1-9][0-9]{0,4}$" v
   in
   let AbsolutePath = std.contract.from_predicate is_absolute_path in
   let SecretFilePath = credentials.NonStoreSecretPath in
-  let Hex64 = std.contract.from_predicate is_hex64 in
-  let LoopbackAddrPort = std.contract.from_predicate is_loopback_addr_port in
-  let AddrPort = std.contract.from_predicate is_addr_port in
-  let BotConfig = {
-    password_file | SecretFilePath,
-  }
-  in
-  let JoinRequestsConfig = {
-    enable | Bool | default = false,
-    per_endpoint_per_hour | onix.PositiveInteger | default = 6,
-    global_per_hour | onix.PositiveInteger | default = 60,
-    max_pending | onix.PositiveInteger | default = 100,
-    ttl_days | onix.PositiveInteger | default = 7,
-  }
-  in
-  let forbidden_secret_fields = [
-    "api_token",
-    "secret_key",
-    "password",
-    "private_key",
-    "token",
-    "signing_key",
-    "passwords",
-  ]
-  in
+  let Hex64 = fleet.Hex64 in
+  let LoopbackAddrPort = fleet.LoopbackAddrPort in
+  let AddrPort = fleet.AddrPort in
   let _validate_settings_impl = fun cfg =>
     let present_forbidden =
-      forbidden_secret_fields
+      fleet.forbidden_secret_fields
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
     let bad_allowed_peers =
@@ -202,21 +144,8 @@ fun onix =>
     "bots.liquid" = "Liquid Compute state sync (desk layout + secret-free Rex snapshots)",
   }
   in
-  let format_peer_list = fun peers_record =>
-    let names = peers_record |> std.record.fields |> std.array.sort std.string.compare in
-    names
-    |> std.array.map (fun name =>
-      let id = std.record.get name peers_record in
-      "# %{name}\n%{toml_str id}"
-    )
-    |> std.string.join ",\n"
-  in
-  let state_dir_basename = fun path =>
-    if std.string.is_match "^/var/lib/[^/]+$" path then
-      std.array.last (std.string.split "/" path)
-    else
-      ""
-  in
+  let format_peer_list = fleet.format_peer_list in
+  let state_dir_basename = fleet.state_dir_basename in
   ({
     _validate_settings | not_exported = _validate_settings_impl,
 
@@ -356,12 +285,12 @@ fun onix =>
           = default_admin_peers,
         join_requests
           | doc "Join request channel (/onix/nntp-join/1) settings (stays disabled for private swarm)."
-          | JoinRequestsConfig
+          | (fleet.JoinRequestsConfig onix false)
           | default
           = {},
         bots
           | doc "Map of NNTP username to `{ password_file }` loaded via systemd LoadCredential=bot-<name>."
-          | { _ : BotConfig }
+          | { _ : fleet.BotConfig }
           | default
           = default_bots,
         dns_enable

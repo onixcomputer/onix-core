@@ -18,15 +18,8 @@
 #   - Pure Nickel + Nushell helpers (zero Bash/POSIX shell scripts).
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
-  let nu_quote = fun s =>
-    let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
-    "\"%{escaped}\""
-  in
-  let is_absolute_path = fun v =>
-    std.is_string v
-    && std.string.is_match "^/[^\\n\\r]*$" v
-    && !(std.string.is_match "(^|/)\\.\\.(/|$)" v)
-  in
+  let disk_headroom = import "../lib/disk-headroom.ncl" in
+  let nu_quote = disk_headroom.nu_quote in
   let is_safe_token = fun v =>
     std.is_string v
     && std.string.length v > 0
@@ -39,26 +32,9 @@ fun onix =>
   let is_bucket_name = fun v =>
     std.is_string v && std.string.is_match "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" v
   in
-  let is_positive_int = fun v =>
-    std.is_number v && std.number.is_integer v && v >= 1
-  in
-  let is_valid_disk_used_pct = fun v =>
-    std.is_number v && std.number.is_integer v && v >= 50 && v <= 98
-  in
-  let AbsolutePath = std.contract.from_predicate is_absolute_path in
   let SafeToken = std.contract.from_predicate is_safe_token in
   let Ipv4 = std.contract.from_predicate is_ipv4 in
   let BucketName = std.contract.from_predicate is_bucket_name in
-  let DiskUsedPct =
-    std.contract.custom (fun label value =>
-      if is_valid_disk_used_pct value then
-        'Ok value
-      else
-        label
-        |> std.contract.label.with_message "invalid rustfs_max_disk_used_pct '%{std.to_string value}': must be an integer in 50..=98"
-        |> std.contract.blame
-    )
-  in
 
   let default_cluster_endpoints = [
     "http://100.100.103.95:39000/var/lib/rustfs-cluster",
@@ -74,9 +50,15 @@ fun onix =>
       'Error { message = "rustfs-celld-kache: rustfs_mode must be 'distributed' or 'single'" }
     else if cfg.rustfs_mode == "distributed" && std.array.length cfg.cluster_endpoints < 2 then
       'Error { message = "rustfs-celld-kache: distributed rustfs_mode requires >= 2 cluster_endpoints" }
-    else if !(is_positive_int cfg.rustfs_min_free_gb) then
+    else if !(disk_headroom.is_safe_absolute_path cfg.rustfs_data_dir) then
+      'Error { message = "rustfs-celld-kache: rustfs_data_dir must be a safe normalized absolute path" }
+    else if !(disk_headroom.is_safe_absolute_path cfg.backup_target_dir) then
+      'Error { message = "rustfs-celld-kache: backup_target_dir must be a safe normalized absolute path" }
+    else if !(disk_headroom.is_valid_schedule cfg.backup_schedule) then
+      'Error { message = "rustfs-celld-kache: backup_schedule must be a valid single-line systemd calendar expression" }
+    else if !(disk_headroom.is_positive_int cfg.rustfs_min_free_gb) then
       'Error { message = "rustfs-celld-kache: rustfs_min_free_gb must be a positive integer (>= 1)" }
-    else if !(is_valid_disk_used_pct cfg.rustfs_max_disk_used_pct) then
+    else if !(disk_headroom.is_valid_disk_used_pct_in 50 98 cfg.rustfs_max_disk_used_pct) then
       'Error { message = "rustfs-celld-kache: rustfs_max_disk_used_pct must be an integer in 50..=98" }
     else if cfg.api_port == cfg.console_port then
       'Error { message = "rustfs-celld-kache: api_port and console_port must be distinct" }
@@ -171,7 +153,7 @@ fun onix =>
             | SafeToken
             | default
             = "distributed",
-          rustfs_data_dir | AbsolutePath | default = "/datapool/rustfs-cluster",
+          rustfs_data_dir | disk_headroom.SafeAbsolutePath | default = "/datapool/rustfs-cluster",
           rustfs_min_free_gb
             | doc "Minimum free GiB required on the filesystem backing rustfs_data_dir before rustfs.service starts."
             | onix.PositiveInteger
@@ -179,7 +161,7 @@ fun onix =>
             = 25,
           rustfs_max_disk_used_pct
             | doc "Maximum allowed disk utilization percentage (50..=98) on rustfs_data_dir before rustfs.service refuses to start."
-            | DiskUsedPct
+            | (disk_headroom.DiskUsedPct "rustfs_max_disk_used_pct" 50 98)
             | default
             = 90,
           api_port | onix.Port | default = 39000,
@@ -194,12 +176,12 @@ fun onix =>
 
           # RustFS authority backup & restore probe
           backup_enable | Bool | default = true,
-          backup_target_dir | AbsolutePath | default = "/datapool/rustfs-authority-backup",
+          backup_target_dir | disk_headroom.SafeAbsolutePath | default = "/datapool/rustfs-authority-backup",
           backup_buckets
             | Array BucketName
             | default
             = ["onix-celld-lab", "onix-site-celld", "onix-niks3-metadata-backup"],
-          backup_schedule | onix.NonEmptyString | default = "*-*-* 02:45:00",
+          backup_schedule | disk_headroom.SystemdCalendar | default = "*-*-* 02:45:00",
           backup_retention_days | onix.PositiveInteger | default = 14,
           restore_probe_bucket | BucketName | default = "onix-restore-probe",
 
@@ -214,7 +196,7 @@ fun onix =>
           kache_enable | Bool | default = true,
           kache_user | onix.UnixName | default = "brittonr",
           kache_group | onix.UnixName | default = "users",
-          kache_cache_dir | AbsolutePath | default = "/var/cache/kache-nix/user-brittonr",
+          kache_cache_dir | disk_headroom.SafeAbsolutePath | default = "/var/cache/kache-nix/user-brittonr",
           kache_cache_max_size | SafeToken | default = "32GiB",
           kache_bucket | BucketName | default = "onix-kache",
           kache_prefix | SafeToken | default = "artifacts",
@@ -223,7 +205,7 @@ fun onix =>
 
           # Celld lab node
           celld_enable | Bool | default = true,
-          celld_state_dir | AbsolutePath | default = "/var/lib/celld-lab",
+          celld_state_dir | disk_headroom.SafeAbsolutePath | default = "/var/lib/celld-lab",
           celld_bucket | BucketName | default = "onix-celld-lab",
           celld_public_port | onix.Port | default = 39200,
           celld_internal_port | onix.Port | default = 39201,
@@ -231,7 +213,7 @@ fun onix =>
 
           # Celld-Site production node + trailing-slash nginx ingress
           celld_site_enable | Bool | default = true,
-          celld_site_state_dir | AbsolutePath | default = "/var/lib/celld-site",
+          celld_site_state_dir | disk_headroom.SafeAbsolutePath | default = "/var/lib/celld-site",
           celld_site_bucket | BucketName | default = "onix-site-celld",
           celld_site_public_port | onix.Port | default = 32110,
           celld_site_internal_port | onix.Port | default = 32111,
@@ -311,28 +293,11 @@ fun onix =>
         let max_used_pct = %{std.to_string cfg.rustfs_max_disk_used_pct}
         let probe_path = if ($data_dir | path exists) { $data_dir } else { ($data_dir | path dirname) }
 
-        let df_res = (^%{p.coreutils}/bin/df -Pk -- $probe_path | complete)
-        if $df_res.exit_code != 0 {
-          print -e $"rustfs disk headroom guard: df -Pk failed on ($probe_path): ($df_res.stderr | str trim)"
-          exit 1
-        }
-        let rows = ($df_res.stdout | lines | skip 1 | where {|line| ($line | str trim | is-not-empty) })
-        if ($rows | is-empty) {
-          print -e $"rustfs disk headroom guard: df -Pk returned no filesystem row for ($probe_path)"
-          exit 1
-        }
-        let parsed = ($rows | last | parse --regex '(?P<avail_kb>\d+)\s+(?P<used_pct>\d+)%\s+(?P<mount>/.*)$')
-        if ($parsed | is-empty) {
-          print -e $"rustfs disk headroom guard: unable to parse df -Pk output for ($probe_path)"
-          exit 1
-        }
-        let entry = ($parsed | first)
-        let avail_kb = ($entry.avail_kb | into int)
-        let free_gb = ($avail_kb // 1048576)
-        let used_pct = ($entry.used_pct | into int)
-        let mount = $entry.mount
-        if ($free_gb < $min_free_gb) or ($used_pct >= $max_used_pct) {
-          print -e $"rustfs disk headroom guard REFUSED start on ($data_dir) \(mount ($mount)\): free=($free_gb)GiB < min ($min_free_gb)GiB or used=($used_pct)% >= max ($max_used_pct)%"
+        %{disk_headroom.nu_check_df_headroom_fn p.coreutils}
+
+        let breaches = (check_df_headroom "rustfs disk headroom guard" $min_free_gb $max_used_pct [$probe_path])
+        if ($breaches | is-not-empty) {
+          print -e $"rustfs disk headroom guard REFUSED start on ($data_dir): ($breaches | str join '; ')"
           exit 1
         }
       "% in
@@ -1279,7 +1244,9 @@ fun onix =>
         std.string.contains "/etc/rustfs/bin/check-disk-headroom.nu" rustfs_svc.ExecStartPre,
         std.array.elem "RUSTFS_MIN_FREE_GB=25" rustfs_svc.Environment,
         std.array.elem "RUSTFS_MAX_DISK_USED_PCT=90" rustfs_svc.Environment,
-        std.string.contains "df -Pk -- $probe_path" headroom_script,
+        std.string.contains "df -Pk -- ...$targets" headroom_script,
+        std.string.contains "check_df_headroom \"rustfs disk headroom guard\" $min_free_gb $max_used_pct [$probe_path]" headroom_script,
+        std.string.contains "unparseable df -Pk row" headroom_script,
         std.string.contains "let min_free_gb = 25" headroom_script,
         std.string.contains "let max_used_pct = 90" headroom_script,
         headroom_policy.schema == "onix.rustfs-headroom-policy.v1",
@@ -1314,6 +1281,12 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { rustfs_max_disk_used_pct | force = 99 }))
           "rustfs_max_disk_used_pct must be an integer in 50..=98",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { rustfs_data_dir | force = "/datapool//rustfs" }))
+          "rustfs_data_dir must be a safe normalized absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { backup_schedule | force = "daily\\nExecStart=/bin/sh" }))
+          "backup_schedule must be a valid single-line systemd calendar expression",
       ]
       |> std.test.assert_all,
   }
