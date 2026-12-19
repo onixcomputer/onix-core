@@ -1270,15 +1270,45 @@ fun onix =>
     let aspen2_mesh_llm = eval_inventory_instance "aspen2" host_inventory "mesh-llm-private-inference" "default" in
     let aspen2_borgbackup = eval_inventory_instance "aspen2" host_inventory "borgbackup" "client" in
     let aspen2_grafana = eval_inventory_instance "aspen2" host_inventory "grafana" "server" in
+    let aspen3_vault = eval_inventory_instance "aspen3" aspen3_host_inventory "aspen-vault" "host" in
+    let aspen3_creds = eval_inventory_instance "aspen3" aspen3_host_inventory "onix-creds-agent" "host" in
+    let desktop_vault = eval_inventory_instance "britton-desktop" britton_desktop_host_inventory "aspen-vault" "host" in
+    let desktop_creds = eval_inventory_instance "britton-desktop" britton_desktop_host_inventory "onix-creds-agent" "host" in
+    let mac_pro_vault = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "aspen-vault" "host" in
     let mac_pro_creds = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "onix-creds-agent" "host" in
+    let mac_pro_iroh = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "iroh-fleet" "host" in
     let aspen1_creds_cfg = std.deserialize 'Json aspen1_creds.host.files."onix-creds-agent/config.json".text in
     let aspen2_creds_cfg = std.deserialize 'Json aspen2_creds.host.files."onix-creds-agent/config.json".text in
+    let aspen3_creds_cfg = std.deserialize 'Json aspen3_creds.host.files."onix-creds-agent/config.json".text in
+    let desktop_creds_cfg = std.deserialize 'Json desktop_creds.host.files."onix-creds-agent/config.json".text in
     let mac_pro_creds_cfg = std.deserialize 'Json mac_pro_creds.host.files."onix-creds-agent/config.json".text in
+    let mac_pro_iroh_cfg = std.deserialize 'Json mac_pro_iroh.host.files."kiln/iroh-fleet.json".text in
     let aspen1_vault_svc = aspen1_vault.host.units."aspen-vault.service".sections.Service in
     let aspen2_vault_svc = aspen2_vault.host.units."aspen-vault.service".sections.Service in
     let expected_aspen_vault_store = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235" in
     let expected_aspen_vault_bin = "%{expected_aspen_vault_store}/bin/aspen-vault" in
-    let expected_vault_endpoints = ["http://100.100.103.95:8443", "http://127.0.0.1:8443"] in
+    let ep_desktop = "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444" in
+    let ep_aspen1 = "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444" in
+    let ep_aspen3 = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444" in
+    let ep_aspen2 = "iroh://7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa@192.168.1.130:8444" in
+    let ep_mac_pro = "iroh://9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846@192.168.1.52:8444" in
+    let expected_aspen1_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen3, ep_aspen2, ep_mac_pro] in
+    let expected_aspen2_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen3, ep_mac_pro] in
+    let expected_aspen3_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen2, ep_mac_pro] in
+    let expected_desktop_vault_endpoints = ["http://127.0.0.1:8443", ep_aspen1, ep_aspen3, ep_aspen2, ep_mac_pro] in
+    let expected_mac_pro_vault_endpoints = ["http://127.0.0.1:8443", ep_desktop, ep_aspen1, ep_aspen3, ep_aspen2] in
+    let check_replicated_vault = fun host_name vault_out =>
+      let raw = vault_out.host.files."aspen-vault/replication-policy.json".text in
+      let pol = std.deserialize 'Json raw in
+      pol.schema == "aspen.vault-replication-policy.v1"
+      && pol.enabled == true
+      && pol.machine == host_name
+      && pol.cluster_size == 5
+      && pol.kek_peer_quorum == 3
+      && std.array.length pol.peers == 4
+      && !(std.array.any (fun p => p.host == host_name) pol.peers)
+      && !(std.string.contains "100." raw)
+    in
     let expected_aspen1_mappings = [
       {
         unit = "cloudflared-tunnel-aspen1-services.service",
@@ -1670,19 +1700,20 @@ fun onix =>
       std.array.elem "onix-creds-agent" aspen2_host_instance_names,
       std.array.elem "onix-creds-agent" britton_mac_pro_host_instance_names,
 
-      # aspen1 primary Aspen Vault (standalone minimal-TCB aspen-vault serve, Tailscale bind, LoadCredential %d/kek, zero Clan vars)
+      # aspen1 5-node replicated Aspen Vault (standalone minimal-TCB aspen-vault serve, local loopback bind, zero Tailscale SPOF, zero Clan vars)
       std.is_string (std.serialize 'Json aspen1_host_inventory.instances),
       aspen1_vault_svc.ExecStart
-      == "%{expected_aspen_vault_bin} serve --listen 100.100.103.95:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault",
+      == "%{expected_aspen_vault_bin} serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault",
       aspen1_vault.host.packages == [expected_aspen_vault_store],
       aspen1_vault_svc.LoadCredential == ["kek:/var/lib/aspen-vault/kek.key"],
       !(std.record.has_field "artifacts" aspen1_vault),
       credentials.assert_no_dangling_credentials aspen1_vault,
       credentials.assert_zero_clan_vars aspen1_vault,
+      check_replicated_vault "aspen1" aspen1_vault,
 
-      # aspen1 onix-creds-agent (local sealing key, keyed mappings_map for first 6 socket services, zero Clan vars)
+      # aspen1 onix-creds-agent (local loopback primary + 4 direct-LAN Iroh /onix/vault/1 peers, zero Tailscale SPOF, zero Clan vars)
       aspen1_creds_cfg.machine_name == "aspen1",
-      aspen1_creds_cfg.vault_endpoints == expected_vault_endpoints,
+      aspen1_creds_cfg.vault_endpoints == expected_aspen1_vault_endpoints,
       aspen1_creds_cfg.mappings == expected_aspen1_mappings,
       aspen1_creds.host.units."onix-creds-agent.service".sections.Service.LoadCredential
       == ["sealing-key:/var/lib/onix-creds-agent/sealing.key"],
@@ -1762,9 +1793,10 @@ fun onix =>
       credentials.assert_no_dangling_credentials aspen2_vault,
       credentials.assert_zero_clan_vars aspen2_vault,
 
-      # aspen2 onix-creds-agent (primary aspen1 Tailscale vault + local standby fallback, keyed mappings_map, zero Clan vars)
+      # aspen2 onix-creds-agent (local loopback primary + 4 direct-LAN Iroh /onix/vault/1 peers, keyed mappings_map, zero Clan vars)
       aspen2_creds_cfg.machine_name == "aspen2",
-      aspen2_creds_cfg.vault_endpoints == expected_vault_endpoints,
+      aspen2_creds_cfg.vault_endpoints == expected_aspen2_vault_endpoints,
+      check_replicated_vault "aspen2" aspen2_vault,
       aspen2_creds_cfg.mappings == expected_aspen2_mappings,
       aspen2_creds.host.units."onix-creds-agent.service".sections.Service.LoadCredential
       == ["sealing-key:/var/lib/onix-creds-agent/sealing.key"],
@@ -1788,8 +1820,16 @@ fun onix =>
       !(std.record.has_field "borgbackup" aspen2_audit.merged_output.artifacts),
       !(std.record.has_field "grafana" aspen2_audit.merged_output.artifacts),
 
-      # britton-mac-pro onix-creds-agent aligns with aspen1's aspen-vault listen_addr & stays zero Clan vars
-      mac_pro_creds_cfg.vault_endpoints == expected_vault_endpoints,
+      # aspen3, britton-desktop, and britton-mac-pro 5-node direct-LAN Vault replication & zero-Tailscale-SPOF creds-agent alignment
+      aspen3_creds_cfg.vault_endpoints == expected_aspen3_vault_endpoints,
+      desktop_creds_cfg.vault_endpoints == expected_desktop_vault_endpoints,
+      mac_pro_creds_cfg.vault_endpoints == expected_mac_pro_vault_endpoints,
+      check_replicated_vault "aspen3" aspen3_vault,
+      check_replicated_vault "britton-desktop" desktop_vault,
+      check_replicated_vault "britton-mac-pro" mac_pro_vault,
+      # britton-mac-pro iroh-fleet inherits canonical 5-host default_peers
+      std.array.length mac_pro_iroh_cfg.peers == 5,
+      mac_pro_iroh_cfg.capabilities.verify_kvm == false,
       !(std.record.has_field "artifacts" mac_pro_creds),
       credentials.assert_zero_clan_vars mac_pro_creds,
 
@@ -2860,7 +2900,7 @@ fun onix =>
       # Merged firewall tables, rules, ports, kernel modules, udev rules, and sudoers.d drop-ins
       std.record.has_field "inet cloud-hypervisor-forward" merged.firewall.extra_tables,
       std.record.has_field "ip cloud-hypervisor-nat" merged.firewall.extra_tables,
-      std.array.elem "iifname { \"enp13s0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen3\"" merged.firewall.extra_input_rules,
+      std.array.elem "iifname { \"enp13s0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen1 aspen2 aspen3 britton-mac-pro\"" merged.firewall.extra_input_rules,
       merged.firewall.interfaces."br-chv".allowed_udp_ports == [67],
       std.array.elem 22000 merged.firewall.allowed_tcp_ports,
       std.array.elem 21027 merged.firewall.allowed_udp_ports,

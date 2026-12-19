@@ -1,12 +1,12 @@
 # OnixOS systemd-host inventory for aspen1: proves self-hosting OnixOS
 # generation builds (e.g. built directly on native OnixOS aspen2 with zero
 # nix-daemon) carrying the full Wave 10 zero-Tailscale direct-LAN fleet stack:
-#   - iroh-fleet (4-host Ed25519 + 6 canonical ALPNs on enp191s0)
+#   - iroh-fleet (5-host Ed25519 + 11 canonical ALPNs on enp191s0)
 #   - kiln-fleet-cluster (3-node Molten Raft standby voter on 192.168.1.239:9420/:9421)
 #   - kiln-fleet-agent (herdr-kiln + status-reporter + disk-gc)
 #   - mantle-fleet (Ed25519-pinned Iroh QUIC CAS on 192.168.1.239:7781)
 #   - molten-node (bounded host Molten daemon with BLAKE3 source-gate trust)
-#   - aspen-vault (primary Aspen Vault Authority on 100.100.103.95:8443 via CredentialSource ADT, zero Clan vars)
+#   - aspen-vault (5-node replicated Aspen Vault Authority on 127.0.0.1:8443 + direct-LAN Iroh /onix/vault/1, zero Clan vars)
 #   - onix-creds-agent (AF_UNIX credential broker backed by Aspen Vault with local sealing key, zero Clan vars)
 #
 #   onix build aspen1 --inventory onixos/host/aspen1-inventory.ncl \
@@ -623,10 +623,8 @@ fun onix =>
       },
     },
 
-    # Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars/).
-    # Bound to aspen1's Tailscale IP so aspen1, aspen2, and britton-mac-pro reach
-    # it via tailscale0 (trusted interface) without exposing TCP 8443 on docker0
-    # or enp191s0 LAN.
+    # 5-node replicated Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars/,
+    # zero Tailscale HTTP SPOF: local loopback primary + 4 direct-LAN Iroh `/onix/vault/1` peers).
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {
@@ -634,12 +632,41 @@ fun onix =>
         settings = {
           # Standalone minimal-TCB Shamir + UKI-attested aspen-vault binary pinned on aspen1 Harmonia (Wave 27).
           aspen_vault_bin = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235/bin/aspen-vault",
-          listen_addr = "100.100.103.95:8443",
+          listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so
           # `onix build` (`inventory_json_view` / `nickel export`) succeeds;
           # `aspen-vault.ncl` lifts this into the `'LocalFile` CredentialSource ADT.
           kek_file = "/var/lib/aspen-vault/kek.key",
+          lan_interface = "enp191s0",
+          replication_enable = true,
+          kek_peer_quorum = 3,
+          replication_peers = [
+            {
+              host = "britton-desktop",
+              lan_ipv4 = "192.168.1.252",
+              endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen3",
+              lan_ipv4 = "192.168.1.132",
+              endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen2",
+              lan_ipv4 = "192.168.1.130",
+              endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+              vault_port = 8444,
+            },
+            {
+              host = "britton-mac-pro",
+              lan_ipv4 = "192.168.1.52",
+              endpoint_id = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
+              vault_port = 8444,
+            },
+          ],
         },
       },
     },
@@ -651,8 +678,11 @@ fun onix =>
         settings = {
           machine_name = "aspen1",
           vault_endpoints = [
-            "http://100.100.103.95:8443",
             "http://127.0.0.1:8443",
+            "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444",
+            "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444",
+            "iroh://7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa@192.168.1.130:8444",
+            "iroh://9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846@192.168.1.52:8444",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
           mappings_map = {

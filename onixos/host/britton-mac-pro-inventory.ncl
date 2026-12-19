@@ -153,11 +153,9 @@ fun onix =>
       roles.host.machines = ["britton-mac-pro"],
     },
 
-    # AF_UNIX credential broker backed by Aspen Vault (aspen1 Tailscale primary
-    # + local loopback standby fallback). Native aarch64-linux standalone
-    # minimal-TCB Shamir+UKI `aspen-vault` binary (aspen@834723235) is built on
-    # britton-mac-pro and pinned on aspen1 Harmonia at:
-    #   /nix/store/c1rylyzvyrkcghakgkhr5smn1fn0qc5x-aspen-vault-0.1.0-834723235-aarch64/bin/aspen-vault
+    # AF_UNIX credential broker backed by local loopback Aspen Vault replica
+    # (PRIMARY) with 4-peer direct-LAN Iroh `/onix/vault/1` failover (zero
+    # Tailscale `100.100.103.95` SPOF).
     onix-creds-agent = {
       service = "onix-creds-agent",
       roles.host = {
@@ -165,8 +163,11 @@ fun onix =>
         settings = {
           machine_name = "britton-mac-pro",
           vault_endpoints = [
-            "http://100.100.103.95:8443",
             "http://127.0.0.1:8443",
+            "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444",
+            "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444",
+            "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444",
+            "iroh://7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa@192.168.1.130:8444",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
           mappings = [
@@ -397,6 +398,11 @@ fun onix =>
       },
     },
 
+    # 5-node replicated Aspen Vault Authority + 3-of-5 Shamir peer unseal policy
+    # (local loopback HTTP + direct-LAN Iroh `/onix/vault/1` on end0:8444).
+    # Note: `aspen-direct-stream.ncl` already declares `britton-mac-pro` (`end0`,
+    # UDP :47923, 5-host symmetric peer mesh); wire the instance here once
+    # `branchfs` and `pi-branchfs-assets` are pinned in `britton-mac-pro-packages.json`.
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {
@@ -406,6 +412,35 @@ fun onix =>
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           kek_file = "/var/lib/aspen-vault/kek.key",
+          lan_interface = "end0",
+          replication_enable = true,
+          kek_peer_quorum = 3,
+          replication_peers = [
+            {
+              host = "britton-desktop",
+              lan_ipv4 = "192.168.1.252",
+              endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen1",
+              lan_ipv4 = "192.168.1.239",
+              endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen3",
+              lan_ipv4 = "192.168.1.132",
+              endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen2",
+              lan_ipv4 = "192.168.1.130",
+              endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+              vault_port = 8444,
+            },
+          ],
         },
       },
     },
@@ -418,64 +453,6 @@ fun onix =>
           lan_interface = "end0",
           open_firewall = true,
           verify_kvm = false,
-          peers = [
-            {
-              host = "britton-desktop",
-              lan_ipv4 = "192.168.1.252",
-              kiln_endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
-              mantle_endpoint_id = "28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
-              role = "coordinator+builder",
-              raft_voter = true,
-              verify_kvm = true,
-              store_blobs_port = 9426,
-              vault_alpn = "/onix/vault/1",
-            },
-            {
-              host = "aspen1",
-              lan_ipv4 = "192.168.1.239",
-              kiln_endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
-              mantle_endpoint_id = "9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4",
-              role = "voter+builder",
-              raft_voter = true,
-              verify_kvm = true,
-              store_blobs_port = 9426,
-              http_cas_port = 5000,
-              vault_alpn = "/onix/vault/1",
-            },
-            {
-              host = "aspen3",
-              lan_ipv4 = "192.168.1.132",
-              kiln_endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
-              mantle_endpoint_id = "0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71",
-              role = "voter+builder",
-              raft_voter = true,
-              verify_kvm = true,
-              store_blobs_port = 9426,
-              vault_alpn = "/onix/vault/1",
-            },
-            {
-              host = "aspen2",
-              lan_ipv4 = "192.168.1.130",
-              kiln_endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
-              mantle_endpoint_id = "666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17",
-              role = "onixos+builder",
-              raft_voter = false,
-              verify_kvm = true,
-              store_blobs_port = 9426,
-              vault_alpn = "/onix/vault/1",
-            },
-            {
-              host = "britton-mac-pro",
-              lan_ipv4 = "192.168.1.52",
-              kiln_endpoint_id = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
-              mantle_endpoint_id = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
-              role = "onixos+builder",
-              raft_voter = false,
-              verify_kvm = false,
-              store_blobs_port = 9426,
-              vault_alpn = "/onix/vault/1",
-            },
-          ],
         },
       },
     },

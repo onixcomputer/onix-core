@@ -5,13 +5,15 @@
 #   - inventory/tags/aspen-direct-stream.nix + inventory/tags/aspen-direct-stream.json
 #   - modules/pi-branchfs/nixos.nix
 #
-# Enforces symmetric peer topology across `britton-desktop`, `aspen3`, and
-# `aspen1`, opens UDP `:47923` strictly on physical LAN interfaces from
-# `192.168.1.0/24` (never `tailscale0` or IPv6), and installs `branchfs` +
-# `/etc/pi-branchfs/` manifests with a pure-Nushell symlink installer into
+# Enforces symmetric 5-host peer topology across `aspen1`, `aspen2`, `aspen3`,
+# `britton-desktop`, and `britton-mac-pro`, opens UDP `:47923` strictly on
+# physical LAN interfaces from `192.168.1.0/24` (never `tailscale0`, CGNAT
+# `100.64.0.0/10`, or IPv6), and installs `branchfs` + `/etc/pi-branchfs/`
+# manifests with a pure-Nushell symlink installer into
 # `~/.pi/agent/{extensions/branchfs,skills/branchfs-workspaces}`.
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
+  let fleet = import "../lib/fleet-contracts.ncl" in
   let nu_quote = fun s =>
     let escaped = s |> std.string.replace "\\" "\\\\" |> std.string.replace "\"" "\\\"" in
     "\"%{escaped}\""
@@ -26,24 +28,34 @@ fun onix =>
     && std.string.length v > 0
     && !(std.string.is_match ".*[ \\t\\r\\n'\"].*" v)
   in
-  let is_ipv4_cidr = fun v =>
+  let is_rfc1918_cidr = fun v =>
     std.is_string v
-    && std.string.is_match "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([0-9]|[1-2][0-9]|3[0-2])$" v
+    && !(std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\." v)
+    && !(std.string.is_match "^0\\.0\\.0\\.0/" v)
+    && (
+      std.string.is_match "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([89]|1[0-9]|2[0-9]|3[0-2])$" v
+      || std.string.is_match "^10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([89]|1[0-9]|2[0-9]|3[0-2])$" v
+      || std.string.is_match "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([89]|1[0-9]|2[0-9]|3[0-2])$" v
+    )
   in
   let AbsolutePath = std.contract.from_predicate is_absolute_path in
   let SafeToken = std.contract.from_predicate is_safe_token in
-  let Ipv4Cidr = std.contract.from_predicate is_ipv4_cidr in
+  let Ipv4Cidr = std.contract.from_predicate is_rfc1918_cidr in
 
   let default_lan_interfaces = {
     aspen1 = ["enp191s0"],
+    aspen2 = ["enp191s0"],
     aspen3 = ["eth0", "wlan0"],
     britton-desktop = ["enp13s0"],
+    britton-mac-pro = ["end0"],
   }
   in
   let default_peers = {
-    aspen1 = ["aspen3"],
-    aspen3 = ["aspen1", "britton-desktop"],
-    britton-desktop = ["aspen3"],
+    aspen1 = ["aspen2", "aspen3", "britton-desktop", "britton-mac-pro"],
+    aspen2 = ["aspen1", "aspen3", "britton-desktop", "britton-mac-pro"],
+    aspen3 = ["aspen1", "aspen2", "britton-desktop", "britton-mac-pro"],
+    britton-desktop = ["aspen1", "aspen2", "aspen3", "britton-mac-pro"],
+    britton-mac-pro = ["aspen1", "aspen2", "aspen3", "britton-desktop"],
   }
   in
 
@@ -69,12 +81,18 @@ fun onix =>
         !(std.array.elem machine_name peer_list)
       )
     in
-    if !(is_ipv4_cidr cfg.lan_subnet) then
-      'Error { message = "aspen-direct-stream: lan_subnet must be a valid IPv4 CIDR" }
+    if !(is_rfc1918_cidr cfg.lan_subnet) then
+      'Error { message = "aspen-direct-stream: lan_subnet must be a valid RFC1918 IPv4 CIDR (Tailscale CGNAT 100.64.0.0/10 and 0.0.0.0/0 are forbidden)" }
     else if std.array.length ifaces == 0 || std.array.length host_peers == 0 then
       'Error { message = "aspen-direct-stream: machine '%{machine_name}' requires non-empty lan_interfaces and peers" }
     else if std.array.any (fun i => i == "tailscale0") ifaces then
       'Error { message = "aspen-direct-stream: lan_interfaces forbids tailscale0 (direct LAN only)" }
+    else if fleet.has_duplicates ifaces then
+      'Error { message = "aspen-direct-stream: lan_interfaces must not contain duplicates" }
+    else if std.array.elem machine_name host_peers then
+      'Error { message = "aspen-direct-stream: peers must not include self ('%{machine_name}')" }
+    else if fleet.has_duplicates host_peers then
+      'Error { message = "aspen-direct-stream: peers must not contain duplicates" }
     else if std.array.length asymmetric_peers > 0 then
       'Error { message = "aspen-direct-stream: peers must be symmetric; missing back-link from %{std.string.join ", " asymmetric_peers}" }
     else
@@ -249,36 +267,64 @@ fun onix =>
           )
         ).output
       in
-      let desktop_out = run_host "britton-desktop" in
+      let aspen1_out = run_host "aspen1" in
+      let aspen2_out = run_host "aspen2" in
       let aspen3_out = run_host "aspen3" in
-      let desktop = desktop_out.host | onix.host.HostOutput in
+      let desktop_out = run_host "britton-desktop" in
+      let mac_pro_out = run_host "britton-mac-pro" in
+      let aspen1 = aspen1_out.host | onix.host.HostOutput in
+      let aspen2 = aspen2_out.host | onix.host.HostOutput in
       let aspen3 = aspen3_out.host | onix.host.HostOutput in
+      let desktop = desktop_out.host | onix.host.HostOutput in
+      let mac_pro = mac_pro_out.host | onix.host.HostOutput in
       let plain_defaults = std.deserialize 'Json (std.serialize 'Json defaults) in
       let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
       [
         std.is_string (std.serialize 'Json defaults),
         !(std.array.any has_nix_pkg interface.packages),
         credentials.assert_no_dangling_credentials desktop_out,
-        credentials.assert_zero_clan_vars desktop_out,
+        credentials.assert_zero_clan_vars aspen1_out,
+        credentials.assert_zero_clan_vars aspen2_out,
         credentials.assert_zero_clan_vars aspen3_out,
+        credentials.assert_zero_clan_vars desktop_out,
+        credentials.assert_zero_clan_vars mac_pro_out,
 
-        # Exact LAN UDP firewall rules
-        desktop.firewall.extra_input_rules
-        == ["iifname { \"enp13s0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen3\""],
+        # Exact 5-host symmetric LAN UDP :47923 firewall rules (including britton-mac-pro & aspen2)
+        aspen1.firewall.extra_input_rules
+        == ["iifname { \"enp191s0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen2 aspen3 britton-desktop britton-mac-pro\""],
+        aspen2.firewall.extra_input_rules
+        == ["iifname { \"enp191s0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen1 aspen3 britton-desktop britton-mac-pro\""],
         aspen3.firewall.extra_input_rules
-        == ["iifname { \"eth0\", \"wlan0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen1 britton-desktop\""],
+        == ["iifname { \"eth0\", \"wlan0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen1 aspen2 britton-desktop britton-mac-pro\""],
+        desktop.firewall.extra_input_rules
+        == ["iifname { \"enp13s0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen1 aspen2 aspen3 britton-mac-pro\""],
+        mac_pro.firewall.extra_input_rules
+        == ["iifname { \"end0\" } ip saddr 192.168.1.0/24 udp dport 47923 counter accept comment \"aspen direct stream: LAN peers aspen1 aspen2 aspen3 britton-desktop\""],
 
         # pi-branchfs extension/skill wiring
         std.array.elem mock_packages.branchfs desktop.packages,
         std.record.has_field "pi-branchfs-sync.service" desktop.units,
+        std.record.has_field "pi-branchfs-sync.service" mac_pro.units,
 
-        # Negative contract tests (symmetry + tailscale0 ban)
+        # Negative contract tests (symmetry, tailscale0 ban, self-peer ban, Tailscale CGNAT/0.0.0.0 subnet ban, unknown host)
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { peers | force = { aspen1 = ["aspen3"], aspen3 = [], britton-desktop = ["aspen3"] } }) "britton-desktop")
           "peers must be symmetric",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { lan_interfaces | force = { britton-desktop = ["tailscale0"] } }) "britton-desktop")
           "forbids tailscale0",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { peers | force = { britton-mac-pro = ["britton-mac-pro"] } }) "britton-mac-pro")
+          "must not include self",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "100.64.0.0/10" }) "britton-mac-pro")
+          "RFC1918 IPv4 CIDR",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lan_subnet | force = "0.0.0.0/0" }) "britton-mac-pro")
+          "RFC1918 IPv4 CIDR",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl plain_defaults "unknown-host")
+          "requires non-empty lan_interfaces and peers",
       ]
       |> std.test.assert_all,
   }

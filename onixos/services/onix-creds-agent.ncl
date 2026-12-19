@@ -19,6 +19,7 @@
 # Binary source: `OnixResearch/kiln` crate `onix-creds-agent`.
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
+  let fleet = import "../lib/fleet-contracts.ncl" in
   let shell_arg = fun word =>
     if std.string.is_match "^[A-Za-z0-9,._+:@%/=-]+$" word then
       word
@@ -48,13 +49,32 @@ fun onix =>
     && !(std.string.contains ".." v)
     && std.string.is_match "^[A-Za-z0-9._-]+$" v
   in
+  let is_valid_iroh_endpoint = fun ep =>
+    if !(std.is_string ep) || !(std.string.is_match "^iroh://[^\\s\\n\\r]+$" ep) then
+      false
+    else
+      let rest = std.string.substring 7 (std.string.length ep) ep in
+      let at_parts = std.string.split "@" rest in
+      if std.array.length at_parts == 1 then
+        fleet.is_lower_hex64 (std.array.at 0 at_parts)
+      else if std.array.length at_parts == 2 then
+        let eid = std.array.at 0 at_parts in
+        let host_port = std.array.at 1 at_parts in
+        let hp_parts = std.string.split ":" host_port in
+        std.array.length hp_parts == 2
+        && fleet.is_lower_hex64 eid
+        && fleet.is_direct_lan_ipv4 (std.array.at 0 hp_parts)
+        && fleet.extract_port host_port > 0
+      else
+        false
+  in
   let is_valid_endpoint = fun ep =>
     std.is_string ep
     && std.string.length ep > 8
     && (
       std.string.is_match "^http://[^\\s\\n\\r]+$" ep
       || std.string.is_match "^https://[^\\s\\n\\r]+$" ep
-      || std.string.is_match "^iroh://[^\\s\\n\\r]+$" ep
+      || is_valid_iroh_endpoint ep
     )
   in
   let is_valid_unit_name = fun v =>
@@ -325,7 +345,9 @@ fun onix =>
     else if !(std.is_array cfg.vault_endpoints) || std.array.length cfg.vault_endpoints == 0 then
       'Error { message = "onix-creds-agent vault_endpoints must contain at least one endpoint" }
     else if std.array.length bad_endpoints > 0 then
-      'Error { message = "onix-creds-agent invalid vault_endpoint '%{std.array.first bad_endpoints}'" }
+      'Error { message = "onix-creds-agent invalid vault_endpoint '%{std.array.first bad_endpoints}' (iroh:// endpoints require 64-hex Ed25519 key and RFC1918 direct-LAN IPv4:port, rejecting Tailscale 100.64.0.0/10 and 0.0.0.0)" }
+    else if fleet.has_duplicates cfg.vault_endpoints then
+      'Error { message = "onix-creds-agent vault_endpoints must not contain duplicate entries" }
     else if !mappings_map_valid_type then
       'Error { message = "onix-creds-agent mappings_map must be a record of CredentialMapping entries" }
     else if credentials.has_path_traversal cfg.cache_path then
@@ -473,6 +495,16 @@ fun onix =>
         [socket_dir, "/var/lib/onix-creds-agent"]
         @ (if cache_dir != "/var/lib/onix-creds-agent" && cache_dir != socket_dir then [cache_dir] else [])
       in
+      let has_iroh_endpoint =
+        cfg.vault_endpoints
+        |> std.array.any (fun ep => std.string.is_match "^iroh://" ep)
+      in
+      let address_families =
+        if has_iroh_endpoint then
+          ["AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"]
+        else
+          ["AF_UNIX", "AF_INET", "AF_INET6"]
+      in
       let exec_start_args = [
         "%{p."onix-creds-agent"}/bin/onix-creds-agent",
         "serve",
@@ -545,7 +577,7 @@ fun onix =>
                       RestrictNamespaces = "true",
                       RestrictRealtime = "true",
                       RestrictSUIDSGID = "true",
-                      RestrictAddressFamilies = ["AF_UNIX", "AF_INET", "AF_INET6"],
+                      RestrictAddressFamilies = address_families,
                       SystemCallArchitectures = "native",
                       SystemCallFilter = ["@system-service", "~@privileged"],
                       ReadWritePaths = rw_paths,
@@ -606,7 +638,10 @@ fun onix =>
         run_output
           "aspen1"
           {
-            vault_endpoints | force = ["http://127.0.0.1:8443", "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:9421"],
+            vault_endpoints | force = [
+              "http://127.0.0.1:8443",
+              "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444",
+            ],
             mappings | force = sample_mappings,
           }
       in
@@ -778,6 +813,20 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["ftp://invalid"] }) "aspen1")
           "invalid vault_endpoint",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://127.0.0.1:8443", "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@100.100.103.95:8444"] }) "aspen1")
+          "invalid vault_endpoint",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://127.0.0.1:8443", "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@0.0.0.0:8444"] }) "aspen1")
+          "invalid vault_endpoint",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://127.0.0.1:8443", "iroh://not-a-hex-key@192.168.1.252:8444"] }) "aspen1")
+          "invalid vault_endpoint",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { vault_endpoints | force = ["http://127.0.0.1:8443", "http://127.0.0.1:8443"] }) "aspen1")
+          "duplicate entries",
+        std.array.elem "AF_NETLINK" svc.sections.Service.RestrictAddressFamilies,
+        !(std.array.elem "AF_NETLINK" custom.units."onix-creds-agent.service".sections.Service.RestrictAddressFamilies),
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { cache_path | force = "/var/lib/../etc/shadow" }) "aspen1")
           "path traversal",

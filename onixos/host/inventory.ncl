@@ -168,6 +168,35 @@ fun onix =>
           # `onix build` (`inventory_json_view` / `nickel export`) succeeds;
           # `aspen-vault.ncl` lifts this into the `'LocalFile` CredentialSource ADT.
           kek_file = "/var/lib/aspen-vault/kek.key",
+          lan_interface = "enp191s0",
+          replication_enable = true,
+          kek_peer_quorum = 3,
+          replication_peers = [
+            {
+              host = "britton-desktop",
+              lan_ipv4 = "192.168.1.252",
+              endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen1",
+              lan_ipv4 = "192.168.1.239",
+              endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen3",
+              lan_ipv4 = "192.168.1.132",
+              endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
+              vault_port = 8444,
+            },
+            {
+              host = "britton-mac-pro",
+              lan_ipv4 = "192.168.1.52",
+              endpoint_id = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
+              vault_port = 8444,
+            },
+          ],
         },
       },
     },
@@ -179,8 +208,11 @@ fun onix =>
         settings = {
           machine_name = "aspen2",
           vault_endpoints = [
-            "http://100.100.103.95:8443",
             "http://127.0.0.1:8443",
+            "iroh://1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5@192.168.1.252:8444",
+            "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444",
+            "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444",
+            "iroh://9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846@192.168.1.52:8444",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
           mappings_map = {

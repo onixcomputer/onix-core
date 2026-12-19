@@ -1,9 +1,10 @@
 # Zero-Tailscale direct LAN Iroh fleet peer & ALPN registry for OnixOS
 # systemd-host machines.
 #
-# Declares the canonical 4-host Ed25519 EndpointId + direct LAN IPv4 topology
+# Declares the canonical 5-host Ed25519 EndpointId + direct LAN IPv4 topology
 # (`britton-desktop=192.168.1.252`, `aspen1=192.168.1.239`,
-# `aspen3=192.168.1.132`, `aspen2=192.168.1.130`) and the 11 canonical Onix
+# `aspen3=192.168.1.132`, `aspen2=192.168.1.130`,
+# `britton-mac-pro=192.168.1.52`) and the 11 canonical Onix
 # QUIC ALPNs (`/onix/kiln-rpc/1`, `/onix/kiln-raft/1`, `/onix/mantle-cas/1`,
 # `/onix/molten-raft/1`, `/onix/herdr/1`, `/onix/deploy/1`, `/onix/vault/1`,
 # `/onix/store-blobs/1`, `/onix/fleet-state/1`, `/onix/verify/1`,
@@ -242,6 +243,17 @@ fun onix =>
       store_blobs_port = 9426,
       vault_alpn = "/onix/vault/1",
     },
+    {
+      host = "britton-mac-pro",
+      lan_ipv4 = "192.168.1.52",
+      kiln_endpoint_id = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
+      mantle_endpoint_id = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+      role = "onixos+builder",
+      raft_voter = false,
+      verify_kvm = false,
+      store_blobs_port = 9426,
+      vault_alpn = "/onix/vault/1",
+    },
   ]
   in
   let default_alpns = [
@@ -319,7 +331,7 @@ fun onix =>
     interface = {
       manifest = {
         name = "onix-core/iroh-fleet",
-        description = "Canonical 4-host zero-Tailscale direct LAN Ed25519 Iroh EndpointId and ALPN registry emitting /etc/kiln/iroh-fleet.json and LAN UDP firewall rules.",
+        description = "Canonical 5-host zero-Tailscale direct LAN Ed25519 Iroh EndpointId and ALPN registry emitting /etc/kiln/iroh-fleet.json and LAN UDP firewall rules.",
         categories = ["fleet", "networking", "iroh"],
       },
       portability = {
@@ -369,7 +381,7 @@ fun onix =>
             | default
             = "/onix/vault/1",
           peers
-            | doc "Canonical 4-host fleet peers with direct LAN IPv4 addresses and Ed25519 Iroh EndpointIds."
+            | doc "Canonical 5-host fleet peers with direct LAN IPv4 addresses and Ed25519 Iroh EndpointIds."
             | Array FleetPeer
             | default
             = default_peers,
@@ -579,6 +591,24 @@ fun onix =>
       let default_self_peer =
         std.array.first (parsed_registry.peers |> std.array.filter (fun p => p.host == "aspen2"))
       in
+      let default_mac_pro =
+        std.array.first (parsed_registry.peers |> std.array.filter (fun p => p.host == "britton-mac-pro"))
+      in
+      let mac_pro_out =
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "iroh-fleet",
+              role_name = 'host,
+              instance_name = "iroh-fleet",
+              machine_name = "britton-mac-pro",
+              settings = defaults & { lan_interface = "end0" },
+            }
+          )
+        ).output.host
+        | onix.host.HostOutput
+      in
+      let parsed_mac_pro_registry = std.deserialize 'Json mac_pro_out.files."kiln/iroh-fleet.json".text in
       let colliding_7782_alpns =
         default_alpns
         |> std.array.map (fun a =>
@@ -591,11 +621,11 @@ fun onix =>
       in
       let expected_udp_ports = [9421, 9420, 7781, 9422, 9423, 9424, 8444, 9425, 9426, 9427, 9428] in
       [
-        # Positive: canonical 4 hosts, LAN IPv4 addresses, Ed25519 EndpointIds, 11 ALPNs (zero 7782 collision!)
+        # Positive: canonical 5 hosts, LAN IPv4 addresses, Ed25519 EndpointIds, 11 ALPNs (zero 7782 collision!)
         parsed_registry.schema == "onix.iroh-fleet.v1",
         parsed_registry.transport_underlay == "direct-lan-iroh",
         parsed_registry.tailscale_required == false,
-        std.array.length parsed_registry.peers == 4,
+        std.array.length parsed_registry.peers == 5,
         std.array.length parsed_registry.alpns == 11,
         !(std.array.elem 7782 expected_udp_ports),
         !(std.array.elem 7782 sample.firewall.allowed_udp_ports),
@@ -609,7 +639,19 @@ fun onix =>
         default_peer0.vault_alpn == "/onix/vault/1",
         default_aspen1.http_cas_port == 5000,
         !(std.record.has_field "http_cas_port" default_peer0),
-        parsed_registry.peers |> std.array.all (fun p => p.verify_kvm == true && p.store_blobs_port == 9426 && p.vault_alpn == "/onix/vault/1"),
+        default_mac_pro.lan_ipv4 == "192.168.1.52",
+        default_mac_pro.kiln_endpoint_id == "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
+        default_mac_pro.mantle_endpoint_id == "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+        default_mac_pro.role == "onixos+builder",
+        default_mac_pro.raft_voter == false,
+        default_mac_pro.verify_kvm == false,
+        default_mac_pro.store_blobs_port == 9426,
+        default_mac_pro.vault_alpn == "/onix/vault/1",
+        default_mac_pro.endpoints.vault == "iroh://9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846@192.168.1.52:8444",
+        parsed_mac_pro_registry.capabilities.verify_kvm == false,
+        std.array.length parsed_mac_pro_registry.peers == 5,
+        parsed_registry.peers |> std.array.all (fun p => p.store_blobs_port == 9426 && p.vault_alpn == "/onix/vault/1"),
+        parsed_registry.peers |> std.array.all (fun p => if p.host == "britton-mac-pro" then p.verify_kvm == false else p.verify_kvm == true),
         minimal_peer0.verify_kvm == false,
         minimal_peer0.store_blobs_port == 9426,
         minimal_peer0.vault_alpn == "/onix/vault/1",
@@ -625,14 +667,17 @@ fun onix =>
         std.string.contains "\"192.168.1.239\"" registry,
         std.string.contains "\"192.168.1.132\"" registry,
         std.string.contains "\"192.168.1.130\"" registry,
+        std.string.contains "\"192.168.1.52\"" registry,
         std.string.contains "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5" registry,
         std.string.contains "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94" registry,
         std.string.contains "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b" registry,
         std.string.contains "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa" registry,
+        std.string.contains "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846" registry,
         std.string.contains "28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398" registry,
         std.string.contains "9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4" registry,
         std.string.contains "0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71" registry,
         std.string.contains "666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17" registry,
+        std.string.contains "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47" registry,
         std.string.contains "\"/onix/kiln-rpc/1\"" registry,
         std.string.contains "\"/onix/kiln-raft/1\"" registry,
         std.string.contains "\"/onix/mantle-cas/1\"" registry,

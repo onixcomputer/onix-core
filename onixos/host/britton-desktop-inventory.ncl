@@ -674,7 +674,8 @@ fun onix =>
       },
     },
 
-    # Local standby Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars)
+    # 5-node replicated Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars,
+    # zero Tailscale HTTP SPOF: local loopback primary + 4 direct-LAN Iroh peers).
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {
@@ -684,6 +685,35 @@ fun onix =>
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           kek_file = "/var/lib/aspen-vault/kek.key",
+          lan_interface = "enp13s0",
+          replication_enable = true,
+          kek_peer_quorum = 3,
+          replication_peers = [
+            {
+              host = "aspen1",
+              lan_ipv4 = "192.168.1.239",
+              endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen3",
+              lan_ipv4 = "192.168.1.132",
+              endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
+              vault_port = 8444,
+            },
+            {
+              host = "aspen2",
+              lan_ipv4 = "192.168.1.130",
+              endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+              vault_port = 8444,
+            },
+            {
+              host = "britton-mac-pro",
+              lan_ipv4 = "192.168.1.52",
+              endpoint_id = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
+              vault_port = 8444,
+            },
+          ],
         },
       },
     },
@@ -695,8 +725,11 @@ fun onix =>
         settings = {
           machine_name = "britton-desktop",
           vault_endpoints = [
-            "http://100.100.103.95:8443",
             "http://127.0.0.1:8443",
+            "iroh://1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94@192.168.1.239:8444",
+            "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444",
+            "iroh://7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa@192.168.1.130:8444",
+            "iroh://9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846@192.168.1.52:8444",
           ],
           sealing_key_file = "/var/lib/onix-creds-agent/sealing.key",
           mappings_map = {
