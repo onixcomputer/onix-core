@@ -624,8 +624,8 @@ fun onix =>
     },
 
     # 5-node replicated Aspen Vault Authority + AF_UNIX credential broker (zero Clan vars/,
-    # zero Tailscale HTTP SPOF: direct-LAN RFC1918 HTTP on enp191s0:8443 firewalled to
-    # 192.168.1.0/24 + live direct-LAN Iroh `/onix/vault/1` on enp191s0:8444).
+    # zero Tailscale HTTP SPOF: direct-LAN RFC1918 HTTP on enp191s0:8443 firewalled strictly
+    # to the 5 fleet hosts' exact /32 IPv4s + live direct-LAN Iroh `/onix/vault/1` on enp191s0:8444).
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {
@@ -634,7 +634,6 @@ fun onix =>
           # Standalone minimal-TCB Shamir + UKI-attested aspen-vault binary pinned on aspen1 Harmonia (Wave 27).
           aspen_vault_bin = "/nix/store/yp05za4z4rpj03k0dir3q6raqvn4pb1z-aspen-vault-0.1.0-834723235/bin/aspen-vault",
           listen_addr = "192.168.1.239:8443",
-          http_lan_subnet = "192.168.1.0/24",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so
           # `onix build` (`inventory_json_view` / `nickel export`) succeeds;

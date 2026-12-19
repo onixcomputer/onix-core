@@ -1786,14 +1786,15 @@ fun onix =>
       std.array.elem "onix-creds-agent" aspen2_host_instance_names,
       std.array.elem "onix-creds-agent" britton_mac_pro_host_instance_names,
 
-      # aspen1 5-node replicated Aspen Vault (direct-LAN RFC1918 HTTP firewalled to enp191s0 + 192.168.1.0/24, live Iroh :8444, zero Tailscale SPOF, zero Clan vars)
+      # aspen1 5-node replicated Aspen Vault (direct-LAN RFC1918 HTTP firewalled strictly to the 5 fleet /32 hosts on enp191s0, live Iroh :8444, zero Tailscale SPOF, zero Clan vars)
       std.is_string (std.serialize 'Json aspen1_host_inventory.instances),
       aspen1_vault_svc.ExecStart
       == "%{expected_aspen_vault_bin} serve --listen 192.168.1.239:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peer-map.json --iroh-listen 192.168.1.239:8444",
       aspen1_vault.host.firewall.allowed_tcp_ports == [],
       aspen1_vault.host.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
       aspen1_vault.host.firewall.extra_input_rules
-      == ["iifname \"enp191s0\" ip saddr 192.168.1.0/24 tcp dport 8443 counter accept comment \"aspen-vault direct-LAN HTTP\""],
+      == ["iifname \"enp191s0\" ip saddr { 192.168.1.130, 192.168.1.132, 192.168.1.239, 192.168.1.252, 192.168.1.52 } tcp dport 8443 counter accept comment \"aspen-vault direct-LAN HTTP\""],
+      !(std.string.contains "/24" (std.array.first aspen1_vault.host.firewall.extra_input_rules)),
       !(std.array.elem "tailscaled.service" aspen1_vault.host.units."aspen-vault.service".sections.Unit.After),
       aspen1_vault.host.packages == [expected_aspen_vault_store],
       aspen1_vault_svc.LoadCredential
