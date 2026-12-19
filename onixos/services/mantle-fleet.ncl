@@ -1,29 +1,40 @@
 # Mantle CAS/Rust builder fleet executor on OnixOS systemd-host: durable store
-# and CAS directories under /var/lib/kiln-mantle, declarative fleet topology
-# manifests under /etc/kiln/mantle-*.json, the bounded Unix-socket Rust
-# compiler cache daemon (`mantle-rust-cache.service`), the Tailscale-only
-# HTTP CAS server (`mantle-cas-http.service`, TCP :7780 on tailscale0), and
-# `kiln-ship-smoke`.
+# and CAS directories under /var/lib/kiln-mantle, declarative 5-host direct-LAN
+# fleet topology manifests under /etc/kiln/mantle-*.json, the bounded Unix-socket
+# Rust compiler cache daemon (`mantle-rust-cache.service`), the zero-Tailscale
+# Iroh QUIC (`:7781` on LAN) + loopback HTTP (`127.0.0.1:7780`) CAS server
+# (`mantle-cas-http.service`), and `kiln-ship-smoke`.
 #
 # Parity target: modules/mantle-fleet/default.nix.
 fun onix =>
+  let fleet = import "../lib/fleet-contracts.ncl" in
+  let is_direct_lan_ipv4 = fleet.is_direct_lan_ipv4 in
   let is_private_bind_address = fun address =>
     address == "127.0.0.1"
-    || std.string.is_match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
-    || std.string.is_match "^192\\.168\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
-    || std.string.is_match "^10\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
-    || std.string.is_match "^172\\.(1[6-9]|2[0-9]|3[01])\\.[0-9]{1,3}\\.[0-9]{1,3}$" address
+    || is_direct_lan_ipv4 address
   in
+  let DirectLanIpv4 = fleet.DirectLanIpv4 in
   let PrivateBindAddress =
     std.contract.from_predicate (fun v =>
       std.is_string v && is_private_bind_address v && v != "0.0.0.0"
     )
   in
-  let LowerHex64 =
-    std.contract.from_predicate (fun v =>
-      std.is_string v && std.string.is_match "^[0-9a-f]{64}$" v
-    )
+  let is_lan_interface = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && v != "tailscale0"
+    && !(std.string.is_match "[\\s\\n\\r]" v)
   in
+  let LanInterface =
+    std.contract.from_predicate is_lan_interface
+  in
+  let is_iroh_endpoint = fun v =>
+    std.is_string v && std.string.is_match "^iroh://[0-9a-f]{64}$" v
+  in
+  let IrohEndpoint =
+    std.contract.from_predicate is_iroh_endpoint
+  in
+  let LowerHex64 = fleet.LowerHex64 in
   let AbsolutePath =
     std.contract.from_predicate (fun v =>
       std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
@@ -38,9 +49,9 @@ fun onix =>
   in
   let CasPeer = {
     host | onix.NonEmptyString,
-    address | onix.NonEmptyString,
-    transport | onix.NonEmptyString,
-    cache_endpoint | onix.NonEmptyString,
+    address | DirectLanIpv4,
+    transport | std.contract.from_predicate (fun v => v == "iroh-only"),
+    cache_endpoint | IrohEndpoint,
     iroh_port | onix.Port | optional,
     role | onix.NonEmptyString,
     capabilities | Array onix.NonEmptyString,
@@ -48,7 +59,7 @@ fun onix =>
   in
   let Builder = {
     host | onix.NonEmptyString,
-    address | onix.NonEmptyString,
+    address | DirectLanIpv4,
     role | onix.NonEmptyString,
   }
   in
@@ -57,11 +68,79 @@ fun onix =>
     path | AbsolutePath,
   }
   in
+  let _validate_settings_impl = fun cfg =>
+    let peer_hosts = cfg.cas_peers |> std.array.map (fun p => p.host) in
+    let peer_addrs = cfg.cas_peers |> std.array.map (fun p => p.address) in
+    let peer_eps = cfg.cas_peers |> std.array.map (fun p => p.cache_endpoint) in
+    let bad_peer_addr = cfg.cas_peers |> std.array.filter (fun p => !(is_direct_lan_ipv4 p.address)) in
+    let bad_peer_transport = cfg.cas_peers |> std.array.filter (fun p => p.transport != "iroh-only") in
+    let bad_peer_ep = cfg.cas_peers |> std.array.filter (fun p => !(is_iroh_endpoint p.cache_endpoint)) in
+    let builder_hosts = cfg.builders |> std.array.map (fun b => b.host) in
+    let builder_addrs = cfg.builders |> std.array.map (fun b => b.address) in
+    let bad_builder_addr = cfg.builders |> std.array.filter (fun b => !(is_direct_lan_ipv4 b.address)) in
+    if !(is_private_bind_address cfg.cas_bind_address) then
+      'Error {
+        message = "mantle-fleet: cas_bind_address must be 127.0.0.1 or strict RFC1918 LAN IPv4 (CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden; got '%{cfg.cas_bind_address}')",
+      }
+    else if !(is_private_bind_address cfg.cas_iroh_bind_address) then
+      'Error {
+        message = "mantle-fleet: cas_iroh_bind_address must be 127.0.0.1 or strict RFC1918 LAN IPv4 (CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden; got '%{cfg.cas_iroh_bind_address}')",
+      }
+    else if !(is_lan_interface cfg.cas_iroh_interface) then
+      'Error {
+        message = "mantle-fleet: cas_iroh_interface must be a physical LAN interface and never tailscale0 (got '%{cfg.cas_iroh_interface}')",
+      }
+    else if std.array.length cfg.cas_peers == 0 then
+      'Error {
+        message = "mantle-fleet: cas_peers must declare at least one direct-LAN Iroh peer",
+      }
+    else if std.array.length bad_peer_addr > 0 then
+      'Error {
+        message = "mantle-fleet: every cas_peers address must be strict RFC1918 direct-LAN IPv4 (Tailscale CGNAT 100.64.0.0/10, 0.0.0.0, and loopback are forbidden)",
+      }
+    else if std.array.length bad_peer_transport > 0 then
+      'Error {
+        message = "mantle-fleet: every cas_peers transport must equal 'iroh-only'",
+      }
+    else if std.array.length bad_peer_ep > 0 then
+      'Error {
+        message = "mantle-fleet: every cas_peers cache_endpoint must match iroh://<64-hex>",
+      }
+    else if fleet.has_duplicates peer_hosts then
+      'Error {
+        message = "mantle-fleet: cas_peers host names must be unique",
+      }
+    else if fleet.has_duplicates peer_addrs then
+      'Error {
+        message = "mantle-fleet: cas_peers LAN IPv4 addresses must be unique",
+      }
+    else if fleet.has_duplicates peer_eps then
+      'Error {
+        message = "mantle-fleet: cas_peers cache_endpoint values must be unique",
+      }
+    else if std.array.length bad_builder_addr > 0 then
+      'Error {
+        message = "mantle-fleet: every builders address must be strict RFC1918 direct-LAN IPv4 (Tailscale CGNAT 100.64.0.0/10 is forbidden)",
+      }
+    else if fleet.has_duplicates builder_hosts then
+      'Error {
+        message = "mantle-fleet: builders host names must be unique",
+      }
+    else if fleet.has_duplicates builder_addrs then
+      'Error {
+        message = "mantle-fleet: builders LAN IPv4 addresses must be unique",
+      }
+    else
+      'Ok
+  in
+  let SettingsConsistent = std.contract.from_validator _validate_settings_impl in
   ({
+    _validate_settings | not_exported = _validate_settings_impl,
+
     interface = {
       manifest = {
         name = "onix-core/mantle-fleet",
-        description = "Mantle CAS/Rust builder fleet executor: mantle-rust-cache Unix-socket daemon, Tailscale-only mantle-cas-http (:7780), fleet topology manifests, and kiln-ship-smoke.",
+        description = "Mantle CAS/Rust builder fleet executor: mantle-rust-cache Unix-socket daemon, zero-Tailscale direct-LAN Iroh QUIC (:7781) + loopback HTTP (:7780) mantle-cas-http, 5-host fleet topology manifests, and kiln-ship-smoke.",
         categories = ["build", "cache", "mantle"],
       },
       portability = {
@@ -70,7 +149,7 @@ fun onix =>
           {
             namespace = "host",
             targets = ["onixos"],
-            rationale = "NixOS hosts use modules/mantle-fleet/default.nix; this module emits the matching native OnixOS systemd-host units, manifests, and tailscale0 firewall rule.",
+            rationale = "NixOS hosts use modules/mantle-fleet/default.nix; this module emits the matching native OnixOS systemd-host units, manifests, and direct-LAN Iroh UDP firewall rule.",
           },
         ],
       },
@@ -113,23 +192,23 @@ fun onix =>
           | default
           = "/mantle/store",
         cas_http_enable
-          | doc "Enable the Tailscale-only mantle-cas-http.service listener."
+          | doc "Enable the zero-Tailscale direct-LAN Iroh QUIC (:7781) + loopback HTTP (:7780) mantle-cas-http.service listener."
           | Bool
           | default
           = true,
         cas_bind_address
-          | doc "Loopback (127.0.0.1) bind address for local mantle-cas-http.service health/metrics/CLI."
+          | doc "Loopback (127.0.0.1) or direct RFC1918 LAN bind address for local mantle-cas-http.service health/metrics/CLI."
           | PrivateBindAddress
           | default
           = "127.0.0.1",
         cas_iroh_bind_address
-          | doc "Direct RFC1918 LAN or loopback bind address for Ed25519-pinned Iroh QUIC CAS listener."
+          | doc "Direct RFC1918 LAN or loopback bind address for Ed25519-pinned Iroh QUIC CAS listener (zero CGNAT 100.64.0.0/10)."
           | PrivateBindAddress
           | default
           = "192.168.1.130",
         cas_iroh_interface
-          | doc "Physical LAN interface opening UDP cas_iroh_port (zero Tailscale dependency)."
-          | onix.NonEmptyString
+          | doc "Physical LAN interface opening UDP cas_iroh_port (zero Tailscale dependency; tailscale0 is forbidden)."
+          | LanInterface
           | default
           = "enp191s0",
         cas_port
@@ -196,7 +275,7 @@ fun onix =>
             },
             {
               host = "britton-mac-pro",
-              address = "100.106.23.67",
+              address = "192.168.1.52",
               transport = "iroh-only",
               cache_endpoint = "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
               iroh_port = 7781,
@@ -231,7 +310,7 @@ fun onix =>
             },
             {
               host = "britton-mac-pro",
-              address = "100.106.23.67",
+              address = "192.168.1.52",
               role = "builder",
             },
           ],
@@ -250,7 +329,7 @@ fun onix =>
 
     impl = fun args =>
       let p = args.package_paths in
-      let cfg = args.settings in
+      let cfg = args.settings | SettingsConsistent in
       let port_str = std.to_string cfg.cas_port in
       let iroh_port_str = std.to_string cfg.cas_iroh_port in
       let host_name = args.machine_name in
@@ -395,6 +474,7 @@ fun onix =>
         KILN_MANTLE_CAS_PEERS_FILE = cas_peers_file,
         KILN_MANTLE_PROJECTS_FILE = projects_file,
         KILN_MANTLE_RUST_CACHE_SOCKET = cache_socket_path,
+        MANTLE_RUST_CACHE_POLICY = policy_file,
         KILN_SHIP_BUNDLE_DIR = bundles_dir,
         KILN_SHIP_ACTIVE_DIR = kiln_ship_active_dir,
       }
@@ -601,9 +681,25 @@ fun onix =>
       let sample = run {} in
       let loopback = run { cas_bind_address = "127.0.0.1" } in
       let disabled = run { cas_http_enable = false } in
+      let sample_peers = std.deserialize 'Json sample.files."kiln/mantle-cas-peers.json".text in
+      let sample_builders = std.deserialize 'Json sample.files."kiln/mantle-builders.json".text in
       let sample_policy = std.deserialize 'Json sample.files."kiln/mantle-rust-cache-policy.json".text in
       let disabled_policy = std.deserialize 'Json disabled.files."kiln/mantle-rust-cache-policy.json".text in
+      let mac_pro_peers = sample_peers.peers |> std.array.filter (fun peer => peer.host == "britton-mac-pro") in
+      let mac_pro_peer = std.array.first mac_pro_peers in
+      let mac_pro_builders = sample_builders.builders |> std.array.filter (fun b => b.host == "britton-mac-pro") in
+      let mac_pro_builder = std.array.first mac_pro_builders in
       let expected_source_id = "mantle-rust-source://blake3/3bb60c72c5c1a3ea54864cb56a7952f827fd309794b901886cc2d1dad9343e92" in
+      let peer_hosts = sample_peers.peers |> std.array.map (fun peer => peer.host) |> std.array.sort std.string.compare in
+      let builder_hosts = sample_builders.builders |> std.array.map (fun b => b.host) |> std.array.sort std.string.compare in
+      let base_valid_cfg = {
+        cas_bind_address = "127.0.0.1",
+        cas_iroh_bind_address = "192.168.1.130",
+        cas_iroh_interface = "enp191s0",
+        cas_peers = sample_peers.peers,
+        builders = sample_builders.builders,
+      }
+      in
       [
         sample.packages
         == [
@@ -615,11 +711,29 @@ fun onix =>
         && sample.wrappers.fusermount3.source == "/nix/store/00000000000000000000000000000000-fuse3/bin/fusermount3",
         sample.environment.KILN_MANTLE_STORE_PREFIX == "/mantle/store",
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
-        std.string.contains "\"kiln.mantle-cas-peers.v1\"" sample.files."kiln/mantle-cas-peers.json".text,
+        sample.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
+        std.string.contains "MANTLE_RUST_CACHE_POLICY /etc/kiln/mantle-rust-cache-policy.json" sample.files."fish/conf.d/onixos-mantle-fleet.fish".text,
+        # 5-host symmetric direct-LAN mantle-cas-peers.json & mantle-builders.json (including britton-mac-pro @ 192.168.1.52:7781, zero CGNAT)
+        sample_peers.schema == "kiln.mantle-cas-peers.v1",
+        sample_peers.transport == "iroh-only",
+        sample_peers.store_prefix == "/mantle/store",
+        std.array.length sample_peers.peers == 5,
+        peer_hosts == ["aspen1", "aspen2", "aspen3", "britton-desktop", "britton-mac-pro"],
+        sample_peers.peers |> std.array.all (fun peer => is_direct_lan_ipv4 peer.address && peer.iroh_port == 7781 && is_iroh_endpoint peer.cache_endpoint),
+        std.array.length mac_pro_peers == 1,
+        mac_pro_peer.address == "192.168.1.52",
+        mac_pro_peer.iroh_port == 7781,
+        mac_pro_peer.cache_endpoint == "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+        !(std.string.contains "\"100." sample.files."kiln/mantle-cas-peers.json".text),
         std.string.contains "\"iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17\"" sample.files."kiln/mantle-cas-peers.json".text,
         std.string.contains "\"iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47\"" sample.files."kiln/mantle-cas-peers.json".text,
-        std.string.contains "\"britton-mac-pro\"" sample.files."kiln/mantle-builders.json".text,
-        std.string.contains "\"kiln.mantle-builders.v1\"" sample.files."kiln/mantle-builders.json".text,
+        sample_builders.schema == "kiln.mantle-builders.v1",
+        std.array.length sample_builders.builders == 5,
+        builder_hosts == ["aspen1", "aspen2", "aspen3", "britton-desktop", "britton-mac-pro"],
+        sample_builders.builders |> std.array.all (fun b => is_direct_lan_ipv4 b.address),
+        std.array.length mac_pro_builders == 1,
+        mac_pro_builder.address == "192.168.1.52",
+        !(std.string.contains "\"100." sample.files."kiln/mantle-builders.json".text),
         std.string.contains "\"kiln.mantle-projects.v1\"" sample.files."kiln/mantle-projects.json".text,
         sample_policy.schema == "mantle-rustc-wrapper-policy-v1",
         sample_policy.policy_id == "kiln-fleet-local-v1",
@@ -677,11 +791,77 @@ fun onix =>
         !(std.record.has_field "mantle-cas-http.service" disabled.units),
         disabled.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
         disabled.firewall.interfaces.enp191s0.allowed_udp_ports == [],
-        is_private_bind_address "100.82.25.30",
+        # Strict RFC1918 direct-LAN IPv4 & zero-CGNAT predicates
         is_private_bind_address "127.0.0.1",
         is_private_bind_address "192.168.1.130",
+        is_private_bind_address "192.168.1.52",
+        is_private_bind_address "10.0.0.5",
+        is_private_bind_address "172.16.0.10",
+        !(is_private_bind_address "100.82.25.30"),
+        !(is_private_bind_address "100.106.23.67"),
+        !(is_private_bind_address "100.100.103.95"),
         !(is_private_bind_address "0.0.0.0"),
         !(is_private_bind_address "8.8.8.8"),
+        !(is_direct_lan_ipv4 "127.0.0.1"),
+        !(is_direct_lan_ipv4 "100.106.23.67"),
+        !(is_direct_lan_ipv4 "192.168.1.999"),
+        # Validator positive & negative checks (fail-closed against CGNAT, tailscale0, duplicates, non-Iroh endpoints)
+        onix.testing.assert_ok (_validate_settings_impl base_valid_cfg),
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { cas_bind_address | force = "100.82.25.30" })) "cas_bind_address",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { cas_iroh_bind_address | force = "100.106.23.67" })) "cas_iroh_bind_address",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { cas_iroh_interface | force = "tailscale0" })) "tailscale0",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              base_valid_cfg
+              & {
+                cas_peers | force = [
+                  {
+                    host = "britton-mac-pro",
+                    address = "100.106.23.67",
+                    transport = "iroh-only",
+                    cache_endpoint = "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+                    iroh_port = 7781,
+                    role = "builder",
+                    capabilities = ["aarch64-linux"],
+                  },
+                ],
+              }
+            )
+          )
+          "RFC1918",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              base_valid_cfg
+              & {
+                cas_peers | force = [
+                  {
+                    host = "britton-mac-pro",
+                    address = "192.168.1.52",
+                    transport = "iroh-only",
+                    cache_endpoint = "http://192.168.1.52:7780",
+                    iroh_port = 7781,
+                    role = "builder",
+                    capabilities = ["aarch64-linux"],
+                  },
+                ],
+              }
+            )
+          )
+          "cache_endpoint",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              base_valid_cfg
+              & {
+                builders | force = [
+                  { host = "britton-mac-pro", address = "100.106.23.67", role = "builder" },
+                ],
+              }
+            )
+          )
+          "RFC1918",
       ]
       |> std.test.assert_all,
   }

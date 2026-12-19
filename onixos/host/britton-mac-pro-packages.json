@@ -10,7 +10,7 @@
       "public_keys": [
         "aspen1-1:hdbOqMbh1N/jLuqHVErDlrI7Wh9Cd/htzF7HUWYjQRc="
       ],
-      "url": "http://100.100.103.95:5000"
+      "url": "http://192.168.1.239:5000"
     }
   ],
   "packages": {

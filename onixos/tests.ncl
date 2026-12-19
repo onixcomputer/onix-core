@@ -3188,11 +3188,23 @@ fun onix =>
       ).host
       | onix.host.HostOutput
     in
+    let aspen3_mantle_fleet = (eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-fleet" "host").host | onix.host.HostOutput in
     [
       # Service module default & compat-shim wiring
       std.record.has_field "mantle/devshell.toml" default_out.files,
       std.record.has_field "direnv/lib/zz-mantle-direnv.sh" default_out.files,
       std.record.has_field "profile.d/mantle-devshell.sh" default_out.files,
+      std.record.has_field "mantle/rust-cache.env" default_out.files,
+      std.record.has_field "mantle/rust-cache-env.nu" default_out.files,
+      std.record.has_field "profile.d/mantle-rust-cache.sh" default_out.files,
+      std.record.has_field "fish/conf.d/mantle-rust-cache.fish" default_out.files,
+      default_out.environment.RUSTC_WRAPPER == "/run/current-system/sw/bin/mantle-rustc-wrapper",
+      default_out.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
+      default_out.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
+      default_out.environment.MANTLE_RUST_CACHE_CAS_ENDPOINT == "http://127.0.0.1:7780",
+      # Exact env parity with mantle-fleet so both modules merge with zero conflicts on the same host
+      default_out.environment.MANTLE_RUST_CACHE_POLICY == aspen3_mantle_fleet.environment.MANTLE_RUST_CACHE_POLICY,
+      default_out.environment.KILN_MANTLE_RUST_CACHE_SOCKET == aspen3_mantle_fleet.environment.KILN_MANTLE_RUST_CACHE_SOCKET,
       !(std.record.has_field "mantle/compat-shims.json" default_out.files),
       !(std.record.has_field "mantle-devshell-setup.service" default_out.units),
       std.record.has_field "mantle/compat-shims.json" shims_out.files,
@@ -3220,6 +3232,130 @@ fun onix =>
       daily_trigger.enabled == false,
       daily_trigger.kind == "schedule",
       daily_trigger.schedule_interval_secs == 86400,
+    ]
+    |> std.test.assert_all
+  in
+  let mantle_fleet_mesh_tests =
+    let fleet = import "lib/fleet-contracts.ncl" in
+    let fleet_hosts = [
+      {
+        name = "britton-desktop",
+        inv = britton_desktop_host_inventory,
+        lan_ip = "192.168.1.252",
+        iface = "enp13s0",
+        mantle_id = "28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
+        pkg_index = import "host/britton-desktop-packages.json",
+      },
+      {
+        name = "aspen1",
+        inv = aspen1_host_inventory,
+        lan_ip = "192.168.1.239",
+        iface = "enp191s0",
+        mantle_id = "9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4",
+        pkg_index = import "host/aspen1-packages.json",
+      },
+      {
+        name = "aspen2",
+        inv = host_inventory,
+        lan_ip = "192.168.1.130",
+        iface = "enp191s0",
+        mantle_id = "666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17",
+        pkg_index = import "host/aspen2-packages.json",
+      },
+      {
+        name = "aspen3",
+        inv = aspen3_host_inventory,
+        lan_ip = "192.168.1.132",
+        iface = "eth0",
+        mantle_id = "0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71",
+        pkg_index = import "host/aspen3-packages.json",
+      },
+      {
+        name = "britton-mac-pro",
+        inv = britton_mac_pro_host_inventory,
+        lan_ip = "192.168.1.52",
+        iface = "end0",
+        mantle_id = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+        pkg_index = import "host/britton-mac-pro-packages.json",
+      },
+    ]
+    in
+    let expected_peer_pairs =
+      fleet_hosts
+      |> std.array.map (fun h => { host = h.name, address = h.lan_ip, cache_endpoint = "iroh://%{h.mantle_id}", iroh_port = 7781 })
+      |> std.array.sort (fun a b => std.string.compare a.host b.host)
+    in
+    let expected_trusted_keys =
+      fleet_hosts
+      |> std.array.map (fun h => { signer_name = h.name, verifier_key_hex = h.mantle_id })
+      |> std.array.sort (fun a b => std.string.compare a.signer_name b.signer_name)
+    in
+    let is_cgnat_cache_url = fun url =>
+      std.string.contains "100.100.103.95" url
+      || std.string.is_match "^[A-Za-z0-9+.-]+://([^/@]+@)?100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}([:/]|$)" url
+    in
+    let canonical_peers_text =
+      ((eval_inventory_instance "britton-desktop" britton_desktop_host_inventory "mantle-fleet" "host").host | onix.host.HostOutput).files."kiln/mantle-cas-peers.json".text
+    in
+    let canonical_builders_text =
+      ((eval_inventory_instance "britton-desktop" britton_desktop_host_inventory "mantle-fleet" "host").host | onix.host.HostOutput).files."kiln/mantle-builders.json".text
+    in
+    let iroh_fleet_peers =
+      (std.deserialize 'Json ((eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "iroh-fleet" "host").host | onix.host.HostOutput).files."kiln/iroh-fleet.json".text).peers
+      |> std.array.map (fun p => { host = p.host, lan_ipv4 = p.lan_ipv4, mantle_endpoint_id = p.mantle_endpoint_id })
+      |> std.array.sort (fun a b => std.string.compare a.host b.host)
+    in
+    let expected_iroh_fleet_peers =
+      fleet_hosts
+      |> std.array.map (fun h => { host = h.name, lan_ipv4 = h.lan_ip, mantle_endpoint_id = h.mantle_id })
+      |> std.array.sort (fun a b => std.string.compare a.host b.host)
+    in
+    let all_five_hosts_symmetric_mantle_mesh =
+      fleet_hosts
+      |> std.array.all (fun h =>
+        let mf = (eval_inventory_instance h.name h.inv "mantle-fleet" "host").host | onix.host.HostOutput in
+        let peers_text = mf.files."kiln/mantle-cas-peers.json".text in
+        let builders_text = mf.files."kiln/mantle-builders.json".text in
+        let peers_doc = std.deserialize 'Json peers_text in
+        let builders_doc = std.deserialize 'Json builders_text in
+        let policy_doc = std.deserialize 'Json mf.files."kiln/mantle-rust-cache-policy.json".text in
+        let actual_peer_pairs =
+          peers_doc.peers
+          |> std.array.map (fun p => { host = p.host, address = p.address, cache_endpoint = p.cache_endpoint, iroh_port = p.iroh_port })
+          |> std.array.sort (fun a b => std.string.compare a.host b.host)
+        in
+        let cas_exec = mf.units."mantle-cas-http.service".sections.Service.ExecStart in
+        let iface_fw = std.record.get h.iface mf.firewall.interfaces in
+        let cache_urls = h.pkg_index.caches |> std.array.map (fun c => c.url) in
+        # Inventory is JSON-exportable
+        std.is_string (std.serialize 'Json h.inv.instances)
+        # Symmetric 5-host direct-LAN mantle-cas-peers.json & mantle-builders.json across all 5 hosts
+        && peers_text == canonical_peers_text
+        && builders_text == canonical_builders_text
+        && actual_peer_pairs == expected_peer_pairs
+        && std.array.length builders_doc.builders == 5
+        && (peers_doc.peers |> std.array.all (fun p => fleet.is_direct_lan_ipv4 p.address))
+        && (builders_doc.builders |> std.array.all (fun b => fleet.is_direct_lan_ipv4 b.address))
+        && !(std.string.contains "\"100." peers_text)
+        && !(std.string.contains "\"100." builders_text)
+        # Exact direct-LAN Iroh bind, loopback HTTP bind, physical LAN UDP :7781 firewall, zero tailscale0
+        && std.string.contains "--bind 127.0.0.1:7780 --store /var/lib/kiln-mantle/cas --iroh-bind %{h.lan_ip}:7781" cas_exec
+        && !(std.string.contains "100." cas_exec)
+        && iface_fw.allowed_tcp_ports == []
+        && iface_fw.allowed_udp_ports == [7781]
+        && !(std.record.has_field "tailscale0" mf.firewall.interfaces)
+        # Shared rust-cache trust policy covers all 5 hosts with exact Ed25519 keys
+        && policy_doc.shared_trust_policy.trusted_keys == expected_trusted_keys
+        && policy_doc.publication.signer_name == h.name
+        # Host *-packages.json caches: cache.nixos.org + direct-LAN aspen1 (192.168.1.239:5000), ZERO 100.100.103.95 / CGNAT
+        && std.array.elem "https://cache.nixos.org" cache_urls
+        && std.array.elem "http://192.168.1.239:5000" cache_urls
+        && !(cache_urls |> std.array.any is_cgnat_cache_url)
+      )
+    in
+    [
+      all_five_hosts_symmetric_mantle_mesh,
+      iroh_fleet_peers == expected_iroh_fleet_peers,
     ]
     |> std.test.assert_all
   in
@@ -3286,6 +3422,7 @@ fun onix =>
     aspen3_desktop_stack = aspen3_desktop_stack_tests,
     llm_agents_mantle_recipes = llm_agents_mantle_recipes_tests,
     mantle_devshell_fleet = mantle_devshell_fleet_tests,
+    mantle_fleet_mesh = mantle_fleet_mesh_tests,
     britton_desktop_p0_stack = britton_desktop_p0_stack_tests,
     britton_desktop_p0_p1_stack = britton_desktop_p0_p1_stack_tests,
     aspen1_catalog_lock = aspen1_catalog_lock_tests,

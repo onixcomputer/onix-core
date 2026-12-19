@@ -10,6 +10,12 @@
 #   - `/etc/profile.d/mantle-devshell.sh` and `/etc/fish/conf.d/mantle-devshell.fish`
 #     exporting configured `MANTLE_SUBSTITUTERS`, `MANTLE_DEVSHELL_CACHE_URLS`,
 #     and `MANTLE_REMOTE_EVAL_HOST` when set
+#   - `RUSTC_WRAPPER` / `mantle-rust-cache` fleet integration (`enable_rust_cache_wrapper`,
+#     default true): exports `RUSTC_WRAPPER`, `MANTLE_RUST_CACHE_POLICY`,
+#     `KILN_MANTLE_RUST_CACHE_SOCKET`, and `MANTLE_RUST_CACHE_CAS_ENDPOINT`
+#     (`http://127.0.0.1:7780` backed by direct-LAN Iroh `:7781`), plus helper
+#     snippets at `/etc/mantle/rust-cache.env`, `/etc/mantle/rust-cache-env.nu`,
+#     `/etc/profile.d/mantle-rust-cache.sh`, and `/etc/fish/conf.d/mantle-rust-cache.fish`
 #   - Optional (`enable_compat_shims = true`) `/etc/mantle/compat-shims.json` +
 #     idempotent `mantle-devshell-setup.service` oneshot installing drop-in
 #     `devenv`/`nix`/`nix-shell` shims without clobbering real Nix binaries.
@@ -25,9 +31,14 @@ fun onix =>
     && std.string.is_match "^/[A-Za-z0-9._/@:+-]+$" path
     && !(has_traversal path)
   in
+  let has_cgnat_ipv4 = fun url =>
+    std.is_string url
+    && std.string.is_match "^[A-Za-z0-9+.-]+://([^/@]+@)?100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}([:/]|$)" url
+  in
   let is_valid_url = fun url =>
     std.is_string url
     && std.string.is_match "^(https?|iroh|file|s3)://[^\\s\"'\\\\]+$" url
+    && !(has_cgnat_ipv4 url)
   in
   let is_valid_remote_host = fun host =>
     std.is_string host
@@ -42,13 +53,29 @@ fun onix =>
       'Error {
         message = "mantle-devshell: compat_shim_dir must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.compat_shim_dir}')",
       }
+    else if !(is_valid_abs_dir cfg.rustc_wrapper_bin) then
+      'Error {
+        message = "mantle-devshell: rustc_wrapper_bin must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.rustc_wrapper_bin}')",
+      }
+    else if !(is_valid_abs_dir cfg.rust_cache_policy_file) then
+      'Error {
+        message = "mantle-devshell: rust_cache_policy_file must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.rust_cache_policy_file}')",
+      }
+    else if !(is_valid_abs_dir cfg.rust_cache_socket) then
+      'Error {
+        message = "mantle-devshell: rust_cache_socket must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.rust_cache_socket}')",
+      }
+    else if !(is_valid_url cfg.rust_cache_cas_endpoint) then
+      'Error {
+        message = "mantle-devshell: rust_cache_cas_endpoint must be a valid non-CGNAT http(s)/iroh/file/s3 URL without whitespace or quotes (got '%{cfg.rust_cache_cas_endpoint}')",
+      }
     else if !(std.array.all is_valid_url cfg.substituters) then
       'Error {
-        message = "mantle-devshell: every substituters entry must be a valid http(s)/iroh/file/s3 URL without whitespace or quotes",
+        message = "mantle-devshell: every substituters entry must be a valid non-CGNAT http(s)/iroh/file/s3 URL without whitespace or quotes",
       }
     else if !(std.array.all is_valid_url cfg.devshell_cache_urls) then
       'Error {
-        message = "mantle-devshell: every devshell_cache_urls entry must be a valid http(s)/iroh/file/s3 URL without whitespace or quotes",
+        message = "mantle-devshell: every devshell_cache_urls entry must be a valid non-CGNAT http(s)/iroh/file/s3 URL without whitespace or quotes",
       }
     else if !(is_valid_remote_host cfg.remote_eval_host) then
       'Error {
@@ -137,6 +164,31 @@ fun onix =>
           | String
           | default
           = "/var/lib/mantle/gcroots/devshells",
+        enable_rust_cache_wrapper
+          | doc "Wire RUSTC_WRAPPER and mantle-rust-cache environment/profile snippets so Cargo builds share compiled crate artifacts via mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781)."
+          | Bool
+          | default
+          = true,
+        rustc_wrapper_bin
+          | doc "Absolute path to the mantle-rustc-wrapper binary exported as RUSTC_WRAPPER when enable_rust_cache_wrapper is true."
+          | String
+          | default
+          = "/run/current-system/sw/bin/mantle-rustc-wrapper",
+        rust_cache_policy_file
+          | doc "Absolute path to the Mantle rust-cache wrapper policy JSON exported as MANTLE_RUST_CACHE_POLICY."
+          | String
+          | default
+          = "/etc/kiln/mantle-rust-cache-policy.json",
+        rust_cache_socket
+          | doc "Absolute path to the mantle-rust-cache Unix-domain socket exported as KILN_MANTLE_RUST_CACHE_SOCKET."
+          | String
+          | default
+          = "/run/mantle-rust-cache/daemon.sock",
+        rust_cache_cas_endpoint
+          | doc "Loopback HTTP CAS endpoint (127.0.0.1:7780 backed by direct-LAN Iroh :7781) exported as MANTLE_RUST_CACHE_CAS_ENDPOINT."
+          | String
+          | default
+          = "http://127.0.0.1:7780",
       },
     },
 
@@ -160,6 +212,13 @@ remote_eval_host = %{toml_string cfg.remote_eval_host}
 enable_direnv_stdlib = %{toml_bool cfg.enable_direnv_stdlib}
 enable_compat_shims = %{toml_bool cfg.enable_compat_shims}
 compat_shim_dir = %{toml_string cfg.compat_shim_dir}
+
+[rust_cache]
+enabled = %{toml_bool cfg.enable_rust_cache_wrapper}
+rustc_wrapper = %{toml_string cfg.rustc_wrapper_bin}
+policy_file = %{toml_string cfg.rust_cache_policy_file}
+socket_path = %{toml_string cfg.rust_cache_socket}
+cas_endpoint = %{toml_string cfg.rust_cache_cas_endpoint}
 "% in
 
       let direnv_stdlib_sh = m%"
@@ -286,7 +345,8 @@ use_mantle() {
   fi
 
   _mantle_watch_inputs
-  _mantle_eval_fast_or_shell "$mantle_bin" "$@"
+  _mantle_eval_fast_or_shell "$mantle_bin" "$@" || return $?
+%{if cfg.enable_rust_cache_wrapper then "  if [ -r /etc/profile.d/mantle-rust-cache.sh ]; then\n    # shellcheck disable=SC1091\n    . /etc/profile.d/mantle-rust-cache.sh\n  fi" else "  :"}
 }
 
 # Preserve any prior `use_flake` once without double-wrapping.
@@ -488,6 +548,92 @@ done
 exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
 "% in
 
+      let rust_cache_env_file =
+        std.string.join
+          "\n"
+          [
+            "# Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.",
+            "# Cargo + mantle-rust-cache environment (127.0.0.1:7780 backed by direct-LAN Iroh :7781).",
+            "RUSTC_WRAPPER=%{cfg.rustc_wrapper_bin}",
+            "MANTLE_RUST_CACHE_POLICY=%{cfg.rust_cache_policy_file}",
+            "KILN_MANTLE_RUST_CACHE_SOCKET=%{cfg.rust_cache_socket}",
+            "MANTLE_RUST_CACHE_CAS_ENDPOINT=%{cfg.rust_cache_cas_endpoint}",
+          ]
+        ++ "\n"
+      in
+
+      let rust_cache_profile_sh = m%"
+# Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.
+# Automatically share compiled Rust crate artifacts across the fleet through
+# mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781).
+export MANTLE_RUST_CACHE_POLICY="${MANTLE_RUST_CACHE_POLICY:-%{cfg.rust_cache_policy_file}}"
+export KILN_MANTLE_RUST_CACHE_SOCKET="${KILN_MANTLE_RUST_CACHE_SOCKET:-%{cfg.rust_cache_socket}}"
+export MANTLE_RUST_CACHE_CAS_ENDPOINT="${MANTLE_RUST_CACHE_CAS_ENDPOINT:-%{cfg.rust_cache_cas_endpoint}}"
+if [ -z "${RUSTC_WRAPPER+x}" ] \
+  && [ -x %{sh_single_quote cfg.rustc_wrapper_bin} ] \
+  && [ -r "${MANTLE_RUST_CACHE_POLICY}" ] \
+  && [ -S "${KILN_MANTLE_RUST_CACHE_SOCKET}" ]; then
+  export RUSTC_WRAPPER=%{sh_single_quote cfg.rustc_wrapper_bin}
+fi
+"% in
+
+      let rust_cache_fish_conf = m%"
+# Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.
+# Automatically share compiled Rust crate artifacts across the fleet through
+# mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781).
+if not set -q MANTLE_RUST_CACHE_POLICY; set -gx MANTLE_RUST_CACHE_POLICY %{sh_single_quote cfg.rust_cache_policy_file}; end
+if not set -q KILN_MANTLE_RUST_CACHE_SOCKET; set -gx KILN_MANTLE_RUST_CACHE_SOCKET %{sh_single_quote cfg.rust_cache_socket}; end
+if not set -q MANTLE_RUST_CACHE_CAS_ENDPOINT; set -gx MANTLE_RUST_CACHE_CAS_ENDPOINT %{sh_single_quote cfg.rust_cache_cas_endpoint}; end
+if not set -q RUSTC_WRAPPER; and test -x %{sh_single_quote cfg.rustc_wrapper_bin}; and test -r "$MANTLE_RUST_CACHE_POLICY"; and test -S "$KILN_MANTLE_RUST_CACHE_SOCKET"
+  set -gx RUSTC_WRAPPER %{sh_single_quote cfg.rustc_wrapper_bin}
+end
+"% in
+
+      let rust_cache_nu = m%"
+# Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.
+# Source with `use /etc/mantle/rust-cache-env.nu` to share Cargo crate builds
+# through mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781).
+export-env {
+  if ("MANTLE_RUST_CACHE_POLICY" not-in $env) {
+    $env.MANTLE_RUST_CACHE_POLICY = %{toml_string cfg.rust_cache_policy_file}
+  }
+  if ("KILN_MANTLE_RUST_CACHE_SOCKET" not-in $env) {
+    $env.KILN_MANTLE_RUST_CACHE_SOCKET = %{toml_string cfg.rust_cache_socket}
+  }
+  if ("MANTLE_RUST_CACHE_CAS_ENDPOINT" not-in $env) {
+    $env.MANTLE_RUST_CACHE_CAS_ENDPOINT = %{toml_string cfg.rust_cache_cas_endpoint}
+  }
+  let wrapper = %{toml_string cfg.rustc_wrapper_bin}
+  if ("RUSTC_WRAPPER" not-in $env) and ($wrapper | path exists) and ($env.MANTLE_RUST_CACHE_POLICY | path exists) and ($env.KILN_MANTLE_RUST_CACHE_SOCKET | path exists) {
+    $env.RUSTC_WRAPPER = $wrapper
+  }
+}
+"% in
+
+      let rust_cache_files =
+        if cfg.enable_rust_cache_wrapper then
+          {
+            "mantle/rust-cache.env" = {
+              mode = "0644",
+              text = rust_cache_env_file,
+            },
+            "mantle/rust-cache-env.nu" = {
+              mode = "0644",
+              text = rust_cache_nu,
+            },
+            "profile.d/mantle-rust-cache.sh" = {
+              mode = "0644",
+              text = rust_cache_profile_sh,
+            },
+            "fish/conf.d/mantle-rust-cache.fish" = {
+              mode = "0644",
+              text = rust_cache_fish_conf,
+            },
+          }
+        else
+          {}
+      in
+
       let direnv_files =
         if cfg.enable_direnv_stdlib then
           {
@@ -558,6 +704,17 @@ exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
         & (if has_substituters then { MANTLE_SUBSTITUTERS = substituters_str } else {})
         & (if has_devshell_caches then { MANTLE_DEVSHELL_CACHE_URLS = devshell_cache_urls_str } else {})
         & (if has_remote_eval then { MANTLE_REMOTE_EVAL_HOST = cfg.remote_eval_host } else {})
+        & (
+          if cfg.enable_rust_cache_wrapper then
+            {
+              RUSTC_WRAPPER = cfg.rustc_wrapper_bin,
+              MANTLE_RUST_CACHE_POLICY = cfg.rust_cache_policy_file,
+              KILN_MANTLE_RUST_CACHE_SOCKET = cfg.rust_cache_socket,
+              MANTLE_RUST_CACHE_CAS_ENDPOINT = cfg.rust_cache_cas_endpoint,
+            }
+          else
+            {}
+        )
       in
 
       {
@@ -577,6 +734,7 @@ exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
               },
             }
             & direnv_files
+            & rust_cache_files
             & compat_files,
           units = compat_units,
         },
@@ -621,6 +779,11 @@ exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
           enable_compat_shims = false,
         }
       in
+      let no_rust_cache =
+        run {
+          enable_rust_cache_wrapper = false,
+        }
+      in
       let shims_manifest = std.deserialize 'Json with_shims.files."mantle/compat-shims.json".text in
       let has_nix_pkg = fun pkg_name =>
         pkg_name == "nix"
@@ -635,27 +798,52 @@ exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
         devshell_cache_urls = [],
         remote_eval_host = "",
         gc_root_dir = "/var/lib/mantle/gcroots/devshells",
+        enable_rust_cache_wrapper = true,
+        rustc_wrapper_bin = "/run/current-system/sw/bin/mantle-rustc-wrapper",
+        rust_cache_policy_file = "/etc/kiln/mantle-rust-cache-policy.json",
+        rust_cache_socket = "/run/mantle-rust-cache/daemon.sock",
+        rust_cache_cas_endpoint = "http://127.0.0.1:7780",
       }
       in
       [
         # Zero-Nix invariant: no nix or nix-store packages declared
         !(std.array.any has_nix_pkg interface.packages),
-        # Default configuration: direnv stdlib + profile.d + devshell.toml, no compat shims unit
+        # Default configuration: direnv stdlib + profile.d + devshell.toml + rust-cache wrapper, no compat shims unit
         sample.packages == [mock_packages."mantle-bin", mock_packages.direnv],
         sample.environment.MANTLE_SUBSTITUTERS == "https://cache.nixos.org",
         sample.environment.MANTLE_DEVSHELL_GC_ROOT_DIR == "/var/lib/mantle/gcroots/devshells",
+        sample.environment.RUSTC_WRAPPER == "/run/current-system/sw/bin/mantle-rustc-wrapper",
+        sample.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
+        sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
+        sample.environment.MANTLE_RUST_CACHE_CAS_ENDPOINT == "http://127.0.0.1:7780",
         !(std.record.has_field "MANTLE_DEVSHELL_CACHE_URLS" sample.environment),
         !(std.record.has_field "MANTLE_REMOTE_EVAL_HOST" sample.environment),
         std.record.has_field "mantle/devshell.toml" sample.files,
         std.record.has_field "direnv/lib/zz-mantle-direnv.sh" sample.files,
         std.record.has_field "profile.d/mantle-devshell.sh" sample.files,
         std.record.has_field "fish/conf.d/mantle-devshell.fish" sample.files,
+        std.record.has_field "mantle/rust-cache.env" sample.files,
+        std.record.has_field "mantle/rust-cache-env.nu" sample.files,
+        std.record.has_field "profile.d/mantle-rust-cache.sh" sample.files,
+        std.record.has_field "fish/conf.d/mantle-rust-cache.fish" sample.files,
         !(std.record.has_field "mantle/compat-shims.json" sample.files),
         !(std.record.has_field "mantle-devshell-setup.service" sample.units),
         std.string.contains "substituters = [\"https://cache.nixos.org\"]" sample.files."mantle/devshell.toml".text,
         std.string.contains "devshell_cache_urls = []" sample.files."mantle/devshell.toml".text,
         std.string.contains "remote_eval_host = \"\"" sample.files."mantle/devshell.toml".text,
         std.string.contains "gc_root_dir = \"/var/lib/mantle/gcroots/devshells\"" sample.files."mantle/devshell.toml".text,
+        std.string.contains "[rust_cache]" sample.files."mantle/devshell.toml".text,
+        std.string.contains "enabled = true" sample.files."mantle/devshell.toml".text,
+        std.string.contains "rustc_wrapper = \"/run/current-system/sw/bin/mantle-rustc-wrapper\"" sample.files."mantle/devshell.toml".text,
+        std.string.contains "cas_endpoint = \"http://127.0.0.1:7780\"" sample.files."mantle/devshell.toml".text,
+        std.string.contains "RUSTC_WRAPPER=/run/current-system/sw/bin/mantle-rustc-wrapper" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "MANTLE_RUST_CACHE_POLICY=/etc/kiln/mantle-rust-cache-policy.json" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "KILN_MANTLE_RUST_CACHE_SOCKET=/run/mantle-rust-cache/daemon.sock" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "MANTLE_RUST_CACHE_CAS_ENDPOINT=http://127.0.0.1:7780" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "export RUSTC_WRAPPER='/run/current-system/sw/bin/mantle-rustc-wrapper'" sample.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "set -gx RUSTC_WRAPPER '/run/current-system/sw/bin/mantle-rustc-wrapper'" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
+        std.string.contains "$env.RUSTC_WRAPPER = $wrapper" sample.files."mantle/rust-cache-env.nu".text,
+        std.string.contains ". /etc/profile.d/mantle-rust-cache.sh" sample.files."direnv/lib/zz-mantle-direnv.sh".text,
         std.string.contains "use_mantle()" sample.files."direnv/lib/zz-mantle-direnv.sh".text,
         std.string.contains "use_flake()" sample.files."direnv/lib/zz-mantle-direnv.sh".text,
         std.string.contains "use_devenv()" sample.files."direnv/lib/zz-mantle-direnv.sh".text,
@@ -665,6 +853,17 @@ exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
         !(std.string.contains "MANTLE_DEVSHELL_CACHE_URLS" sample.files."profile.d/mantle-devshell.sh".text),
         !(std.string.contains "MANTLE_REMOTE_EVAL_HOST" sample.files."profile.d/mantle-devshell.sh".text),
         std.array.elem "d /var/lib/mantle/gcroots/devshells 0775 root wheel -" sample.tmpfiles,
+        # Rust-cache wrapper disabled: omits RUSTC_WRAPPER env & rust-cache helper snippets
+        !(std.record.has_field "RUSTC_WRAPPER" no_rust_cache.environment),
+        !(std.record.has_field "MANTLE_RUST_CACHE_POLICY" no_rust_cache.environment),
+        !(std.record.has_field "KILN_MANTLE_RUST_CACHE_SOCKET" no_rust_cache.environment),
+        !(std.record.has_field "MANTLE_RUST_CACHE_CAS_ENDPOINT" no_rust_cache.environment),
+        !(std.record.has_field "mantle/rust-cache.env" no_rust_cache.files),
+        !(std.record.has_field "mantle/rust-cache-env.nu" no_rust_cache.files),
+        !(std.record.has_field "profile.d/mantle-rust-cache.sh" no_rust_cache.files),
+        !(std.record.has_field "fish/conf.d/mantle-rust-cache.fish" no_rust_cache.files),
+        std.string.contains "enabled = false" no_rust_cache.files."mantle/devshell.toml".text,
+        !(std.string.contains "mantle-rust-cache.sh" no_rust_cache.files."direnv/lib/zz-mantle-direnv.sh".text),
         # Compat shims enabled + full cache/remote-eval configuration
         shims_manifest.schema == "onixos.mantle-compat-shims.v1",
         shims_manifest.enabled == true,
@@ -689,13 +888,19 @@ exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
         !(std.record.has_field "profile.d/mantle-devshell.sh" minimal.files),
         !(std.record.has_field "fish/conf.d/mantle-devshell.fish" minimal.files),
         std.record.has_field "mantle/devshell.toml" minimal.files,
-        # Validator positive & negative checks
+        # Validator positive & negative checks (including rust-cache paths & zero-CGNAT URL enforcement)
         onix.testing.assert_ok (_validate_settings_impl base_valid_cfg),
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { gc_root_dir | force = "relative/path" })) "gc_root_dir",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { gc_root_dir | force = "/var/lib/../etc" })) "gc_root_dir",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { compat_shim_dir | force = "/" })) "compat_shim_dir",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rustc_wrapper_bin | force = "mantle-rustc-wrapper" })) "rustc_wrapper_bin",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_policy_file | force = "/etc/../shadow" })) "rust_cache_policy_file",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_socket | force = "/" })) "rust_cache_socket",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_cas_endpoint | force = "http://100.106.23.67:7780" })) "rust_cache_cas_endpoint",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { substituters | force = ["not-a-url"] })) "substituters",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { substituters | force = ["http://100.100.103.95:5000"] })) "substituters",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { devshell_cache_urls | force = ["http://bad url"] })) "devshell_cache_urls",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { devshell_cache_urls | force = ["http://100.100.103.95:39400"] })) "devshell_cache_urls",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { remote_eval_host | force = "host; rm -rf /" })) "remote_eval_host",
       ]
       |> std.test.assert_all,
