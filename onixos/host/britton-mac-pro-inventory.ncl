@@ -489,6 +489,17 @@ fun onix =>
         },
       },
     },
+
+    molten-fabric = {
+      service = "molten-fabric",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          live_bind = "192.168.1.52:9444",
+          lan_interface = "end0",
+        },
+      },
+    },
   }
   in
   {

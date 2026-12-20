@@ -129,6 +129,7 @@
     "niri": "/nix/store/aifsc6h2x918j0xk3451l9axv9p8d8yz-niri-7f81a7f",
     "nix-ld": "/nix/store/qw8qma7058vny0qfff7dlnh23ks9xn6z-nix-ld-2.0.7",
     "nix-ld-libraries": "/nix/store/98g4z199f2dwiwwhg8k0g290fi9fqy2b-ld-library-path",
+    "noble-fleet-tcb": "/nix/store/kjax32x8r644rdayi3pird4ycd8wnvkl-noble-fleet-tcb-npkg-v3-cc26f53d",
     "node-exporter": "/nix/store/1bxwaayngwk5gcmh2v97sr145ccfiidf-node_exporter-1.12.1",
     "nsncd": "/nix/store/yw0bbhjxlcz5yzmwfi3pa2m8q96s5yav-nsncd-1.5.3",
     "nss-mdns": "/nix/store/v7bmkdih6dp2v092s1is66v88c7xqp78-nss-mdns-0.15.1",

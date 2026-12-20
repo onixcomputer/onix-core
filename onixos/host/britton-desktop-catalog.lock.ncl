@@ -826,6 +826,14 @@
       nar_hash = "sha256-27/eQMvUlDYHZarpxc5MmDqoAg9xQEXLwPC5pQZCbVk=",
       outputs = ["out"],
     },
+    noble-fleet-tcb = {
+      store_path = "/nix/store/kjax32x8r644rdayi3pird4ycd8wnvkl-noble-fleet-tcb-npkg-v3-cc26f53d",
+      blake3 = "aaebe3bbde4c2d77c3852ebafeb3380e0e5d636584dfed58a3f56d77801d4e9f",
+      system = 'X86_64Linux,
+      source_rev = "noble-lang/cc26f53d",
+      nar_hash = "sha256-KtM9lZflncLb4CP508S4QUcz4GFJbqEwWiQkqf6L0mg=",
+      outputs = ["out"],
+    },
     node-exporter = {
       store_path = "/nix/store/1bxwaayngwk5gcmh2v97sr145ccfiidf-node_exporter-1.12.1",
       blake3 = "d32944bf1cf73fa49a5e4211dfb5d3a209e2dee20900bdd234d8cc37c9b53f9e",

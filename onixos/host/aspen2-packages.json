@@ -98,6 +98,7 @@
     "nftables": "/nix/store/jw04ymglha5phivzvi9ngv0lkaa74bnm-nftables-1.1.7",
     "nix-ld": "/nix/store/2f4m1rjh2c1xpd0xyrlzqyik5pv5xnbj-nix-ld-2.0.6",
     "nix-ld-libraries": "/nix/store/wva7n7ffnrja8bwixgx9bkbjzmqw8vr7-ld-library-path",
+    "noble-fleet-tcb": "/nix/store/kjax32x8r644rdayi3pird4ycd8wnvkl-noble-fleet-tcb-npkg-v3-cc26f53d",
     "node-exporter": "/nix/store/1x1c4pb93s7ll5yilkbqcl7ijz7ds3fq-node_exporter-1.12.1",
     "nsncd": "/nix/store/ypaar2zxnnl6dyzqxrgi8z9lyzcsk8am-nsncd-1.5.3",
     "nss-mdns": "/nix/store/v7bmkdih6dp2v092s1is66v88c7xqp78-nss-mdns-0.15.1",

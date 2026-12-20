@@ -245,4 +245,15 @@ in
     service = "swarm-worker-toolchain",
     roles.host.machines = ["aspen2"],
   },
+
+  molten-fabric = {
+    service = "molten-fabric",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        live_bind = "192.168.1.130:9444",
+        lan_interface = "enp191s0",
+      },
+    },
+  },
 }

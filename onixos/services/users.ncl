@@ -192,8 +192,30 @@ fun onix =>
                   let apply_password_nu =
                     m%"
                       let cred_path = ($env.CREDENTIALS_DIRECTORY | path join "user-password-hash")
-                      let h = (open --raw $cred_path | str trim)
-                      if ($h | is-empty) or (not ($h | str starts-with "$")) {
+                      let h = (if ($cred_path | path exists) { open --raw $cred_path | str trim } else { "" })
+                      if ($h | is-empty) {
+                        let existing = (
+                          if ("/etc/shadow" | path exists) {
+                            open --raw /etc/shadow
+                            | lines
+                            | where {|line| $line | str starts-with "%{user}:" }
+                            | get -o 0
+                            | default ""
+                            | split row ":"
+                            | get -o 1
+                            | default ""
+                            | str trim
+                          } else {
+                            ""
+                          }
+                        )
+                        if ($existing | is-not-empty) and ($existing != "!") and ($existing != "*") and ($existing | str starts-with "$") {
+                          print -e "WARN: onix-creds-agent returned empty password credential for %{user} (remote vault peer unreachable); retaining existing /etc/shadow password hash"
+                          exit 0
+                        }
+                        error make { msg: "refusing to apply empty or invalid password hash for %{user} (no valid existing /etc/shadow hash)" }
+                      }
+                      if not ($h | str starts-with "$") {
                         error make { msg: "refusing to apply empty or invalid password hash for %{user}" }
                       }
                       $"%{user}:($h)\n" | ^/run/current-system/sw/bin/chpasswd -e
@@ -343,6 +365,9 @@ fun onix =>
         sock_out.host.units."user-password-brittonr.service".sections.Service.TimeoutStartSec == "30s",
         sock_out.host.units."user-password-brittonr.service".sections.Unit.After == ["aspen-vault.service", "onix-creds-agent.socket"],
         sock_out.host.units."user-password-brittonr.service".sections.Unit.Wants == ["onix-creds-agent.socket"],
+        std.string.contains "/etc/shadow" sock_out.host.files."onixos/apply-user-password-brittonr.nu".text,
+        std.string.contains "retaining existing /etc/shadow password hash" sock_out.host.files."onixos/apply-user-password-brittonr.nu".text,
+        std.string.contains "exit 0" sock_out.host.files."onixos/apply-user-password-brittonr.nu".text,
         credentials.assert_no_dangling_credentials sock_out,
         credentials.assert_zero_clan_vars sock_out,
       ]

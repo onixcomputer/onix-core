@@ -1,0 +1,513 @@
+# Strictly ZERO-NIX Native OnixOS Molten Aspen fabric daemon (`molten-fabric.service`)
+# paired with the pinned fat dual-ISA (`x86_64` + `aarch64`) `.npkg v3` Fleet
+# Security TCB CA-store bundle (`noble-fleet-tcb`).
+#
+# Unlike legacy `molten-node.ncl` (which pulls `"nix"` for Nix-daemon source
+# closure measurement), `molten-fabric.ncl` has ZERO `"nix"` package dependency:
+# `interface.packages` contains ONLY `["molten", "noble-fleet-tcb"]`.
+#
+# Emits:
+# - Dedicated `molten` system user & group + `/var/lib/molten-fabric` (`StateDirectory = "molten-fabric"`)
+# - `/etc/molten/fabric.json` declaring host name, explicit unicast direct-LAN
+#   Iroh bind address, admitted Aspen fabric ports (`onix.mesh.continuity.dataspace.v1`,
+#   `onix.mesh.drop.v1`, `onix.mesh.lease.v1`, `onix.mesh.lens.v1`), and the
+#   pinned CA-store TCB path + `fleet-tcb-pins.json` manifest path
+# - `/etc/onixos/fleet-tcb-ca-path` pointing deterministically to `noble-fleet-tcb`
+# - Hardened `molten-fabric.service` running idempotent `molten node init`
+#   (`ExecStartPre`) and `molten node serve --live-iroh --live-bind <IP:PORT>`
+# - Firewall UDP rule opening the configured `live_bind` port
+fun onix =>
+  let credentials = import "../lib/credentials.ncl" in
+  let fleet = import "../lib/fleet-contracts.ncl" in
+  let is_valid_port_str = fun port_str =>
+    if !(std.is_string port_str) || !(std.string.is_match "^[1-9][0-9]{0,4}$" port_str) then
+      false
+    else
+      let port_num = std.string.to_number port_str in
+      port_num >= 1 && port_num <= 65535
+  in
+  let is_valid_ipv4 = fun ip =>
+    let octets = std.string.split "." ip in
+    std.array.length octets == 4
+    && (
+      octets
+      |> std.array.all (fun oct =>
+        std.string.is_match "^(0|[1-9][0-9]{0,2})$" oct
+        && std.string.to_number oct <= 255
+      )
+    )
+  in
+  # Live `molten node serve --live-bind <IP:PORT>` explicitly refuses wildcard
+  # (`0.0.0.0`, `::`), multicast, and port-0 addresses. Allow explicit unicast
+  # loopback (`127.0.0.1:<port>`) or direct RFC1918 LAN IPv4 (`<lan_ip>:<port>`),
+  # rejecting wildcards, port 0, and Tailscale CGNAT (`100.64.0.0/10`).
+  let is_valid_live_bind = fun v =>
+    if !(std.is_string v) || std.string.length v < 3 || std.string.is_match "[\\s\\n\\r]" v then
+      false
+    else if std.string.is_match "^[0-9.]+:[1-9][0-9]{0,4}$" v then
+      let parts = std.string.split ":" v in
+      let ip = std.array.at 0 parts in
+      let port_str = std.array.at 1 parts in
+      std.array.length parts == 2
+      && is_valid_ipv4 ip
+      && ip != "0.0.0.0"
+      && (ip == "127.0.0.1" || fleet.is_direct_lan_ipv4 ip)
+      && is_valid_port_str port_str
+    else
+      false
+  in
+  let extract_socket_port = fun addr =>
+    let parts = std.string.split ":" addr in
+    std.string.to_number (std.array.last parts)
+  in
+  let is_valid_state_dir = fun v =>
+    std.is_string v
+    && std.string.length v > 1
+    && std.string.is_match "^/[^\\s\\n\\r]+$" v
+    && !(std.string.is_match "/$" v)
+    && !(credentials.has_path_traversal v)
+    && !(credentials.is_forbidden_secret_path v)
+    && !(std.string.is_match "^/nix/store(/|$)" v)
+  in
+  let is_node_id = fun v =>
+    std.is_string v && std.string.is_match "^node:[A-Za-z0-9][A-Za-z0-9._:-]{0,126}$" v
+  in
+  let is_lan_interface = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && v != "tailscale0"
+    && !(std.string.is_match "[\\s\\n\\r]" v)
+  in
+  let is_fabric_port_id = fun v =>
+    std.is_string v && std.string.is_match "^[a-z0-9][a-z0-9._-]{1,126}\\.v[0-9]+$" v
+  in
+  let LiveBindAddr =
+    std.contract.custom (fun label value =>
+      if is_valid_live_bind value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid live_bind '%{std.to_string value}': expected explicit unicast 127.0.0.1:<port> or RFC1918 LAN IPv4:<port> (wildcards 0.0.0.0/::, port 0, and Tailscale CGNAT 100.64.0.0/10 are refused)"
+        |> std.contract.blame
+    )
+  in
+  let StateDirPath =
+    std.contract.custom (fun label value =>
+      if is_valid_state_dir value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid state_dir '%{std.to_string value}': must be a non-root, non-store, traversal-free absolute path without trailing '/' or /run/secrets"
+        |> std.contract.blame
+    )
+  in
+  let NodeId = std.contract.from_predicate is_node_id in
+  let LanInterface = std.contract.from_predicate is_lan_interface in
+  let FabricPortId = std.contract.from_predicate is_fabric_port_id in
+  let default_admitted_ports = [
+    "onix.mesh.continuity.dataspace.v1",
+    "onix.mesh.drop.v1",
+    "onix.mesh.lease.v1",
+    "onix.mesh.lens.v1",
+  ]
+  in
+  let forbidden_secret_fields = [
+    "private_key",
+    "endpoint_private_key",
+    "signing_key",
+    "secret_key",
+    "token",
+    "password",
+    "ucan",
+    "cookie",
+  ]
+  in
+  let _validate_settings_impl = fun cfg machine_name =>
+    let node_id =
+      if std.record.has_field "node_id" cfg then cfg.node_id else "node:%{machine_name}"
+    in
+    let present_forbidden =
+      forbidden_secret_fields
+      |> std.array.filter (fun f => std.record.has_field f cfg)
+    in
+    let has_lan_interface = std.record.has_field "lan_interface" cfg in
+    if std.array.length present_forbidden > 0 then
+      'Error { message = "molten-fabric rejects inline secret fields: %{std.string.join ", " present_forbidden}" }
+    else if !(is_node_id node_id) then
+      'Error { message = "molten-fabric node_id must match node:<stable-id>, got '%{node_id}'" }
+    else if !(is_valid_state_dir cfg.state_dir) then
+      'Error { message = "molten-fabric state_dir must be a non-root, non-store, traversal-free absolute path" }
+    else if !(is_valid_live_bind cfg.live_bind) then
+      'Error { message = "molten-fabric live_bind '%{std.to_string cfg.live_bind}' must be explicit unicast 127.0.0.1:<port> or RFC1918 LAN IPv4:<port> (wildcards, port 0, and CGNAT are refused)" }
+    else if has_lan_interface && !(is_lan_interface cfg.lan_interface) then
+      'Error { message = "molten-fabric lan_interface must be a physical LAN interface and never tailscale0" }
+    else if !(std.is_array cfg.admitted_ports) || std.array.length cfg.admitted_ports == 0 then
+      'Error { message = "molten-fabric admitted_ports must be a non-empty array of versioned Aspen fabric port IDs" }
+    else if cfg.admitted_ports |> std.array.any (fun port_id => !(is_fabric_port_id port_id)) then
+      'Error { message = "molten-fabric admitted_ports entries must match <namespace>.v<N>" }
+    else if fleet.has_duplicates cfg.admitted_ports then
+      'Error { message = "molten-fabric admitted_ports must not contain duplicates" }
+    else if cfg.live_max_events < 1 || cfg.live_max_events > 4096 then
+      'Error { message = "molten-fabric live_max_events must be between 1 and 4096" }
+    else if cfg.live_event_timeout_ms < 1 || cfg.live_event_timeout_ms > 1800000 then
+      'Error { message = "molten-fabric live_event_timeout_ms must be between 1 and 1800000" }
+    else if cfg.max_requests_per_tick <= 0 then
+      'Error { message = "molten-fabric max_requests_per_tick must be positive" }
+    else if cfg.tasks_max <= 0 then
+      'Error { message = "molten-fabric tasks_max must be positive" }
+    else
+      'Ok
+  in
+  ({
+    _validate_settings | not_exported = _validate_settings_impl,
+
+    interface = {
+      manifest = {
+        name = "onix-core/molten-fabric",
+        description = "Strictly zero-Nix OnixOS Molten Aspen fabric daemon (molten-fabric.service), direct-LAN Iroh live listener, /etc/molten/fabric.json, and pinned dual-ISA .npkg v3 Fleet Security TCB CA-store bundle (/etc/onixos/fleet-tcb-ca-path).",
+        categories = ["fleet", "molten", "fabric", "security"],
+      },
+      portability = {
+        status = 'platform_specific,
+        platform_leaves = [
+          {
+            namespace = "host",
+            targets = ["onixos"],
+            rationale = "Native zero-Nix OnixOS systemd-host Molten Aspen fabric service and verified Fleet Security TCB CA-store binding.",
+          },
+        ],
+      },
+      packages = [
+        "molten",
+        "noble-fleet-tcb",
+      ],
+      roles.host = {
+        user
+          | doc "Dedicated unprivileged system user owning state_dir and running molten-fabric.service."
+          | onix.UnixName
+          | default
+          = "molten",
+        group
+          | doc "Dedicated system group owning state_dir."
+          | onix.UnixName
+          | default
+          = "molten",
+        node_id
+          | doc "Canonical Molten node identity in node:<stable-id> syntax (defaults to node:<machine_name>)."
+          | NodeId
+          | optional,
+        state_dir
+          | doc "Durable non-store state root for Molten fabric identity, ticket, and control state."
+          | StateDirPath
+          | default
+          = "/var/lib/molten-fabric",
+        live_bind
+          | doc "Explicit unicast IP:PORT for `molten node serve --live-iroh --live-bind` (127.0.0.1:<port> or RFC1918 direct-LAN IPv4:<port>; wildcards and port 0 are refused by molten)."
+          | LiveBindAddr
+          | default
+          = "127.0.0.1:9444",
+        lan_interface
+          | doc "Optional physical LAN interface (e.g. enp191s0, end0) scoping the UDP firewall rule (tailscale0 is forbidden)."
+          | LanInterface
+          | optional,
+        admitted_ports
+          | doc "Admitted Aspen fabric protocol ports published in /etc/molten/fabric.json."
+          | Array FabricPortId
+          | default
+          = default_admitted_ports,
+        live_max_events
+          | doc "Bounded `--live-max-events` budget per serve run (1..=4096, matching molten MAX_CONTROL_LIVE_LISTENER_EVENTS)."
+          | onix.PositiveInteger
+          | default
+          = 4096,
+        live_event_timeout_ms
+          | doc "Idle timeout in milliseconds for `--live-event-timeout-ms` (1..=1800000)."
+          | onix.PositiveInteger
+          | default
+          = 60000,
+        max_requests_per_tick
+          | doc "Maximum bounded control requests processed per tick (`--max-requests-per-tick`)."
+          | onix.PositiveInteger
+          | default
+          = 64,
+        memory_max
+          | doc "Bounded systemd cgroup MemoryMax limit."
+          | onix.NonEmptyString
+          | default
+          = "512M",
+        cpu_quota
+          | doc "Bounded systemd cgroup CPUQuota limit."
+          | onix.NonEmptyString
+          | default
+          = "50%",
+        tasks_max
+          | doc "Bounded systemd cgroup TasksMax limit."
+          | onix.PositiveInteger
+          | default
+          = 128,
+      },
+    },
+
+    impl = fun args =>
+      let p = args.package_paths in
+      let cfg = args.settings in
+      let _validated =
+        _validate_settings_impl cfg args.machine_name
+        |> match {
+          'Ok => true,
+          'Error e => std.fail_with e.message,
+        }
+      in
+      let resolved_node_id =
+        if std.record.has_field "node_id" cfg then cfg.node_id else "node:%{args.machine_name}"
+      in
+      let resolved_live_port = extract_socket_port cfg.live_bind in
+      let tcb_ca_path = p."noble-fleet-tcb" in
+      let tcb_manifest_path = "%{tcb_ca_path}/fleet-tcb-pins.json" in
+      let fabric_config_json =
+        std.serialize 'Json {
+          schema = "molten.fabric.config.v1",
+          host = args.machine_name,
+          node_id = resolved_node_id,
+          state_root = cfg.state_dir,
+          live_bind = cfg.live_bind,
+          live_port = resolved_live_port,
+          transport = "iroh-direct-lan",
+          admitted_ports = cfg.admitted_ports,
+          fleet_tcb = {
+            ca_store_path = tcb_ca_path,
+            manifest_path = tcb_manifest_path,
+          },
+        }
+        ++ "\n"
+      in
+      let state_dir_service_opts =
+        if cfg.state_dir == "/var/lib/molten-fabric" then
+          {
+            StateDirectory = "molten-fabric",
+            StateDirectoryMode = "0700",
+          }
+        else
+          {}
+      in
+      let firewall_cfg =
+        if std.record.has_field "lan_interface" cfg then
+          {
+            interfaces."%{cfg.lan_interface}".allowed_udp_ports = [resolved_live_port],
+          }
+        else
+          {
+            allowed_udp_ports = [resolved_live_port],
+          }
+      in
+      {
+        output.host = {
+          packages = [p.molten, tcb_ca_path],
+          users."%{cfg.user}" = {
+            group = cfg.group,
+            home = cfg.state_dir,
+            description = "Molten Aspen fabric daemon",
+          },
+          groups."%{cfg.group}" = {},
+          tmpfiles = [
+            "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
+          ],
+          environment = {
+            MOLTEN_FABRIC_CONFIG = "/etc/molten/fabric.json",
+            MOLTEN_FABRIC_STATE_DIR = cfg.state_dir,
+            ONIXOS_FLEET_TCB_CA_PATH = tcb_ca_path,
+            ONIXOS_FLEET_TCB_MANIFEST = tcb_manifest_path,
+          },
+          files = {
+            "molten/fabric.json".text = fabric_config_json,
+            "onixos/fleet-tcb-ca-path".text = "%{tcb_ca_path}\n",
+          },
+          units."molten-fabric.service" = {
+            sections = {
+              Unit = {
+                Description = "Molten Aspen fabric daemon (zero-Nix direct-LAN Iroh + verified Fleet TCB)",
+                After = ["network-online.target"],
+                Wants = ["network-online.target"],
+              },
+              Service =
+                {
+                  Type = "simple",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  WorkingDirectory = cfg.state_dir,
+                  Environment = [
+                    "HOME=%{cfg.state_dir}",
+                    "MOLTEN_FABRIC_CONFIG=/etc/molten/fabric.json",
+                    "ONIXOS_FLEET_TCB_CA_PATH=%{tcb_ca_path}",
+                  ],
+                  # Leading `-` keeps ExecStartPre idempotent when state_dir is already initialized.
+                  ExecStartPre = "-%{p.molten}/bin/molten node init --state-root %{cfg.state_dir} --node-id %{resolved_node_id}",
+                  ExecStart = "%{p.molten}/bin/molten node serve --state-root %{cfg.state_dir} --live-iroh --live-bind %{cfg.live_bind} --live-max-events %{std.to_string cfg.live_max_events} --live-event-timeout-ms %{std.to_string cfg.live_event_timeout_ms} --max-requests-per-tick %{std.to_string cfg.max_requests_per_tick} --live-ticket-out %{cfg.state_dir}/live-ticket.preserves",
+                  Restart = "on-failure",
+                  RestartSec = "5s",
+                  TimeoutStopSec = "30s",
+                  UMask = "0077",
+                  MemoryMax = cfg.memory_max,
+                  CPUQuota = cfg.cpu_quota,
+                  TasksMax = std.to_string cfg.tasks_max,
+                  ReadWritePaths = [cfg.state_dir],
+                  ReadOnlyPaths = [
+                    "/etc/molten/fabric.json",
+                    "/etc/onixos/fleet-tcb-ca-path",
+                    tcb_ca_path,
+                  ],
+                  InaccessiblePaths = ["/run/secrets"],
+                  ProtectSystem = "strict",
+                  NoNewPrivileges = "yes",
+                  ProtectHome = "yes",
+                  PrivateTmp = "yes",
+                  PrivateDevices = "yes",
+                  ProtectKernelTunables = "yes",
+                  ProtectKernelModules = "yes",
+                  ProtectControlGroups = "yes",
+                  RestrictSUIDSGID = "yes",
+                  LockPersonality = "yes",
+                  RestrictRealtime = "yes",
+                  RestrictNamespaces = "yes",
+                  RestrictAddressFamilies = ["AF_INET", "AF_INET6", "AF_UNIX"],
+                  SystemCallArchitectures = "native",
+                }
+                & state_dir_service_opts,
+            },
+            wanted_by = ["multi-user.target"],
+          },
+          firewall = firewall_cfg,
+        },
+      },
+
+    tests | not_exported =
+      let defaults = interface.roles.host in
+      let mock_tcb = "/nix/store/kjax32x8r644rdayi3pird4ycd8wnvkl-noble-fleet-tcb-npkg-v3-cc26f53d" in
+      let mock_molten = "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3" in
+      let mock_pkgs = {
+        molten = mock_molten,
+        "noble-fleet-tcb" = mock_tcb,
+      }
+      in
+      let run = fun machine overrides =>
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "molten-fabric",
+              role_name = 'host,
+              instance_name = "molten-fabric",
+              machine_name = machine,
+              settings = defaults & overrides,
+              packages = mock_pkgs,
+            }
+          )
+        ).output.host
+        | onix.host.HostOutput
+      in
+      let sample = run "aspen2" {} in
+      let lan_sample = run "aspen2" { live_bind | force = "192.168.1.130:9444", lan_interface = "enp191s0" } in
+      let mac_sample = run "britton-mac-pro" { live_bind | force = "192.168.1.52:9444", lan_interface = "end0" } in
+      let fabric_doc = std.deserialize 'Json lan_sample.files."molten/fabric.json".text in
+      let svc = lan_sample.units."molten-fabric.service".sections.Service in
+      let has_nix_pkg = fun pkg =>
+        pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])|[-_]nix$" pkg
+      in
+      let plain_cfg = {
+        user = "molten",
+        group = "molten",
+        state_dir = "/var/lib/molten-fabric",
+        live_bind = "192.168.1.130:9444",
+        lan_interface = "enp191s0",
+        admitted_ports = default_admitted_ports,
+        live_max_events = 4096,
+        live_event_timeout_ms = 60000,
+        max_requests_per_tick = 64,
+        memory_max = "512M",
+        cpu_quota = "50%",
+        tasks_max = 128,
+      }
+      in
+      [
+        # Strictly ZERO-NIX package surface (ONLY molten + noble-fleet-tcb)
+        interface.packages == ["molten", "noble-fleet-tcb"],
+        !(std.array.any has_nix_pkg interface.packages),
+        std.is_string (std.serialize 'Json interface.roles.host),
+        sample.packages == [mock_molten, mock_tcb],
+        # User, group, and StateDirectory
+        lan_sample.users.molten.group == "molten",
+        lan_sample.users.molten.home == "/var/lib/molten-fabric",
+        std.record.has_field "molten" lan_sample.groups,
+        lan_sample.tmpfiles == ["d /var/lib/molten-fabric 0700 molten molten -"],
+        svc.StateDirectory == "molten-fabric",
+        svc.StateDirectoryMode == "0700",
+        # Valid /etc/molten/fabric.json with host, direct-LAN bind, all 4 admitted ports, and pinned TCB paths
+        fabric_doc.schema == "molten.fabric.config.v1",
+        fabric_doc.host == "aspen2",
+        fabric_doc.node_id == "node:aspen2",
+        fabric_doc.state_root == "/var/lib/molten-fabric",
+        fabric_doc.live_bind == "192.168.1.130:9444",
+        fabric_doc.live_port == 9444,
+        fabric_doc.transport == "iroh-direct-lan",
+        fabric_doc.admitted_ports
+        == [
+          "onix.mesh.continuity.dataspace.v1",
+          "onix.mesh.drop.v1",
+          "onix.mesh.lease.v1",
+          "onix.mesh.lens.v1",
+        ],
+        std.array.elem "onix.mesh.continuity.dataspace.v1" fabric_doc.admitted_ports,
+        std.array.elem "onix.mesh.drop.v1" fabric_doc.admitted_ports,
+        std.array.elem "onix.mesh.lease.v1" fabric_doc.admitted_ports,
+        std.array.elem "onix.mesh.lens.v1" fabric_doc.admitted_ports,
+        fabric_doc.fleet_tcb.ca_store_path == mock_tcb,
+        fabric_doc.fleet_tcb.manifest_path == "%{mock_tcb}/fleet-tcb-pins.json",
+        # Deterministic /etc/onixos/fleet-tcb-ca-path pointer
+        lan_sample.files."onixos/fleet-tcb-ca-path".text == "%{mock_tcb}\n",
+        lan_sample.environment.ONIXOS_FLEET_TCB_CA_PATH == mock_tcb,
+        lan_sample.environment.ONIXOS_FLEET_TCB_MANIFEST == "%{mock_tcb}/fleet-tcb-pins.json",
+        # Verified live molten CLI ExecStartPre & ExecStart + strict systemd hardening
+        svc.ExecStartPre == "-%{mock_molten}/bin/molten node init --state-root /var/lib/molten-fabric --node-id node:aspen2",
+        std.string.contains "%{mock_molten}/bin/molten node serve --state-root /var/lib/molten-fabric --live-iroh --live-bind 192.168.1.130:9444" svc.ExecStart,
+        svc.ProtectSystem == "strict",
+        svc.NoNewPrivileges == "yes",
+        svc.ProtectHome == "yes",
+        svc.PrivateTmp == "yes",
+        svc.PrivateDevices == "yes",
+        svc.RestrictSUIDSGID == "yes",
+        svc.LockPersonality == "yes",
+        svc.InaccessiblePaths == ["/run/secrets"],
+        lan_sample.units."molten-fabric.service".wanted_by == ["multi-user.target"],
+        # Firewall UDP rule opened for configured live_bind port
+        sample.firewall.allowed_udp_ports == [9444],
+        lan_sample.firewall.interfaces.enp191s0.allowed_udp_ports == [9444],
+        mac_sample.firewall.interfaces.end0.allowed_udp_ports == [9444],
+        # Zero Clan vars / dangling credentials
+        credentials.assert_zero_clan_vars { host = lan_sample },
+        credentials.assert_no_dangling_credentials { host = lan_sample },
+        # Negative contract tests
+        onix.testing.assert_ok (_validate_settings_impl plain_cfg "aspen2"),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { live_bind | force = "0.0.0.0:9444" }) "aspen2")
+          "wildcards",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { live_bind | force = "192.168.1.130:0" }) "aspen2")
+          "port 0",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { live_bind | force = "100.82.25.30:9444" }) "aspen2")
+          "CGNAT",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { lan_interface | force = "tailscale0" }) "aspen2")
+          "tailscale0",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { private_key = "forbidden" }) "aspen2")
+          "inline secret fields",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { state_dir | force = "/var/lib/../etc" }) "aspen2")
+          "traversal-free",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { admitted_ports | force = [] }) "aspen2")
+          "non-empty array",
+      ]
+      |> std.test.assert_all,
+  }
+  ) | onix.ServiceModule
