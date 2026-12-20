@@ -209,7 +209,16 @@ fun onix =>
           else
             ""
         in
-        let firewall_cfg =
+        let state_dir_service_opts =
+        if cfg.state_dir == "/var/lib/tern-remote" then
+          {
+            StateDirectory = "tern-remote",
+            StateDirectoryMode = "0700",
+          }
+        else
+          {}
+      in
+      let firewall_cfg =
           if std.record.has_field "lan_interface" cfg then
             {
               interfaces."%{cfg.lan_interface}".allowed_udp_ports = [resolved_port],
@@ -232,20 +241,22 @@ fun onix =>
                   After = ["network-online.target"],
                   Wants = ["network-online.target"],
                 },
-                Service = {
-                  Type = "simple",
-                  User = cfg.user,
-                  Group = cfg.group,
-                  WorkingDirectory = "/home/%{cfg.user}",
-                  Environment = [
-                    "HOME=/home/%{cfg.user}",
-                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
-                  ],
-                  ExecStart = "%{p.tern}/bin/tern remote serve --user --listen %{cfg.listen_addr} --state-dir %{cfg.state_dir}%{relay_flag}",
-                  Restart = "on-failure",
-                  RestartSec = "5s",
-                  NoNewPrivileges = "yes",
-                },
+                Service =
+                  {
+                    Type = "simple",
+                    User = cfg.user,
+                    Group = cfg.group,
+                    WorkingDirectory = "/home/%{cfg.user}",
+                    Environment = [
+                      "HOME=/home/%{cfg.user}",
+                      "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+                    ],
+                    ExecStart = "%{p.tern}/bin/tern remote serve --user --listen %{cfg.listen_addr} --state-dir %{cfg.state_dir}%{relay_flag}",
+                    Restart = "on-failure",
+                    RestartSec = "5s",
+                    NoNewPrivileges = "yes",
+                  }
+                  & state_dir_service_opts,
               },
               wanted_by = ["multi-user.target"],
             },
@@ -318,6 +329,8 @@ fun onix =>
         svc.Restart == "on-failure",
         svc.RestartSec == "5s",
         svc.NoNewPrivileges == "yes",
+        svc.StateDirectory == "tern-remote",
+        svc.StateDirectoryMode == "0700",
         unit.wanted_by == ["multi-user.target"],
 
         # Optional relay & LAN-scoped firewall

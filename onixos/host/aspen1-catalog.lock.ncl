@@ -751,11 +751,11 @@
       outputs = ["out"],
     },
     molten = {
-      store_path = "/nix/store/n89j671dwc4yf53cgwy7306kfa45a5a2-molten-ba34236e6-x86_64",
-      blake3 = "487d7074048b1c37e4e2804eef1d1797fe269a7864bf980ffc9b550db18bb717",
+      store_path = "/nix/store/i7cw2g9drqnz7s11zsg3ja873ykz4z9h-molten-076dea2d4-x86_64",
+      blake3 = "a316d1a2b65557c24c352f2e053a825a465348427ea9c6fc1076338af49ae51f",
       system = 'X86_64Linux,
-      source_rev = "aspen/ba34236e63db60e3c5264aacc7bff72fb59013d1",
-      nar_hash = "sha256-5y+Dxpc78lOYbY5xlUGRg3NlwJcBroUwicDALRBGig8=",
+      source_rev = "aspen/076dea2d47a9c461d6b88f4fa906a177ec341d2f",
+      nar_hash = "sha256-/uE/tYdwwrt+OHYD86sPQSa1Bh/XBjRevwaIvDcnJAM=",
       outputs = ["out"],
     },
     munge = {
@@ -831,11 +831,11 @@
       outputs = ["out"],
     },
     noble-fleet-tcb = {
-      store_path = "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350",
-      blake3 = "9d47ee3a4951ceeebe6536651809fe6c550f7abdd11b1d927d01a0215de0833a",
+      store_path = "/nix/store/q8zdknkk8bkjnylhc6jz9zlvzcwdsjba-noble-fleet-tcb-npkg-v3-6d766daf",
+      blake3 = "67ff9f265cc2fc54ec57cf69b0aa69eef68428dfde75c64cbc960f8e4a5180c0",
       system = 'X86_64Linux,
-      source_rev = "noble-lang/dd31a350",
-      nar_hash = "sha256-A3DMMDabdWxZgLqTq8IQXENBJnV0RvX7yMNiXVayYKk=",
+      source_rev = "noble-lang/6d766daf",
+      nar_hash = "sha256-hOaWzXtkUAQAdgEGRojiTU3N7TM/h15KsNPdH5JPQSQ=",
       outputs = ["out"],
     },
     node-exporter = {
@@ -887,11 +887,11 @@
       outputs = ["out"],
     },
     onix = {
-      store_path = "/nix/store/95a2sq15zr4rqcikq0wxcf7raq75ss9j-onix-82f3ec91-x86_64",
-      blake3 = "724542b08ce9ad067a68c6c13342f6fa0c17972f59a1754df3bc1823e4cbfc60",
+      store_path = "/nix/store/9bhqk7kqrqmjiirn3jhwpnrdalv7hsrd-onix-4e94069b-x86_64",
+      blake3 = "ba75f1d0a680578f3d2bccece6f243bfd2d258dece018b5184426838ae1eef04",
       system = 'X86_64Linux,
-      source_rev = "82f3ec91d52ebd4cc699ac61504ae5c4041dc06c",
-      nar_hash = "sha256-ShF/8/Ox2Z3e8nX7HGLZZgNPR9j2MI8YX/izsjsqP9g=",
+      source_rev = "4e94069b3b0007a4132472597effa68fd6da717c",
+      nar_hash = "sha256-LEmApe//cZImpQD8egFmCQ9yBMFDK+HwQ7LkFDlFDO8=",
       outputs = ["out"],
     },
     onix-core-grafana = {
