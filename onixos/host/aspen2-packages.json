@@ -143,7 +143,7 @@
     "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin",
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",
     "onix": "/nix/store/fc7bbp8lnz399s7h6c0jn7i31h9gc9sb-onix-0.1.0-alpha.1-530a7a95",
-    "onix-creds-agent": "/nix/store/5z9i21z1qzcgqd0bfpvh3gp9620zw9gx-onix-creds-agent-0.1.0-ced9c060",
+    "onix-creds-agent": "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
     "molten": "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
     "cairn": "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
     "gcc": "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",

@@ -120,7 +120,7 @@
     "nushell": "/nix/store/6b4d726srsg3qf769lvs5dls80ll4fa7-nushell-0.116.1",
     "onix": "/nix/store/fc7bbp8lnz399s7h6c0jn7i31h9gc9sb-onix-0.1.0-alpha.1-530a7a95",
     "onix-core-grafana": "/nix/store/3cd69s50p6pb3h3qfh0b7sz891ql5r2f-grafana-13.2.4-with-email-templates",
-    "onix-creds-agent": "/nix/store/5z9i21z1qzcgqd0bfpvh3gp9620zw9gx-onix-creds-agent-0.1.0-ced9c060",
+    "onix-creds-agent": "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
     "openssh": "/nix/store/cy1kp9s0vklml5di3hddw0x4k38bixv6-openssh-10.6p1",
     "openssl": "/nix/store/1p8kvf8pyqb8h85f81vhahyj04wjzv5d-openssl-3.6.0-bin",
     "pciutils": "/nix/store/vh1bd92ajxwfavcmqsixyxrbg7mbdjqj-pciutils-3.15.0",
