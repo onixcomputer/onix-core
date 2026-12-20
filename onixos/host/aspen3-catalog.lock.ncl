@@ -899,11 +899,11 @@
       outputs = ["out"],
     },
     noble-fleet-tcb = {
-      store_path = "/nix/store/kjax32x8r644rdayi3pird4ycd8wnvkl-noble-fleet-tcb-npkg-v3-cc26f53d",
-      blake3 = "aaebe3bbde4c2d77c3852ebafeb3380e0e5d636584dfed58a3f56d77801d4e9f",
+      store_path = "/nix/store/frd4nmd9lkzj5ahaish2cj7pmy82bb2a-noble-fleet-tcb-npkg-v3-08c5013a",
+      blake3 = "850a3eeb031994b49bd789d93a8849ac0d020eaefa407f4d3d4adcd1ec80ed48",
       system = 'X86_64Linux,
-      source_rev = "noble-lang/cc26f53d",
-      nar_hash = "sha256-KtM9lZflncLb4CP508S4QUcz4GFJbqEwWiQkqf6L0mg=",
+      source_rev = "noble-lang/08c5013a",
+      nar_hash = "sha256-pEsXzzDmZXHqjEs65sVc50XfG1J7rsoMIeDcgU7a+IE=",
       outputs = ["out"],
     },
     node-exporter = {
@@ -955,11 +955,11 @@
       outputs = ["out"],
     },
     onix = {
-      store_path = "/nix/store/wi4kf3a4wn70cki0djms2762awbkb0dp-onix-0.1.0-alpha.1-a2465767",
-      blake3 = "dbddbb8002d3276c3bf006dc012c6d673e743b91e96f03de78a17bdfd0ade69f",
+      store_path = "/nix/store/wd42xlnisl6x6j3p8ifsk8jgyr1yii8i-onix-0.1.0-alpha.1-bf673e23",
+      blake3 = "f1459d60d8430e1b5f565df8a2a140b3469063ee17b6a39875838469f8c18768",
       system = 'X86_64Linux,
       source_rev = "onix-modules/d598e2488bca73438fb25c274bd42ea25c366811",
-      nar_hash = "sha256-0tKwzCiyn9Vknx41a8iVtskh3QFsjqZ85P6rvTaNM9Y=",
+      nar_hash = "sha256-CC+kbxFwU7eLA6BlwLNuWkAGsiEHQEiZvRmhYVSRAmQ=",
       outputs = ["out"],
     },
     onix-creds-agent = {

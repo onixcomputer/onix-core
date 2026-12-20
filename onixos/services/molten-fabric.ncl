@@ -328,6 +328,7 @@ fun onix =>
                 Description = "Molten Aspen fabric daemon (zero-Nix direct-LAN Iroh + verified Fleet TCB)",
                 After = ["network-online.target"],
                 Wants = ["network-online.target"],
+                ConditionPathExists = "%{cfg.state_dir}/source-gate-trust.json",
               },
               Service =
                 {
@@ -382,7 +383,7 @@ fun onix =>
 
     tests | not_exported =
       let defaults = interface.roles.host in
-      let mock_tcb = "/nix/store/kjax32x8r644rdayi3pird4ycd8wnvkl-noble-fleet-tcb-npkg-v3-cc26f53d" in
+      let mock_tcb = "/nix/store/frd4nmd9lkzj5ahaish2cj7pmy82bb2a-noble-fleet-tcb-npkg-v3-08c5013a" in
       let mock_molten = "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3" in
       let mock_pkgs = {
         molten = mock_molten,
