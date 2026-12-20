@@ -383,7 +383,7 @@ fun onix =>
 
     tests | not_exported =
       let defaults = interface.roles.host in
-      let mock_tcb = "/nix/store/frd4nmd9lkzj5ahaish2cj7pmy82bb2a-noble-fleet-tcb-npkg-v3-08c5013a" in
+      let mock_tcb = "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350" in
       let mock_molten = "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3" in
       let mock_pkgs = {
         molten = mock_molten,
