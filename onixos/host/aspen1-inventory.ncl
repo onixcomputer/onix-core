@@ -267,6 +267,20 @@ fun onix =>
       },
     },
 
+    molten-fabric = {
+      service = "molten-fabric",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          # Dedicated user/group so molten-fabric merges cleanly alongside legacy molten-node (`user = "molten"`).
+          user = "molten-fabric",
+          group = "molten-fabric",
+          live_bind = "192.168.1.239:9444",
+          lan_interface = "enp191s0",
+        },
+      },
+    },
+
     onixos-builder = {
       service = "onixos-builder",
       roles.host = {

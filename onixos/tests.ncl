@@ -3366,8 +3366,71 @@ fun onix =>
         && !(cache_urls |> std.array.any is_cgnat_cache_url)
       )
     in
+    let all_five_hosts_molten_fabric_and_nickel =
+      fleet_hosts
+      |> std.array.all (fun h =>
+        let fab = (eval_inventory_instance h.name h.inv "molten-fabric" "host").host | onix.host.HostOutput in
+        let fab_doc = std.deserialize 'Json fab.files."molten/fabric.json".text in
+        let fab_fw = std.record.get h.iface fab.firewall.interfaces in
+        let hc = (eval_inventory_instance h.name h.inv "host-common" "host").host | onix.host.HostOutput in
+        let tcb_path = "/nix/store/00000000000000000000000000000000-noble-fleet-tcb" in
+        let nickel_path = "/nix/store/00000000000000000000000000000000-nickel" in
+        # Audit H2: molten-fabric wired on all 5 hosts with direct-LAN bind, TCB CA pin, and LAN-scoped UDP :9444
+        std.record.has_field "molten-fabric" h.inv.instances
+        && std.record.has_field "noble-fleet-tcb" h.pkg_index.packages
+        && std.array.elem tcb_path fab.packages
+        && fab.files."onixos/fleet-tcb-ca-path".text == "%{tcb_path}\n"
+        && fab_doc.schema == "molten.fabric.config.v1"
+        && fab_doc.host == h.name
+        && fab_doc.live_bind == "%{h.lan_ip}:9444"
+        && fab_doc.fleet_tcb.ca_store_path == tcb_path
+        && fab_fw.allowed_udp_ports == [9444]
+        && !(std.record.has_field "tailscale0" fab.firewall.interfaces)
+        # Audit H3: host-common retains nickel in every host closure so onix gc never sweeps it
+        && std.record.has_field "nickel" h.pkg_index.packages
+        && std.array.elem nickel_path hc.packages
+      )
+    in
+    let mock_store = fun name => "/nix/store/00000000000000000000000000000000-%{name}" in
+    let aspen1_runtime_stub = {
+      runtime = {
+        bash = mock_store "bash",
+        coreutils = mock_store "coreutils",
+        findutils = mock_store "findutils",
+        gnugrep = mock_store "gnugrep",
+        gnused = mock_store "gnused",
+        util_linux = mock_store "util-linux",
+        util_linux_mount = mock_store "util-linux-mount",
+        util_linux_login = mock_store "util-linux-login",
+        kmod = mock_store "kmod",
+        systemd = mock_store "systemd",
+        switch_to_configuration = mock_store "switch-to-configuration",
+        busybox_static = mock_store "busybox-static",
+        initrd_fsck = mock_store "initrd-fsck",
+        linux_pam = mock_store "linux-pam",
+        nftables = mock_store "nftables",
+      },
+      boot = {
+        root_device = "/dev/disk/by-partlabel/disk-main-aspen1-root",
+        root_fs_type = "ext4",
+      },
+    }
+    in
+    let aspen1_molten_merge =
+      onix.host.merge [
+        aspen1_runtime_stub,
+        (eval_inventory_instance "aspen1" aspen1_host_inventory "host-common" "host").host,
+        (eval_inventory_instance "aspen1" aspen1_host_inventory "molten-node" "host").host,
+        (eval_inventory_instance "aspen1" aspen1_host_inventory "molten-fabric" "host").host,
+      ]
+    in
     [
       all_five_hosts_symmetric_mantle_mesh,
+      all_five_hosts_molten_fabric_and_nickel,
+      std.record.has_field "molten" aspen1_molten_merge.users,
+      std.record.has_field "molten-fabric" aspen1_molten_merge.users,
+      std.record.has_field "molten-node.service" aspen1_molten_merge.units,
+      std.record.has_field "molten-fabric.service" aspen1_molten_merge.units,
       iroh_fleet_peers == expected_iroh_fleet_peers,
     ]
     |> std.test.assert_all

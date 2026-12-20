@@ -406,6 +406,17 @@ fun onix =>
       roles.host.machines = ["britton-desktop"],
     },
 
+    molten-fabric = {
+      service = "molten-fabric",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          live_bind = "192.168.1.252:9444",
+          lan_interface = "enp13s0",
+        },
+      },
+    },
+
     # Phase 2 P0 britton-desktop control-plane & storage services
     kiln-fleet-coordinator = {
       service = "kiln-fleet-coordinator",

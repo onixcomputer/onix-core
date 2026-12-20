@@ -480,8 +480,19 @@ fun onix =>
 
     # Note: `molten-node.ncl` currently pulls `"nix"` (pending upstream
     # Nix-daemon-free `molten-node-source-binding-v2`). Omit `molten-node` here
-    # so `aspen3-packages.json` stays strictly zero-Nix; `kiln-fleet-cluster`
-    # runs the embedded 3-node Molten Raft quorum natively.
+    # so `aspen3-packages.json` stays strictly zero-Nix; `molten-fabric` pins
+    # zero-Nix `molten` + `noble-fleet-tcb` and `kiln-fleet-cluster` runs the
+    # embedded 3-node Molten Raft quorum natively.
+    molten-fabric = {
+      service = "molten-fabric",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          live_bind = "192.168.1.132:9444",
+          lan_interface = "eth0",
+        },
+      },
+    },
 
     onixos-builder = {
       service = "onixos-builder",
