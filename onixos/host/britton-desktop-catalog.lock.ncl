@@ -763,11 +763,11 @@
       outputs = ["out"],
     },
     molten = {
-      store_path = "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2",
-      blake3 = "2fb7e1455a882eb460e4b7d42f3a38516d12758dd2903b23cdd9f7a79ea5fca1",
+      store_path = "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3",
+      blake3 = "be65261e3a33f2bf840206fc42886812679ccfb61a5f8c823ae43a24e31eb9ad",
       system = 'X86_64Linux,
-      source_rev = "1c27ddbda7c3b5c3fb30cef2d54ade4f7fb5321b",
-      nar_hash = "sha256-PdzKy8WSpCcqDm6cQn4XF/Su76GLZkiIgDAbq6AydXM=",
+      source_rev = "aspen/0501208d382aa42fb74ef1817d2ca2ae008ff4ce",
+      nar_hash = "sha256-yjiFDjiEvc6kxqRNgF/kz+jTfh9agsGQEjNUliJ9N8M=",
       outputs = ["out"],
     },
     munge = {

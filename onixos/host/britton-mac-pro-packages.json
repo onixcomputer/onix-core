@@ -77,7 +77,7 @@
     "mesh-llm": "/nix/store/2yslfvrkh6nxs6f3gk2hirsrrd122f00-mesh-llm-0.72.2",
     "mesh-research": "/nix/store/05bkjqp33na5j57b5qjm43ffb104lxxw-onix-mesh-research-0.1.0",
     "mlx-review-login": "/nix/store/kjnm27ldmzxynmgpz3ski05l9nf53hsl-mlx-review-login",
-    "molten": "/nix/store/959hzd13g2lzlghn2dw9ff3ywhn27bry-aspen-vault-0.1.0-ad3d7e728-aarch64",
+    "molten": "/nix/store/4dgfa35iy0sm39wvhp5ql3pl5v6v8v8d-molten-0.1.0-0501208d3-aarch64",
     "nftables": "/nix/store/6pa8n3x0jyn5lspsas934lm3zykmm536-nftables-1.1.7",
     "nickel": "/nix/store/ypccdrz2d7dlzqgxw234d4kjv3zynrnf-nickel-1.18.0",
     "nix": "/nix/store/96pr1jjf29zxr5352xxss87i01q3mdy1-nix-2.36.0",

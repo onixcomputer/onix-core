@@ -719,11 +719,11 @@
       outputs = ["out"],
     },
     molten = {
-      store_path = "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
-      blake3 = "d97708ec9bbca940d5edec80cc6945af2640c7881a54fe8e61a8c298b406e356",
+      store_path = "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3",
+      blake3 = "be65261e3a33f2bf840206fc42886812679ccfb61a5f8c823ae43a24e31eb9ad",
       system = 'X86_64Linux,
-      source_rev = "1c27ddbda7c3b5c3fb30cef2d54ade4f7fb5321b",
-      nar_hash = "sha256-3bymQ+7K0YrgBlCWjTp6ept8FdRZfboDIfg/JPdxrBM=",
+      source_rev = "aspen/0501208d382aa42fb74ef1817d2ca2ae008ff4ce",
+      nar_hash = "sha256-yjiFDjiEvc6kxqRNgF/kz+jTfh9agsGQEjNUliJ9N8M=",
       outputs = ["out"],
     },
     music-assistant = {

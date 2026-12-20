@@ -55,7 +55,7 @@ fun onix =>
           nscd = { group = "nscd", description = "nscd user" },
           avahi = { group = "avahi", description = "avahi-daemon privilege separation user" },
         },
-        packages = [p.fish, p.avahi, p."kitty-terminfo", p."wezterm-terminfo", p.sudo, p."apparmor-utils", p.direnv, p."bash-completion"],
+        packages = [p.fish, p.avahi, p."kitty-terminfo", p."wezterm-terminfo", p.sudo, p."apparmor-utils", p.direnv, p."bash-completion", p.molten],
         environment = {
           LANG = cfg.locale,
         },
@@ -382,6 +382,7 @@ fun onix =>
         "wezterm-terminfo=wezterm.terminfo",
         "direnv",
         "bash-completion",
+        "molten",
       ],
       roles.host = {
         ntp_servers | Array String | default = ["0.nixos.pool.ntp.org", "1.nixos.pool.ntp.org", "2.nixos.pool.ntp.org", "3.nixos.pool.ntp.org"],
@@ -406,6 +407,7 @@ fun onix =>
         "apparmor-utils" = "apparmor-utils-pkg",
         direnv = "direnv-pkg",
         "bash-completion" = "bash-completion-pkg",
+        molten = "molten-pkg",
       }
       in
       let test_settings = { ntp_servers = ["a", "b"], locale = "en_US.UTF-8" } in
@@ -413,6 +415,7 @@ fun onix =>
       [
         out.groups.docker.gid == 131,
         std.array.elem "fish-pkg" out.packages,
+        std.array.elem "molten-pkg" out.packages,
         std.string.contains "host-name=aspen2" out.files."avahi/avahi-daemon.conf".text,
         std.string.contains "FallbackNTP=a b" out.files."systemd/timesyncd.conf.d/host-common.conf".text,
         std.string.contains "LC_TIME=en_US.UTF-8" out.files."locale.conf".text,

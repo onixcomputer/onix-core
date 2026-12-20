@@ -121,7 +121,7 @@
     "microcode-amd": "/nix/store/8zilih1lhzg011h2v6107654d3rrfbk1-amd-ucode-20261019",
     "modemmanager": "/nix/store/075zriaylnmkak4afcwg82lhzwli0x6g-modemmanager-1.24.2",
     "mold": "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
-    "molten": "/nix/store/a9bb3vy91yv6wb0kj3zlh4z54612p8gz-molten-node-source-binding-v2",
+    "molten": "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3",
     "munge": "/nix/store/jjhi83w6h39cbfkw66d1sq1k0g825vri-munge-0.5.18",
     "networkmanager": "/nix/store/yl9lagnfzmlqmn1v3vl839q84c320nak-networkmanager-1.58.1",
     "nftables": "/nix/store/nwhaqj3i1lwvangwrfa3c7xswr3b79n1-nftables-1.1.7",
