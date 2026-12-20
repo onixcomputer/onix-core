@@ -1,12 +1,13 @@
 # Strictly ZERO-NIX Native OnixOS Mantle incremental daemon (`mantle-daemon.service`)
 # and opt-in zero-install `$PATH` FUSE mount (`mantle-omnibin.service`).
 #
-# Runs `mantled` (persistent incremental DICE + `.rmeta` pipelining daemon) backed
-# by the unified host Mantle CA-store (`/var/lib/kiln-mantle/state`), direct-LAN
-# cross-arch remote builders (`/etc/kiln/mantle-remote-builders.json`), and shared
+# Runs `mantle --state-dir <daemon_state_dir> serve daemon --socket <socket_path>`
+# (persistent incremental DICE + `.rmeta` pipelining daemon) backed by the unified
+# host Mantle CA-store (`/var/lib/kiln-mantle/state`), direct-LAN cross-arch remote
+# builders (`/etc/kiln/mantle-remote-builders.json`), and shared
 # `mantle-action-result-v1` trust policy (`/etc/kiln/mantle-action-result-trust.json`),
-# with clean fallback to `mantle eval-daemon serve` until `mantled` ships in the
-# host's pinned `mantle-bin` package.
+# probing `mantle serve daemon --help` and falling back cleanly to
+# `mantle eval-daemon serve` on pre-upgrade `mantle-bin` packages.
 #
 # `mantle-omnibin.service` (`mantle mount omnibin`) is strictly opt-in
 # (`enable_omnibin | default = false`) so no FUSE mount is added unless requested.
@@ -118,7 +119,7 @@ fun onix =>
       forbidden_secret_fields
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
-    let has_mantled_bin = std.record.has_field "mantled_bin" cfg in
+    let has_store_prefix = std.record.has_field "store_prefix" cfg in
     let bad_omnibin_pkgs =
       cfg.omnibin_packages
       |> std.array.filter (fun pkg => !(is_valid_pkg_name pkg))
@@ -129,12 +130,12 @@ fun onix =>
       'Error { message = "mantle-daemon daemon_state_dir must be a persistent non-root absolute path outside /nix/store, /run, /tmp, and /var/tmp" }
     else if !(is_valid_state_dir cfg.mantle_state_dir) then
       'Error { message = "mantle-daemon mantle_state_dir must be a persistent non-root absolute path outside /nix/store, /run, /tmp, and /var/tmp" }
+    else if has_store_prefix && cfg.store_prefix != "/mantle/store" then
+      'Error { message = "mantle-daemon store_prefix must equal '/mantle/store'" }
     else if !(is_safe_absolute_path cfg.socket_path) then
       'Error { message = "mantle-daemon socket_path must be a safe non-root absolute path without '..'" }
     else if !(is_valid_eval_listen_addr cfg.eval_listen_addr) then
       'Error { message = "mantle-daemon eval_listen_addr '%{std.to_string cfg.eval_listen_addr}' must be 127.0.0.1:<port> or RFC1918 LAN IPv4:<port> (0.0.0.0 and CGNAT 100.64.0.0/10 are forbidden)" }
-    else if has_mantled_bin && (!(is_safe_absolute_path cfg.mantled_bin) || std.string.is_match "(^|/)nix(-store)?$" cfg.mantled_bin) then
-      'Error { message = "mantle-daemon mantled_bin must be a safe non-root absolute path and never nix/nix-store" }
     else if !(is_int_in 1 1024 cfg.max_sessions) then
       'Error { message = "mantle-daemon max_sessions must be an integer in 1..=1024" }
     else if !(is_int_in 1 128 cfg.max_concurrency) then
@@ -161,7 +162,7 @@ fun onix =>
     interface = {
       manifest = {
         name = "onix-core/mantle-daemon",
-        description = "Strictly zero-Nix Mantle persistent incremental DICE + .rmeta pipelining daemon (mantled / mantle-daemon.service) with opt-in mantle-omnibin.service FUSE mount.",
+        description = "Strictly zero-Nix Mantle persistent incremental DICE + .rmeta pipelining daemon (`mantle serve daemon` / `mantle-daemon.service`) with opt-in `mantle-omnibin.service` FUSE mount.",
         categories = ["build", "cache", "mantle", "daemon"],
       },
       portability = {
@@ -192,7 +193,7 @@ fun onix =>
             | default
             = "brittonr",
           daemon_state_dir
-            | doc "Persistent systemd StateDirectory for mantled DICE dependency graph and .rmeta pipeline caches."
+            | doc "Persistent systemd StateDirectory for `mantle serve daemon` DICE dependency graph and .rmeta pipeline caches."
             | StateDirPath
             | default
             = "/var/lib/mantle-daemon",
@@ -201,8 +202,13 @@ fun onix =>
             | StateDirPath
             | default
             = "/var/lib/kiln-mantle/state",
+          store_prefix
+            | doc "Canonical Mantle store prefix passed to `mantle mount omnibin --store-prefix` (must stay /mantle/store)."
+            | std.contract.from_predicate (fun v => v == "/mantle/store")
+            | default
+            = "/mantle/store",
           socket_path
-            | doc "Unix domain socket path for mantled incremental build RPC."
+            | doc "Unix domain socket path passed to `mantle serve daemon --socket`."
             | SafeAbsolutePath
             | default
             = "/run/mantle-daemon/mantled.sock",
@@ -211,12 +217,8 @@ fun onix =>
             | EvalListenAddr
             | default
             = "127.0.0.1:7784",
-          mantled_bin
-            | doc "Optional explicit path to the mantled binary; defaults to <mantle-bin>/bin/mantled with automatic eval-daemon fallback."
-            | SafeAbsolutePath
-            | optional,
           enable_dice_incremental
-            | doc "Enable persistent incremental DICE evaluation and build graph memoization in mantled."
+            | doc "Enable persistent incremental DICE evaluation and build graph memoization."
             | Bool
             | default
             = true,
@@ -231,7 +233,7 @@ fun onix =>
             | default
             = 256,
           max_concurrency
-            | doc "Maximum concurrent build/eval workers inside mantled (1..=128)."
+            | doc "Maximum concurrent build/eval workers (1..=128)."
             | onix.PositiveInteger
             | default
             = 8,
@@ -261,7 +263,7 @@ fun onix =>
             | default
             = "/run/mantle-omnibin",
           omnibin_packages
-            | doc "Declarative zero-Nix binary packages projected into omnibin_mount_dir when enable_omnibin is true."
+            | doc "Declarative zero-Nix binary packages tracked in /etc/kiln/mantle-daemon.json when enable_omnibin is true."
             | Array OmnibinPkg
             | default
             = ["mantle", "onix", "kiln", "molten"],
@@ -282,13 +284,6 @@ fun onix =>
       let runtime_dir_name = "mantle-daemon" in
       let runtime_dir = "/run/%{runtime_dir_name}" in
       let daemon_config_file = "/etc/kiln/mantle-daemon.json" in
-      let omnibin_manifest_file = "/etc/kiln/mantle-omnibin.json" in
-      let resolved_mantled_bin =
-        if std.record.has_field "mantled_bin" cfg then
-          cfg.mantled_bin
-        else
-          "%{p."mantle-bin"}/bin/mantled"
-      in
       let state_dir_base = fleet.state_dir_basename cfg.daemon_state_dir in
       let state_dir_service_opts =
         if state_dir_base != "" then
@@ -305,6 +300,7 @@ fun onix =>
           host = host_name,
           daemon_state_dir = cfg.daemon_state_dir,
           mantle_state_dir = cfg.mantle_state_dir,
+          store_prefix = cfg.store_prefix,
           socket_path = cfg.socket_path,
           eval_listen_addr = cfg.eval_listen_addr,
           dice_incremental = cfg.enable_dice_incremental,
@@ -317,44 +313,36 @@ fun onix =>
           omnibin = {
             enabled = cfg.enable_omnibin,
             mount_dir = cfg.omnibin_mount_dir,
+            store_prefix = cfg.store_prefix,
             packages = cfg.omnibin_packages,
           },
         }
         ++ "\n"
       in
-      let omnibin_manifest_json =
-        std.serialize 'Json {
-          schema = "kiln.mantle-omnibin.v1",
-          host = host_name,
-          mount_dir = cfg.omnibin_mount_dir,
-          mantle_state_dir = cfg.mantle_state_dir,
-          cas_peers_file = cfg.cas_peers_file,
-          packages = cfg.omnibin_packages,
-        }
-        ++ "\n"
-      in
-      let dice_flag = if cfg.enable_dice_incremental then "true" else "false" in
-      let rmeta_flag = if cfg.enable_rmeta_pipelining then "true" else "false" in
       let launcher_nu =
         m%"
           #!%{p.nushell}/bin/nu
           # Managed by OnixOS module onix-core/mantle-daemon.
-          # Launches persistent incremental DICE + .rmeta pipelining daemon (`mantled`)
-          # when available, or falls back cleanly to `mantle eval-daemon serve`.
-          let mantled_bin = %{fleet.nu_quote resolved_mantled_bin}
+          # Probes `mantle serve daemon --help` and runs `mantle --state-dir <daemon_state_dir> serve daemon --socket <socket_path>`
+          # (persistent incremental DICE + .rmeta pipelining daemon), falling back cleanly
+          # to `mantle eval-daemon serve` on pre-upgrade binaries.
           let mantle_bin = %{fleet.nu_quote "%{p."mantle-bin"}/bin/mantle"}
-          let config_file = %{fleet.nu_quote daemon_config_file}
           let daemon_state_dir = %{fleet.nu_quote cfg.daemon_state_dir}
           let mantle_state_dir = %{fleet.nu_quote cfg.mantle_state_dir}
           let socket_path = %{fleet.nu_quote cfg.socket_path}
           let eval_listen = %{fleet.nu_quote cfg.eval_listen_addr}
           let max_sessions = "%{std.to_string cfg.max_sessions}"
 
-          if ($mantled_bin | path exists) and (($mantled_bin | path type) == "file") {
-            ^$mantled_bin --config $config_file --state-dir $mantle_state_dir --daemon-state-dir $daemon_state_dir --socket $socket_path --dice-incremental %{dice_flag} --rmeta-pipelining %{rmeta_flag}
+          let probe = (^$mantle_bin serve daemon --help | complete)
+          if $probe.exit_code == 0 {
+            ^$mantle_bin --state-dir $daemon_state_dir serve daemon --socket $socket_path
             exit $env.LAST_EXIT_CODE
           } else {
-            ^$mantle_bin --state-dir $mantle_state_dir eval-daemon serve --listen $eval_listen --max-sessions $max_sessions
+            mut eval_args = ["--state-dir", $mantle_state_dir, "eval-daemon", "serve", "--listen", $eval_listen, "--max-sessions", $max_sessions]
+            if not ($eval_listen | str starts-with "127.0.0.1:") {
+              $eval_args = ($eval_args | append "--allow-non-loopback")
+            }
+            ^$mantle_bin ...$eval_args
             exit $env.LAST_EXIT_CODE
           }
         "%
@@ -373,14 +361,6 @@ fun onix =>
         |> std.record.to_array
         |> std.array.map (fun entry => "set -gx %{entry.field} %{fleet.shell_arg entry.value}")
         |> std.string.join "\n"
-      in
-      let omnibin_files =
-        if cfg.enable_omnibin then
-          {
-            "kiln/mantle-omnibin.json".text = omnibin_manifest_json,
-          }
-        else
-          {}
       in
       let omnibin_tmpfiles =
         if cfg.enable_omnibin then
@@ -408,7 +388,7 @@ fun onix =>
                     "KILN_MANTLE_STATE=%{cfg.mantle_state_dir}",
                     "MANTLE_CAS_PEERS=%{cfg.cas_peers_file}",
                   ],
-                  ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{cfg.mantle_state_dir} mount omnibin --mountpoint %{cfg.omnibin_mount_dir} --manifest %{omnibin_manifest_file}",
+                  ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{cfg.mantle_state_dir} mount omnibin --mountpoint %{cfg.omnibin_mount_dir} --store-prefix %{cfg.store_prefix}",
                   ExecStop = "-%{p.fuse3}/bin/fusermount3 -u %{cfg.omnibin_mount_dir}",
                   Restart = "on-failure",
                   RestartSec = "5s",
@@ -443,25 +423,23 @@ fun onix =>
               "d %{runtime_dir} 0750 %{cfg.user} %{cfg.group} -",
             ]
             @ omnibin_tmpfiles,
-          files =
-            {
-              "kiln/mantle-daemon.json".text = daemon_config_json,
-              "kiln/mantle-daemon-launch.nu" = {
-                text = launcher_nu,
-                mode = "0755",
-              },
-              "fish/conf.d/onixos-mantle-daemon.fish".text =
-                "# Fish does not read /etc/profile; export Mantle daemon environment variables.\n"
-                ++ fish_env_lines
-                ++ "\n",
-            }
-            & omnibin_files,
+          files = {
+            "kiln/mantle-daemon.json".text = daemon_config_json,
+            "kiln/mantle-daemon-launch.nu" = {
+              text = launcher_nu,
+              mode = "0755",
+            },
+            "fish/conf.d/onixos-mantle-daemon.fish".text =
+              "# Fish does not read /etc/profile; export Mantle daemon environment variables.\n"
+              ++ fish_env_lines
+              ++ "\n",
+          },
           units =
             {
               "mantle-daemon.service" = {
                 sections = {
                   Unit = {
-                    Description = "Mantle persistent incremental DICE + .rmeta pipelining daemon (mantled)",
+                    Description = "Mantle persistent incremental DICE + .rmeta pipelining daemon (mantle serve daemon)",
                     After = ["local-fs.target", "network-online.target"],
                     Wants = ["network-online.target"],
                   },
@@ -527,16 +505,19 @@ fun onix =>
       in
       let sample = run {} in
       let with_omnibin = run { enable_omnibin | force = true } in
+      let lan_eval = run { eval_listen_addr | force = "192.168.1.130:7784" } in
       let sample_cfg = std.deserialize 'Json sample.files."kiln/mantle-daemon.json".text in
-      let omnibin_cfg = std.deserialize 'Json with_omnibin.files."kiln/mantle-omnibin.json".text in
       let daemon_unit = sample.units."mantle-daemon.service" in
       let daemon_svc = daemon_unit.sections.Service in
       let launcher = sample.files."kiln/mantle-daemon-launch.nu".text in
+      let lan_launcher = lan_eval.files."kiln/mantle-daemon-launch.nu".text in
+      let omnibin_exec = with_omnibin.units."mantle-omnibin.service".sections.Service.ExecStart in
       let plain_cfg = {
         user = "brittonr",
         group = "brittonr",
         daemon_state_dir = "/var/lib/mantle-daemon",
         mantle_state_dir = "/var/lib/kiln-mantle/state",
+        store_prefix = "/mantle/store",
         socket_path = "/run/mantle-daemon/mantled.sock",
         eval_listen_addr = "127.0.0.1:7784",
         enable_dice_incremental = true,
@@ -568,9 +549,10 @@ fun onix =>
         sample.environment.MANTLE_DAEMON_CONFIG == "/etc/kiln/mantle-daemon.json",
         sample.environment.MANTLE_EVAL_DAEMON_ADDR == "127.0.0.1:7784",
 
-        # Config JSON & pure-Nushell launcher
+        # Config JSON & pure-Nushell launcher (probes `mantle serve daemon --help`, falls back cleanly to `eval-daemon serve`)
         sample_cfg.schema == "kiln.mantle-daemon.v1",
         sample_cfg.host == "aspen2",
+        sample_cfg.store_prefix == "/mantle/store",
         sample_cfg.dice_incremental == true,
         sample_cfg.rmeta_pipelining == true,
         sample_cfg.mantle_state_dir == "/var/lib/kiln-mantle/state",
@@ -579,8 +561,12 @@ fun onix =>
         sample_cfg.omnibin.enabled == false,
         sample.files."kiln/mantle-daemon-launch.nu".mode == "0755",
         std.string.contains "#!/nix/store/00000000000000000000000000000000-nushell/bin/nu" launcher,
-        std.string.contains "--dice-incremental true --rmeta-pipelining true" launcher,
-        std.string.contains "eval-daemon serve --listen $eval_listen --max-sessions $max_sessions" launcher,
+        std.string.contains "^$mantle_bin serve daemon --help | complete" launcher,
+        std.string.contains "^$mantle_bin --state-dir $daemon_state_dir serve daemon --socket $socket_path" launcher,
+        std.string.contains "\"eval-daemon\", \"serve\", \"--listen\", $eval_listen, \"--max-sessions\", $max_sessions" launcher,
+        std.string.contains "--allow-non-loopback" launcher,
+        std.string.contains "\"192.168.1.130:7784\"" lan_launcher,
+        !(std.string.contains "/bin/mantled" launcher),
         !(std.string.contains "/bin/sh" launcher),
         !(std.string.contains "/bin/bash" launcher),
 
@@ -596,14 +582,12 @@ fun onix =>
         std.array.elem "/var/lib/mantle-daemon" daemon_svc.ReadWritePaths,
         std.array.elem "-/var/lib/kiln-mantle/state" daemon_svc.ReadWritePaths,
 
-        # Opt-in mantle-omnibin.service: ABSENT by default, emitted only when enable_omnibin = true
+        # Opt-in mantle-omnibin.service: ABSENT by default, emitted with real --mountpoint & --store-prefix when enabled
         !(std.record.has_field "mantle-omnibin.service" sample.units),
-        !(std.record.has_field "kiln/mantle-omnibin.json" sample.files),
         !(std.array.any (fun t => std.string.contains "mantle-omnibin" t) sample.tmpfiles),
         std.record.has_field "mantle-omnibin.service" with_omnibin.units,
-        omnibin_cfg.schema == "kiln.mantle-omnibin.v1",
-        omnibin_cfg.mount_dir == "/run/mantle-omnibin",
-        std.string.contains "mount omnibin --mountpoint /run/mantle-omnibin" with_omnibin.units."mantle-omnibin.service".sections.Service.ExecStart,
+        std.string.contains "mount omnibin --mountpoint /run/mantle-omnibin --store-prefix /mantle/store" omnibin_exec,
+        !(std.string.contains "--manifest" omnibin_exec),
         std.string.contains "fusermount3 -u /run/mantle-omnibin" with_omnibin.units."mantle-omnibin.service".sections.Service.ExecStop,
         std.array.elem "d /run/mantle-omnibin 0755 brittonr brittonr -" with_omnibin.tmpfiles,
 
@@ -614,6 +598,9 @@ fun onix =>
         # Positive & negative contract validation
         onix.testing.assert_ok (_validate_settings_impl plain_cfg),
         onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { eval_listen_addr | force = "192.168.1.130:7784", enable_omnibin | force = true })),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { store_prefix | force = "/nix/store" }))
+          "store_prefix",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { eval_listen_addr | force = "0.0.0.0:7784" }))
           "eval_listen_addr",

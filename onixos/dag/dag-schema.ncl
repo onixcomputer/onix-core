@@ -52,6 +52,14 @@ let is_safe_abs_path = fun v =>
   && !(std.string.is_match "(^|/)\\.\\.(/|$)" v)
 in
 
+let is_safe_output_rel_path = fun v =>
+  std.is_string v
+  && std.string.length v > 0
+  && !(std.string.is_match "^/" v)
+  && !(std.string.is_match "[\\s\\n\\r]" v)
+  && !(std.string.is_match "(^|/)\\.\\.(/|$)" v)
+in
+
 let is_forbidden_cmd_token = fun tok =>
   !(std.is_string tok)
   || std.string.length tok == 0
@@ -63,6 +71,7 @@ let is_forbidden_cmd_token = fun tok =>
   || tok == "python"
   || tok == "python3"
   || std.string.is_match "(^|/)(nix|nix-store|ssh|bash|sh|python3?)$" tok
+  || std.string.contains "0.0.0.0" tok
   || std.string.is_match "100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}" tok
 in
 
@@ -122,6 +131,14 @@ let validate_dag_impl = fun spec =>
     |> std.array.filter (fun n =>
       std.array.length n.outputs == 0
       || fleet.has_duplicates n.outputs
+      || (n.outputs |> std.array.any (fun o => !(is_safe_output_rel_path o)))
+    )
+  in
+  let bad_node_state_dir =
+    spec.nodes
+    |> std.array.filter (fun n =>
+      !(is_safe_abs_path n.state_dir)
+      || std.string.is_match "^/nix/store(/|$)" n.state_dir
     )
   in
   let bad_result_schema_nodes =
@@ -139,6 +156,8 @@ let validate_dag_impl = fun spec =>
     'Error { message = "mantle dag: action_result_schema must equal 'mantle-action-result-v1'" }
   else if !(is_safe_abs_path spec.state_dir) || std.string.is_match "^/nix/store(/|$)" spec.state_dir then
     'Error { message = "mantle dag: state_dir must be a safe absolute path outside /nix/store" }
+  else if !(std.record.has_field "cas_peers_file" spec) || !(is_safe_abs_path spec.cas_peers_file) then
+    'Error { message = "mantle dag: cas_peers_file must be a safe absolute path without '..'" }
   else if !(is_safe_abs_path spec.remote_builders_file) then
     'Error { message = "mantle dag: remote_builders_file must be a safe absolute path" }
   else if !(is_safe_abs_path spec.action_result_trust_file) then
@@ -160,9 +179,11 @@ let validate_dag_impl = fun spec =>
   else if std.array.length bad_cutoff_nodes > 0 then
     'Error { message = "mantle dag: every node early_cutoff must declare a valid strategy, unique non-empty key_inputs, and blake3 output_digest_kind" }
   else if std.array.length bad_cmd_nodes > 0 then
-    'Error { message = "mantle dag: every node command must be non-empty and free of nix, nix-store, ssh, POSIX shells, Python, or CGNAT addresses" }
+    'Error { message = "mantle dag: every node command must be non-empty and free of nix, nix-store, ssh, POSIX shells, Python, 0.0.0.0, or CGNAT addresses" }
   else if std.array.length bad_output_nodes > 0 then
-    'Error { message = "mantle dag: every node must declare non-empty unique outputs" }
+    'Error { message = "mantle dag: every node must declare non-empty unique relative outputs without '..'" }
+  else if std.array.length bad_node_state_dir > 0 then
+    'Error { message = "mantle dag: every node state_dir must be a safe absolute path outside /nix/store without '..'" }
   else if std.array.length bad_result_schema_nodes > 0 then
     'Error { message = "mantle dag: every node action_result_schema must equal 'mantle-action-result-v1'" }
   else if topo_err != null then

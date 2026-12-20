@@ -725,8 +725,10 @@ fun onix =>
         m%"
           #!%{p.nushell}/bin/nu
           # Fail-open Mantle rustc wrapper managed by OnixOS module onix-core/mantle-fleet.
-          # Delegates to mantle-rustc-wrapper when enabled and binary, policy, and Unix
-          # socket are all present; otherwise invokes rustc directly so offline builds never break.
+          # Canonicalizes wrapper binary and policy symlinks (mantle-rustc-wrapper opens
+          # MANTLE_RUST_CACHE_POLICY with O_NOFOLLOW) and delegates when binary, policy,
+          # Unix socket, and rustc args are all present; otherwise invokes rustc directly
+          # so offline/recovery builds never break.
           def --wrapped main [rustc: string, ...args: string] {
             if ($env.MANTLE_RUSTC_WRAPPER_DISABLE? | default "0") == "1" {
               ^$rustc ...$args
@@ -735,8 +737,12 @@ fun onix =>
             let wrapper = ($env.MANTLE_RUSTC_WRAPPER_BIN? | default "%{cfg.rustc_wrapper_bin}")
             let policy = ($env.MANTLE_RUST_CACHE_POLICY? | default "%{policy_file}")
             let sock = ($env.KILN_MANTLE_RUST_CACHE_SOCKET? | default "%{cache_socket_path}")
-            if ($wrapper | path exists) and ($policy | path exists) and ($sock | path exists) and (($sock | path type) == "socket") {
-              ^$wrapper $rustc ...$args
+            let wrapper_real = (try { $wrapper | path expand } catch { "" })
+            let policy_real = (try { $policy | path expand } catch { "" })
+            if ($wrapper_real | is-not-empty) and (($wrapper_real | path type) == "file") and ($policy_real | is-not-empty) and (($policy_real | path type) == "file") and ($sock | path exists) and (($sock | path type) == "socket") and ($args | is-not-empty) {
+              with-env { MANTLE_RUST_CACHE_POLICY: $policy_real } {
+                ^$wrapper_real $rustc ...$args
+              }
               exit $env.LAST_EXIT_CODE
             } else {
               ^$rustc ...$args
@@ -1039,6 +1045,12 @@ fun onix =>
         !(std.record.has_field "kiln/mantle-rustc-wrapper.nu" no_wrapper.files),
         sample.files."kiln/mantle-rustc-wrapper.nu".mode == "0755",
         std.string.contains "#!/nix/store/00000000000000000000000000000000-nushell/bin/nu" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "try { $wrapper | path expand } catch { \"\" }" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "try { $policy | path expand } catch { \"\" }" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "($policy_real | path type) == \"file\"" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "($wrapper_real | path type) == \"file\"" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "($args | is-not-empty)" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "with-env { MANTLE_RUST_CACHE_POLICY: $policy_real }" sample.files."kiln/mantle-rustc-wrapper.nu".text,
         std.string.contains "path type) == \"socket\"" sample.files."kiln/mantle-rustc-wrapper.nu".text,
         std.string.contains "^$rustc ...$args" sample.files."kiln/mantle-rustc-wrapper.nu".text,
         !(std.string.contains "/bin/sh" sample.files."kiln/mantle-rustc-wrapper.nu".text),

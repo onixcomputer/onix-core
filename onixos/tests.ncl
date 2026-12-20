@@ -3575,6 +3575,18 @@ fun onix =>
         (dag_schema.validate_dag (dag & { nodes | force = [base_node & { command | force = ["mantle", "--peer", "100.82.25.30"] }] }))
         "CGNAT",
       onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { command | force = ["mantle", "--bind", "0.0.0.0:7780"] }] }))
+        "0.0.0.0",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { cas_peers_file | force = "relative/peers.json" }))
+        "cas_peers_file",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { outputs | force = ["../escape.json"] }] }))
+        "outputs",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { state_dir | force = "/nix/store/bad" }] }))
+        "state_dir",
+      onix.testing.assert_error_contains
         (dag_schema.validate_dag (dag & { nodes | force = [base_node & { early_cutoff | force = { strategy = "abi-manifest-blake3", key_inputs = [], output_digest_kind = "blake3" } }] }))
         "early_cutoff",
     ]
@@ -3600,25 +3612,29 @@ fun onix =>
         let remote_doc = std.deserialize 'Json mf.files."kiln/mantle-remote-builders.json".text in
         let gc_pol = std.deserialize 'Json gc.files."onix/gc-policy.json".text in
         let conv_pol = std.deserialize 'Json conv.files."onix/converged-policy.json".text in
-        # Unified Mantle state dir, CAS peers, fail-open RUSTC_WRAPPER, trust & remote builders
+        # Unified Mantle state dir, CAS peers, fail-open symlink-expanding RUSTC_WRAPPER, trust & remote builders
         mf.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state"
         && mf.environment.KILN_MANTLE_STATE == "/var/lib/kiln-mantle/state"
         && mf.environment.MANTLE_CAS_PEERS == "/etc/kiln/mantle-cas-peers.json"
         && mf.environment.RUSTC_WRAPPER == "/etc/kiln/mantle-rustc-wrapper.nu"
+        && std.string.contains "with-env { MANTLE_RUST_CACHE_POLICY: $policy_real }" mf.files."kiln/mantle-rustc-wrapper.nu".text
         && trust_doc.schema == "mantle-action-result-v1"
         && std.array.length trust_doc.trusted_producers == 5
         && remote_doc.schema == "kiln.mantle-remote-builders.v1"
         && remote_doc.routes."x86_64-linux" == ["britton-desktop", "aspen2", "aspen1", "aspen3"]
         && remote_doc.routes."aarch64-linux" == ["britton-mac-pro"]
-        # mantle-daemon wired with StateDirectory and opt-in omnibin disabled by default
+        # mantle-daemon wired with StateDirectory, `mantle serve daemon`, and opt-in omnibin disabled by default
         && std.record.has_field "mantle-daemon" h.inv.instances
         && md.units."mantle-daemon.service".sections.Service.StateDirectory == "mantle-daemon"
+        && std.string.contains "serve daemon --socket $socket_path" md.files."kiln/mantle-daemon-launch.nu".text
         && !(std.record.has_field "mantle-omnibin.service" md.units)
         && md.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state"
-        # onixos-gc wired with Aspen lease-gated mantle store gc
+        # onixos-gc wired with Aspen lease-gated `molten mantle-coord gc-plan-check --claim` & RW coordinator state root
         && gc_pol.mantle_gc_enable == true
         && gc_pol.aspen_lease_gate_enable == true
-        && std.string.contains "mantle-coord gc-plan-check" gc.files."onix/bin/onixos-mantle-gc.nu".text
+        && gc_pol.aspen_coord_state_root == "/var/lib/molten-fabric"
+        && std.array.elem "-/var/lib/molten-fabric" gc.units."onixos-gc.service".sections.Service.ReadWritePaths
+        && std.string.contains "mantle-coord gc-plan-check --state-root $aspen_state_root --host %{h.name} --plan-digest $plan_id --store-dir $mantle_store_dir --now-ms $now_ms --claim --json ...$evict_args" gc.files."onix/bin/onixos-mantle-gc.nu".text
         # onixos-converged honors unified state dir & FastCDC delta peer sync
         && conv_pol.mantle_state_dir == "/var/lib/kiln-mantle/state"
         && conv_pol.delta_peer_sync == true
