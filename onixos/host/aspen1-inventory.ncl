@@ -351,10 +351,11 @@ fun onix =>
       roles.host = {
         machines = ["aspen1"],
         settings = {
-          enable = false,
+          enable = true,
+          rescue_source_bin = "/nix/store/9kych2frwzm7f6crlhgmlzgf42z24z58-onixos-rescue-static-62af7bb2-x86_64/bin/onixos-rescue",
           bind_addr = "192.168.1.239",
           lan_interface = "enp191s0",
-          open_firewall = false,
+          open_firewall = true,
         },
       },
     },

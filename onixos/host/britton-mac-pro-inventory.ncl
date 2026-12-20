@@ -376,10 +376,11 @@ fun onix =>
       roles.host = {
         machines = ["britton-mac-pro"],
         settings = {
-          enable = false,
+          enable = true,
+          rescue_source_bin = "/nix/store/ma1x2gqc1n6pyz33a4g8vbg6lm1693av-onixos-rescue-static-62af7bb2-aarch64/bin/onixos-rescue",
           bind_addr = "192.168.1.52",
           lan_interface = "end0",
-          open_firewall = false,
+          open_firewall = true,
         },
       },
     },

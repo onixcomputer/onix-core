@@ -2062,11 +2062,11 @@ fun onix =>
       lock.packages.aspen-vault.store_path == "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
       lock.packages.kiln-fleet.store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
-      lock.packages.molten.store_path == "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3",
+      lock.packages.molten.store_path == "/nix/store/n89j671dwc4yf53cgwy7306kfa45a5a2-molten-ba34236e6-x86_64",
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350",
       lock.packages."noble-fleet-tcb".blake3 == "9d47ee3a4951ceeebe6536651809fe6c550f7abdd11b1d927d01a0215de0833a",
       lock.packages."noble-fleet-tcb".nar_hash == "sha256-A3DMMDabdWxZgLqTq8IQXENBJnV0RvX7yMNiXVayYKk=",
-      lock.packages.mantle.store_path == "/nix/store/crn0wyjjmhim3679cm5zjmnp58l3ys20-mantle-0.1.0-b66871ee5",
+      lock.packages.mantle.store_path == "/nix/store/cs6cncx4pczayppqx4f5mc3z596wjbyl-mantle-7115da486-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       lock.packages."rust-minimal".store_path == "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
@@ -2282,9 +2282,9 @@ fun onix =>
       lock.packages.aspen-vault.store_path == "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
       lock.packages.kiln-fleet.store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
-      lock.packages.molten.store_path == "/nix/store/2rq9lqnmkfdzghymm5ig3hwz6mbs4p1j-molten-0.1.0-0501208d3",
+      lock.packages.molten.store_path == "/nix/store/n89j671dwc4yf53cgwy7306kfa45a5a2-molten-ba34236e6-x86_64",
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350",
-      lock.packages.mantle.store_path == "/nix/store/crn0wyjjmhim3679cm5zjmnp58l3ys20-mantle-0.1.0-b66871ee5",
+      lock.packages.mantle.store_path == "/nix/store/cs6cncx4pczayppqx4f5mc3z596wjbyl-mantle-7115da486-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       lock.packages."rust-minimal".store_path == "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
@@ -3466,7 +3466,9 @@ fun onix =>
         && conv_pol.mode == "observe_only"
         && conv_pol.unauthenticated_http_forbidden == true
         && rescue_pol.schema == "onix.rescue-iroh-policy.v1"
-        && rescue_pol.enabled == false
+        && rescue_pol.enabled == true
+        && std.record.has_field "onixos-rescue-sync.service" rescue.units
+        && std.record.has_field "onixos-rescue-iroh.service" rescue.units
         && rescue_pol.unauthenticated_http_forbidden == true
       )
     in
