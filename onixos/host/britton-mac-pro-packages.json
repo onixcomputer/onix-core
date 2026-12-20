@@ -86,7 +86,7 @@
     "nushell": "/nix/store/46aaj6dqs6r2nnlzpkfwak37ssiaqzp0-nushell-0.116.1",
     "nvme-cli": "/nix/store/x169bcq65r8rxk2hj5rl14pndvaj40dk-nvme-cli-2.16",
     "omarchy-mlx-fast": "/nix/store/43957b8zzw88haxqxpmrw3306av1hr85-omarchy-mlx-fast-0.7.55",
-    "onix": "/nix/store/v9017hcad9xqis4l83ghq3g7qpqmfp70-onix-0.1.0-alpha.1-d25b09c5-aarch64",
+    "onix": "/nix/store/vis69jcmx91wyqvhw2kgh59hx29nbap1-onix-0.1.0-alpha.1-a2465767-aarch64",
     "onix-creds-agent": "/nix/store/mm5ig13p9c4kzzman4aivh4fdz75n82f-onix-creds-agent-0.1.0-d25b09c5-aarch64",
     "openssh": "/nix/store/wkj7ccc5s43xany77hs7adqmywc3v9sd-openssh-10.6p1",
     "openssl": "/nix/store/1r53ih2yfqw9h9mcbz56b59yxipg0a9c-openssl-3.5.9-bin",

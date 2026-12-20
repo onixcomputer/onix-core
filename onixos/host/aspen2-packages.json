@@ -142,7 +142,7 @@
     "zram-generator": "/nix/store/5k9x9nvcnfhcz4gp9y2m8686bqywzjwj-zram-generator-1.2.1",
     "fuse3": "/nix/store/ybqyxhapc08wpypw8adgf2s29anl65qa-fuse-3.18.2-bin",
     "nickel": "/nix/store/7qj9lvz6jj7pnwhfgp258k5yg2drjq93-nickel-1.17.0",
-    "onix": "/nix/store/hm403rr46idgrz62b7af6pqivgb8v01v-onix-0.1.0-alpha.1-d25b09c5",
+    "onix": "/nix/store/wi4kf3a4wn70cki0djms2762awbkb0dp-onix-0.1.0-alpha.1-a2465767",
     "onix-creds-agent": "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
     "molten": "/nix/store/51rbsd27wn72nyxlcpzhi8zkaf4jgh2x-molten-0.1.0-1c27ddbda",
     "cairn": "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
