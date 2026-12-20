@@ -27,6 +27,8 @@ fun onix =>
       "'%{escaped}'"
   in
   let _validate_settings_impl = fun cfg =>
+    let has_state_dir = std.record.has_field "mantle_state_dir" cfg in
+    let has_cas_peers = std.record.has_field "mantle_cas_peers" cfg in
     if !(is_unix_name cfg.user) then
       'Error { message = "onixos-builder user must be a valid Unix account name" }
     else if !(is_unix_name cfg.group) then
@@ -35,6 +37,10 @@ fun onix =>
       'Error { message = "onixos-builder workspace_dir must be a non-root absolute path without '..' segments" }
     else if !(is_safe_absolute_path cfg.bwrap_path) then
       'Error { message = "onixos-builder bwrap_path must be a non-root absolute path without '..' segments" }
+    else if has_state_dir && (!(is_safe_absolute_path cfg.mantle_state_dir) || std.string.is_match "^/nix/store(/|$)" cfg.mantle_state_dir) then
+      'Error { message = "onixos-builder mantle_state_dir must be a non-root absolute path outside /nix/store without '..' segments" }
+    else if has_cas_peers && !(is_safe_absolute_path cfg.mantle_cas_peers) then
+      'Error { message = "onixos-builder mantle_cas_peers must be a non-root absolute path without '..' segments" }
     else
       'Ok
   in
@@ -45,7 +51,7 @@ fun onix =>
     interface = {
       manifest = {
         name = "onix-core/onixos-builder",
-        description = "Declarative self-hosting OnixOS + Mantle builder: installs onix, nickel, and git on PATH, provisions /var/lib/onixos-builder, and exports ONIXOS_BUILDER_ROOT, SNIX_BUILD_BWRAP, and SNIX_BUILD_SANDBOX_SHELL.",
+        description = "Declarative self-hosting OnixOS + Mantle builder: installs onix, nickel, and git on PATH, provisions /var/lib/onixos-builder, and exports ONIXOS_BUILDER_ROOT, SNIX_BUILD_BWRAP, SNIX_BUILD_SANDBOX_SHELL, ONIX_MANTLE_STATE_DIR, KILN_MANTLE_STATE, and MANTLE_CAS_PEERS.",
         categories = ["build", "onixos", "mantle"],
       },
       portability = {
@@ -88,17 +94,37 @@ fun onix =>
             | SafeAbsolutePath
             | default
             = "/run/current-system/sw/bin/bwrap",
+          mantle_state_dir
+            | doc "Canonical shared Mantle state directory exported via ONIX_MANTLE_STATE_DIR and KILN_MANTLE_STATE."
+            | SafeAbsolutePath
+            | default
+            = "/var/lib/kiln-mantle/state",
+          mantle_cas_peers
+            | doc "Path to the fleet direct-LAN Iroh CAS peer manifest exported via MANTLE_CAS_PEERS."
+            | SafeAbsolutePath
+            | default
+            = "/etc/kiln/mantle-cas-peers.json",
         } | SettingsConsistent,
     },
 
     impl = fun args =>
       let p = args.package_paths in
       let cfg = args.settings | SettingsConsistent in
+      let _validated =
+        _validate_settings_impl cfg
+        |> match {
+          'Ok => true,
+          'Error e => std.fail_with e.message,
+        }
+      in
       let sandbox_shell = "%{p."busybox-static"}/bin/busybox" in
       let env_vars = {
         ONIXOS_BUILDER_ROOT = cfg.workspace_dir,
         SNIX_BUILD_BWRAP = cfg.bwrap_path,
         SNIX_BUILD_SANDBOX_SHELL = sandbox_shell,
+        ONIX_MANTLE_STATE_DIR = cfg.mantle_state_dir,
+        KILN_MANTLE_STATE = cfg.mantle_state_dir,
+        MANTLE_CAS_PEERS = cfg.mantle_cas_peers,
       }
       in
       let fish_env_lines =
@@ -107,7 +133,7 @@ fun onix =>
         |> std.array.map (fun entry => "set -gx %{entry.field} %{shell_arg entry.value}")
         |> std.string.join "\n"
       in
-      {
+      std.seq _validated {
         output.host = {
           packages = [p.onix, p.nickel, p.git],
           tmpfiles = [
@@ -163,6 +189,8 @@ fun onix =>
         group = "brittonr",
         workspace_dir = "/var/lib/onixos-builder",
         bwrap_path = "/run/current-system/sw/bin/bwrap",
+        mantle_state_dir = "/var/lib/kiln-mantle/state",
+        mantle_cas_peers = "/etc/kiln/mantle-cas-peers.json",
       }
       in
       [
@@ -179,16 +207,22 @@ fun onix =>
         sample.tmpfiles == ["d /var/lib/onixos-builder 0755 brittonr brittonr -"],
         custom.tmpfiles == ["d /srv/onixos-builder 0755 builder builders -"],
 
-        # Positive: builder and Mantle sandbox environment exports
+        # Positive: builder and unified Mantle state-dir / CAS peers environment exports
         sample.environment.ONIXOS_BUILDER_ROOT == "/var/lib/onixos-builder",
         sample.environment.SNIX_BUILD_BWRAP == "/run/current-system/sw/bin/bwrap",
         sample.environment.SNIX_BUILD_SANDBOX_SHELL == "/nix/store/00000000000000000000000000000000-busybox-static/bin/busybox",
+        sample.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state",
+        sample.environment.KILN_MANTLE_STATE == "/var/lib/kiln-mantle/state",
+        sample.environment.MANTLE_CAS_PEERS == "/etc/kiln/mantle-cas-peers.json",
         custom.environment.ONIXOS_BUILDER_ROOT == "/srv/onixos-builder",
 
         # Positive: Fish conf.d exports and zero POSIX shell references
         std.string.contains "set -gx ONIXOS_BUILDER_ROOT /var/lib/onixos-builder" fish_conf,
         std.string.contains "set -gx SNIX_BUILD_BWRAP /run/current-system/sw/bin/bwrap" fish_conf,
         std.string.contains "set -gx SNIX_BUILD_SANDBOX_SHELL /nix/store/00000000000000000000000000000000-busybox-static/bin/busybox" fish_conf,
+        std.string.contains "set -gx ONIX_MANTLE_STATE_DIR /var/lib/kiln-mantle/state" fish_conf,
+        std.string.contains "set -gx KILN_MANTLE_STATE /var/lib/kiln-mantle/state" fish_conf,
+        std.string.contains "set -gx MANTLE_CAS_PEERS /etc/kiln/mantle-cas-peers.json" fish_conf,
         !(std.string.contains "/bin/sh" fish_conf),
         !(std.string.contains "/bin/bash" fish_conf),
 
@@ -210,6 +244,12 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { bwrap_path | force = "bwrap" }))
           "bwrap_path must be a non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { mantle_state_dir | force = "/nix/store/bad-state" }))
+          "outside /nix/store",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { mantle_cas_peers | force = "peers.json" }))
+          "mantle_cas_peers",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { user | force = "Bad User" }))
           "valid Unix account name",

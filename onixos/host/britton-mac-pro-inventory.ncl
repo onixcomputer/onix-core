@@ -404,6 +404,18 @@ fun onix =>
       },
     },
 
+    mantle-daemon = {
+      service = "mantle-daemon",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          enable_omnibin = false,
+        },
+      },
+    },
+
     # 5-node replicated Aspen Vault Authority + 3-of-5 Shamir peer unseal policy
     # (local loopback HTTP + direct-LAN Iroh `/onix/vault/1` on end0:8444).
     # Note: `aspen-direct-stream.ncl` already declares `britton-mac-pro` (`end0`,

@@ -169,6 +169,18 @@ fun onix =>
       },
     },
 
+    mantle-daemon = {
+      service = "mantle-daemon",
+      roles.host = {
+        machines = ["aspen2"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          enable_omnibin = false,
+        },
+      },
+    },
+
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {

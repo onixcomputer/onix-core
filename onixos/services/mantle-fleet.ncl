@@ -40,6 +40,22 @@ fun onix =>
       std.is_string v && std.string.is_match "^/[^\\n\\r]*$" v
     )
   in
+  let is_safe_exec_path = fun v =>
+    std.is_string v
+    && std.string.length v > 1
+    && std.string.is_match "^/[^\\s\\n\\r]+$" v
+    && !(std.string.is_match "(^|/)\\.\\.(/|$)" v)
+    && !(std.string.is_match "(^|/)nix(-store)?$" v)
+  in
+  let SafeExecPath =
+    std.contract.from_predicate is_safe_exec_path
+  in
+  let is_valid_target_system = fun v =>
+    v == "x86_64-linux" || v == "aarch64-linux"
+  in
+  let TargetSystem =
+    std.contract.from_predicate is_valid_target_system
+  in
   let shell_arg = fun word =>
     if std.string.is_match "^[A-Za-z0-9,._+:@%/-]+$" word then
       word
@@ -63,6 +79,18 @@ fun onix =>
     role | onix.NonEmptyString,
   }
   in
+  let RemoteBuilder = {
+    host | onix.NonEmptyString,
+    address | DirectLanIpv4,
+    transport | std.contract.from_predicate (fun v => v == "iroh-only"),
+    endpoint | IrohEndpoint,
+    iroh_port | onix.Port,
+    systems | Array TargetSystem,
+    max_jobs | onix.PositiveInteger,
+    priority | onix.PositiveInteger,
+    role | onix.NonEmptyString,
+  }
+  in
   let Project = {
     name | onix.NonEmptyString,
     path | AbsolutePath,
@@ -78,6 +106,23 @@ fun onix =>
     let builder_hosts = cfg.builders |> std.array.map (fun b => b.host) in
     let builder_addrs = cfg.builders |> std.array.map (fun b => b.address) in
     let bad_builder_addr = cfg.builders |> std.array.filter (fun b => !(is_direct_lan_ipv4 b.address)) in
+    let has_remote_builders = std.record.has_field "remote_builders" cfg in
+    let remote_builders = if has_remote_builders then cfg.remote_builders else [] in
+    let remote_hosts = remote_builders |> std.array.map (fun b => b.host) in
+    let remote_addrs = remote_builders |> std.array.map (fun b => b.address) in
+    let remote_eps = remote_builders |> std.array.map (fun b => b.endpoint) in
+    let bad_remote_addr = remote_builders |> std.array.filter (fun b => !(is_direct_lan_ipv4 b.address)) in
+    let bad_remote_transport = remote_builders |> std.array.filter (fun b => b.transport != "iroh-only") in
+    let bad_remote_ep = remote_builders |> std.array.filter (fun b => !(is_iroh_endpoint b.endpoint)) in
+    let bad_remote_systems =
+      remote_builders
+      |> std.array.filter (fun b =>
+        std.array.length b.systems == 0
+        || (b.systems |> std.array.any (fun s => !(is_valid_target_system s)))
+      )
+    in
+    let all_remote_systems = remote_builders |> std.array.flat_map (fun b => b.systems) in
+    let has_rustc_wrapper_bin = std.record.has_field "rustc_wrapper_bin" cfg in
     if !(is_private_bind_address cfg.cas_bind_address) then
       'Error {
         message = "mantle-fleet: cas_bind_address must be 127.0.0.1 or strict RFC1918 LAN IPv4 (CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden; got '%{cfg.cas_bind_address}')",
@@ -89,6 +134,10 @@ fun onix =>
     else if !(is_lan_interface cfg.cas_iroh_interface) then
       'Error {
         message = "mantle-fleet: cas_iroh_interface must be a physical LAN interface and never tailscale0 (got '%{cfg.cas_iroh_interface}')",
+      }
+    else if has_rustc_wrapper_bin && !(is_safe_exec_path cfg.rustc_wrapper_bin) then
+      'Error {
+        message = "mantle-fleet: rustc_wrapper_bin must be a safe non-root absolute executable path without '..' or nix binaries",
       }
     else if std.array.length cfg.cas_peers == 0 then
       'Error {
@@ -129,6 +178,42 @@ fun onix =>
     else if fleet.has_duplicates builder_addrs then
       'Error {
         message = "mantle-fleet: builders LAN IPv4 addresses must be unique",
+      }
+    else if has_remote_builders && std.array.length remote_builders == 0 then
+      'Error {
+        message = "mantle-fleet: remote_builders must declare at least one direct-LAN cross-arch Iroh builder",
+      }
+    else if std.array.length bad_remote_addr > 0 then
+      'Error {
+        message = "mantle-fleet: every remote_builders address must be strict RFC1918 direct-LAN IPv4 (Tailscale CGNAT 100.64.0.0/10, 0.0.0.0, and loopback are forbidden)",
+      }
+    else if std.array.length bad_remote_transport > 0 then
+      'Error {
+        message = "mantle-fleet: every remote_builders transport must equal 'iroh-only' (SSH and Tailscale are forbidden)",
+      }
+    else if std.array.length bad_remote_ep > 0 then
+      'Error {
+        message = "mantle-fleet: every remote_builders endpoint must match iroh://<64-hex>",
+      }
+    else if std.array.length bad_remote_systems > 0 then
+      'Error {
+        message = "mantle-fleet: every remote_builders systems list must be non-empty and contain only 'x86_64-linux' or 'aarch64-linux'",
+      }
+    else if has_remote_builders && (!(std.array.elem "x86_64-linux" all_remote_systems) || !(std.array.elem "aarch64-linux" all_remote_systems)) then
+      'Error {
+        message = "mantle-fleet: remote_builders topology must provide both 'x86_64-linux' and 'aarch64-linux' offload routes",
+      }
+    else if fleet.has_duplicates remote_hosts then
+      'Error {
+        message = "mantle-fleet: remote_builders host names must be unique",
+      }
+    else if fleet.has_duplicates remote_addrs then
+      'Error {
+        message = "mantle-fleet: remote_builders LAN IPv4 addresses must be unique",
+      }
+    else if fleet.has_duplicates remote_eps then
+      'Error {
+        message = "mantle-fleet: remote_builders endpoints must be unique",
       }
     else
       'Ok
@@ -314,6 +399,77 @@ fun onix =>
               role = "builder",
             },
           ],
+        enable_rustc_wrapper
+          | doc "Export fail-open pure-Nushell RUSTC_WRAPPER (/etc/kiln/mantle-rustc-wrapper.nu) delegating to mantle-rustc-wrapper when socket and policy are present."
+          | Bool
+          | default
+          = true,
+        rustc_wrapper_bin
+          | doc "Absolute path to the mantle-rustc-wrapper executable invoked by the fail-open wrapper when mantle-rust-cache is active."
+          | SafeExecPath
+          | default
+          = "/run/current-system/sw/bin/mantle-rustc-wrapper",
+        remote_builders
+          | doc "Declarative cross-arch direct-LAN Iroh QUIC remote builder routes written to /etc/kiln/mantle-remote-builders.json (zero Tailscale, zero SSH)."
+          | Array RemoteBuilder
+          | default
+          = [
+            {
+              host = "britton-desktop",
+              address = "192.168.1.252",
+              transport = "iroh-only",
+              endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
+              iroh_port = 7781,
+              systems = ["x86_64-linux"],
+              max_jobs = 16,
+              priority = 1,
+              role = "coordinator+builder",
+            },
+            {
+              host = "aspen2",
+              address = "192.168.1.130",
+              transport = "iroh-only",
+              endpoint = "iroh://666610da54a2a0872d81ba91dc213a8b1a2e62b3ef4deb924dfbb8d3fce73d17",
+              iroh_port = 7781,
+              systems = ["x86_64-linux"],
+              max_jobs = 8,
+              priority = 2,
+              role = "builder",
+            },
+            {
+              host = "aspen1",
+              address = "192.168.1.239",
+              transport = "iroh-only",
+              endpoint = "iroh://9565dbd2a98edde539542579e270e40ef4d675db065a214d372f267f9cd70cf4",
+              iroh_port = 7781,
+              systems = ["x86_64-linux"],
+              max_jobs = 8,
+              priority = 3,
+              role = "builder",
+            },
+            {
+              host = "aspen3",
+              address = "192.168.1.132",
+              transport = "iroh-only",
+              endpoint = "iroh://0841dd9524010c7c6a97e997ae2e7c54f56e19d963a4696343c1ab7dc68caf71",
+              iroh_port = 7781,
+              systems = ["x86_64-linux"],
+              max_jobs = 8,
+              priority = 4,
+              role = "builder",
+            },
+            {
+              host = "britton-mac-pro",
+              address = "192.168.1.52",
+              transport = "iroh-only",
+              endpoint = "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+              iroh_port = 7781,
+              systems = ["aarch64-linux"],
+              max_jobs = 12,
+              priority = 1,
+              role = "builder",
+            },
+          ],
         projects
           | doc "Enrolled Rust projects written to /etc/kiln/mantle-projects.json."
           | Array Project
@@ -330,6 +486,13 @@ fun onix =>
     impl = fun args =>
       let p = args.package_paths in
       let cfg = args.settings | SettingsConsistent in
+      let _validated =
+        _validate_settings_impl cfg
+        |> match {
+          'Ok => true,
+          'Error e => std.fail_with e.message,
+        }
+      in
       let port_str = std.to_string cfg.cas_port in
       let iroh_port_str = std.to_string cfg.cas_iroh_port in
       let host_name = args.machine_name in
@@ -349,6 +512,9 @@ fun onix =>
       let cas_peers_file = "/etc/kiln/mantle-cas-peers.json" in
       let projects_file = "/etc/kiln/mantle-projects.json" in
       let policy_file = "/etc/kiln/mantle-rust-cache-policy.json" in
+      let action_result_trust_file = "/etc/kiln/mantle-action-result-trust.json" in
+      let remote_builders_file = "/etc/kiln/mantle-remote-builders.json" in
+      let rustc_wrapper_script_path = "/etc/kiln/mantle-rustc-wrapper.nu" in
       let cas_peers_json =
         std.serialize 'Json {
           schema = "kiln.mantle-cas-peers.v1",
@@ -392,6 +558,62 @@ fun onix =>
           verifier_key_hex = strip_iroh_prefix peer.cache_endpoint,
         })
         |> std.array.sort (fun a b => std.string.compare a.signer_name b.signer_name)
+      in
+      let action_result_producers =
+        cfg.cas_peers
+        |> std.array.map (fun peer => {
+          host = peer.host,
+          signer_name = peer.host,
+          verifier_key_hex = strip_iroh_prefix peer.cache_endpoint,
+          address = peer.address,
+          iroh_endpoint = peer.cache_endpoint,
+          iroh_port =
+            if std.record.has_field "iroh_port" peer then peer.iroh_port else cfg.cas_iroh_port,
+          transport = peer.transport,
+          capabilities = peer.capabilities,
+        })
+        |> std.array.sort (fun a b => std.string.compare a.host b.host)
+      in
+      let action_result_trust_json =
+        std.serialize 'Json {
+          schema = "mantle-action-result-v1",
+          policy_id = "aspen-fleet-action-result-trust-v1",
+          transport = "iroh-only",
+          require_ed25519_signature = true,
+          allow_cgnat = false,
+          allow_wildcard_bind = false,
+          store_prefix = cfg.store_prefix,
+          trusted_producers = action_result_producers,
+        }
+        ++ "\n"
+      in
+      let routes_for_system = fun sys =>
+        cfg.remote_builders
+        |> std.array.filter (fun b => std.array.elem sys b.systems)
+        |> std.array.sort (fun a b =>
+          if a.priority < b.priority then
+            'Lesser
+          else if a.priority > b.priority then
+            'Greater
+          else
+            std.string.compare a.host b.host
+        )
+        |> std.array.map (fun b => b.host)
+      in
+      let remote_builders_json =
+        std.serialize 'Json {
+          schema = "kiln.mantle-remote-builders.v1",
+          transport = "iroh-only",
+          ssh_enabled = false,
+          tailscale_enabled = false,
+          store_prefix = cfg.store_prefix,
+          routes = {
+            "x86_64-linux" = routes_for_system "x86_64-linux",
+            "aarch64-linux" = routes_for_system "aarch64-linux",
+          },
+          builders = cfg.remote_builders,
+        }
+        ++ "\n"
       in
       let policy_json =
         std.serialize 'Json {
@@ -466,24 +688,97 @@ fun onix =>
         }
         ++ "\n"
       in
-      let env_vars = {
-        KILN_MANTLE_STORE = store_dir,
-        KILN_MANTLE_STATE = state_dir,
-        KILN_MANTLE_STORE_PREFIX = cfg.store_prefix,
-        KILN_MANTLE_BUILDERS_FILE = builders_file,
-        KILN_MANTLE_CAS_PEERS_FILE = cas_peers_file,
-        KILN_MANTLE_PROJECTS_FILE = projects_file,
-        KILN_MANTLE_RUST_CACHE_SOCKET = cache_socket_path,
-        MANTLE_RUST_CACHE_POLICY = policy_file,
-        KILN_SHIP_BUNDLE_DIR = bundles_dir,
-        KILN_SHIP_ACTIVE_DIR = kiln_ship_active_dir,
-      }
+      let env_vars =
+        {
+          ONIX_MANTLE_STATE_DIR = state_dir,
+          KILN_MANTLE_STORE = store_dir,
+          KILN_MANTLE_STATE = state_dir,
+          KILN_MANTLE_STORE_PREFIX = cfg.store_prefix,
+          KILN_MANTLE_BUILDERS_FILE = builders_file,
+          KILN_MANTLE_CAS_PEERS_FILE = cas_peers_file,
+          MANTLE_CAS_PEERS = cas_peers_file,
+          MANTLE_ACTION_RESULT_TRUST_POLICY = action_result_trust_file,
+          MANTLE_REMOTE_BUILDERS_FILE = remote_builders_file,
+          KILN_MANTLE_PROJECTS_FILE = projects_file,
+          KILN_MANTLE_RUST_CACHE_SOCKET = cache_socket_path,
+          MANTLE_RUST_CACHE_POLICY = policy_file,
+          KILN_SHIP_BUNDLE_DIR = bundles_dir,
+          KILN_SHIP_ACTIVE_DIR = kiln_ship_active_dir,
+        }
+        & (
+          if cfg.enable_rustc_wrapper then
+            {
+              RUSTC_WRAPPER = rustc_wrapper_script_path,
+              MANTLE_RUSTC_WRAPPER_BIN = cfg.rustc_wrapper_bin,
+            }
+          else
+            {}
+        )
       in
       let fish_env_lines =
         env_vars
         |> std.record.to_array
         |> std.array.map (fun entry => "set -gx %{entry.field} %{shell_arg entry.value}")
         |> std.string.join "\n"
+      in
+      let rustc_wrapper_nu =
+        m%"
+          #!%{p.nushell}/bin/nu
+          # Fail-open Mantle rustc wrapper managed by OnixOS module onix-core/mantle-fleet.
+          # Delegates to mantle-rustc-wrapper when enabled and binary, policy, and Unix
+          # socket are all present; otherwise invokes rustc directly so offline builds never break.
+          def --wrapped main [rustc: string, ...args: string] {
+            if ($env.MANTLE_RUSTC_WRAPPER_DISABLE? | default "0") == "1" {
+              ^$rustc ...$args
+              exit $env.LAST_EXIT_CODE
+            }
+            let wrapper = ($env.MANTLE_RUSTC_WRAPPER_BIN? | default "%{cfg.rustc_wrapper_bin}")
+            let policy = ($env.MANTLE_RUST_CACHE_POLICY? | default "%{policy_file}")
+            let sock = ($env.KILN_MANTLE_RUST_CACHE_SOCKET? | default "%{cache_socket_path}")
+            if ($wrapper | path exists) and ($policy | path exists) and ($sock | path exists) and (($sock | path type) == "socket") {
+              ^$wrapper $rustc ...$args
+              exit $env.LAST_EXIT_CODE
+            } else {
+              ^$rustc ...$args
+              exit $env.LAST_EXIT_CODE
+            }
+          }
+        "%
+      in
+      let rust_cache_env_nu =
+        m%"
+          # Managed by OnixOS module onix-core/mantle-fleet. Do not edit manually.
+          export-env {
+            $env.ONIX_MANTLE_STATE_DIR = "%{state_dir}"
+            $env.KILN_MANTLE_STATE = "%{state_dir}"
+            $env.MANTLE_CAS_PEERS = "%{cas_peers_file}"
+            $env.MANTLE_ACTION_RESULT_TRUST_POLICY = "%{action_result_trust_file}"
+            $env.MANTLE_REMOTE_BUILDERS_FILE = "%{remote_builders_file}"
+            $env.MANTLE_RUST_CACHE_POLICY = "%{policy_file}"
+            $env.KILN_MANTLE_RUST_CACHE_SOCKET = "%{cache_socket_path}"
+            if ("RUSTC_WRAPPER" not-in $env) {
+              $env.RUSTC_WRAPPER = "%{rustc_wrapper_script_path}"
+            }
+            if ("MANTLE_RUSTC_WRAPPER_BIN" not-in $env) {
+              $env.MANTLE_RUSTC_WRAPPER_BIN = "%{cfg.rustc_wrapper_bin}"
+            }
+          }
+        "%
+      in
+      let wrapper_files =
+        if cfg.enable_rustc_wrapper then
+          {
+            "kiln/mantle-rustc-wrapper.nu" = {
+              text = rustc_wrapper_nu,
+              mode = "0755",
+            },
+            "kiln/mantle-rust-cache-env.nu" = {
+              text = rust_cache_env_nu,
+              mode = "0644",
+            },
+          }
+        else
+          {}
       in
       let smoke_script =
         m%"
@@ -532,6 +827,11 @@ fun onix =>
                   Type = "simple",
                   User = cfg.user,
                   Group = cfg.group,
+                  Environment = [
+                    "ONIX_MANTLE_STATE_DIR=%{state_dir}",
+                    "KILN_MANTLE_STATE=%{state_dir}",
+                    "MANTLE_CAS_PEERS=%{cas_peers_file}",
+                  ],
                   ExecStart = "%{p."mantle-bin"}/bin/mantle rust-cache cas-serve --bind %{cfg.cas_bind_address}:%{port_str} --store %{cas_dir} --iroh-bind %{cfg.cas_iroh_bind_address}:%{iroh_port_str} --iroh-secret-key %{cas_dir}/iroh-secret.key --peers %{cas_peers_file} --host %{host_name}",
                   Restart = "on-failure",
                   RestartSec = "5",
@@ -552,7 +852,7 @@ fun onix =>
         else
           {}
       in
-      {
+      std.seq _validated {
         output.host = {
           packages = [p."mantle-bin", p.bubblewrap, p.fuse3],
           wrappers.fusermount3 = {
@@ -574,20 +874,24 @@ fun onix =>
             "d %{runtime_dir} 0700 %{cfg.user} %{cfg.group} -",
             "d %{kiln_ship_runtime_dir} 0755 %{cfg.user} %{cfg.group} -",
           ],
-          files = {
-            "kiln/mantle-cas-peers.json".text = cas_peers_json,
-            "kiln/mantle-builders.json".text = builders_json,
-            "kiln/mantle-projects.json".text = projects_json,
-            "kiln/mantle-rust-cache-policy.json".text = policy_json,
-            "kiln/kiln-ship-smoke.nu" = {
-              text = smoke_script,
-              mode = "0755",
-            },
-            "fish/conf.d/onixos-mantle-fleet.fish".text =
-              "# Fish does not read /etc/profile; export Mantle fleet environment variables.\n"
-              ++ fish_env_lines
-              ++ "\n",
-          },
+          files =
+            {
+              "kiln/mantle-cas-peers.json".text = cas_peers_json,
+              "kiln/mantle-builders.json".text = builders_json,
+              "kiln/mantle-projects.json".text = projects_json,
+              "kiln/mantle-rust-cache-policy.json".text = policy_json,
+              "kiln/mantle-action-result-trust.json".text = action_result_trust_json,
+              "kiln/mantle-remote-builders.json".text = remote_builders_json,
+              "kiln/kiln-ship-smoke.nu" = {
+                text = smoke_script,
+                mode = "0755",
+              },
+              "fish/conf.d/onixos-mantle-fleet.fish".text =
+                "# Fish does not read /etc/profile; export Mantle fleet environment variables.\n"
+                ++ fish_env_lines
+                ++ "\n",
+            }
+            & wrapper_files,
           wrappers."kiln-ship-smoke" = {
             source_file = "kiln/kiln-ship-smoke.nu",
             setuid = false,
@@ -617,6 +921,12 @@ fun onix =>
                     Group = cfg.group,
                     RuntimeDirectory = runtime_dir_name,
                     RuntimeDirectoryMode = "0700",
+                    Environment = [
+                      "ONIX_MANTLE_STATE_DIR=%{state_dir}",
+                      "KILN_MANTLE_STATE=%{state_dir}",
+                      "MANTLE_CAS_PEERS=%{cas_peers_file}",
+                      "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
+                    ],
                     ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{rust_cache_state_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
                     Restart = "on-failure",
                     RestartSec = "5",
@@ -681,9 +991,12 @@ fun onix =>
       let sample = run {} in
       let loopback = run { cas_bind_address = "127.0.0.1" } in
       let disabled = run { cas_http_enable = false } in
+      let no_wrapper = run { enable_rustc_wrapper = false } in
       let sample_peers = std.deserialize 'Json sample.files."kiln/mantle-cas-peers.json".text in
       let sample_builders = std.deserialize 'Json sample.files."kiln/mantle-builders.json".text in
       let sample_policy = std.deserialize 'Json sample.files."kiln/mantle-rust-cache-policy.json".text in
+      let sample_action_trust = std.deserialize 'Json sample.files."kiln/mantle-action-result-trust.json".text in
+      let sample_remote_builders = std.deserialize 'Json sample.files."kiln/mantle-remote-builders.json".text in
       let disabled_policy = std.deserialize 'Json disabled.files."kiln/mantle-rust-cache-policy.json".text in
       let mac_pro_peers = sample_peers.peers |> std.array.filter (fun peer => peer.host == "britton-mac-pro") in
       let mac_pro_peer = std.array.first mac_pro_peers in
@@ -692,12 +1005,15 @@ fun onix =>
       let expected_source_id = "mantle-rust-source://blake3/3bb60c72c5c1a3ea54864cb56a7952f827fd309794b901886cc2d1dad9343e92" in
       let peer_hosts = sample_peers.peers |> std.array.map (fun peer => peer.host) |> std.array.sort std.string.compare in
       let builder_hosts = sample_builders.builders |> std.array.map (fun b => b.host) |> std.array.sort std.string.compare in
+      let action_trust_hosts = sample_action_trust.trusted_producers |> std.array.map (fun p => p.host) in
       let base_valid_cfg = {
         cas_bind_address = "127.0.0.1",
         cas_iroh_bind_address = "192.168.1.130",
         cas_iroh_interface = "enp191s0",
+        rustc_wrapper_bin = "/run/current-system/sw/bin/mantle-rustc-wrapper",
         cas_peers = sample_peers.peers,
         builders = sample_builders.builders,
+        remote_builders = sample_remote_builders.builders,
       }
       in
       [
@@ -709,10 +1025,50 @@ fun onix =>
         ],
         sample.wrappers.fusermount3.setuid
         && sample.wrappers.fusermount3.source == "/nix/store/00000000000000000000000000000000-fuse3/bin/fusermount3",
+        sample.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state",
+        sample.environment.KILN_MANTLE_STATE == "/var/lib/kiln-mantle/state",
+        sample.environment.MANTLE_CAS_PEERS == "/etc/kiln/mantle-cas-peers.json",
         sample.environment.KILN_MANTLE_STORE_PREFIX == "/mantle/store",
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
         sample.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
+        sample.environment.MANTLE_ACTION_RESULT_TRUST_POLICY == "/etc/kiln/mantle-action-result-trust.json",
+        sample.environment.MANTLE_REMOTE_BUILDERS_FILE == "/etc/kiln/mantle-remote-builders.json",
+        sample.environment.RUSTC_WRAPPER == "/etc/kiln/mantle-rustc-wrapper.nu",
+        sample.environment.MANTLE_RUSTC_WRAPPER_BIN == "/run/current-system/sw/bin/mantle-rustc-wrapper",
+        !(std.record.has_field "RUSTC_WRAPPER" no_wrapper.environment),
+        !(std.record.has_field "kiln/mantle-rustc-wrapper.nu" no_wrapper.files),
+        sample.files."kiln/mantle-rustc-wrapper.nu".mode == "0755",
+        std.string.contains "#!/nix/store/00000000000000000000000000000000-nushell/bin/nu" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "path type) == \"socket\"" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        std.string.contains "^$rustc ...$args" sample.files."kiln/mantle-rustc-wrapper.nu".text,
+        !(std.string.contains "/bin/sh" sample.files."kiln/mantle-rustc-wrapper.nu".text),
+        !(std.string.contains "/bin/bash" sample.files."kiln/mantle-rustc-wrapper.nu".text),
+        std.string.contains "ONIX_MANTLE_STATE_DIR /var/lib/kiln-mantle/state" sample.files."fish/conf.d/onixos-mantle-fleet.fish".text,
+        std.string.contains "MANTLE_CAS_PEERS /etc/kiln/mantle-cas-peers.json" sample.files."fish/conf.d/onixos-mantle-fleet.fish".text,
+        std.string.contains "RUSTC_WRAPPER /etc/kiln/mantle-rustc-wrapper.nu" sample.files."fish/conf.d/onixos-mantle-fleet.fish".text,
         std.string.contains "MANTLE_RUST_CACHE_POLICY /etc/kiln/mantle-rust-cache-policy.json" sample.files."fish/conf.d/onixos-mantle-fleet.fish".text,
+        # Shared mantle-action-result-v1 fleet trust policy (all 5 hosts, Ed25519, zero CGNAT, zero 0.0.0.0)
+        sample_action_trust.schema == "mantle-action-result-v1",
+        sample_action_trust.policy_id == "aspen-fleet-action-result-trust-v1",
+        sample_action_trust.transport == "iroh-only",
+        sample_action_trust.require_ed25519_signature == true,
+        sample_action_trust.allow_cgnat == false,
+        sample_action_trust.allow_wildcard_bind == false,
+        action_trust_hosts == ["aspen1", "aspen2", "aspen3", "britton-desktop", "britton-mac-pro"],
+        sample_action_trust.trusted_producers |> std.array.all (fun p => is_direct_lan_ipv4 p.address && is_iroh_endpoint p.iroh_endpoint && fleet.is_lower_hex64 p.verifier_key_hex),
+        !(std.string.contains "\"100." sample.files."kiln/mantle-action-result-trust.json".text),
+        !(std.string.contains "\"0.0.0.0\"" sample.files."kiln/mantle-action-result-trust.json".text),
+        # Cross-arch direct-LAN Iroh remote builders topology (zero SSH, zero Tailscale)
+        sample_remote_builders.schema == "kiln.mantle-remote-builders.v1",
+        sample_remote_builders.transport == "iroh-only",
+        sample_remote_builders.ssh_enabled == false,
+        sample_remote_builders.tailscale_enabled == false,
+        sample_remote_builders.routes."x86_64-linux" == ["britton-desktop", "aspen2", "aspen1", "aspen3"],
+        sample_remote_builders.routes."aarch64-linux" == ["britton-mac-pro"],
+        std.array.length sample_remote_builders.builders == 5,
+        sample_remote_builders.builders |> std.array.all (fun b => is_direct_lan_ipv4 b.address && b.transport == "iroh-only" && is_iroh_endpoint b.endpoint && b.iroh_port == 7781),
+        !(std.string.contains "\"100." sample.files."kiln/mantle-remote-builders.json".text),
+        !(std.string.contains "\"0.0.0.0\"" sample.files."kiln/mantle-remote-builders.json".text),
         # 5-host symmetric direct-LAN mantle-cas-peers.json & mantle-builders.json (including britton-mac-pro @ 192.168.1.52:7781, zero CGNAT)
         sample_peers.schema == "kiln.mantle-cas-peers.v1",
         sample_peers.transport == "iroh-only",
@@ -862,6 +1218,89 @@ fun onix =>
             )
           )
           "RFC1918",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { rustc_wrapper_bin | force = "mantle-rustc-wrapper" }))
+          "rustc_wrapper_bin",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { rustc_wrapper_bin | force = "/run/current-system/sw/bin/nix-store" }))
+          "rustc_wrapper_bin",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              base_valid_cfg
+              & {
+                remote_builders | force = [
+                  {
+                    host = "britton-desktop",
+                    address = "100.82.25.30",
+                    transport = "iroh-only",
+                    endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
+                    iroh_port = 7781,
+                    systems = ["x86_64-linux"],
+                    max_jobs = 8,
+                    priority = 1,
+                    role = "builder",
+                  },
+                  {
+                    host = "britton-mac-pro",
+                    address = "192.168.1.52",
+                    transport = "iroh-only",
+                    endpoint = "iroh://3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+                    iroh_port = 7781,
+                    systems = ["aarch64-linux"],
+                    max_jobs = 8,
+                    priority = 1,
+                    role = "builder",
+                  },
+                ],
+              }
+            )
+          )
+          "RFC1918",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              base_valid_cfg
+              & {
+                remote_builders | force = [
+                  {
+                    host = "britton-desktop",
+                    address = "192.168.1.252",
+                    transport = "ssh",
+                    endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
+                    iroh_port = 7781,
+                    systems = ["x86_64-linux", "aarch64-linux"],
+                    max_jobs = 8,
+                    priority = 1,
+                    role = "builder",
+                  },
+                ],
+              }
+            )
+          )
+          "iroh-only",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl (
+              base_valid_cfg
+              & {
+                remote_builders | force = [
+                  {
+                    host = "britton-desktop",
+                    address = "192.168.1.252",
+                    transport = "iroh-only",
+                    endpoint = "iroh://28cf19f99706446aecf018707285beb6c9fa5795638333506ec4193476a72398",
+                    iroh_port = 7781,
+                    systems = ["x86_64-linux"],
+                    max_jobs = 8,
+                    priority = 1,
+                    role = "builder",
+                  },
+                ],
+              }
+            )
+          )
+          "aarch64-linux",
       ]
       |> std.test.assert_all,
   }

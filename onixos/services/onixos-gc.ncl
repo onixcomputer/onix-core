@@ -50,6 +50,16 @@ fun onix =>
   in
   let _validate_settings_impl = fun cfg =>
     let has_onix_bin = std.record.has_field "onix_bin" cfg in
+    let has_mantle_state = std.record.has_field "mantle_state_dir" cfg in
+    let has_molten_cfg = std.record.has_field "molten_fabric_config" cfg in
+    let is_valid_mantle_state = fun v =>
+      disk_headroom.is_safe_absolute_path v
+      && disk_headroom.parent_dir v != "/"
+      && !(v == "/nix/store" || std.string.is_match "^/nix/store/" v)
+      && !(v == "/tmp" || std.string.is_match "^/tmp/" v)
+      && !(v == "/var/tmp" || std.string.is_match "^/var/tmp/" v)
+      && !(v == "/run" || std.string.is_match "^/run/" v)
+    in
     if has_onix_bin && disk_headroom.has_path_traversal cfg.onix_bin then
       'Error { message = "onixos-gc: onix_bin rejects path traversal '..'" }
     else if has_onix_bin && !(is_valid_onix_bin cfg.onix_bin) then
@@ -74,6 +84,10 @@ fun onix =>
       'Error { message = "onixos-gc: lock_file must be a safe non-root absolute path without '..' or metacharacters" }
     else if disk_headroom.parent_dir cfg.lock_file == "/" then
       'Error { message = "onixos-gc: lock_file must live inside a non-root parent directory (cannot be directly under '/')" }
+    else if has_mantle_state && !(is_valid_mantle_state cfg.mantle_state_dir) then
+      'Error { message = "onixos-gc: mantle_state_dir must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, and /run" }
+    else if has_molten_cfg && (!(disk_headroom.is_safe_absolute_path cfg.molten_fabric_config) || disk_headroom.parent_dir cfg.molten_fabric_config == "/") then
+      'Error { message = "onixos-gc: molten_fabric_config must be a safe non-root absolute path inside a non-root parent directory" }
     else
       'Ok
   in
@@ -84,7 +98,7 @@ fun onix =>
     interface = {
       manifest = {
         name = "onix-core/onixos-gc",
-        description = "Native OnixOS store garbage collection (onix gc), periodic ENOSPC disk-headroom guard, journal vacuum, and hard masking of legacy nix-gc units.",
+        description = "Native OnixOS store garbage collection (onix gc + optional Aspen lease-gated mantle store gc), periodic ENOSPC disk-headroom guard, journal vacuum, and hard masking of legacy nix-gc units.",
         categories = ["onixos", "maintenance", "storage"],
       },
       portability = {
@@ -99,6 +113,8 @@ fun onix =>
       },
       packages = [
         "coreutils",
+        "mantle-bin",
+        "molten",
         "nushell",
         "onix",
         "systemd",
@@ -154,18 +170,47 @@ fun onix =>
             | disk_headroom.LockFilePath
             | default
             = "/nix/var/onixos/gc.lock",
+          mantle_gc_enable
+            | doc "Run native `mantle store gc` on mantle_state_dir during scheduled GC (fail-closed when aspen_lease_gate_enable is true)."
+            | Bool
+            | default
+            = true,
+          mantle_state_dir
+            | doc "Canonical shared Mantle CA-store state directory guarded by mantle store gc."
+            | disk_headroom.SafeAbsolutePath
+            | default
+            = "/var/lib/kiln-mantle/state",
+          aspen_lease_gate_enable
+            | doc "Gate `mantle store gc --execute` behind `molten mantle-coord gc-plan-check` so GC cannot evict active fleet build roots."
+            | Bool
+            | default
+            = true,
+          molten_fabric_config
+            | doc "Path to Molten Aspen fabric config JSON passed to `molten mantle-coord gc-plan-check`."
+            | disk_headroom.SafeAbsolutePath
+            | default
+            = "/etc/molten/fabric.json",
         } | SettingsConsistent,
     },
 
     impl = fun args =>
       let p = args.package_paths in
       let cfg = args.settings | SettingsConsistent in
+      let _validated =
+        _validate_settings_impl cfg
+        |> match {
+          'Ok => true,
+          'Error e => std.fail_with e.message,
+        }
+      in
       let onix_bin_path =
         if std.record.has_field "onix_bin" cfg then
           cfg.onix_bin
         else
           "%{p.onix}/bin/onix"
       in
+      let mantle_bin_path = "%{p."mantle-bin"}/bin/mantle" in
+      let molten_bin_path = "%{p.molten}/bin/molten" in
       let min_free_mb_val = cfg.min_free_gb * 1024 in
       let gc_policy_json =
         std.serialize 'Json {
@@ -181,9 +226,51 @@ fun onix =>
           store_dir = cfg.store_dir,
           gc_roots_dir = cfg.gc_roots_dir,
           gc_lock_file = cfg.lock_file,
+          mantle_gc_enable = cfg.mantle_gc_enable,
+          mantle_state_dir = cfg.mantle_state_dir,
+          aspen_lease_gate_enable = cfg.aspen_lease_gate_enable,
+          molten_fabric_config = cfg.molten_fabric_config,
           legacy_nix_gc_forbidden = true,
         }
       in
+      let aspen_gate_nu_snippet =
+        if cfg.aspen_lease_gate_enable then
+          m%"
+            let gate = (^%{molten_bin_path} mantle-coord gc-plan-check --plan-id $plan_id --state-dir $mantle_state_dir --fabric-config $molten_fabric_config --json | complete)
+            if $gate.exit_code != 0 {
+              print -e $"onixos-mantle-gc: Aspen lease gate blocked plan ($plan_id) to protect active fleet build roots; skipping execute"
+              exit 0
+            }
+          "%
+        else
+          ""
+      in
+      let mantle_gc_nu = m%"
+        #!%{p.nushell}/bin/nu
+        # Lease-gated native Mantle store garbage collector managed by onix-core/onixos-gc.
+        let mantle_state_dir = %{disk_headroom.nu_quote cfg.mantle_state_dir}
+        let molten_fabric_config = %{disk_headroom.nu_quote cfg.molten_fabric_config}
+
+        if not ($mantle_state_dir | path exists) {
+          print $"onixos-mantle-gc: state dir ($mantle_state_dir) not present yet; skipping"
+          exit 0
+        }
+
+        let plan_res = (^%{mantle_bin_path} --state-dir $mantle_state_dir store gc --json | complete)
+        if $plan_res.exit_code != 0 {
+          print -e $"onixos-mantle-gc: failed to plan mantle store gc: ($plan_res.stderr)"
+          exit $plan_res.exit_code
+        }
+        let plan_doc = (try { $plan_res.stdout | from json } catch { {} })
+        let plan_id = ($plan_doc | get -o plan_id | default "")
+        if ($plan_id | is-empty) {
+          print "onixos-mantle-gc: no reclaimable Mantle store paths planned"
+          exit 0
+        }
+        %{aspen_gate_nu_snippet}
+        ^%{mantle_bin_path} --state-dir $mantle_state_dir store gc --execute --plan-id $plan_id --json
+        exit $env.LAST_EXIT_CODE
+      "% in
       let disk_guard_nu = m%"
         #!%{p.nushell}/bin/nu
         let store_dir = %{disk_headroom.nu_quote cfg.store_dir}
@@ -212,21 +299,53 @@ fun onix =>
         [cfg.store_dir, "/nix/var/onixos"]
         @ (if !(is_under_onixos_var lock_dir) && lock_dir != cfg.store_dir then [lock_dir] else [])
         @ (if !(is_under_onixos_var cfg.gc_roots_dir) && cfg.gc_roots_dir != lock_dir && cfg.gc_roots_dir != cfg.store_dir then [cfg.gc_roots_dir] else [])
+        @ (if cfg.mantle_gc_enable then ["-%{cfg.mantle_state_dir}"] else [])
         @ ["-/var/log/journal"]
       in
-      {
+      let ro_paths =
+        if cfg.mantle_gc_enable && cfg.aspen_lease_gate_enable then
+          ["-%{disk_headroom.parent_dir cfg.molten_fabric_config}"]
+        else
+          []
+      in
+      let mantle_gc_files =
+        if cfg.mantle_gc_enable then
+          {
+            "onix/bin/onixos-mantle-gc.nu" = {
+              text = mantle_gc_nu,
+              mode = "0755",
+            },
+          }
+        else
+          {}
+      in
+      let gc_exec_start =
+        [
+          "-%{p.systemd}/bin/journalctl --vacuum-size=%{cfg.journal_vacuum_size}",
+          "%{onix_bin_path} gc --store-dir %{cfg.store_dir} --onixos-gcroots-dir %{cfg.gc_roots_dir} --lock-file %{cfg.lock_file} --keep-generations %{std.to_string cfg.keep_generations} --json",
+        ]
+        @ (
+          if cfg.mantle_gc_enable then
+            ["%{p.nushell}/bin/nu --no-config-file /etc/onix/bin/onixos-mantle-gc.nu"]
+          else
+            []
+        )
+      in
+      std.seq _validated {
         output.host = {
           packages = [p.onix],
           tmpfiles = tmpfiles_list,
-          files = {
-            "onix/gc-policy.json".text = gc_policy_json,
-            "onix/bin/onixos-disk-guard.nu" = {
-              text = disk_guard_nu,
-              mode = "0755",
-            },
-            "systemd/system/nix-gc.timer".link = "/dev/null",
-            "systemd/system/nix-gc.service".link = "/dev/null",
-          },
+          files =
+            {
+              "onix/gc-policy.json".text = gc_policy_json,
+              "onix/bin/onixos-disk-guard.nu" = {
+                text = disk_guard_nu,
+                mode = "0755",
+              },
+              "systemd/system/nix-gc.timer".link = "/dev/null",
+              "systemd/system/nix-gc.service".link = "/dev/null",
+            }
+            & mantle_gc_files,
           units = {
             "onixos-gc.service" = {
               sections = {
@@ -234,27 +353,29 @@ fun onix =>
                   Description = "Native OnixOS store garbage collection and journal vacuum",
                   ConditionPathExists = "!/etc/initrd-release",
                 },
-                Service = {
-                  Type = "oneshot",
-                  ExecStart = [
-                    "-%{p.systemd}/bin/journalctl --vacuum-size=%{cfg.journal_vacuum_size}",
-                    "%{onix_bin_path} gc --store-dir %{cfg.store_dir} --onixos-gcroots-dir %{cfg.gc_roots_dir} --lock-file %{cfg.lock_file} --keep-generations %{std.to_string cfg.keep_generations} --json",
-                  ],
-                  Nice = "19",
-                  IOSchedulingClass = "idle",
-                  CPUSchedulingPolicy = "idle",
-                  TimeoutStartSec = "30min",
-                  NoNewPrivileges = "true",
-                  PrivateTmp = "true",
-                  ProtectHome = "true",
-                  ProtectKernelTunables = "true",
-                  ProtectKernelModules = "true",
-                  ProtectControlGroups = "true",
-                  ProtectSystem = "strict",
-                  ReadWritePaths = rw_paths,
-                  RestrictSUIDSGID = "true",
-                  LockPersonality = "true",
-                },
+                Service =
+                  {
+                    Type = "oneshot",
+                    Environment = [
+                      "ONIX_MANTLE_STATE_DIR=%{cfg.mantle_state_dir}",
+                    ],
+                    ExecStart = gc_exec_start,
+                    Nice = "19",
+                    IOSchedulingClass = "idle",
+                    CPUSchedulingPolicy = "idle",
+                    TimeoutStartSec = "30min",
+                    NoNewPrivileges = "true",
+                    PrivateTmp = "true",
+                    ProtectHome = "true",
+                    ProtectKernelTunables = "true",
+                    ProtectKernelModules = "true",
+                    ProtectControlGroups = "true",
+                    ProtectSystem = "strict",
+                    ReadWritePaths = rw_paths,
+                    RestrictSUIDSGID = "true",
+                    LockPersonality = "true",
+                  }
+                  & (if std.array.length ro_paths > 0 then { ReadOnlyPaths = ro_paths } else {}),
               },
             },
             "onixos-gc.timer" = {
@@ -280,6 +401,9 @@ fun onix =>
                 },
                 Service = {
                   Type = "oneshot",
+                  Environment = [
+                    "ONIX_MANTLE_STATE_DIR=%{cfg.mantle_state_dir}",
+                  ],
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/onix/bin/onixos-disk-guard.nu",
                   Nice = "19",
                   IOSchedulingClass = "idle",
@@ -321,6 +445,8 @@ fun onix =>
       let defaults = interface.roles.host in
       let mock_packages = {
         coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+        "mantle-bin" = "/nix/store/00000000000000000000000000000000-mantle-bin",
+        molten = "/nix/store/00000000000000000000000000000000-molten",
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
         onix = "/nix/store/00000000000000000000000000000000-onix",
         systemd = "/nix/store/00000000000000000000000000000000-systemd",
@@ -342,6 +468,8 @@ fun onix =>
         | onix.host.HostOutput
       in
       let sample = run {} in
+      let ungated = run { aspen_lease_gate_enable | force = false } in
+      let no_mantle_gc = run { mantle_gc_enable | force = false } in
       let custom_onix_bin = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-onix-0.2.0/bin/onix" in
       let custom =
         run {
@@ -364,6 +492,8 @@ fun onix =>
       let guard_exec = sample.units."onixos-disk-guard.service".sections.Service.ExecStart in
       let guard_script = sample.files."onix/bin/onixos-disk-guard.nu".text in
       let custom_guard_script = custom.files."onix/bin/onixos-disk-guard.nu".text in
+      let mantle_gc_script = sample.files."onix/bin/onixos-mantle-gc.nu".text in
+      let ungated_script = ungated.files."onix/bin/onixos-mantle-gc.nu".text in
       let plain_defaults = std.deserialize 'Json (std.serialize 'Json defaults) in
       let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
       [
@@ -372,7 +502,7 @@ fun onix =>
         !(std.array.any has_nix_pkg interface.packages),
         sample.packages == ["/nix/store/00000000000000000000000000000000-onix"],
 
-        # Policy JSON schema & fields
+        # Policy JSON schema & fields (including Mantle GC & Aspen lease gate)
         policy.schema == "onix.gc-policy.v1",
         policy.onix_bin == "/nix/store/00000000000000000000000000000000-onix/bin/onix",
         policy.schedule == "daily",
@@ -385,6 +515,10 @@ fun onix =>
         policy.store_dir == "/nix/store",
         policy.gc_roots_dir == "/nix/var/onixos/gcroots",
         policy.gc_lock_file == "/nix/var/onixos/gc.lock",
+        policy.mantle_gc_enable == true,
+        policy.mantle_state_dir == "/var/lib/kiln-mantle/state",
+        policy.aspen_lease_gate_enable == true,
+        policy.molten_fabric_config == "/etc/molten/fabric.json",
         policy.legacy_nix_gc_forbidden == true,
         custom_policy.onix_bin == custom_onix_bin,
         custom_policy.min_free_mb == 40960,
@@ -392,6 +526,19 @@ fun onix =>
         custom_policy.store_dir == "/mnt/store",
         custom_policy.gc_roots_dir == "/var/lib/onixos/gcroots",
         custom_policy.gc_lock_file == "/var/lib/onixos/gc.lock",
+
+        # Mantle store GC + Aspen `molten mantle-coord gc-plan-check` lease gating
+        std.array.elem "ONIX_MANTLE_STATE_DIR=/var/lib/kiln-mantle/state" sample.units."onixos-gc.service".sections.Service.Environment,
+        std.array.elem "-/var/lib/kiln-mantle/state" sample.units."onixos-gc.service".sections.Service.ReadWritePaths,
+        std.array.elem "-/etc/molten" sample.units."onixos-gc.service".sections.Service.ReadOnlyPaths,
+        std.array.any (fun cmd => std.string.contains "/etc/onix/bin/onixos-mantle-gc.nu" cmd) gc_exec,
+        std.string.contains "store gc --json" mantle_gc_script,
+        std.string.contains "mantle-coord gc-plan-check --plan-id $plan_id" mantle_gc_script,
+        std.string.contains "store gc --execute --plan-id $plan_id --json" mantle_gc_script,
+        !(std.string.contains "mantle-coord gc-plan-check" ungated_script),
+        std.string.contains "store gc --execute --plan-id $plan_id --json" ungated_script,
+        !(std.record.has_field "onix/bin/onixos-mantle-gc.nu" no_mantle_gc.files),
+        !(std.array.any (fun cmd => std.string.contains "onixos-mantle-gc.nu" cmd) no_mantle_gc.units."onixos-gc.service".sections.Service.ExecStart),
 
         # tmpfiles provisions /nix/var/onixos, custom lock_dir & gcroots ONLY (never writes L+ into read-only /etc/systemd/system)
         std.array.elem "d /nix/var/onixos 0755 root root -" sample.tmpfiles,
@@ -499,6 +646,12 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { disk_guard_interval | force = "*:0/15\\bad" }))
           "disk_guard_interval must be a valid single-line",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { mantle_state_dir | force = "/nix/store/bad-state" }))
+          "mantle_state_dir",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { molten_fabric_config | force = "/fabric.json" }))
+          "molten_fabric_config",
       ]
       |> std.test.assert_all,
   }

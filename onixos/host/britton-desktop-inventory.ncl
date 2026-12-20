@@ -309,6 +309,18 @@ fun onix =>
       },
     },
 
+    mantle-daemon = {
+      service = "mantle-daemon",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          enable_omnibin = false,
+        },
+      },
+    },
+
     p2p-builder-pool = {
       service = "p2p-builder-pool-host",
       roles.host = {

@@ -478,6 +478,18 @@ fun onix =>
       },
     },
 
+    mantle-daemon = {
+      service = "mantle-daemon",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          enable_omnibin = false,
+        },
+      },
+    },
+
     # Note: `molten-node.ncl` currently pulls `"nix"` (pending upstream
     # Nix-daemon-free `molten-node-source-binding-v2`). Omit `molten-node` here
     # so `aspen3-packages.json` stays strictly zero-Nix; `molten-fabric` pins

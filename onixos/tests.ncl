@@ -48,6 +48,7 @@ fun onix =>
     llm-agents = (import "services/llm-agents.ncl") onix,
     loki = (import "services/loki.ncl") onix,
     mac-pro-mlx-serve = (import "services/mac-pro-mlx-serve.ncl") onix,
+    mantle-daemon = (import "services/mantle-daemon.ncl") onix,
     mantle-devshell = (import "services/mantle-devshell.ncl") onix,
     mantle-fleet = (import "services/mantle-fleet.ncl") onix,
     matrix-synapse = (import "services/matrix-synapse.ncl") onix,
@@ -127,6 +128,7 @@ fun onix =>
     service_catalog.llm-agents,
     service_catalog.loki,
     service_catalog.mac-pro-mlx-serve,
+    service_catalog.mantle-daemon,
     service_catalog.mantle-devshell,
     service_catalog.mantle-fleet,
     service_catalog.matrix-synapse,
@@ -3511,6 +3513,169 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let fleet_rising_tide_dag_tests =
+    let dag_schema = import "dag/dag-schema.ncl" in
+    let dag = import "dag/fleet-rising-tide.ncl" in
+    let node_ids = dag.nodes |> std.array.map (fun n => n.id) in
+    let rust_nodes = dag.nodes |> std.array.filter (fun n => n.stage == "rust-binaries") in
+    let gen_nodes = dag.nodes |> std.array.filter (fun n => n.stage == "host-generations") in
+    let verify_nodes = dag.nodes |> std.array.filter (fun n => n.stage == "verification") in
+    let tcb_node = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "noble-fleet-tcb")) in
+    let aarch64_nodes = dag.nodes |> std.array.filter (fun n => n.system == "aarch64-linux") in
+    let base_node = std.array.first dag.nodes in
+    [
+      # Positive: fleet-rising-tide DAG schema, JSON-exportability, 21-node topology, early-cutoff keys
+      std.is_string (std.serialize 'Json dag),
+      onix.testing.assert_ok (dag_schema.validate_dag dag),
+      dag.schema == "mantle.dag.v1",
+      dag.name == "fleet-rising-tide",
+      dag.transport == "iroh-only",
+      dag.action_result_schema == "mantle-action-result-v1",
+      dag.state_dir == "/var/lib/kiln-mantle/state",
+      std.array.length dag.nodes == 21,
+      tcb_node.language == "lean",
+      tcb_node.system == "dual-isa",
+      tcb_node.early_cutoff.strategy == "abi-manifest-blake3",
+      std.array.length rust_nodes == 10,
+      std.array.length gen_nodes == 5,
+      std.array.elem "guest-chaoscontrol" node_ids,
+      std.array.length verify_nodes == 4,
+      std.array.elem "verify-tcb" node_ids,
+      std.array.elem "verify-closure" node_ids,
+      std.array.elem "repeatability-gate" node_ids,
+      std.array.elem "promote-check" node_ids,
+      std.array.elem "gen-aspen1" node_ids,
+      std.array.elem "gen-aspen2" node_ids,
+      std.array.elem "gen-aspen3" node_ids,
+      std.array.elem "gen-britton-desktop" node_ids,
+      std.array.elem "gen-britton-mac-pro" node_ids,
+      aarch64_nodes |> std.array.all (fun n => n.builder_route == "aarch64-linux"),
+      dag.nodes |> std.array.all (fun n => n.early_cutoff.output_digest_kind == "blake3" && std.array.length n.early_cutoff.key_inputs >= 2),
+
+      # Negative: fail-closed contract checks against invalid DAG specs
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { transport | force = "ssh" }))
+        "iroh-only",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { state_dir | force = "/nix/store/bad-state" }))
+        "outside /nix/store",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { deps | force = ["noble-fleet-tcb"] }] }))
+        "cyclic",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { deps | force = ["nonexistent-node"] }] }))
+        "unknown",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node, base_node] }))
+        "unique",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { command | force = ["nix-store", "--realise"] }] }))
+        "nix-store",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { command | force = ["mantle", "--peer", "100.82.25.30"] }] }))
+        "CGNAT",
+      onix.testing.assert_error_contains
+        (dag_schema.validate_dag (dag & { nodes | force = [base_node & { early_cutoff | force = { strategy = "abi-manifest-blake3", key_inputs = [], output_digest_kind = "blake3" } }] }))
+        "early_cutoff",
+    ]
+    |> std.test.assert_all
+  in
+  let mantle_active_fleet_wiring_tests =
+    let five_hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory },
+      { name = "aspen2", inv = host_inventory },
+      { name = "aspen3", inv = aspen3_host_inventory },
+      { name = "britton-desktop", inv = britton_desktop_host_inventory },
+      { name = "britton-mac-pro", inv = britton_mac_pro_host_inventory },
+    ]
+    in
+    let all_five_hosts_active_mantle =
+      five_hosts
+      |> std.array.all (fun h =>
+        let mf = (eval_inventory_instance h.name h.inv "mantle-fleet" "host").host | onix.host.HostOutput in
+        let md = (eval_inventory_instance h.name h.inv "mantle-daemon" "host").host | onix.host.HostOutput in
+        let gc = (eval_inventory_instance h.name h.inv "onixos-gc" "host").host | onix.host.HostOutput in
+        let conv = (eval_inventory_instance h.name h.inv "onixos-converged" "host").host | onix.host.HostOutput in
+        let trust_doc = std.deserialize 'Json mf.files."kiln/mantle-action-result-trust.json".text in
+        let remote_doc = std.deserialize 'Json mf.files."kiln/mantle-remote-builders.json".text in
+        let gc_pol = std.deserialize 'Json gc.files."onix/gc-policy.json".text in
+        let conv_pol = std.deserialize 'Json conv.files."onix/converged-policy.json".text in
+        # Unified Mantle state dir, CAS peers, fail-open RUSTC_WRAPPER, trust & remote builders
+        mf.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state"
+        && mf.environment.KILN_MANTLE_STATE == "/var/lib/kiln-mantle/state"
+        && mf.environment.MANTLE_CAS_PEERS == "/etc/kiln/mantle-cas-peers.json"
+        && mf.environment.RUSTC_WRAPPER == "/etc/kiln/mantle-rustc-wrapper.nu"
+        && trust_doc.schema == "mantle-action-result-v1"
+        && std.array.length trust_doc.trusted_producers == 5
+        && remote_doc.schema == "kiln.mantle-remote-builders.v1"
+        && remote_doc.routes."x86_64-linux" == ["britton-desktop", "aspen2", "aspen1", "aspen3"]
+        && remote_doc.routes."aarch64-linux" == ["britton-mac-pro"]
+        # mantle-daemon wired with StateDirectory and opt-in omnibin disabled by default
+        && std.record.has_field "mantle-daemon" h.inv.instances
+        && md.units."mantle-daemon.service".sections.Service.StateDirectory == "mantle-daemon"
+        && !(std.record.has_field "mantle-omnibin.service" md.units)
+        && md.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state"
+        # onixos-gc wired with Aspen lease-gated mantle store gc
+        && gc_pol.mantle_gc_enable == true
+        && gc_pol.aspen_lease_gate_enable == true
+        && std.string.contains "mantle-coord gc-plan-check" gc.files."onix/bin/onixos-mantle-gc.nu".text
+        # onixos-converged honors unified state dir & FastCDC delta peer sync
+        && conv_pol.mantle_state_dir == "/var/lib/kiln-mantle/state"
+        && conv_pol.delta_peer_sync == true
+        && conv_pol.force_no_delta_peer == false
+      )
+    in
+    let mock_store = fun name => "/nix/store/00000000000000000000000000000000-%{name}" in
+    let runtime_stub = {
+      runtime = {
+        bash = mock_store "bash",
+        coreutils = mock_store "coreutils",
+        findutils = mock_store "findutils",
+        gnugrep = mock_store "gnugrep",
+        gnused = mock_store "gnused",
+        util_linux = mock_store "util-linux",
+        util_linux_mount = mock_store "util-linux-mount",
+        util_linux_login = mock_store "util-linux-login",
+        kmod = mock_store "kmod",
+        systemd = mock_store "systemd",
+        switch_to_configuration = mock_store "switch-to-configuration",
+        busybox_static = mock_store "busybox-static",
+        initrd_fsck = mock_store "initrd-fsck",
+        linux_pam = mock_store "linux-pam",
+        nftables = mock_store "nftables",
+      },
+      boot = {
+        root_device = "/dev/disk/by-partlabel/disk-main-aspen2-root",
+        root_fs_type = "ext4",
+      },
+    }
+    in
+    # Prove zero env/file/unit merge conflicts when combining all Mantle modules on aspen2
+    let aspen2_mantle_merge =
+      onix.host.merge [
+        runtime_stub,
+        (eval_inventory_instance "aspen2" host_inventory "mantle-fleet" "host").host,
+        (eval_inventory_instance "aspen2" host_inventory "mantle-daemon" "host").host,
+        (eval_inventory_instance "aspen2" host_inventory "onixos-builder" "host").host,
+        (eval_inventory_instance "aspen2" host_inventory "swarm-worker-toolchain" "host").host,
+        (eval_inventory_instance "aspen2" host_inventory "onixos-gc" "host").host,
+        (eval_inventory_instance "aspen2" host_inventory "onixos-converged" "host").host,
+      ]
+    in
+    [
+      all_five_hosts_active_mantle,
+      aspen2_mantle_merge.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state",
+      aspen2_mantle_merge.environment.KILN_MANTLE_STATE == "/var/lib/kiln-mantle/state",
+      aspen2_mantle_merge.environment.MANTLE_CAS_PEERS == "/etc/kiln/mantle-cas-peers.json",
+      aspen2_mantle_merge.environment.RUSTC_WRAPPER == "/etc/kiln/mantle-rustc-wrapper.nu",
+      std.record.has_field "mantle-rust-cache.service" aspen2_mantle_merge.units,
+      std.record.has_field "mantle-cas-http.service" aspen2_mantle_merge.units,
+      std.record.has_field "mantle-daemon.service" aspen2_mantle_merge.units,
+      std.record.has_field "onixos-gc.service" aspen2_mantle_merge.units,
+      std.record.has_field "onixos-converged.service" aspen2_mantle_merge.units,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -3518,6 +3683,8 @@ fun onix =>
     socket_mode = socket_mode_tests,
     host_vault_wiring = host_vault_wiring_tests,
     ha_fleet_wiring = ha_fleet_wiring_tests,
+    fleet_rising_tide_dag = fleet_rising_tide_dag_tests,
+    mantle_active_fleet_wiring = mantle_active_fleet_wiring_tests,
     p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
     swarm_worker_toolchain = swarm_worker_toolchain_tests,
     aspen3_desktop_stack = aspen3_desktop_stack_tests,

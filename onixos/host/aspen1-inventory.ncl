@@ -249,6 +249,18 @@ fun onix =>
       },
     },
 
+    mantle-daemon = {
+      service = "mantle-daemon",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          user = "brittonr",
+          group = "brittonr",
+          enable_omnibin = false,
+        },
+      },
+    },
+
     molten-node = {
       service = "molten-node",
       roles.host = {

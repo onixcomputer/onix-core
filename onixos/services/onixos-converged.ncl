@@ -119,6 +119,8 @@ fun onix =>
     let has_receipt_dir = std.record.has_field "receipt_dir" cfg in
     let has_auth_file = std.record.has_field "authority_keys_file" cfg in
     let has_lan_iface = std.record.has_field "lan_interface" cfg in
+    let has_mantle_state = std.record.has_field "mantle_state_dir" cfg in
+    let has_cas_peers = std.record.has_field "mantle_cas_peers_file" cfg in
     let bad_auth_keys =
       cfg.authority_keys
       |> std.array.filter (fun k => !(fleet_contracts.is_lower_hex64 k))
@@ -139,6 +141,10 @@ fun onix =>
       'Error { message = "onixos-converged: iroh_secret_key_path must live outside /nix/store and /run/secrets" }
     else if !(is_valid_state_dir cfg.state_dir) then
       'Error { message = "onixos-converged: state_dir must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, and /run" }
+    else if has_mantle_state && !(is_valid_state_dir cfg.mantle_state_dir) then
+      'Error { message = "onixos-converged: mantle_state_dir must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, and /run" }
+    else if has_cas_peers && (!(disk_headroom.is_safe_absolute_path cfg.mantle_cas_peers_file) || disk_headroom.parent_dir cfg.mantle_cas_peers_file == "/") then
+      'Error { message = "onixos-converged: mantle_cas_peers_file must be a safe non-root absolute path inside a non-root parent directory" }
     else if !(disk_headroom.is_safe_absolute_path cfg.gc_lock_file) || disk_headroom.parent_dir cfg.gc_lock_file == "/" then
       'Error { message = "onixos-converged: gc_lock_file must be a safe non-root absolute path inside a non-root parent directory" }
     else if !(is_valid_state_file cfg.watermark_file) then
@@ -240,6 +246,21 @@ fun onix =>
             | StateDirPath
             | default
             = "/var/lib/onixos-converged",
+          mantle_state_dir
+            | doc "Canonical shared Mantle CA-store state directory exported via ONIX_MANTLE_STATE_DIR and KILN_MANTLE_STATE."
+            | StateDirPath
+            | default
+            = "/var/lib/kiln-mantle/state",
+          mantle_cas_peers_file
+            | doc "Direct-LAN Iroh CAS peer manifest path exported via MANTLE_CAS_PEERS for FastCDC Iroh delta peer sync."
+            | disk_headroom.SafeAbsolutePath
+            | default
+            = "/etc/kiln/mantle-cas-peers.json",
+          delta_peer_sync
+            | doc "Enable FastCDC Iroh delta peer sync when peers exist (--no-delta-peer is NOT forced while true)."
+            | Bool
+            | default
+            = true,
           gc_lock_file
             | doc "Exclusive flock file coordinating convergence activation with onixos-gc (passed to --gc-lock)."
             | disk_headroom.LockFilePath
@@ -342,6 +363,13 @@ fun onix =>
     impl = fun args =>
       let p = args.package_paths in
       let cfg = args.settings | SettingsConsistent in
+      let _validated =
+        _validate_settings_impl cfg
+        |> match {
+          'Ok => true,
+          'Error e => std.fail_with e.message,
+        }
+      in
       let host_name = args.machine_name in
       let kiln_bin_path =
         if std.record.has_field "kiln_bin" cfg then
@@ -384,6 +412,10 @@ fun onix =>
         fleet_manifest_path = cfg.fleet_manifest_path,
         iroh_secret_key_path = cfg.iroh_secret_key_path,
         state_dir = cfg.state_dir,
+        mantle_state_dir = cfg.mantle_state_dir,
+        mantle_cas_peers_file = cfg.mantle_cas_peers_file,
+        delta_peer_sync = cfg.delta_peer_sync,
+        force_no_delta_peer = !(cfg.delta_peer_sync),
         gc_lock_file = cfg.gc_lock_file,
         watermark_file = cfg.watermark_file,
         pending_switch_file = cfg.pending_switch_file,
@@ -410,7 +442,7 @@ fun onix =>
       in
       let policy_json = std.serialize 'Json policy_record ++ "\n" in
       if !cfg.enable then
-        {
+        std.seq _validated {
           output.host = {
             tmpfiles = state_tmpfiles,
             files = {
@@ -472,15 +504,17 @@ fun onix =>
           fleet_contracts.dedup_strings (
             state_dirs
             @ [gc_lock_parent]
-            @ (if cfg.mode == "apply" then ["/nix/store", "/nix/var/nix/profiles"] else [])
+            @ (if cfg.mode == "apply" then ["/nix/store", "/nix/var/nix/profiles", "-%{cfg.mantle_state_dir}"] else [])
           )
         in
         let candidate_ro_paths =
           fleet_contracts.dedup_strings (
             [
               disk_headroom.parent_dir cfg.fleet_manifest_path,
+              disk_headroom.parent_dir cfg.mantle_cas_peers_file,
               disk_headroom.parent_dir cfg.iroh_secret_key_path,
             ]
+            @ (if cfg.mode != "apply" then ["-%{cfg.mantle_state_dir}"] else [])
             @ (if has_raft_status then [disk_headroom.parent_dir cfg.raft_status_file] else [])
             @ (if has_receipt_dir then [cfg.receipt_dir] else [])
             @ (if has_auth_file then [disk_headroom.parent_dir cfg.authority_keys_file] else [])
@@ -501,7 +535,7 @@ fun onix =>
               },
             }
         in
-        {
+        std.seq _validated {
           output.host = {
             packages = [p.kiln],
             tmpfiles = state_tmpfiles,
@@ -525,6 +559,10 @@ fun onix =>
                     Type = "simple",
                     Environment = [
                       "ONIX_CONVERGED_MODE=%{cfg.mode}",
+                      "ONIX_MANTLE_STATE_DIR=%{cfg.mantle_state_dir}",
+                      "KILN_MANTLE_STATE=%{cfg.mantle_state_dir}",
+                      "MANTLE_CAS_PEERS=%{cfg.mantle_cas_peers_file}",
+                      "ONIX_DELTA_PEER_SYNC=%{bool_str cfg.delta_peer_sync}",
                     ],
                     ExecStart = std.string.join " " exec_start_args,
                     KillSignal = "SIGTERM",
@@ -623,13 +661,23 @@ fun onix =>
         observe_policy.mode == "observe_only",
         observe_policy.quorum_policy == "peer-health-majority",
         observe_policy.transport_policy == "iroh_only",
+        observe_policy.mantle_state_dir == "/var/lib/kiln-mantle/state",
+        observe_policy.mantle_cas_peers_file == "/etc/kiln/mantle-cas-peers.json",
+        observe_policy.delta_peer_sync == true,
+        observe_policy.force_no_delta_peer == false,
         observe_unit.wanted_by == ["multi-user.target"],
         observe_unit.sections.Service.ProtectSystem == "strict",
         observe_unit.sections.Service.NoNewPrivileges == "true",
+        std.array.elem "ONIX_MANTLE_STATE_DIR=/var/lib/kiln-mantle/state" observe_unit.sections.Service.Environment,
+        std.array.elem "KILN_MANTLE_STATE=/var/lib/kiln-mantle/state" observe_unit.sections.Service.Environment,
+        std.array.elem "MANTLE_CAS_PEERS=/etc/kiln/mantle-cas-peers.json" observe_unit.sections.Service.Environment,
+        std.array.elem "ONIX_DELTA_PEER_SYNC=true" observe_unit.sections.Service.Environment,
         std.array.elem "/var/lib/onixos-converged" observe_unit.sections.Service.ReadWritePaths,
         std.array.elem "/nix/var/onixos" observe_unit.sections.Service.ReadWritePaths,
         !(std.array.elem "/nix/store" observe_unit.sections.Service.ReadWritePaths),
         !(std.array.elem "/nix/var/nix/profiles" observe_unit.sections.Service.ReadWritePaths),
+        !(std.array.elem "-/var/lib/kiln-mantle/state" observe_unit.sections.Service.ReadWritePaths),
+        std.array.elem "-/var/lib/kiln-mantle/state" observe_unit.sections.Service.ReadOnlyPaths,
         std.string.contains "/bin/kiln iroh-converge daemon " observe_exec,
         std.string.contains "--fleet /etc/kiln/iroh-fleet.json" observe_exec,
         std.string.contains "--host aspen2" observe_exec,
@@ -639,6 +687,7 @@ fun onix =>
         std.string.contains "--pending-switch-file /var/lib/onixos-converged/pending-switch.json" observe_exec,
         std.string.contains "--quorum-policy peer-health-majority" observe_exec,
         std.string.contains "--require-qemu-receipt true" observe_exec,
+        !(std.string.contains "--no-delta-peer" observe_exec),
         !(std.string.contains "0.0.0.0" observe_exec),
         enabled_observe.firewall.allowed_tcp_ports == [],
         enabled_observe.firewall.allowed_udp_ports == [],
@@ -647,8 +696,12 @@ fun onix =>
         apply_policy.mode == "apply",
         apply_policy.quorum_policy == "require-raft-commit",
         apply_policy.raft_status_file == "/var/lib/kiln-fleet/raft-status.json",
+        apply_policy.delta_peer_sync == true,
+        apply_policy.force_no_delta_peer == false,
         std.array.elem "/nix/store" apply_unit.sections.Service.ReadWritePaths,
         std.array.elem "/nix/var/nix/profiles" apply_unit.sections.Service.ReadWritePaths,
+        std.array.elem "-/var/lib/kiln-mantle/state" apply_unit.sections.Service.ReadWritePaths,
+        !(std.string.contains "--no-delta-peer" apply_exec),
         std.string.contains custom_kiln_bin apply_exec,
         std.string.contains "--quorum-policy require-raft-commit" apply_exec,
         std.string.contains "--raft-status-file /var/lib/kiln-fleet/raft-status.json" apply_exec,
@@ -726,6 +779,12 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { lan_interface = "tailscale0" }))
           "tailscale0",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { mantle_state_dir | force = "/nix/store/mantle" }))
+          "mantle_state_dir",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { mantle_cas_peers_file | force = "/peers.json" }))
+          "mantle_cas_peers_file",
       ]
       |> std.test.assert_all,
   }
