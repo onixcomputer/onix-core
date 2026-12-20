@@ -150,6 +150,14 @@
       nar_hash = "sha256-wQy3uTeG0zjQq8rCMjl7xkTJYbIbgPK83cEK5chqpEk=",
       outputs = ["out"],
     },
+    chaoscontrol = {
+      store_path = "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
+      blake3 = "06578c770b1622f80370164402eda52c9db56e5343b624204a7d1a4a942665b9",
+      system = 'X86_64Linux,
+      source_rev = "5dfe649a5badf38619dba139f8a3469b77061422",
+      nar_hash = "sha256-Docjed1uLScHJUerIF3GN2yN+4cIE8Z5qdVK1kFQW9k=",
+      outputs = ["out"],
+    },
     clinfo = {
       store_path = "/nix/store/311bxx2c928xyapqc73cq6i62rjapsyz-clinfo-3.1.26.09.26",
       blake3 = "10f4ea728f93c8dfb9dc6f5fbb025bfe317930916ae86ed442d1141a59ad476f",
@@ -1172,6 +1180,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-Dp6vIuT+tcWs7FDgvHLou/wlLePibnflCkRNhW/qlFo=",
+      outputs = ["out"],
+    },
+    tern = {
+      store_path = "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
+      blake3 = "58bb5574d833f413681b980fd4bb9cad648c82e2b45646b8d95a5383cf019430",
+      system = 'X86_64Linux,
+      source_rev = "stencil-hq/tern/02e75c1",
+      nar_hash = "sha256-whYZTkg0niWKmIN2vlDiaLuJvrupgzUxV5dnAjpMKlc=",
       outputs = ["out"],
     },
     tzdata = {

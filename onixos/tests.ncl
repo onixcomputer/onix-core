@@ -83,6 +83,7 @@ fun onix =>
     syncthing = (import "services/syncthing.ncl") onix,
     tailscale = (import "services/tailscale.ncl") onix,
     tenstorrent-p150x2 = (import "services/tenstorrent-p150x2.ncl") onix,
+    tern-remote = (import "services/tern-remote.ncl") onix,
     thunderbolt-link = (import "services/thunderbolt-link.ncl") onix,
     traefik-tailnet-proxy = (import "services/traefik-tailnet-proxy.ncl") onix,
     underclass-gateway = (import "services/underclass-gateway.ncl") onix,
@@ -160,6 +161,7 @@ fun onix =>
     service_catalog.syncthing,
     service_catalog.tailscale,
     service_catalog.tenstorrent-p150x2,
+    service_catalog.tern-remote,
     service_catalog.thunderbolt-link,
     service_catalog.traefik-tailnet-proxy,
     service_catalog.underclass-gateway,
@@ -2053,8 +2055,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 142,
-      std.array.length aspen2_pkg_index_names == 140,
+      std.array.length pkg_entries == 144,
+      std.array.length aspen2_pkg_index_names == 142,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen2_service_pkg_keys > 0,
@@ -2063,6 +2065,8 @@ fun onix =>
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
       lock.packages.kiln-fleet.store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
       lock.packages.molten.store_path == "/nix/store/n89j671dwc4yf53cgwy7306kfa45a5a2-molten-ba34236e6-x86_64",
+      lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
+      lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350",
       lock.packages."noble-fleet-tcb".blake3 == "9d47ee3a4951ceeebe6536651809fe6c550f7abdd11b1d927d01a0215de0833a",
       lock.packages."noble-fleet-tcb".nar_hash == "sha256-A3DMMDabdWxZgLqTq8IQXENBJnV0RvX7yMNiXVayYKk=",
@@ -2193,9 +2197,9 @@ fun onix =>
       std.is_string lock_json_text,
       exported.schema_version == 1,
       exported.system == "X86_64Linux",
-      std.array.length exported_entries == 142,
-      count_unique store_paths == 141,
-      count_unique blake3_digests == 141,
+      std.array.length exported_entries == 144,
+      count_unique store_paths == 143,
+      count_unique blake3_digests == 143,
       host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
@@ -2273,8 +2277,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 159,
-      std.array.length aspen1_pkg_index_names == 157,
+      std.array.length pkg_entries == 161,
+      std.array.length aspen1_pkg_index_names == 159,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen1_service_pkg_keys > 0,
@@ -2283,6 +2287,8 @@ fun onix =>
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
       lock.packages.kiln-fleet.store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
       lock.packages.molten.store_path == "/nix/store/n89j671dwc4yf53cgwy7306kfa45a5a2-molten-ba34236e6-x86_64",
+      lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
+      lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350",
       lock.packages.mantle.store_path == "/nix/store/cs6cncx4pczayppqx4f5mc3z596wjbyl-mantle-7115da486-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
@@ -2419,9 +2425,9 @@ fun onix =>
       std.is_string lock_json_text,
       exported.schema_version == 1,
       exported.system == "X86_64Linux",
-      std.array.length exported_entries == 159,
-      count_unique store_paths == 158,
-      count_unique blake3_digests == 158,
+      std.array.length exported_entries == 161,
+      count_unique store_paths == 160,
+      count_unique blake3_digests == 160,
       aspen1_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
@@ -2746,6 +2752,8 @@ fun onix =>
       std.string.contains "dnsmasq-" lock.packages.dnsmasq.store_path,
       lock.packages."kiln-fleet".store_path == "/nix/store/wm41cb4a3ll8mr6mwwzyqcbnqvh3zy88-kiln-fleet",
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350",
+      lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
+      lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
       std.record.has_field "kanata-default.service" aspen3_audit.merged_output.units,
       std.record.has_field "syncthing.service" aspen3_audit.merged_output.units,
       std.record.has_field "cloud-hypervisor-network.service" aspen3_audit.merged_output.units,
@@ -3086,13 +3094,15 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 162,
-      std.array.length desktop_pkg_index_names == 160,
+      std.array.length pkg_entries == 164,
+      std.array.length desktop_pkg_index_names == 162,
       all_entries_valid,
       index_parity_ok,
       std.array.length desktop_service_pkg_keys > 0,
       desktop_unit_packages_covered,
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350",
+      lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
+      lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
       # Strict zero-Nix invariant on britton-desktop package index & catalog lock
       !(std.record.has_field "nix" desktop_pkg_index.packages),
       !(std.record.has_field "nix-store" desktop_pkg_index.packages),
@@ -3372,10 +3382,12 @@ fun onix =>
         let fab = (eval_inventory_instance h.name h.inv "molten-fabric" "host").host | onix.host.HostOutput in
         let fab_doc = std.deserialize 'Json fab.files."molten/fabric.json".text in
         let fab_fw = std.record.get h.iface fab.firewall.interfaces in
+        let tern_out = (eval_inventory_instance h.name h.inv "tern-remote" "host").host | onix.host.HostOutput in
         let hc = (eval_inventory_instance h.name h.inv "host-common" "host").host | onix.host.HostOutput in
         let tcb_path = "/nix/store/00000000000000000000000000000000-noble-fleet-tcb" in
         let nickel_path = "/nix/store/00000000000000000000000000000000-nickel" in
-        # Audit H2: molten-fabric wired on all 5 hosts with direct-LAN bind, TCB CA pin, and LAN-scoped UDP :9444
+        let tern_path = "/nix/store/00000000000000000000000000000000-tern" in
+        # Audit H2: molten-fabric wired on all 5 hosts with direct-LAN bind, TCB CA pin, 6 Aspen/Rising-Tide ports, and LAN-scoped UDP :9444
         std.record.has_field "molten-fabric" h.inv.instances
         && std.record.has_field "noble-fleet-tcb" h.pkg_index.packages
         && std.array.elem tcb_path fab.packages
@@ -3383,9 +3395,17 @@ fun onix =>
         && fab_doc.schema == "molten.fabric.config.v1"
         && fab_doc.host == h.name
         && fab_doc.live_bind == "%{h.lan_ip}:9444"
+        && std.array.elem "onix.rising-tide.receipts.v1" fab_doc.admitted_ports
+        && std.array.elem "onix.rising-tide.schedules.v1" fab_doc.admitted_ports
         && fab_doc.fleet_tcb.ca_store_path == tcb_path
         && fab_fw.allowed_udp_ports == [9444]
         && !(std.record.has_field "tailscale0" fab.firewall.interfaces)
+        # Tern 1.0.0 remote session daemon wired on all 5 fleet hosts (UDP :8376)
+        && std.record.has_field "tern-remote" h.inv.instances
+        && std.record.has_field "tern" h.pkg_index.packages
+        && std.array.elem tern_path tern_out.packages
+        && std.record.has_field "tern-remote.service" tern_out.units
+        && tern_out.firewall.allowed_udp_ports == [8376]
         # Audit H3: host-common retains nickel in every host closure so onix gc never sweeps it
         && std.record.has_field "nickel" h.pkg_index.packages
         && std.array.elem nickel_path hc.packages
@@ -3469,6 +3489,9 @@ fun onix =>
         && rescue_pol.enabled == true
         && std.record.has_field "onixos-rescue-sync.service" rescue.units
         && std.record.has_field "onixos-rescue-iroh.service" rescue.units
+        && rescue.units."onixos-rescue-iroh.service".sections.Unit.ConditionFileIsExecutable == "/var/lib/onixos-rescue/bin/onixos-rescue"
+        && rescue.units."onixos-rescue-iroh.service".sections.Unit.PartOf == ["onixos-rescue-sync.service"]
+        && (rescue.units."onixos-rescue-sync.service".sections.Service.Environment |> std.array.any (fun e => std.string.contains "ONIXOS_RESCUE_SOURCE_BIN=" e))
         && rescue_pol.unauthenticated_http_forbidden == true
       )
     in

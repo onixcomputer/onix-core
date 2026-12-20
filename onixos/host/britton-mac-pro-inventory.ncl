@@ -501,6 +501,16 @@ fun onix =>
         },
       },
     },
+
+    tern-remote = {
+      service = "tern-remote",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          listen_addr = "0.0.0.0:8376",
+        },
+      },
+    },
   }
   in
   {

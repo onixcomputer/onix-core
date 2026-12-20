@@ -281,6 +281,16 @@ fun onix =>
       },
     },
 
+    tern-remote = {
+      service = "tern-remote",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          listen_addr = "0.0.0.0:8376",
+        },
+      },
+    },
+
     onixos-builder = {
       service = "onixos-builder",
       roles.host = {

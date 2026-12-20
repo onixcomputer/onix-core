@@ -418,6 +418,16 @@ fun onix =>
       },
     },
 
+    tern-remote = {
+      service = "tern-remote",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          listen_addr = "0.0.0.0:8376",
+        },
+      },
+    },
+
     # Phase 2 P0 britton-desktop control-plane & storage services
     kiln-fleet-coordinator = {
       service = "kiln-fleet-coordinator",

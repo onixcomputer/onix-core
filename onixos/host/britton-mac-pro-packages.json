@@ -103,6 +103,7 @@
     "switch-to-configuration": "/nix/store/59qnfknghwxxc8ffqf0v7sqmagdr8zan-switch-to-configuration-0.1.0",
     "systemd": "/nix/store/rzzrvlm7r31iq3im3h66nhxc2zh996l9-systemd-262",
     "tailscale": "/nix/store/y4p5g10hcwlv5l34mfqr5n4nzpgwxr8r-tailscale-1.104.5",
+    "tern": "/nix/store/fg5dqaj442hba7lnx11py4xdca69njyz-tern-1.0.0-aarch64",
     "tzdata": "/nix/store/ad9h5b41f7x4fvk22axfjvxykisyjc15-tzdata-2026e",
     "util-linux-bin": "/nix/store/i7d1is6ha5q8ag7zdg70j0z9i7k25maz-util-linux-2.42.4-bin",
     "util-linux-login": "/nix/store/jhj895azirlaaxg1j5ihy0s519q02bav-util-linux-2.42.4-login",

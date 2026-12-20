@@ -159,6 +159,16 @@ fun onix =>
       },
     },
 
+    tern-remote = {
+      service = "tern-remote",
+      roles.host = {
+        machines = ["aspen2"],
+        settings = {
+          listen_addr = "0.0.0.0:8376",
+        },
+      },
+    },
+
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {

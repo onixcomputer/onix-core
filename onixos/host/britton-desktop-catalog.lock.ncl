@@ -154,6 +154,14 @@
       nar_hash = "sha256-lixlHYEdAwISiwG5tOYetbwWX3iSmga0ddFZpCsfeHY=",
       outputs = ["out"],
     },
+    chaoscontrol = {
+      store_path = "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
+      blake3 = "06578c770b1622f80370164402eda52c9db56e5343b624204a7d1a4a942665b9",
+      system = 'X86_64Linux,
+      source_rev = "5dfe649a5badf38619dba139f8a3469b77061422",
+      nar_hash = "sha256-Docjed1uLScHJUerIF3GN2yN+4cIE8Z5qdVK1kFQW9k=",
+      outputs = ["out"],
+    },
     chrony = {
       store_path = "/nix/store/wzv3d37h90wp49nwhq4wn2jbyz9gwb5p-chrony-4.9",
       blake3 = "68288fc438b654c790087c0c72ec8c53ac7c14b9d0184a19643349471694aa89",
@@ -1144,6 +1152,14 @@
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
       nar_hash = "sha256-JZp1P99fYX1eeBivvbcVw6s1skEGCHBhVSFiWtW5JY0=",
+      outputs = ["out"],
+    },
+    tern = {
+      store_path = "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
+      blake3 = "58bb5574d833f413681b980fd4bb9cad648c82e2b45646b8d95a5383cf019430",
+      system = 'X86_64Linux,
+      source_rev = "stencil-hq/tern/02e75c1",
+      nar_hash = "sha256-whYZTkg0niWKmIN2vlDiaLuJvrupgzUxV5dnAjpMKlc=",
       outputs = ["out"],
     },
     traefik = {

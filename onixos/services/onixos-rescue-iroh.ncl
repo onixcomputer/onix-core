@@ -651,6 +651,7 @@ fun onix =>
                   Service = {
                     Type = "oneshot",
                     RemainAfterExit = "yes",
+                    Environment = ["ONIXOS_RESCUE_SOURCE_BIN=%{cfg.rescue_source_bin}"],
                     ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/onix/bin/onixos-rescue-sync.nu",
                     TimeoutStartSec = "1min",
                     NoNewPrivileges = "true",
@@ -675,7 +676,8 @@ fun onix =>
                       "!/etc/initrd-release",
                       staged_allowlist_path,
                     ],
-                    ConditionPathIsExecutable = staged_bin_path,
+                    ConditionFileIsExecutable = staged_bin_path,
+                    PartOf = ["onixos-rescue-sync.service"],
                     Wants = ["network-online.target", "onixos-rescue-sync.service"],
                     After = ["network-online.target", "onixos-rescue-sync.service"],
                   },
@@ -798,11 +800,14 @@ fun onix =>
         std.string.contains "--alpn /onix/rescue/1" rescue_unit.sections.Service.ExecStart,
         std.string.contains "--transport-policy iroh_only" rescue_unit.sections.Service.ExecStart,
         std.string.contains "--bind-addr 192.168.1.239" scoped_rescue_unit.sections.Service.ExecStart,
-        rescue_unit.sections.Unit.ConditionPathIsExecutable == "/var/lib/onixos-rescue/bin/onixos-rescue",
+        rescue_unit.sections.Unit.ConditionFileIsExecutable == "/var/lib/onixos-rescue/bin/onixos-rescue",
+        !(std.record.has_field "ConditionPathIsExecutable" rescue_unit.sections.Unit),
+        rescue_unit.sections.Unit.PartOf == ["onixos-rescue-sync.service"],
         rescue_unit.wanted_by == ["multi-user.target"],
 
         # Sync unit & pure Nushell sync helper (zero Python/bash, static ELF64 check, symlink dir guard)
         sync_unit.sections.Service.Type == "oneshot",
+        sync_unit.sections.Service.Environment == ["ONIXOS_RESCUE_SOURCE_BIN=%{static_bin}"],
         sync_unit.wanted_by == ["multi-user.target"],
         std.string.contains "/etc/onix/bin/onixos-rescue-sync.nu" sync_unit.sections.Service.ExecStart,
         enabled_no_fw.files."onix/bin/onixos-rescue-sync.nu".mode == "0755",

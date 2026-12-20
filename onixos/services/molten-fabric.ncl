@@ -10,7 +10,8 @@
 # - Dedicated `molten` system user & group + `/var/lib/molten-fabric` (`StateDirectory = "molten-fabric"`)
 # - `/etc/molten/fabric.json` declaring host name, explicit unicast direct-LAN
 #   Iroh bind address, admitted Aspen fabric ports (`onix.mesh.continuity.dataspace.v1`,
-#   `onix.mesh.drop.v1`, `onix.mesh.lease.v1`, `onix.mesh.lens.v1`), and the
+#   `onix.mesh.drop.v1`, `onix.mesh.lease.v1`, `onix.mesh.lens.v1`,
+#   `onix.rising-tide.receipts.v1`, `onix.rising-tide.schedules.v1`), and the
 #   pinned CA-store TCB path + `fleet-tcb-pins.json` manifest path
 # - `/etc/onixos/fleet-tcb-ca-path` pointing deterministically to `noble-fleet-tcb`
 # - Hardened `molten-fabric.service` running idempotent `molten node init`
@@ -109,6 +110,8 @@ fun onix =>
     "onix.mesh.drop.v1",
     "onix.mesh.lease.v1",
     "onix.mesh.lens.v1",
+    "onix.rising-tide.receipts.v1",
+    "onix.rising-tide.schedules.v1",
   ]
   in
   let forbidden_secret_fields = [
@@ -524,7 +527,7 @@ fun onix =>
         lan_sample.tmpfiles == ["d /var/lib/molten-fabric 0700 molten molten -"],
         svc.StateDirectory == "molten-fabric",
         svc.StateDirectoryMode == "0700",
-        # Valid /etc/molten/fabric.json with host, direct-LAN bind, all 4 admitted ports, and pinned TCB paths
+        # Valid /etc/molten/fabric.json with host, direct-LAN bind, all 6 admitted ports, and pinned TCB paths
         fabric_doc.schema == "molten.fabric.config.v1",
         fabric_doc.host == "aspen2",
         fabric_doc.node_id == "node:aspen2",
@@ -538,11 +541,15 @@ fun onix =>
           "onix.mesh.drop.v1",
           "onix.mesh.lease.v1",
           "onix.mesh.lens.v1",
+          "onix.rising-tide.receipts.v1",
+          "onix.rising-tide.schedules.v1",
         ],
         std.array.elem "onix.mesh.continuity.dataspace.v1" fabric_doc.admitted_ports,
         std.array.elem "onix.mesh.drop.v1" fabric_doc.admitted_ports,
         std.array.elem "onix.mesh.lease.v1" fabric_doc.admitted_ports,
         std.array.elem "onix.mesh.lens.v1" fabric_doc.admitted_ports,
+        std.array.elem "onix.rising-tide.receipts.v1" fabric_doc.admitted_ports,
+        std.array.elem "onix.rising-tide.schedules.v1" fabric_doc.admitted_ports,
         fabric_doc.fleet_tcb.ca_store_path == mock_tcb,
         fabric_doc.fleet_tcb.manifest_path == "%{mock_tcb}/fleet-tcb-pins.json",
         # Deterministic /etc/onixos/fleet-tcb-ca-path pointer
