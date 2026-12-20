@@ -180,6 +180,7 @@ fun onix =>
       packages = [
         "molten",
         "noble-fleet-tcb",
+        "nushell",
       ],
       roles.host = {
         user
@@ -221,10 +222,10 @@ fun onix =>
           | default
           = 4096,
         live_event_timeout_ms
-          | doc "Idle timeout in milliseconds for `--live-event-timeout-ms` (1..=1800000)."
+          | doc "Idle timeout in milliseconds for `--live-event-timeout-ms` (1..=1800000). Default 10000ms keeps bounded serve windows responsive to stop-marker shutdown within TimeoutStopSec=30s."
           | onix.PositiveInteger
           | default
-          = 60000,
+          = 10000,
         max_requests_per_tick
           | doc "Maximum bounded control requests processed per tick (`--max-requests-per-tick`)."
           | onix.PositiveInteger
@@ -300,9 +301,73 @@ fun onix =>
             allowed_udp_ports = [resolved_live_port],
           }
       in
+      let start_script =
+        m%"
+          #!%{p.nushell}/bin/nu
+          # Idempotent Molten Aspen fabric bootstrap + receipted startup admission.
+          let state_dir = "%{cfg.state_dir}"
+          let evidence_dir = $"($state_dir)/evidence"
+          mkdir $evidence_dir
+          if not ($"($state_dir)/config.preserves" | path exists) {
+            ^"%{p.molten}/bin/molten" node init --state-root $state_dir --node-id "%{resolved_node_id}" --config-out $"($evidence_dir)/node-config.preserves" --identity-receipt-out $"($evidence_dir)/identity.preserves"
+          }
+          ^"%{p.molten}/bin/molten" node run --state-root $state_dir --unclean-restart classify --startup-out $"($evidence_dir)/startup.preserves"
+        "%
+      in
+      let serve_script =
+        m%"
+          #!%{p.nushell}/bin/nu
+          # Continuous bounded Molten Aspen fabric direct-LAN Iroh control loop.
+          let state_dir = "%{cfg.state_dir}"
+          let evidence_dir = $"($state_dir)/evidence"
+          let stop_file = $"($state_dir)/stop"
+          mkdir $evidence_dir
+          if ($stop_file | path exists) {
+            rm $stop_file
+          }
+          while not ($stop_file | path exists) {
+            let res = (do {
+              ^"%{p.molten}/bin/molten" node serve --state-root $state_dir --max-ticks 3600 --tick-interval-ms 5000 --stop-marker stop --live-iroh --live-bind "%{cfg.live_bind}" --live-max-events %{std.to_string cfg.live_max_events} --live-event-timeout-ms %{std.to_string cfg.live_event_timeout_ms} --max-requests-per-tick %{std.to_string cfg.max_requests_per_tick} --live-ticket-out $"($state_dir)/live-ticket.preserves" --receipt-out $"($evidence_dir)/service.preserves"
+            } | complete)
+            if ($res.stdout | is-not-empty) { print -n $res.stdout }
+            if ($res.stderr | is-not-empty) { print -e -n $res.stderr }
+            if $res.exit_code != 0 {
+              if ($stop_file | path exists) {
+                exit 0
+              }
+              exit $res.exit_code
+            }
+          }
+        "%
+      in
+      let stop_script =
+        m%"
+          #!%{p.nushell}/bin/nu
+          # Clean stop-marker handoff + receipted `molten node stop` shutdown.
+          let state_dir = "%{cfg.state_dir}"
+          let evidence_dir = $"($state_dir)/evidence"
+          let stop_file = $"($state_dir)/stop"
+          let lock_file = $"($state_dir)/control/service/service.lock.preserves"
+          mkdir $evidence_dir
+          "" | save --force $stop_file
+          let main_pid = ($env.MAINPID? | default "")
+          if ($main_pid | is-not-empty) {
+            mut waited = 0
+            while $waited < 200 and ($"/proc/($main_pid)" | path exists) {
+              sleep 100ms
+              $waited = $waited + 1
+            }
+          }
+          if (($main_pid | is-not-empty) and ($"/proc/($main_pid)" | path exists)) or ($lock_file | path exists) {
+            print -e "molten-fabric: serve run did not end at stop marker; next start will classify the run"
+            exit 0
+          }
+          ^"%{p.molten}/bin/molten" node stop --state-root $state_dir --shutdown-out $"($evidence_dir)/shutdown.preserves" --receipt-out $"($evidence_dir)/shutdown-control.preserves"
+        "%
+      in
       {
         output.host = {
-          packages = [p.molten, tcb_ca_path],
+          packages = [p.molten, tcb_ca_path, p.nushell],
           users."%{cfg.user}" = {
             group = cfg.group,
             home = cfg.state_dir,
@@ -320,6 +385,18 @@ fun onix =>
           },
           files = {
             "molten/fabric.json".text = fabric_config_json,
+            "molten/fabric-start.nu" = {
+              text = start_script,
+              mode = "0755",
+            },
+            "molten/fabric-serve.nu" = {
+              text = serve_script,
+              mode = "0755",
+            },
+            "molten/fabric-stop.nu" = {
+              text = stop_script,
+              mode = "0755",
+            },
             "onixos/fleet-tcb-ca-path".text = "%{tcb_ca_path}\n",
           },
           units."molten-fabric.service" = {
@@ -341,9 +418,10 @@ fun onix =>
                     "MOLTEN_FABRIC_CONFIG=/etc/molten/fabric.json",
                     "ONIXOS_FLEET_TCB_CA_PATH=%{tcb_ca_path}",
                   ],
-                  # Leading `-` keeps ExecStartPre idempotent when state_dir is already initialized.
-                  ExecStartPre = "-%{p.molten}/bin/molten node init --state-root %{cfg.state_dir} --node-id %{resolved_node_id}",
-                  ExecStart = "%{p.molten}/bin/molten node serve --state-root %{cfg.state_dir} --live-iroh --live-bind %{cfg.live_bind} --live-max-events %{std.to_string cfg.live_max_events} --live-event-timeout-ms %{std.to_string cfg.live_event_timeout_ms} --max-requests-per-tick %{std.to_string cfg.max_requests_per_tick} --live-ticket-out %{cfg.state_dir}/live-ticket.preserves",
+                  ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/molten/fabric-start.nu",
+                  ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/molten/fabric-serve.nu",
+                  ExecStop = "%{p.nushell}/bin/nu --no-config-file /etc/molten/fabric-stop.nu",
+                  KillMode = "control-group",
                   Restart = "on-failure",
                   RestartSec = "5s",
                   TimeoutStopSec = "30s",
@@ -354,6 +432,9 @@ fun onix =>
                   ReadWritePaths = [cfg.state_dir],
                   ReadOnlyPaths = [
                     "/etc/molten/fabric.json",
+                    "/etc/molten/fabric-start.nu",
+                    "/etc/molten/fabric-serve.nu",
+                    "/etc/molten/fabric-stop.nu",
                     "/etc/onixos/fleet-tcb-ca-path",
                     tcb_ca_path,
                   ],
@@ -385,9 +466,11 @@ fun onix =>
       let defaults = interface.roles.host in
       let mock_tcb = "/nix/store/vw738m6638klgyp0i4ysz3bfarrrpzfn-noble-fleet-tcb-npkg-v3-dd31a350" in
       let mock_molten = "/nix/store/n89j671dwc4yf53cgwy7306kfa45a5a2-molten-ba34236e6-x86_64" in
+      let mock_nushell = "/nix/store/00000000000000000000000000000000-nushell" in
       let mock_pkgs = {
         molten = mock_molten,
         "noble-fleet-tcb" = mock_tcb,
+        nushell = mock_nushell,
       }
       in
       let run = fun machine overrides =>
@@ -429,11 +512,11 @@ fun onix =>
       }
       in
       [
-        # Strictly ZERO-NIX package surface (ONLY molten + noble-fleet-tcb)
-        interface.packages == ["molten", "noble-fleet-tcb"],
+        # Strictly ZERO-NIX package surface (ONLY molten + noble-fleet-tcb + nushell)
+        interface.packages == ["molten", "noble-fleet-tcb", "nushell"],
         !(std.array.any has_nix_pkg interface.packages),
         std.is_string (std.serialize 'Json interface.roles.host),
-        sample.packages == [mock_molten, mock_tcb],
+        sample.packages == [mock_molten, mock_tcb, mock_nushell],
         # User, group, and StateDirectory
         lan_sample.users.molten.group == "molten",
         lan_sample.users.molten.home == "/var/lib/molten-fabric",
@@ -466,9 +549,14 @@ fun onix =>
         lan_sample.files."onixos/fleet-tcb-ca-path".text == "%{mock_tcb}\n",
         lan_sample.environment.ONIXOS_FLEET_TCB_CA_PATH == mock_tcb,
         lan_sample.environment.ONIXOS_FLEET_TCB_MANIFEST == "%{mock_tcb}/fleet-tcb-pins.json",
-        # Verified live molten CLI ExecStartPre & ExecStart + strict systemd hardening
-        svc.ExecStartPre == "-%{mock_molten}/bin/molten node init --state-root /var/lib/molten-fabric --node-id node:aspen2",
-        std.string.contains "%{mock_molten}/bin/molten node serve --state-root /var/lib/molten-fabric --live-iroh --live-bind 192.168.1.130:9444" svc.ExecStart,
+        # Verified live molten CLI lifecycle (init -> run -> serve loop -> clean stop) + strict systemd hardening
+        svc.ExecStartPre == "%{mock_nushell}/bin/nu --no-config-file /etc/molten/fabric-start.nu",
+        svc.ExecStart == "%{mock_nushell}/bin/nu --no-config-file /etc/molten/fabric-serve.nu",
+        svc.ExecStop == "%{mock_nushell}/bin/nu --no-config-file /etc/molten/fabric-stop.nu",
+        std.string.contains "node init --state-root $state_dir --node-id \"node:aspen2\"" lan_sample.files."molten/fabric-start.nu".text,
+        std.string.contains "node run --state-root $state_dir --unclean-restart classify" lan_sample.files."molten/fabric-start.nu".text,
+        std.string.contains "node serve --state-root $state_dir --max-ticks 3600 --tick-interval-ms 5000 --stop-marker stop --live-iroh --live-bind \"192.168.1.130:9444\"" lan_sample.files."molten/fabric-serve.nu".text,
+        std.string.contains "node stop --state-root $state_dir" lan_sample.files."molten/fabric-stop.nu".text,
         svc.ProtectSystem == "strict",
         svc.NoNewPrivileges == "yes",
         svc.ProtectHome == "yes",
