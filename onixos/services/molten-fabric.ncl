@@ -262,7 +262,10 @@ fun onix =>
           'Error e => std.fail_with e.message,
         }
       in
-      let resolved_node_id =
+      if !_validated then
+        std.fail_with "unreachable"
+      else
+        let resolved_node_id =
         if std.record.has_field "node_id" cfg then cfg.node_id else "node:%{args.machine_name}"
       in
       let resolved_live_port = extract_socket_port cfg.live_bind in

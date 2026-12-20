@@ -34,7 +34,7 @@ fun onix =>
       std.array.length parts == 2
       && is_valid_ipv4 ip
       && is_valid_port_str port_str
-    else if std.string.is_match "^\\[[0-9A-Fa-f:]+\\]:[1-9][0-9]{0,4}$" v then
+    else if std.string.is_match "^\\[[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:]*\\]:[1-9][0-9]{0,4}$" v then
       let parts = std.string.split "]:" v in
       std.array.length parts == 2 && is_valid_port_str (std.array.at 1 parts)
     else
@@ -133,6 +133,7 @@ fun onix =>
     else
       'Ok
   in
+  let SettingsConsistent = std.contract.from_validator _validate_settings_impl in
   ({
     _validate_settings | not_exported = _validate_settings_impl,
 
@@ -155,41 +156,42 @@ fun onix =>
       packages = [
         "tern",
       ],
-      roles.host = {
-        user
-          | doc "Unprivileged user owning state_dir and running tern-remote.service."
-          | onix.UnixName
-          | default
-          = "brittonr",
-        group
-          | doc "Group owning state_dir and running tern-remote.service."
-          | onix.UnixName
-          | default
-          = "users",
-        state_dir
-          | doc "Persistent non-store state directory for Tern remote keys and session state."
-          | StateDirPath
-          | default
-          = "/var/lib/tern-remote",
-        listen_addr
-          | doc "UDP bind address in IP:PORT form (default 0.0.0.0:8376; port must be in 1..=65535)."
-          | ListenAddr
-          | default
-          = "0.0.0.0:8376",
-        lan_interface
-          | doc "Optional physical LAN interface scoping the UDP firewall rule (tailscale0 is forbidden; omit to allow both LAN and Tailscale/mobile clients)."
-          | LanInterface
-          | optional,
-        relay
-          | doc "Optional Tern relay setting (omit to use Tern's default relay for mobile/iPhone roaming, or set \"none\" for direct-LAN-only)."
-          | RelaySpec
-          | optional,
-      },
+      roles.host =
+        {
+          user
+            | doc "Unprivileged user owning state_dir and running tern-remote.service."
+            | onix.UnixName
+            | default
+            = "brittonr",
+          group
+            | doc "Group owning state_dir and running tern-remote.service."
+            | onix.UnixName
+            | default
+            = "users",
+          state_dir
+            | doc "Persistent non-store state directory for Tern remote keys and session state."
+            | StateDirPath
+            | default
+            = "/var/lib/tern-remote",
+          listen_addr
+            | doc "UDP bind address in IP:PORT form (default 0.0.0.0:8376; port must be in 1..=65535)."
+            | ListenAddr
+            | default
+            = "0.0.0.0:8376",
+          lan_interface
+            | doc "Optional physical LAN interface scoping the UDP firewall rule (tailscale0 is forbidden; omit to allow both LAN and Tailscale/mobile clients)."
+            | LanInterface
+            | optional,
+          relay
+            | doc "Optional Tern relay setting (omit to use Tern's default relay for mobile/iPhone roaming, or set \"none\" for direct-LAN-only)."
+            | RelaySpec
+            | optional,
+        } | SettingsConsistent,
     },
 
     impl = fun args =>
       let p = args.package_paths in
-      let cfg = args.settings in
+      let cfg = args.settings | SettingsConsistent in
       let _validated =
         _validate_settings_impl cfg
         |> match {
@@ -197,56 +199,59 @@ fun onix =>
           'Error e => std.fail_with e.message,
         }
       in
-      let resolved_port = extract_socket_port cfg.listen_addr in
-      let relay_flag =
-        if std.record.has_field "relay" cfg then
-          " --relay %{cfg.relay}"
-        else
-          ""
-      in
-      let firewall_cfg =
-        if std.record.has_field "lan_interface" cfg then
-          {
-            interfaces."%{cfg.lan_interface}".allowed_udp_ports = [resolved_port],
-          }
-        else
-          {
-            allowed_udp_ports = [resolved_port],
-          }
-      in
-      {
-        output.host = {
-          packages = [p.tern],
-          tmpfiles = [
-            "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
-          ],
-          units."tern-remote.service" = {
-            sections = {
-              Unit = {
-                Description = "Tern 1.0.0 remote session & post-quantum (Ed448+ML-DSA-44) multiplexing daemon",
-                After = ["network-online.target"],
-                Wants = ["network-online.target"],
+      if !_validated then
+        std.fail_with "unreachable"
+      else
+        let resolved_port = extract_socket_port cfg.listen_addr in
+        let relay_flag =
+          if std.record.has_field "relay" cfg then
+            " --relay %{cfg.relay}"
+          else
+            ""
+        in
+        let firewall_cfg =
+          if std.record.has_field "lan_interface" cfg then
+            {
+              interfaces."%{cfg.lan_interface}".allowed_udp_ports = [resolved_port],
+            }
+          else
+            {
+              allowed_udp_ports = [resolved_port],
+            }
+        in
+        {
+          output.host = {
+            packages = [p.tern],
+            tmpfiles = [
+              "d %{cfg.state_dir} 0700 %{cfg.user} %{cfg.group} -",
+            ],
+            units."tern-remote.service" = {
+              sections = {
+                Unit = {
+                  Description = "Tern 1.0.0 remote session & post-quantum (Ed448+ML-DSA-44) multiplexing daemon",
+                  After = ["network-online.target"],
+                  Wants = ["network-online.target"],
+                },
+                Service = {
+                  Type = "simple",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  WorkingDirectory = "/home/%{cfg.user}",
+                  Environment = [
+                    "HOME=/home/%{cfg.user}",
+                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+                  ],
+                  ExecStart = "%{p.tern}/bin/tern remote serve --user --listen %{cfg.listen_addr} --state-dir %{cfg.state_dir}%{relay_flag}",
+                  Restart = "on-failure",
+                  RestartSec = "5s",
+                  NoNewPrivileges = "yes",
+                },
               },
-              Service = {
-                Type = "simple",
-                User = cfg.user,
-                Group = cfg.group,
-                WorkingDirectory = "/home/%{cfg.user}",
-                Environment = [
-                  "HOME=/home/%{cfg.user}",
-                  "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
-                ],
-                ExecStart = "%{p.tern}/bin/tern remote serve --user --listen %{cfg.listen_addr} --state-dir %{cfg.state_dir}%{relay_flag}",
-                Restart = "on-failure",
-                RestartSec = "5s",
-                NoNewPrivileges = "yes",
-              },
+              wanted_by = ["multi-user.target"],
             },
-            wanted_by = ["multi-user.target"],
+            firewall = firewall_cfg,
           },
-          firewall = firewall_cfg,
         },
-      },
 
     tests | not_exported =
       let defaults = interface.roles.host in
@@ -335,6 +340,12 @@ fun onix =>
           "1..=65535",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { listen_addr | force = "999.1.1.1:8376" }))
+          "IP:PORT",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "[abcdef]:8376" }))
+          "IP:PORT",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { listen_addr | force = "[:]:8376" }))
           "IP:PORT",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { state_dir | force = "/var/lib/../etc" }))
