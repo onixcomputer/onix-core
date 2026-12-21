@@ -117,6 +117,7 @@ let
       cohort.elfutils
       cohort.llvmPackages_21.libllvm.lib
       cohort.spirv-tools.lib
+      cohort.systemdLibs
       cohort.zlib
       cohort.zstd
     ];
