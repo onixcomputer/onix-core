@@ -44,6 +44,7 @@ let
     autoStart
     extraArgs
     ;
+  rpcWorkers = settings.rpcWorkers or [ ];
 
   serviceName = "llamacpp-server-${instanceName}";
   pullServiceName = "${serviceName}-model-pull";
@@ -231,6 +232,10 @@ let
   ++ optionalNumberArg "--parallel" parallelSlots
   ++ optionalStringArg "--cache-type-k" cacheTypeK
   ++ optionalStringArg "--cache-type-v" cacheTypeV
+  ++ optionalArgs (rpcWorkers != [ ]) [
+    "--rpc"
+    (lib.concatStringsSep "," rpcWorkers)
+  ]
   ++ extraArgs;
 
   downloadModel = pkgs.writeShellApplication {
@@ -469,6 +474,10 @@ in
     {
       assertion = parallelSlots >= disabledNumericOption;
       message = "llamacpp-server ${instanceName}: parallelSlots must not be negative";
+    }
+    {
+      assertion = rpcWorkers == [ ] || backend == "rocm";
+      message = "llamacpp-server ${instanceName}: rpcWorkers requires backend = rocm (llamacpp-rocm-rpc)";
     }
   ];
 

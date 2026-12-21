@@ -48,7 +48,135 @@ let
   effectiveNodeName =
     if nodeName == null || nodeName == "" then config.networking.hostName else nodeName;
 
-  extraEndpoints = settings.extraEndpoints or { };
+  extraEndpoints =
+    (settings.extraEndpoints or { })
+    // lib.optionalAttrs (effectiveNodeName == "aspen1" && !((settings.extraEndpoints or { }) ? "aspen-cluster-144g")) {
+      "aspen-cluster-144g" = "http://127.0.0.1:13307/v1";
+    };
+  fleetGresCatalog = builtins.fromJSON (builtins.readFile ./fleet-accelerator-gres.json);
+  defaultHostGres =
+    fleetGresCatalog.hosts.${effectiveNodeName} or {
+      memory_budget_gib = 0;
+      system_ram_gib = 0;
+      accelerators = [ ];
+      capabilities = [ ];
+      residency_mode = settings.residencyMode or "on-demand";
+      idle_eviction_seconds = 900;
+      spillover_priority = 100;
+      max_resident_models = 1;
+    };
+  resolvedMemoryBudgetGiB =
+    if (settings.memoryBudgetGiB or 0) > 0 then
+      settings.memoryBudgetGiB
+    else
+      defaultHostGres.memory_budget_gib;
+  resolvedIdleEvictionSeconds =
+    if (settings.idleEvictionSeconds or 0) > 0 then
+      settings.idleEvictionSeconds
+    else
+      defaultHostGres.idle_eviction_seconds;
+  resolvedSpilloverPriority =
+    if (settings.spilloverPriority or 0) > 0 then
+      settings.spilloverPriority
+    else
+      defaultHostGres.spillover_priority;
+  resolvedCapabilities =
+    if (settings.capabilities or [ ]) != [ ] then
+      settings.capabilities
+    else
+      defaultHostGres.capabilities;
+  resolvedResidencyMode =
+    if (settings.residencyMode or null) != null && settings.residencyMode != "on-demand" then
+      settings.residencyMode
+    else
+      defaultHostGres.residency_mode;
+  resolvedHostGres = defaultHostGres // {
+    node = effectiveNodeName;
+    memory_budget_gib = resolvedMemoryBudgetGiB;
+    idle_eviction_seconds = resolvedIdleEvictionSeconds;
+    spillover_priority = resolvedSpilloverPriority;
+    capabilities = resolvedCapabilities;
+    residency_mode = resolvedResidencyMode;
+  };
+  acceleratorManifestPath = "/etc/${serviceName}/accelerator-residency.json";
+  acceleratorManifestJson = builtins.toJSON {
+    schema = fleetGresCatalog.schema;
+    instance = instanceName;
+    node = resolvedHostGres;
+    endpoints = endpointUrls;
+    cluster_interconnects = fleetGresCatalog.cluster_interconnects;
+    fleet_hosts = fleetGresCatalog.hosts;
+  };
+  residencyCtl = pkgs.writeScriptBin "mesh-llm-residency-ctl" ''
+    #!${lib.getExe pkgs.nushell}
+    # Dynamic on-demand model residency & fleet accelerator GRES inspector for mesh-llm.
+    let manifest_path = ${builtins.toJSON acceleratorManifestPath}
+
+    def load_manifest [] {
+      open $manifest_path
+    }
+
+    def "main status" [] {
+      let m = (load_manifest)
+      $m.node | merge {
+        manifest: $manifest_path,
+        endpoints: $m.endpoints,
+      } | to json --indent 2
+    }
+
+    def "main fleet" [] {
+      let m = (load_manifest)
+      $m.fleet_hosts
+      | transpose host profile
+      | each {|row|
+        {
+          host: $row.host,
+          priority: $row.profile.spillover_priority,
+          memory_budget_gib: $row.profile.memory_budget_gib,
+          residency_mode: $row.profile.residency_mode,
+          idle_eviction_seconds: $row.profile.idle_eviction_seconds,
+          capabilities: $row.profile.capabilities,
+        }
+      }
+      | sort-by priority
+      | to json --indent 2
+    }
+
+    def "main plan" [required_gib: int, capability?: string] {
+      let m = (load_manifest)
+      let candidates = (
+        $m.fleet_hosts
+        | transpose host profile
+        | where {|row|
+          let effective_cap = ($row.profile.cluster_combined_vram_gib? | default $row.profile.memory_budget_gib)
+          let mem_ok = ($effective_cap >= $required_gib)
+          let cap_ok = if ($capability == null) { true } else { $capability in $row.profile.capabilities }
+          $mem_ok and $cap_ok
+        }
+        | sort-by {|row| $row.profile.spillover_priority }
+        | each {|row|
+          {
+            host: $row.host,
+            priority: $row.profile.spillover_priority,
+            local_budget_gib: $row.profile.memory_budget_gib,
+            cluster_budget_gib: ($row.profile.cluster_combined_vram_gib? | default $row.profile.memory_budget_gib),
+            spillover_required: ($required_gib > $row.profile.memory_budget_gib),
+            residency_mode: $row.profile.residency_mode,
+            idle_eviction_seconds: $row.profile.idle_eviction_seconds,
+          }
+        }
+      )
+      {
+        required_gib: $required_gib,
+        capability: $capability,
+        candidates: $candidates,
+      } | to json --indent 2
+    }
+
+    def main [] {
+      main status
+    }
+  '';
   researchEnabled = settings.researchMode != "disabled";
   researchConfigFile = pkgs.writeText "${serviceName}-research.json" (
     builtins.toJSON (
@@ -367,7 +495,13 @@ in
     }
   ];
 
-  environment.systemPackages = [ package ];
+  environment = {
+    etc."${serviceName}/accelerator-residency.json".text = acceleratorManifestJson;
+    systemPackages = [
+      package
+      residencyCtl
+    ];
+  };
 
   users.groups.${serviceUser} = { };
   users.users.${serviceUser} = {
@@ -390,6 +524,12 @@ in
           HOME = statePath;
           LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
           MESH_LLM_NO_SELF_UPDATE = "1";
+          MESH_LLM_ACCELERATOR_MANIFEST = acceleratorManifestPath;
+          MESH_LLM_RESIDENCY_MODE = resolvedResidencyMode;
+          MESH_LLM_MEMORY_BUDGET_GIB = toString resolvedMemoryBudgetGiB;
+          MESH_LLM_IDLE_EVICTION_SECONDS = toString resolvedIdleEvictionSeconds;
+          MESH_LLM_SPILLOVER_PRIORITY = toString resolvedSpilloverPriority;
+          MESH_LLM_CAPABILITIES = lib.concatStringsSep "," resolvedCapabilities;
         }
         // lib.optionalAttrs hasMeshBindInterface {
           MESH_LLM_BIND_INTERFACE = meshBindInterface;

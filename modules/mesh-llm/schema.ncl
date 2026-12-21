@@ -25,5 +25,10 @@ let default_proxy_activation_context_size = 512 in
     nodeName = { type = "nullable_string", default = null, description = "Optional Mesh-LLM node display name; defaults to the machine hostname" },
     backendUnit = { type = "nullable_string", default = null, description = "Optional local inference systemd unit ordered before the sidecar" },
     backendExternallyManaged = { type = "bool", default = false, description = "Declare that an external owner provides the loopback inference backend" },
+    residencyMode = { type = "enum", values = ["pinned", "pinned-and-ondemand", "on-demand"], default = "on-demand", description = "Dynamic on-demand model residency mode for local accelerators" },
+    memoryBudgetGiB = { type = "number", default = 0, description = "Accelerator memory budget override in GiB (0 uses fleet host profile)" },
+    idleEvictionSeconds = { type = "number", default = 0, description = "Idle model eviction timeout override in seconds (0 uses fleet host profile)" },
+    spilloverPriority = { type = "number", default = 0, description = "Spillover routing priority override (lower is preferred; 0 uses fleet host profile)" },
+    capabilities = { type = "array_string", default = [], description = "Accelerator capability tags override (empty uses fleet host profile)" },
   },
 }

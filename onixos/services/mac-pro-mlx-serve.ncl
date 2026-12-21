@@ -197,6 +197,40 @@ fun onix =>
       else
         {}
     in
+    let residency_mode =
+      if std.record.has_field "residency_mode" cfg then cfg.residency_mode else "on-demand"
+    in
+    let idle_eviction_seconds =
+      if std.record.has_field "idle_eviction_seconds" cfg then cfg.idle_eviction_seconds else 900
+    in
+    let stage1_gpu_budget_gib =
+      if std.record.has_field "stage1_gpu_budget_gib" cfg then cfg.stage1_gpu_budget_gib else 62
+    in
+    let stage2_uma_budget_gib =
+      if std.record.has_field "stage2_uma_budget_gib" cfg then cfg.stage2_uma_budget_gib else 170
+    in
+    let amx_cpu_budget_gib =
+      if std.record.has_field "amx_cpu_budget_gib" cfg then cfg.amx_cpu_budget_gib else 128
+    in
+    let max_context =
+      if std.record.has_field "max_context" cfg then cfg.max_context else 131072
+    in
+    let max_tokens =
+      if std.record.has_field "max_tokens" cfg then cfg.max_tokens else 16384
+    in
+    let residency_env_section = {
+      Environment = [
+        "MLX_SERVE_RESIDENCY_MODE=%{residency_mode}",
+        "MLX_SERVE_IDLE_EVICT_SECONDS=%{std.to_string idle_eviction_seconds}",
+        "MLX_SERVE_STAGE1_GPU_BUDGET_GIB=%{std.to_string stage1_gpu_budget_gib}",
+        "MLX_SERVE_STAGE2_UMA_BUDGET_GIB=%{std.to_string stage2_uma_budget_gib}",
+        "MLX_SERVE_AMX_CPU_BUDGET_GIB=%{std.to_string amx_cpu_budget_gib}",
+        "MLX_SERVE_SYSTEM_RAM_GIB=192",
+        "MLX_SERVE_MAX_CONTEXT=%{std.to_string max_context}",
+        "MLX_SERVE_MAX_TOKENS=%{std.to_string max_tokens}",
+      ],
+    }
+    in
     let state_dir_name =
       let parts = std.string.split "/" cfg.state_dir in
       std.array.last parts
@@ -280,7 +314,8 @@ fun onix =>
                     UMask = "0027",
                   }
                   & env_file_section
-                  & cpu_affinity_section,
+                  & cpu_affinity_section
+                  & residency_env_section,
               },
               wanted_by = ["multi-user.target"],
             },
@@ -386,6 +421,41 @@ fun onix =>
           | doc "Optional systemd CPUAffinity= list (e.g. '4-11 16-23' to pin inference to M2 Ultra Avalanche P-cores)."
           | default
           = null,
+        residency_mode
+          | doc "Dynamic model residency policy (on-demand unlocks multi-model registry beyond Qwen3-4B-4bit)."
+          | onix.NonEmptyString
+          | default
+          = "on-demand",
+        idle_eviction_seconds
+          | doc "Idle timeout in seconds before reaping isolated on-demand MLX model workers."
+          | onix.PositiveInteger
+          | default
+          = 900,
+        stage1_gpu_budget_gib
+          | doc "Stage 1 Honeykrisp G14D GPU memory budget in GiB."
+          | onix.PositiveInteger
+          | default
+          = 62,
+        stage2_uma_budget_gib
+          | doc "Stage 2 Aurora Borealis G14D UMA memory budget in GiB (heap_memory_percent=90)."
+          | onix.PositiveInteger
+          | default
+          = 170,
+        amx_cpu_budget_gib
+          | doc "Apple AMX / Avalanche P-core CPU spillover memory budget in GiB (out of 192 GiB RAM)."
+          | onix.PositiveInteger
+          | default
+          = 128,
+        max_context
+          | doc "Default maximum context window for dynamic MLX models."
+          | onix.PositiveInteger
+          | default
+          = 131072,
+        max_tokens
+          | doc "Default maximum generation tokens for dynamic MLX models."
+          | onix.PositiveInteger
+          | default
+          = 16384,
       },
     },
 
@@ -472,6 +542,11 @@ fun onix =>
         svc.CapabilityBoundingSet == "",
         svc.RestrictAddressFamilies == ["AF_INET", "AF_UNIX"],
         svc.UMask == "0027",
+        std.array.elem "MLX_SERVE_RESIDENCY_MODE=on-demand" svc.Environment,
+        std.array.elem "MLX_SERVE_STAGE1_GPU_BUDGET_GIB=62" svc.Environment,
+        std.array.elem "MLX_SERVE_STAGE2_UMA_BUDGET_GIB=170" svc.Environment,
+        std.array.elem "MLX_SERVE_AMX_CPU_BUDGET_GIB=128" svc.Environment,
+        std.array.elem "MLX_SERVE_MAX_CONTEXT=131072" svc.Environment,
 
         # Negative contract tests
         onix.testing.assert_ok (_validate_settings_impl plain_cfg),

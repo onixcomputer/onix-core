@@ -34,6 +34,7 @@
     noMmap = { type = "bool", default = true, description = "Disable mmap model loading" },
     enableMetrics = { type = "bool", default = true, description = "Expose llama-server metrics" },
     autoStart = { type = "bool", default = true, description = "Start the service on boot" },
+    rpcWorkers = { type = "array_string", default = [], description = "Optional llama.cpp RPC worker addresses (host:port) for multi-node tensor/pipeline spillover over Thunderbolt/RDMA" },
     extraArgs = { type = "array_string", default = [], description = "Additional llama-server arguments" },
   },
 }

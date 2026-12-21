@@ -13,6 +13,9 @@ let
     "ada-grok"
   ];
   renewsBotPasswords = config.clan.core.vars.generators.renews-bot-passwords.files;
+  amdNpuKernelModule = "amdxdna";
+  amdNpuUser = "brittonr";
+  amdNpuMemlockBytes = 256 * 1024 * 1024;
 in
 {
   imports = [
@@ -28,6 +31,34 @@ in
     inputs.molten.nixosModules.molten
     ../../modules/molten-node/default.nix
     ../../modules/slurm
+    # Elastic 144 GiB (96 GiB aspen1 + 48 GiB aspen2) llama.cpp RPC cluster
+    # spillover head over the 65k-MTU Thunderbolt/RDMA interconnect.
+    (
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      import ../../modules/llamacpp-rpc/mk-nixos-config.nix {
+        inherit config lib pkgs;
+        role = "server";
+        settings = {
+          host = "127.0.0.1";
+          port = 13307;
+          serviceName = "llamacpp-rpc-cluster";
+          autoStart = false;
+          openFirewall = false;
+          contextSize = 32768;
+          conflictingUnits = [ "docker-diffusion-gemma.service" ];
+          extraArgs = [
+            "--fit"
+            "off"
+            "--jinja"
+          ];
+        };
+      }
+    )
   ];
 
   # 3-node Molten Raft HA standby voter (Tailscale :9420 Raft, :8096 API).
@@ -39,23 +70,55 @@ in
 
   time.timeZone = "America/New_York";
 
-  # LLM-optimized: TTM pages_limit set in amd-gpu tag (100GB GTT-backed).
+  # LLM-optimized: TTM pages_limit set in amd-gpu/gpu-unified-memory tags (96 GiB GTT-backed).
   # Keep BIOS VRAM carve-out small (0.5GB); unified memory has no perf penalty.
+  # Load amdxdna so the Strix Halo Ryzen AI XDNA 2 NPU joins the Liquid Compute fabric as /dev/accel/accel*.
   boot = {
     kernelPackages = pkgs.linuxPackages_latest;
+    kernelModules = [ amdNpuKernelModule ];
   };
 
-  # udev rules for GPU access - required for vLLM service
+  # udev rules for ROCm GPU and XDNA 2 NPU access (matching aspen3).
   services.udev.extraRules = ''
     # KFD (Kernel Fusion Driver) for ROCm compute
     SUBSYSTEM=="kfd", GROUP="render", MODE="0666"
     # DRM devices for GPU access
     SUBSYSTEM=="drm", KERNEL=="card[0-9]*", GROUP="render", MODE="0666"
     SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", GROUP="render", MODE="0666"
+    # AMD XDNA 2 NPU accelerator device
+    SUBSYSTEM=="accel", KERNEL=="accel[0-9]*", GROUP="render", MODE="0666"
   '';
 
-  # Install terraform/tofu for Keycloak terraform integration
+  # XDNA maps a locked heap; PAM's memlock unit is KiB.
+  security.pam.loginLimits = [
+    {
+      domain = amdNpuUser;
+      type = "-";
+      item = "memlock";
+      value = toString (amdNpuMemlockBytes / 1024);
+    }
+    {
+      domain = "@render";
+      type = "-";
+      item = "memlock";
+      value = toString (amdNpuMemlockBytes / 1024);
+    }
+  ];
+
+  systemd.services."user@${toString config.users.users.${amdNpuUser}.uid}" = {
+    overrideStrategy = "asDropin";
+    restartIfChanged = false;
+    serviceConfig.LimitMEMLOCK = toString amdNpuMemlockBytes;
+  };
+
+  users.users.${amdNpuUser}.extraGroups = [
+    "render"
+    "video"
+  ];
+
+  # Install terraform/tofu for Keycloak terraform integration and XDNA 2 NPU runtime
   environment.systemPackages = with pkgs; [
+    amd-xdna-runtime
     opentofu # OpenTofu (Terraform fork)
     # r[impl onix.herdr.fleet.aspen1]
     herdr

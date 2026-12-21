@@ -272,6 +272,166 @@ let
   };
 
   # r[impl onix.britton-mac-pro.mlx-openai-server]
+  # Dynamic on-demand model residency & multi-model catalog controller (pure Nushell).
+  # Removes the Qwen3-4B-4bit-only cap by discovering every staged MLX checkpoint
+  # under /var/lib/mac-pro-mlx-serve/models/*, merging optional models.override.json,
+  # exposing full 62 GiB Stage 1 Honeykrisp / 170 GiB Stage 2 Aurora Borealis G14D
+  # budgets + 128 GiB AMX CPU spillover budget, and reaping idle isolated workers.
+  residencyIdleEvictSeconds = 900;
+  stage1GpuBudgetGiB = 62;
+  stage2UmaBudgetGiB = 170;
+  amxCpuBudgetGiB = 128;
+  systemRamGiB = 192;
+  maxResidentModels = 6;
+
+  macProResidencyCtl = pkgs.writeScriptBin "mac-pro-model-residency-ctl" ''
+    #!${lib.getExe pkgs.nushell}
+    let state_root = ($env.STATE_DIRECTORY? | default "/var/lib/mac-pro-mlx-serve")
+    let models_dir = $"($state_root)/models"
+    let override_path = $"($state_root)/models.override.json"
+    let catalog_path = $"($state_root)/models.json"
+    let runtime_dir = ($env.RUNTIME_DIRECTORY? | default "/run/mac-pro-mlx-serve")
+    let activity_path = $"($runtime_dir)/worker-activity.json"
+    let idle_evict_sec = (($env.MLX_SERVE_IDLE_EVICT_SECONDS? | default "${toString residencyIdleEvictSeconds}") | into int)
+
+    def active_gpu_budget_gib [] {
+      if ("/sys/module/aurora" | path exists) {
+        ${toString stage2UmaBudgetGiB}
+      } else {
+        ${toString stage1GpuBudgetGiB}
+      }
+    }
+
+    def discover_models [] {
+      if not ($models_dir | path exists) {
+        return []
+      }
+      ls $models_dir
+      | where type == "dir"
+      | each {|d|
+        let cfg = $"($d.name)/config.json"
+        if ($cfg | path exists) {
+          let base = ($d.name | path basename)
+          {
+            id: $"mac-pro/($base)",
+            path: $d.name,
+            preload: false,
+            max_context: 131072,
+            default_max_tokens: 16384,
+            env: {},
+          }
+        } else {
+          null
+        }
+      }
+      | compact
+    }
+
+    def "main sync-catalog" [] {
+      mkdir $models_dir
+      let discovered = (discover_models)
+      let overrides = if ($override_path | path exists) {
+        try { (open $override_path | get -o models | default []) } catch { [] }
+      } else {
+        []
+      }
+      let override_ids = ($overrides | each {|m| $m.id? | default "" })
+      let merged = (
+        $overrides
+        | append ($discovered | where {|m| not ($m.id in $override_ids) })
+      )
+      let budget = (active_gpu_budget_gib)
+      let payload = {
+        schema: "onix.mac-pro.model-residency.v1",
+        residency_mode: "on-demand",
+        idle_eviction_seconds: $idle_evict_sec,
+        max_resident_models: ${toString maxResidentModels},
+        active_gpu_budget_gib: $budget,
+        stage1_gpu_budget_gib: ${toString stage1GpuBudgetGiB},
+        stage2_uma_budget_gib: ${toString stage2UmaBudgetGiB},
+        amx_cpu_budget_gib: ${toString amxCpuBudgetGiB},
+        system_ram_gib: ${toString systemRamGiB},
+        models: $merged,
+      }
+      $payload | to json --indent 2 | save -f $catalog_path
+      $payload | to json --indent 2
+    }
+
+    def "main reap" [] {
+      mkdir $runtime_dir
+      let health_res = (do -i { ^${pkgs.curl}/bin/curl -fsS -m 3 http://127.0.0.1:13305/health } | complete)
+      if $health_res.exit_code != 0 {
+        exit 0
+      }
+      let health = (try { $health_res.stdout | from json } catch { return })
+      let now = ((date now | format date "%s") | into int)
+      let prev = if ($activity_path | path exists) {
+        try { open $activity_path } catch { {} }
+      } else {
+        {}
+      }
+      let budget_gib = (active_gpu_budget_gib)
+      let high_watermark_gib = (($budget_gib * 90) / 100)
+      let total_active_gb = ($health.total_active_memory_gb? | default 0.0)
+      let models = ($health.models? | default {})
+
+      mut next_activity = {}
+      mut evicted = []
+      for row in ($models | transpose id info) {
+        let mid = $row.id
+        let info = $row.info
+        let is_worker = ($info.isolated_worker? | default false)
+        let loaded = ($info.loaded? | default false)
+        let pid = ($info.pid? | default null)
+        if $is_worker and $loaded and ($pid != null) {
+          let hits = (($info.ram_kv_hits? | default 0) + ($info.disk_kv_hits? | default 0))
+          let prev_rec = ($prev | get -o $mid | default { last_active: $now, hits: $hits })
+          let last_active = if $hits != ($prev_rec.hits? | default -1) {
+            $now
+          } else {
+            ($prev_rec.last_active? | default $now)
+          }
+          let idle_for = ($now - $last_active)
+          if ($idle_for >= $idle_evict_sec) or ($total_active_gb > $high_watermark_gib) {
+            do -i { ^${pkgs.util-linux}/bin/kill -TERM ($pid | into string) }
+            $evicted = ($evicted | append { model: $mid, pid: $pid, idle_seconds: $idle_for, total_active_memory_gb: $total_active_gb })
+          } else {
+            $next_activity = ($next_activity | upsert $mid { last_active: $last_active, hits: $hits, pid: $pid })
+          }
+        }
+      }
+      $next_activity | to json --indent 2 | save -f $activity_path
+      {
+        budget_gib: $budget_gib,
+        total_active_memory_gb: $total_active_gb,
+        evicted: $evicted,
+      } | to json --indent 2
+    }
+
+    def "main status" [] {
+      let budget = (active_gpu_budget_gib)
+      let catalog = if ($catalog_path | path exists) {
+        try { open $catalog_path } catch { { models: [] } }
+      } else {
+        { models: [] }
+      }
+      {
+        abi: (if ("/sys/module/aurora" | path exists) { "aurora-borealis-stage2" } else { "honeykrisp-stage1" }),
+        active_gpu_budget_gib: $budget,
+        stage1_gpu_budget_gib: ${toString stage1GpuBudgetGiB},
+        stage2_uma_budget_gib: ${toString stage2UmaBudgetGiB},
+        amx_cpu_budget_gib: ${toString amxCpuBudgetGiB},
+        system_ram_gib: ${toString systemRamGiB},
+        idle_eviction_seconds: $idle_evict_sec,
+        registered_models: ($catalog.models? | default [] | length),
+      } | to json --indent 2
+    }
+
+    def main [] {
+      main status
+    }
+  '';
+
   mlxServe = cohort.writeShellApplication {
     name = "mac-pro-mlx-serve";
     runtimeInputs = [ cohort.coreutils ];
@@ -280,12 +440,22 @@ let
       # - linux-aurora (drm/aurora): Borealis 27.0-devel + 170.1 GiB UMA (heap_memory_percent=90) + 4 GiB SSBOs
       # - linux-asahi (drm/asahi): Stage 1 Honeykrisp CoopMat (439dc032d7, 7.26x BF16, 746.9 tok/s prefill)
       ${icdSelectSnippet}
-      # Sandboxed persistent Mesa, SPIR-V, NVMe prefix KV caches, and optional multi-model registry inside StateDirectory.
+      # Sandboxed persistent Mesa, SPIR-V, NVMe prefix KV caches, and dynamic multi-model registry inside StateDirectory.
       cache_root="''${STATE_DIRECTORY:-/var/lib/mac-pro-mlx-serve}"
       export MESA_SHADER_CACHE_DIR="''${MESA_SHADER_CACHE_DIR:-$cache_root/mesa-cache}"
       export MLX_OMARCHY_SPIRV_CACHE="''${MLX_OMARCHY_SPIRV_CACHE:-$cache_root/spirv-cache}"
       export MLX_SERVE_KV_CACHE_DIR="''${MLX_SERVE_KV_CACHE_DIR:-$cache_root/kv-cache}"
       export MLX_SERVE_MODELS_CONFIG="''${MLX_SERVE_MODELS_CONFIG:-$cache_root/models.json}"
+      export MLX_SERVE_MAX_CONTEXT="''${MLX_SERVE_MAX_CONTEXT:-131072}"
+      export MLX_SERVE_MAX_TOKENS="''${MLX_SERVE_MAX_TOKENS:-16384}"
+      export MLX_SERVE_MAX_KV_BYTES="''${MLX_SERVE_MAX_KV_BYTES:-34359738368}"
+      export MLX_SERVE_MAX_DISK_KV_BYTES="''${MLX_SERVE_MAX_DISK_KV_BYTES:-68719476736}"
+      export MLX_SERVE_RESIDENCY_MODE="''${MLX_SERVE_RESIDENCY_MODE:-on-demand}"
+      export MLX_SERVE_IDLE_EVICT_SECONDS="''${MLX_SERVE_IDLE_EVICT_SECONDS:-${toString residencyIdleEvictSeconds}}"
+      export MLX_SERVE_STAGE1_GPU_BUDGET_GIB="''${MLX_SERVE_STAGE1_GPU_BUDGET_GIB:-${toString stage1GpuBudgetGiB}}"
+      export MLX_SERVE_STAGE2_UMA_BUDGET_GIB="''${MLX_SERVE_STAGE2_UMA_BUDGET_GIB:-${toString stage2UmaBudgetGiB}}"
+      export MLX_SERVE_AMX_CPU_BUDGET_GIB="''${MLX_SERVE_AMX_CPU_BUDGET_GIB:-${toString amxCpuBudgetGiB}}"
+      export MLX_SERVE_SYSTEM_RAM_GIB="''${MLX_SERVE_SYSTEM_RAM_GIB:-${toString systemRamGiB}}"
       mkdir -p "$MESA_SHADER_CACHE_DIR" "$MLX_OMARCHY_SPIRV_CACHE" "$MLX_SERVE_KV_CACHE_DIR" "$cache_root/models"
       exec ${python}/bin/python3.14 -IB ${./mlx-serve.py} \
         --vendor-site ${assets}/vendor-site \
@@ -294,6 +464,9 @@ let
         "$@"
     '';
   };
+
+  amxServeStateDir = "/var/lib/mac-pro-amx-serve";
+  amxServeModelPath = "${amxServeStateDir}/models/active.gguf";
 
   meshInvitePath = "/var/lib/mac-pro-mesh-llm/invite-britton-desktop";
 
@@ -304,7 +477,9 @@ let
     settings = {
       mode = "joiner";
       endpointUrl = "http://127.0.0.1:13305/v1";
-      extraEndpoints = { };
+      extraEndpoints = {
+        "mac-pro-amx" = "http://127.0.0.1:13306/v1";
+      };
       researchMode = "disabled";
       researchArxivAddress = null;
       researchLayaAddress = null;
@@ -323,6 +498,20 @@ let
       nodeName = "britton-mac-pro";
       backendUnit = "mac-pro-mlx-serve.service";
       backendExternallyManaged = false;
+      residencyMode = "on-demand";
+      memoryBudgetGiB = stage2UmaBudgetGiB;
+      idleEvictionSeconds = residencyIdleEvictSeconds;
+      spilloverPriority = 15;
+      capabilities = [
+        "vulkan"
+        "g14d"
+        "vulkan-coopmat"
+        "aurora-borealis-uma-170g"
+        "amx"
+        "mlx-omarchy-v0.7.58"
+        "multi-model-ondemand"
+        "nvme-kv-cache"
+      ];
     };
     joinTokens = [
       {
@@ -338,6 +527,7 @@ lib.mkMerge [
     environment.systemPackages = [
       mlxFast
       mlxServe
+      macProResidencyCtl
     ];
 
     users.groups.mlx-serve = { };
@@ -350,7 +540,7 @@ lib.mkMerge [
 
     # r[impl onix.britton-mac-pro.mlx-openai-server]
     systemd.services.mac-pro-mlx-serve = {
-      description = "Mac Pro MLX-Vulkan OpenAI-compatible inference server";
+      description = "Mac Pro MLX-Vulkan dynamic multi-model OpenAI-compatible inference server (G14D 62/170 GiB UMA)";
       wantedBy = [ "multi-user.target" ];
       after = [ "local-fs.target" ];
       serviceConfig = {
@@ -360,8 +550,11 @@ lib.mkMerge [
         SupplementaryGroups = [ "render" ];
         StateDirectory = "mac-pro-mlx-serve";
         StateDirectoryMode = "0750";
+        RuntimeDirectory = "mac-pro-mlx-serve";
+        RuntimeDirectoryMode = "0750";
         WorkingDirectory = "/var/lib/mac-pro-mlx-serve";
         EnvironmentFile = "-/var/lib/mac-pro-mlx-serve/override.env";
+        ExecStartPre = "${lib.getExe macProResidencyCtl} sync-catalog";
         ExecStart = lib.getExe mlxServe;
         Restart = "on-failure";
         RestartSec = "5s";
@@ -389,6 +582,95 @@ lib.mkMerge [
         RestrictNamespaces = true;
         RestrictRealtime = true;
         RestrictSUIDSGID = true;
+        CapabilityBoundingSet = "";
+        LockPersonality = true;
+        UMask = "0027";
+      };
+    };
+
+    # Dynamic on-demand residency idle-eviction reaper for Mac Pro isolated MLX workers.
+    systemd.services.mac-pro-mlx-residency-reaper = {
+      description = "Reap idle on-demand Mac Pro MLX model workers to reclaim G14D unified memory";
+      after = [ "mac-pro-mlx-serve.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        User = "mlx-serve";
+        Group = "mlx-serve";
+        StateDirectory = "mac-pro-mlx-serve";
+        RuntimeDirectory = "mac-pro-mlx-serve";
+        RuntimeDirectoryPreserve = "yes";
+        ExecStart = "${lib.getExe macProResidencyCtl} reap";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+      };
+    };
+
+    systemd.timers.mac-pro-mlx-residency-reaper = {
+      description = "Periodically reclaim idle Mac Pro MLX on-demand model workers";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "3min";
+        OnUnitActiveSec = "2min";
+        AccuracySec = "15s";
+      };
+    };
+
+    # On-demand Apple AMX / 16 Avalanche P-core CPU spillover OpenAI server
+    # (127.0.0.1:13306) unlocking up to 128 GiB of the 192 GiB unified memory
+    # pool for oversized GGUF models when Stage 1 G14D GPU heap is 62 GiB.
+    systemd.tmpfiles.rules = [
+      "d ${amxServeStateDir}/models 0750 mlx-serve mlx-serve -"
+    ];
+
+    systemd.services.mac-pro-amx-serve = {
+      description = "Mac Pro Apple AMX / Avalanche P-core spillover OpenAI inference server (128 GiB pool)";
+      after = [ "local-fs.target" ];
+      wantedBy = [ "multi-user.target" ];
+      unitConfig.ConditionPathExists = amxServeModelPath;
+      environment = {
+        OMP_NUM_THREADS = "16";
+        OPENBLAS_NUM_THREADS = "16";
+      };
+      serviceConfig = {
+        Type = "simple";
+        Slice = "macproperformance.slice";
+        User = "mlx-serve";
+        Group = "mlx-serve";
+        StateDirectory = "mac-pro-amx-serve";
+        StateDirectoryMode = "0750";
+        WorkingDirectory = amxServeStateDir;
+        ExecStart = lib.escapeShellArgs [
+          "${lib.getBin pkgs.llama-cpp}/bin/llama-server"
+          "--host"
+          "127.0.0.1"
+          "--port"
+          "13306"
+          "--model"
+          amxServeModelPath
+          "--ctx-size"
+          "32768"
+          "--threads"
+          "16"
+          "--threads-batch"
+          "16"
+          "--flash-attn"
+          "on"
+          "--metrics"
+          "--no-ui"
+        ];
+        Restart = "on-failure";
+        RestartSec = "10s";
+        NoNewPrivileges = true;
+        PrivateDevices = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_UNIX"
+        ];
         CapabilityBoundingSet = "";
         LockPersonality = true;
         UMask = "0027";

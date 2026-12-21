@@ -19,6 +19,7 @@
 # - the start script exports LD_LIBRARY_PATH from the gcc lib output.
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
+  let fleet_gres_catalog = import "../../modules/mesh-llm/fleet-accelerator-gres.json" in
   let shell_arg = fun word =>
     if std.string.is_match "^[A-Za-z0-9,._+:@%/-]+$" word then
       word
@@ -195,6 +196,32 @@ fun onix =>
           | credentials.NonStoreSecretPath
           | default
           = "/run/onix-creds/socket",
+        residency_mode
+          | doc "Dynamic on-demand model residency mode for this node's accelerators."
+          | std.enum.TagOrString
+          | [| 'pinned, 'pinned-and-ondemand, 'on-demand |]
+          | priority -5
+          = 'on-demand,
+        memory_budget_gib
+          | doc "Accelerator memory budget override in GiB (0 uses fleet host profile)."
+          | Number
+          | priority -5
+          = 0,
+        idle_eviction_seconds
+          | doc "Idle model eviction timeout override in seconds (0 uses fleet host profile)."
+          | Number
+          | priority -5
+          = 0,
+        spillover_priority
+          | doc "Spillover routing priority override (lower is preferred; 0 uses fleet host profile)."
+          | Number
+          | priority -5
+          = 0,
+        capabilities
+          | doc "Accelerator capability tags override (empty uses fleet host profile)."
+          | Array onix.NonEmptyString
+          | priority -5
+          = [],
       },
     },
 
@@ -210,10 +237,54 @@ fun onix =>
       let state_path = "/var/lib/%{service_name}" in
       let config_path = "/etc/%{service_name}/config.toml" in
       let research_config_path = "/etc/%{service_name}/research.json" in
+      let accelerator_manifest_path = "/etc/%{service_name}/accelerator-residency.json" in
       let is_joiner = cfg.mode == 'joiner in
       let node_name = if opt "node_name" == null then args.machine_name else cfg.node_name in
       let api_port = std.to_string cfg.api_port in
       let console_port = std.to_string cfg.console_port in
+
+      let default_host_gres =
+        if std.record.has_field node_name fleet_gres_catalog.hosts then
+          std.record.get node_name fleet_gres_catalog.hosts
+        else
+          {
+            memory_budget_gib = 0,
+            system_ram_gib = 0,
+            accelerators = [],
+            capabilities = [],
+            residency_mode = mode_name cfg.residency_mode,
+            idle_eviction_seconds = 900,
+            spillover_priority = 100,
+            max_resident_models = 1,
+          }
+      in
+      let resolved_memory_budget_gib =
+        if cfg.memory_budget_gib > 0 then cfg.memory_budget_gib else default_host_gres.memory_budget_gib
+      in
+      let resolved_idle_eviction_seconds =
+        if cfg.idle_eviction_seconds > 0 then cfg.idle_eviction_seconds else default_host_gres.idle_eviction_seconds
+      in
+      let resolved_spillover_priority =
+        if cfg.spillover_priority > 0 then cfg.spillover_priority else default_host_gres.spillover_priority
+      in
+      let resolved_capabilities =
+        if cfg.capabilities != [] then cfg.capabilities else default_host_gres.capabilities
+      in
+      let resolved_residency_mode =
+        let requested_mode = mode_name cfg.residency_mode in
+        if requested_mode != "on-demand" then requested_mode else default_host_gres.residency_mode
+      in
+      let resolved_host_gres =
+        default_host_gres
+        & {
+          node = node_name,
+          memory_budget_gib | force = resolved_memory_budget_gib,
+          idle_eviction_seconds | force = resolved_idle_eviction_seconds,
+          spillover_priority | force = resolved_spillover_priority,
+          capabilities | force = resolved_capabilities,
+          residency_mode | force = resolved_residency_mode,
+        }
+      in
 
       # Join order (Clan default.nix): every other node, joiners first, the seed last.
       let node_names = std.record.fields cfg.mesh_nodes |> std.array.sort std.string.compare in
@@ -257,6 +328,18 @@ fun onix =>
           ""
       in
       let config_toml = "version = 1\n\n%{endpoint_blocks}%{research_block}" in
+      let accelerator_manifest_json =
+        std.serialize
+          'Json
+          {
+            schema = fleet_gres_catalog.schema,
+            instance = args.instance_name,
+            node = resolved_host_gres,
+            endpoints = endpoint_urls,
+            cluster_interconnects = fleet_gres_catalog.cluster_interconnects,
+            fleet_hosts = fleet_gres_catalog.hosts,
+          }
+      in
 
       let launch_args = [
         "--config",
@@ -477,7 +560,10 @@ fun onix =>
               assertions = assertion_list,
               environment.systemPackages = [args.packages.mesh-llm],
               environment.etc =
-                { "%{service_name}/config.toml".text = config_toml }
+                {
+                  "%{service_name}/config.toml".text = config_toml,
+                  "%{service_name}/accelerator-residency.json".text = accelerator_manifest_json,
+                }
                 & (if research_enabled then { "%{service_name}/research.json".text = research_json } else {}),
               users.groups."%{user}" = {},
               users.users."%{user}" = { isSystemUser = true, group = user, home = state_path },
@@ -492,6 +578,12 @@ fun onix =>
                   MESH_LLM_NO_SELF_UPDATE = "1",
                   # gcc lib output; the start script exports <it>/lib as LD_LIBRARY_PATH.
                   MESH_LLM_GCC_LIB = args.packages.lib,
+                  MESH_LLM_ACCELERATOR_MANIFEST = accelerator_manifest_path,
+                  MESH_LLM_RESIDENCY_MODE = resolved_residency_mode,
+                  MESH_LLM_MEMORY_BUDGET_GIB = std.to_string resolved_memory_budget_gib,
+                  MESH_LLM_IDLE_EVICTION_SECONDS = std.to_string resolved_idle_eviction_seconds,
+                  MESH_LLM_SPILLOVER_PRIORITY = std.to_string resolved_spillover_priority,
+                  MESH_LLM_CAPABILITIES = std.string.join "," resolved_capabilities,
                 },
                 path = [args.packages.mesh-llm, args.packages.mesh-research],
                 script = start_script,
@@ -563,7 +655,12 @@ fun onix =>
               packages = [args.package_paths.mesh-llm],
               tmpfiles = ["Z %{state_path} - %{user} %{user} -"],
               files =
-                { "%{service_name}/config.toml".text = config_toml, "%{service_name}/start.sh".text = start_script, "%{service_name}/watchdog.sh".text = watchdog_script }
+                {
+                  "%{service_name}/config.toml".text = config_toml,
+                  "%{service_name}/accelerator-residency.json".text = accelerator_manifest_json,
+                  "%{service_name}/start.sh".text = start_script,
+                  "%{service_name}/watchdog.sh".text = watchdog_script,
+                }
                 & (if research_enabled then { "%{service_name}/research.json".text = research_json } else {}),
               units."%{service_name}.service" = {
                 sections = {
@@ -584,6 +681,12 @@ fun onix =>
                       "HOME=%{state_path}",
                       "MESH_LLM_NO_SELF_UPDATE=1",
                       "MESH_LLM_GCC_LIB=%{args.package_paths.lib}",
+                      "MESH_LLM_ACCELERATOR_MANIFEST=%{accelerator_manifest_path}",
+                      "MESH_LLM_RESIDENCY_MODE=%{resolved_residency_mode}",
+                      "MESH_LLM_MEMORY_BUDGET_GIB=%{std.to_string resolved_memory_budget_gib}",
+                      "MESH_LLM_IDLE_EVICTION_SECONDS=%{std.to_string resolved_idle_eviction_seconds}",
+                      "MESH_LLM_SPILLOVER_PRIORITY=%{std.to_string resolved_spillover_priority}",
+                      "MESH_LLM_CAPABILITIES=%{std.string.join "," resolved_capabilities}",
                     ],
                     LoadCredential = host_load_credentials,
                     ExecStart = "%{args.package_paths.bash}/bin/bash /etc/%{service_name}/start.sh",
@@ -760,6 +863,13 @@ fun onix =>
         std.array.elem "onix-creds-agent.socket" joiner_sock.host.units."%{svc}.service".sections.Unit.Wants,
         credentials.assert_no_dangling_credentials joiner_sock,
         credentials.assert_zero_clan_vars joiner_sock,
+        # Accelerator GRES & dynamic residency manifest emitted for both nixos and host outputs.
+        unit.environment.MESH_LLM_ACCELERATOR_MANIFEST == "/etc/%{svc}/accelerator-residency.json",
+        unit.environment.MESH_LLM_MEMORY_BUDGET_GIB == "48",
+        unit.environment.MESH_LLM_RESIDENCY_MODE == "on-demand",
+        (std.deserialize 'Json joiner.nixos.environment.etc."%{svc}/accelerator-residency.json".text).cluster_interconnects."aspen-strix-halo-pair".combined_vram_gib == 144,
+        std.record.has_field "britton-mac-pro" (std.deserialize 'Json joiner.nixos.environment.etc."%{svc}/accelerator-residency.json".text).fleet_hosts,
+        std.record.has_field "%{svc}/accelerator-residency.json" joiner.host.files,
       ]
       |> std.test.assert_all,
   }

@@ -1,0 +1,182 @@
+{
+  "schema": "onix.mesh-llm.accelerator-gres.v1",
+  "cluster_interconnects": {
+    "aspen-strix-halo-pair": {
+      "head": "aspen1",
+      "workers": [
+        "aspen2"
+      ],
+      "thunderbolt_bridge": "br-tbt",
+      "thunderbolt_mtu_bytes": 65520,
+      "thunderbolt_addresses": {
+        "aspen1": "10.10.10.1",
+        "aspen2": "10.10.10.2"
+      },
+      "rdma_interface": "rdma0",
+      "rdma_mtu_bytes": 9000,
+      "rdma_addresses": {
+        "aspen1": "192.168.100.1",
+        "aspen2": "192.168.100.2"
+      },
+      "llamacpp_rpc_port": 50052,
+      "combined_vram_gib": 144
+    }
+  },
+  "hosts": {
+    "britton-desktop": {
+      "memory_budget_gib": 64,
+      "system_ram_gib": 128,
+      "accelerators": [
+        {
+          "kind": "tenstorrent-p150a",
+          "count": 2,
+          "backend": "tt-metalium",
+          "memory_gib": 64
+        }
+      ],
+      "capabilities": [
+        "p150a",
+        "tt-metalium",
+        "qwen38-p150x2",
+        "underclass-gateway"
+      ],
+      "residency_mode": "pinned-and-ondemand",
+      "idle_eviction_seconds": 1800,
+      "spillover_priority": 10,
+      "max_resident_models": 2
+    },
+    "britton-mac-pro": {
+      "memory_budget_gib": 170,
+      "stage1_gpu_budget_gib": 62,
+      "stage2_uma_budget_gib": 170,
+      "amx_cpu_budget_gib": 128,
+      "system_ram_gib": 192,
+      "accelerators": [
+        {
+          "kind": "apple-g14d-m2-ultra",
+          "count": 1,
+          "backend": "vulkan-mlx-omarchy",
+          "memory_gib": 62,
+          "stage2_uma_gib": 170
+        },
+        {
+          "kind": "apple-amx-avalanche",
+          "count": 16,
+          "backend": "amx-openblas-llamacpp",
+          "memory_gib": 128
+        }
+      ],
+      "capabilities": [
+        "vulkan",
+        "g14d",
+        "vulkan-coopmat",
+        "aurora-borealis-uma-170g",
+        "amx",
+        "mlx-omarchy-v0.7.58",
+        "multi-model-ondemand",
+        "nvme-kv-cache"
+      ],
+      "residency_mode": "on-demand",
+      "idle_eviction_seconds": 900,
+      "spillover_priority": 15,
+      "max_resident_models": 6
+    },
+    "aspen1": {
+      "memory_budget_gib": 96,
+      "cluster_combined_vram_gib": 144,
+      "system_ram_gib": 128,
+      "accelerators": [
+        {
+          "kind": "amd-radeon-8060s",
+          "count": 1,
+          "backend": "rocm-gfx1151",
+          "memory_gib": 96
+        },
+        {
+          "kind": "amd-xdna2-npu",
+          "count": 1,
+          "backend": "amdxdna",
+          "tops": 50
+        }
+      ],
+      "capabilities": [
+        "rocm",
+        "rocm-gfx1151",
+        "vulkan",
+        "xdna2",
+        "llamacpp-rpc-head",
+        "vllm-cluster-head",
+        "thunderbolt-65k-mtu"
+      ],
+      "residency_mode": "on-demand",
+      "idle_eviction_seconds": 900,
+      "spillover_priority": 20,
+      "max_resident_models": 2,
+      "rpc_workers": [
+        "10.10.10.2:50052"
+      ]
+    },
+    "aspen2": {
+      "memory_budget_gib": 48,
+      "cluster_combined_vram_gib": 144,
+      "system_ram_gib": 64,
+      "accelerators": [
+        {
+          "kind": "amd-radeon-8060s",
+          "count": 1,
+          "backend": "rocm-gfx1151",
+          "memory_gib": 48
+        },
+        {
+          "kind": "amd-xdna2-npu",
+          "count": 1,
+          "backend": "amdxdna",
+          "tops": 50
+        }
+      ],
+      "capabilities": [
+        "rocm",
+        "rocm-gfx1151",
+        "vulkan",
+        "xdna2",
+        "llamacpp-rpc-worker",
+        "vllm-cluster-worker",
+        "thunderbolt-65k-mtu"
+      ],
+      "residency_mode": "on-demand",
+      "idle_eviction_seconds": 600,
+      "spillover_priority": 30,
+      "max_resident_models": 2,
+      "rpc_worker_endpoint": "10.10.10.2:50052"
+    },
+    "aspen3": {
+      "memory_budget_gib": 96,
+      "system_ram_gib": 128,
+      "accelerators": [
+        {
+          "kind": "amd-radeon-8060s",
+          "count": 1,
+          "backend": "rocm-gfx1151",
+          "memory_gib": 96
+        },
+        {
+          "kind": "amd-xdna2-npu",
+          "count": 1,
+          "backend": "amdxdna",
+          "tops": 50
+        }
+      ],
+      "capabilities": [
+        "rocm",
+        "rocm-gfx1151",
+        "vulkan",
+        "xdna2",
+        "lemonade-multimodel"
+      ],
+      "residency_mode": "on-demand",
+      "idle_eviction_seconds": 600,
+      "spillover_priority": 40,
+      "max_resident_models": 3
+    }
+  }
+}
