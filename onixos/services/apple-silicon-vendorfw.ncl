@@ -128,6 +128,9 @@ fun onix =>
       let cpio_path = %{nu_quote cfg.cpio_path}
       let target_dir = %{nu_quote cfg.target_dir}
       let use_tmpfs = %{if cfg.use_tmpfs then "true" else "false"}
+      let extra_fw_dir = %{nu_quote "%{p.firmware}/lib/firmware"}
+      let merge_store_firmware = %{if cfg.merge_store_firmware then "true" else "false"}
+      let reprobe_devices = %{if cfg.reprobe_devices then "true" else "false"}
 
       if not ($cpio_path | path exists) {
         error make { msg: $"apple-silicon-vendorfw: missing firmware archive ($cpio_path)" }
@@ -208,6 +211,62 @@ fun onix =>
       }
 
       rm -rf $stage_dir
+
+      # Merge Nix store firmware (avd-fw, wireless-regdb, rtl_nic) into target_dir
+      # without clobbering sibling files extracted from firmware.cpio (e.g. apple/isp_*.dat).
+      if $merge_store_firmware and ($extra_fw_dir | path exists) {
+        for entry in (ls -a $extra_fw_dir) {
+          let base = ($entry.name | path basename)
+          let dest = ($target_dir | path join $base)
+          let src_resolved = (^%{p.coreutils}/bin/readlink -e $entry.name | str trim)
+          if ($src_resolved | path type) == "dir" and ($dest | path exists) and (($dest | path type) == "dir") {
+            for sub in (ls -a $src_resolved) {
+              let sub_base = ($sub.name | path basename)
+              let sub_dest = ($dest | path join $sub_base)
+              ^%{p.coreutils}/bin/ln -sfn $sub.name $sub_dest
+            }
+          } else {
+            ^%{p.coreutils}/bin/ln -sfn $entry.name $dest
+          }
+        }
+      }
+
+      $"($cpio_path)\n" | save -f $manifest_path
+
+      # Re-probe unbound Apple Silicon hardware whose early boot probe ran before
+      # /boot was mounted (ASMedia xHCI USB3/USB4, Broadcom Wi-Fi, and dual AVD decoders).
+      if $reprobe_devices {
+        if ("/sys/bus/pci/drivers_probe" | path exists) {
+          for dev_dir in (glob /sys/bus/pci/devices/*) {
+            let drv_link = ($dev_dir | path join "driver")
+            if not ($drv_link | path exists) {
+              let ven_file = ($dev_dir | path join "vendor")
+              let dev_file = ($dev_dir | path join "device")
+              let cls_file = ($dev_dir | path join "class")
+              if ($ven_file | path exists) and ($dev_file | path exists) and ($cls_file | path exists) {
+                let ven = (open --raw $ven_file | str trim)
+                let dev = (open --raw $dev_file | str trim)
+                let cls = (open --raw $cls_file | str trim)
+                let is_asmedia_xhci = ($ven == "0x1b21") and ($cls == "0x0c0330")
+                let is_brcm_wifi = ($ven == "0x14e4") and (($dev == "0x4434") or ($dev == "0x4433") or ($dev == "0x4425"))
+                if $is_asmedia_xhci or $is_brcm_wifi {
+                  let bus_id = ($dev_dir | path basename)
+                  try { $"($bus_id)\n" | save -f /sys/bus/pci/drivers_probe }
+                }
+              }
+            }
+          }
+        }
+        if ("/sys/bus/platform/drivers_probe" | path exists) {
+          for avd_dir in (glob /sys/bus/platform/devices/*.avd) {
+            let drv_link = ($avd_dir | path join "driver")
+            if not ($drv_link | path exists) {
+              let dev_name = ($avd_dir | path basename)
+              try { $"($dev_name)\n" | save -f /sys/bus/platform/drivers_probe }
+            }
+          }
+        }
+      }
     "%
   in
   let render_nvme_script = fun p cfg =>
@@ -286,6 +345,12 @@ fun onix =>
       let vfs_pressure = %{nu_quote (std.to_string cfg.vm_vfs_cache_pressure)}
       let gpu_irq_cpus = %{nu_quote cfg.gpu_mbox_irq_cpus}
       let nvme_irq_cpus = %{nu_quote cfg.nvme_irq_cpus}
+      let net_rmem_max = %{nu_quote (std.to_string cfg.net_rmem_max)}
+      let net_wmem_max = %{nu_quote (std.to_string cfg.net_wmem_max)}
+      let net_optmem_max = %{nu_quote (std.to_string cfg.net_optmem_max)}
+      let net_dev_max_backlog = %{nu_quote (std.to_string cfg.net_dev_max_backlog)}
+      let net_tcp_rmem = %{nu_quote cfg.net_tcp_rmem}
+      let net_tcp_wmem = %{nu_quote cfg.net_tcp_wmem}
 
       for gov_file in (glob /sys/devices/system/cpu/cpufreq/policy*/scaling_governor) {
         try { $"($governor)\n" | save -f $gov_file }
@@ -305,6 +370,26 @@ fun onix =>
       }
       if ("/proc/sys/kernel/sched_autogroup_enabled" | path exists) {
         try { "0\n" | save -f /proc/sys/kernel/sched_autogroup_enabled }
+      }
+
+      # 10GbE / Tailscale / Iroh high-throughput socket buffers (host netns).
+      if ("/proc/sys/net/core/rmem_max" | path exists) {
+        try { $"($net_rmem_max)\n" | save -f /proc/sys/net/core/rmem_max }
+      }
+      if ("/proc/sys/net/core/wmem_max" | path exists) {
+        try { $"($net_wmem_max)\n" | save -f /proc/sys/net/core/wmem_max }
+      }
+      if ("/proc/sys/net/core/optmem_max" | path exists) {
+        try { $"($net_optmem_max)\n" | save -f /proc/sys/net/core/optmem_max }
+      }
+      if ("/proc/sys/net/core/netdev_max_backlog" | path exists) {
+        try { $"($net_dev_max_backlog)\n" | save -f /proc/sys/net/core/netdev_max_backlog }
+      }
+      if ("/proc/sys/net/ipv4/tcp_rmem" | path exists) {
+        try { $"($net_tcp_rmem)\n" | save -f /proc/sys/net/ipv4/tcp_rmem }
+      }
+      if ("/proc/sys/net/ipv4/tcp_wmem" | path exists) {
+        try { $"($net_tcp_wmem)\n" | save -f /proc/sys/net/ipv4/tcp_wmem }
       }
 
       if ("/proc/interrupts" | path exists) {
@@ -362,21 +447,16 @@ fun onix =>
             Type = "oneshot",
             RemainAfterExit = "yes",
             ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/apple-silicon-vendorfw/extract.nu",
+            # IMPORTANT: Do NOT set PrivateTmp/ProtectHome/ProtectKernel*/ReadOnlyPaths here!
+            # Any systemd filesystem-namespace directive spawns CLONE_NEWNS (MountFlags=slave),
+            # causing `mount -t tmpfs vendorfw /lib/firmware/vendor` to vanish on oneshot exit
+            # and leaving /lib/firmware/vendor empty for the kernel firmware loader.
             NoNewPrivileges = "true",
-            PrivateTmp = "true",
             PrivateNetwork = "true",
-            ProtectHome = "true",
-            ProtectClock = "true",
-            ProtectHostname = "true",
-            ProtectKernelLogs = "true",
-            ProtectKernelModules = "true",
-            ProtectKernelTunables = "true",
-            ProtectControlGroups = "true",
             LockPersonality = "true",
             RestrictRealtime = "true",
             RestrictSUIDSGID = "true",
             SystemCallArchitectures = "native",
-            ReadOnlyPaths = [cfg.esp_mount_point],
             UMask = "0022",
           },
         },
@@ -434,9 +514,10 @@ fun onix =>
                 Type = "oneshot",
                 RemainAfterExit = "yes",
                 ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/apple-silicon-vendorfw/hw-perf.nu",
+                # Runs in the host network namespace (no PrivateNetwork) so per-netns
+                # net.ipv4.tcp_rmem/tcp_wmem tunings apply to the host stack.
                 NoNewPrivileges = "true",
                 PrivateTmp = "true",
-                PrivateNetwork = "true",
                 ProtectHome = "true",
                 ProtectClock = "true",
                 ProtectHostname = "true",
@@ -531,6 +612,7 @@ fun onix =>
       packages = [
         "coreutils",
         "cpio",
+        "firmware",
         "nushell",
         "util-linux-bin=util-linux.bin",
         "util-linux-mount=util-linux.mount",
@@ -561,6 +643,16 @@ fun onix =>
           | Bool
           | default
           = false,
+        merge_store_firmware
+          | doc "Also symlink Nix store extra firmware (avd-fw, wireless-regdb, rtl_nic) into target_dir alongside extracted ESP vendorfw."
+          | Bool
+          | default
+          = true,
+        reprobe_devices
+          | doc "Trigger kernel driver re-probe for unbound Apple Silicon hardware (ASMedia xHCI, Broadcom Wi-Fi, dual AVD) after staging firmware."
+          | Bool
+          | default
+          = true,
         nvme_tuning_enable
           | doc "Enable internal Apple NVMe read-ahead, scheduler, WBT latency, and flush_interval tuning."
           | Bool
@@ -636,6 +728,36 @@ fun onix =>
           | String
           | default
           = "8-11",
+        net_rmem_max
+          | doc "Socket receive buffer max bytes (64 MiB default for 10GbE / Tailscale / Iroh)."
+          | std.number.Nat
+          | default
+          = 67108864,
+        net_wmem_max
+          | doc "Socket send buffer max bytes (64 MiB default for 10GbE / Tailscale / Iroh)."
+          | std.number.Nat
+          | default
+          = 67108864,
+        net_optmem_max
+          | doc "Socket ancillary/option buffer max bytes (16 MiB default)."
+          | std.number.Nat
+          | default
+          = 16777216,
+        net_dev_max_backlog
+          | doc "Netdev RX packet backlog queue depth (16384 default)."
+          | std.number.Nat
+          | default
+          = 16384,
+        net_tcp_rmem
+          | doc "TCP receive buffer min/default/max bytes."
+          | String
+          | default
+          = "16384 131072 67108864",
+        net_tcp_wmem
+          | doc "TCP send buffer min/default/max bytes."
+          | String
+          | default
+          = "16384 131072 67108864",
       },
     },
 
@@ -645,6 +767,7 @@ fun onix =>
       let mock_pkgs = {
         coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
         cpio = "/nix/store/00000000000000000000000000000000-cpio",
+        firmware = "/nix/store/00000000000000000000000000000000-firmware",
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
         "util-linux-bin" = "/nix/store/00000000000000000000000000000000-util-linux-bin",
         "util-linux-mount" = "/nix/store/00000000000000000000000000000000-util-linux-mount",
@@ -656,6 +779,8 @@ fun onix =>
         target_dir = "/lib/firmware/vendor",
         use_tmpfs = true,
         set_firmware_class_path = false,
+        merge_store_firmware = true,
+        reprobe_devices = true,
         nvme_tuning_enable = true,
         nvme_device_path = "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1",
         nvme_read_ahead_kib = 4096,
@@ -671,6 +796,12 @@ fun onix =>
         vm_vfs_cache_pressure = 50,
         gpu_mbox_irq_cpus = "4-7",
         nvme_irq_cpus = "8-11",
+        net_rmem_max = 67108864,
+        net_wmem_max = 67108864,
+        net_optmem_max = 16777216,
+        net_dev_max_backlog = 16384,
+        net_tcp_rmem = "16384 131072 67108864",
+        net_tcp_wmem = "16384 131072 67108864",
       }
       in
       let run = fun overrides =>
@@ -706,7 +837,7 @@ fun onix =>
         !(std.string.contains "/bin/sh" nvme_nu),
         !(std.string.contains "/bin/bash" nvme_nu),
 
-        # Positive: early-boot vendorfw ordering (deadlock-free: after udevd + local-fs.target), read-only /boot protection, and idempotent extraction
+        # Positive: early-boot vendorfw ordering (deadlock-free: after udevd + local-fs.target), host mount namespace (so tmpfs mount persists), and idempotent extraction + driver re-probe
         fw_unit.wanted_by == ["sysinit.target"],
         fw_unit.sections.Unit.DefaultDependencies == "no",
         fw_unit.sections.Unit.RequiresMountsFor == ["/boot"],
@@ -717,13 +848,17 @@ fun onix =>
         fw_unit.sections.Unit.ConditionPathExists == "/boot/vendorfw/firmware.cpio",
         fw_unit.sections.Service.Type == "oneshot",
         fw_unit.sections.Service.RemainAfterExit == "yes",
-        fw_unit.sections.Service.ReadOnlyPaths == ["/boot"],
+        !(std.record.has_field "PrivateTmp" fw_unit.sections.Service),
+        !(std.record.has_field "ReadOnlyPaths" fw_unit.sections.Service),
+        !(std.record.has_field "ProtectHome" fw_unit.sections.Service),
         fw_unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/apple-silicon-vendorfw/extract.nu",
         std.string.contains "cpio -id --no-absolute-filenames --quiet" extract_nu,
         std.string.contains ".vendorfw.manifest" extract_nu,
+        std.string.contains "/sys/bus/pci/drivers_probe" extract_nu,
+        std.string.contains "/sys/bus/platform/drivers_probe" extract_nu,
         std.string.contains "vendorfw" extract_nu,
 
-        # Positive: Apple NVMe tuning unit, udev rule, hw-perf unit, and kernel parameter
+        # Positive: Apple NVMe tuning unit, udev rule, hw-perf unit (with 64 MiB host netns buffers), and kernel parameter
         nvme_unit.wanted_by == ["multi-user.target"],
         nvme_unit.sections.Unit.ConditionPathExists == "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1",
         std.string.contains "/sys/bus/platform/drivers/nvme-apple" nvme_nu,
@@ -732,8 +867,11 @@ fun onix =>
         std.string.contains "ATTR{queue/scheduler}=\"none\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.string.contains "ATTR{queue/rq_affinity}=\"2\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.record.has_field "apple-silicon-hw-perf.service" mac_pro.units,
+        !(std.record.has_field "PrivateNetwork" mac_pro.units."apple-silicon-hw-perf.service".sections.Service),
         std.string.contains "406408000.mbox" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "let governor = \"performance\"" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
+        std.string.contains "/proc/sys/net/core/rmem_max" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
+        std.string.contains "67108864" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         mac_pro.kernel.params == ["nvme_apple.flush_interval=0"],
 
         # Positive: optional firmware_class.path + disabling NVMe tuning
