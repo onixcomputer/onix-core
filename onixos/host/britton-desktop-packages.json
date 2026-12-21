@@ -83,7 +83,7 @@
     "kiln-aspen-host": "/nix/store/i0y90lwp89mdd19hf3slx8j9wy9qclhf-kiln-aspen-host-0.1.0",
     "kiln-branchfs-fuse": "/nix/store/h1d7wp75x1zbw6ssxxcp038s0r04rz1l-kiln-branchfs-fuse-0.1.0",
     "kiln-cairn-intake": "/nix/store/vynmdycjc936j3476ply5hgbvhr8h6fj-kiln-cairn-intake",
-    "kiln-fleet": "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+    "kiln-fleet": "/nix/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
     "kiln-web-service": "/nix/store/z2pbhpa754pz6j77lc2n4jvn7illmgj2-kiln-web-service",
     "kitty-terminfo": "/nix/store/qsq7rvb1x94j82va6vjz8nl4bvnmmpg1-kitty-0.50.0-terminfo",
     "kmod": "/nix/store/d03jsfz5lq08cc8s9f4bdnnxs91bb40r-kmod-31",
