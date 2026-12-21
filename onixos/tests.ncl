@@ -3562,6 +3562,9 @@ fun onix =>
     let verify_tcb_x86 = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "verify-tcb-x86_64")) in
     let verify_tcb_arm = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "verify-tcb-aarch64")) in
     let verify_closure_node = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "verify-closure")) in
+    let repeatability_node = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "repeatability-gate")) in
+    let promote_node = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "promote-check")) in
+    let mantle_build_nodes = dag.nodes |> std.array.filter (fun n => std.array.at 0 n.command == "mantle") in
     let aarch64_nodes = dag.nodes |> std.array.filter (fun n => n.system == "aarch64-linux") in
     let base_node = std.array.first dag.nodes in
     [
@@ -3614,6 +3617,33 @@ fun onix =>
       std.array.at 1 verify_closure_node.command == "verify-closure",
       std.array.elem "--json" verify_closure_node.command,
       !(std.array.elem "mantle" verify_closure_node.command),
+      # Empirically verified mantle build + molten rising-tide emit/promote-check CLI flags
+      mantle_build_nodes
+      |> std.array.all (fun n =>
+        !(std.array.elem "--builder-pool" n.command)
+        && std.array.elem "--p2p-offload" n.command
+      ),
+      std.array.at 0 repeatability_node.command == "molten",
+      std.array.at 1 repeatability_node.command == "rising-tide",
+      std.array.at 2 repeatability_node.command == "emit",
+      std.array.elem "--repo" repeatability_node.command,
+      std.array.elem "--git-rev" repeatability_node.command,
+      std.array.elem "--host" repeatability_node.command,
+      std.array.elem "--arch" repeatability_node.command,
+      std.array.elem "--generation-blake3" repeatability_node.command,
+      std.array.elem "--provenance" repeatability_node.command,
+      std.array.elem "--status" repeatability_node.command,
+      std.array.elem "--non-claim" repeatability_node.command,
+      !(std.array.elem "--kind" repeatability_node.command),
+      !(std.array.elem "--candidate-gen" repeatability_node.command),
+      std.array.at 0 promote_node.command == "molten",
+      std.array.at 1 promote_node.command == "rising-tide",
+      std.array.at 2 promote_node.command == "promote-check",
+      std.array.elem "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47" promote_node.command,
+      std.array.elem "fresh_physical_host" promote_node.command,
+      std.array.elem "deterministic_chaos_control_vm" promote_node.command,
+      !(std.array.elem "verify-tcb-x86_64" promote_node.command),
+      !(std.array.elem "fleet-rising-tide" promote_node.command),
       dag.nodes
       |> std.array.all (fun n =>
         !(n.command |> std.array.any (fun tok => std.string.is_match "^packages/" tok))
@@ -3943,6 +3973,48 @@ fun onix =>
       onix.testing.assert_error_contains
         (raft_topology.validate_raft_voter_id_list ["britton-desktop", "aspen1", "aspen1"])
         "duplicate voter IDs",
+      # Negative: empty/whitespace voter IDs and malformed/empty lan_ipv4 & endpoint_id fail closed
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_topology { "" = default_3.britton-desktop, "   " = default_3.aspen1, aspen3 = default_3.aspen3 })
+        "empty or whitespace voter IDs are forbidden",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_id_list ["a", "   ", "b"])
+        "empty or whitespace voter IDs are forbidden",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_id_list ["a", "", "b"])
+        "empty or whitespace voter IDs are forbidden",
+      onix.testing.assert_error_contains
+        (
+          raft_topology.validate_raft_voter_topology (
+            default_3
+            & { aspen1 = default_3.aspen1 & { lan_ipv4 | force = "" } }
+          )
+        )
+        "RFC1918 direct LAN lan_ipv4",
+      onix.testing.assert_error_contains
+        (
+          raft_topology.validate_raft_voter_topology (
+            default_3
+            & { aspen1 = default_3.aspen1 & { lan_ipv4 | force = "100.82.25.30" } }
+          )
+        )
+        "RFC1918 direct LAN lan_ipv4",
+      onix.testing.assert_error_contains
+        (
+          raft_topology.validate_raft_voter_topology (
+            default_3
+            & { aspen1 = default_3.aspen1 & { endpoint_id | force = "" } }
+          )
+        )
+        "64-lowercase-hex endpoint_id",
+      onix.testing.assert_error_contains
+        (
+          raft_topology.validate_raft_voter_topology (
+            default_3
+            & { aspen1 = default_3.aspen1 & { endpoint_id | force = "NOTHEX" } }
+          )
+        )
+        "64-lowercase-hex endpoint_id",
     ]
     |> std.test.assert_all
   in
