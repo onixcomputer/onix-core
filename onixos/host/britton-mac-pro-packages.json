@@ -72,7 +72,7 @@
     "linux-pam": "/nix/store/8hps8ixs8m0c4sbfwqjicxaaby003zrc-linux-pam-1.7.2",
     "logrotate": "/nix/store/xrbj8k0pbzxmj7dby4isdigjqwnm1nk8-logrotate-3.22.0",
     "lsof": "/nix/store/giyapcq0j71yprzf76zli5q3c15zb8hn-lsof-4.99.7",
-    "mac-pro-mlx-serve": "/nix/store/496hk2ifvzgvnl3sk463bs4i3mdfpqq0-mac-pro-mlx-serve",
+    "mac-pro-mlx-serve": "/nix/store/s0czyhl3z9cr72ymkyindb4fhk8v5qqj-mac-pro-mlx-serve",
     "mantle-bin": "/nix/store/ipigqky6n01j2vk62mp8mmnw16gcvrwv-mantle-c888281e0-aarch64",
     "mesh-llm": "/nix/store/2yslfvrkh6nxs6f3gk2hirsrrd122f00-mesh-llm-0.72.2",
     "mesh-research": "/nix/store/05bkjqp33na5j57b5qjm43ffb104lxxw-onix-mesh-research-0.1.0",

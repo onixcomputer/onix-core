@@ -8,6 +8,7 @@ import importlib
 import importlib.metadata
 import json
 import os
+import queue
 import signal
 import sys
 import threading
@@ -604,9 +605,52 @@ class MLXEngine:
             }
 
 
+class GpuActor:
+    """Dedicated single-thread executor for all mlx-omarchy Vulkan GPU calls.
+
+    libmlx.so keeps per-thread Vulkan command/stream state; running physical_gpu(),
+    lm.load(), generate_step(), batch_generate(), and save_prompt_cache() strictly on
+    one OS thread eliminates cross-thread SIGSEGV when serving multiple resident models.
+    """
+
+    def __init__(self):
+        self._q = queue.Queue()
+        self._thread = threading.Thread(target=self._loop, name="mlx-gpu-actor", daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while True:
+            item = self._q.get()
+            if item is None:
+                return
+            fn, args, kwargs, done, box = item
+            try:
+                box["value"] = fn(*args, **kwargs)
+            except BaseException as exc:
+                box["error"] = exc
+            finally:
+                if done is not None:
+                    done.set()
+
+    def run(self, fn, *args, **kwargs):
+        if threading.current_thread() is self._thread:
+            return fn(*args, **kwargs)
+        done = threading.Event()
+        box = {}
+        self._q.put((fn, args, kwargs, done, box))
+        done.wait()
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def submit_async(self, fn, *args, **kwargs):
+        self._q.put((fn, args, kwargs, None, {}))
+
+
 class ModelRegistry:
     def __init__(
         self,
+        actor,
         mx,
         gpu_info,
         dispatches,
@@ -617,6 +661,7 @@ class ModelRegistry:
         kv_cache_dir,
         default_engine,
     ):
+        self.actor = actor
         self.mx = mx
         self.gpu_info = gpu_info
         self.dispatches = dispatches
@@ -639,6 +684,18 @@ class ModelRegistry:
             }
         }
         self.engines = {default_engine.model_id: default_engine}
+        self._mem_snapshot = {
+            "active_memory_gb": round(self.mx.get_active_memory() / 1024**3, 3),
+            "peak_memory_gb": round(self.mx.get_peak_memory() / 1024**3, 3),
+            "memory_limit_gb": round(self.mx.get_memory_limit() / 1024**3, 3),
+        }
+
+    def _refresh_mem_snapshot(self):
+        self._mem_snapshot = {
+            "active_memory_gb": round(self.mx.get_active_memory() / 1024**3, 3),
+            "peak_memory_gb": round(self.mx.get_peak_memory() / 1024**3, 3),
+            "memory_limit_gb": round(self.mx.get_memory_limit() / 1024**3, 3),
+        }
 
     def register_from_config(self, config_path):
         if not config_path or not config_path.is_file():
@@ -680,16 +737,15 @@ class ModelRegistry:
             sys.stderr.write(f"[mac-pro-mlx-serve] registered model {mid} ({spec['path']}, preload={spec['preload']})\n")
             sys.stderr.flush()
 
-        if preload_ids:
-            def _preload_worker():
-                for mid in preload_ids:
-                    try:
-                        self.get_engine(mid)
-                    except Exception as exc:
-                        sys.stderr.write(f"[mac-pro-mlx-serve] warn: preload failed for {mid}: {exc}\n")
-                        sys.stderr.flush()
+        for mid in preload_ids:
+            def _preload_one(target_id=mid):
+                try:
+                    self._get_engine_on_actor(target_id)
+                except Exception as exc:
+                    sys.stderr.write(f"[mac-pro-mlx-serve] warn: preload failed for {target_id}: {exc}\n")
+                    sys.stderr.flush()
 
-            threading.Thread(target=_preload_worker, name="mlx-preload", daemon=True).start()
+            self.actor.submit_async(_preload_one)
 
     def resolve_id(self, requested):
         if not requested or not isinstance(requested, str):
@@ -701,7 +757,10 @@ class ModelRegistry:
                 return mid
         return self.default_id
 
-    def get_engine(self, requested=None):
+    def get_spec(self, requested=None):
+        return self.specs[self.resolve_id(requested)]
+
+    def _get_engine_on_actor(self, requested=None):
         mid = self.resolve_id(requested)
         with self.reg_lock:
             existing = self.engines.get(mid)
@@ -709,60 +768,89 @@ class ModelRegistry:
                 return existing
             spec = self.specs[mid]
 
-        with self.gpu_lock:
-            with self.reg_lock:
-                existing = self.engines.get(mid)
-                if existing is not None:
-                    return existing
-            t0 = time.monotonic()
-            model, tokenizer = self.lm_mod.load(spec["path"], lazy=False)
-            draft_model = None
-            draft_path = spec.get("draft_model_path")
-            if draft_path and Path(draft_path).is_dir():
-                draft_model, _ = self.lm_mod.load(Path(draft_path), lazy=False)
-            engine = MLXEngine(
-                mx=self.mx,
-                gpu_info=self.gpu_info,
-                dispatches=self.dispatches,
-                model=model,
-                tokenizer=tokenizer,
-                generate_mod=self.generate_mod,
-                cache_mod=self.cache_mod,
-                sample_mod=self.sample_mod,
-                model_id=mid,
-                max_context=spec["max_context"],
-                default_max_tokens=spec["default_max_tokens"],
-                kv_cache_dir=self.kv_cache_dir,
-                gpu_lock=self.gpu_lock,
-                draft_model=draft_model,
-                num_draft_tokens=spec.get("num_draft_tokens", 3),
+        t0 = time.monotonic()
+        model, tokenizer = self.lm_mod.load(spec["path"], lazy=False)
+        draft_model = None
+        draft_path = spec.get("draft_model_path")
+        if draft_path and Path(draft_path).is_dir():
+            draft_model, _ = self.lm_mod.load(Path(draft_path), lazy=False)
+        engine = MLXEngine(
+            mx=self.mx,
+            gpu_info=self.gpu_info,
+            dispatches=self.dispatches,
+            model=model,
+            tokenizer=tokenizer,
+            generate_mod=self.generate_mod,
+            cache_mod=self.cache_mod,
+            sample_mod=self.sample_mod,
+            model_id=mid,
+            max_context=spec["max_context"],
+            default_max_tokens=spec["default_max_tokens"],
+            kv_cache_dir=self.kv_cache_dir,
+            gpu_lock=self.gpu_lock,
+            draft_model=draft_model,
+            num_draft_tokens=spec.get("num_draft_tokens", 3),
+        )
+        with self.reg_lock:
+            self.engines[mid] = engine
+        self._refresh_mem_snapshot()
+        sys.stderr.write(
+            f"[mac-pro-mlx-serve] loaded {mid} from {spec['path']} in {time.monotonic() - t0:.2f}s "
+            f"(active_mem={self._mem_snapshot['active_memory_gb']:.2f} GiB, prefix_cache={engine.supports_prefix_cache})\n"
+        )
+        sys.stderr.flush()
+        return engine
+
+    def run_generate(self, requested, messages, max_tokens, temperature, top_p, stops, on_delta=None):
+        def _op():
+            engine = self._get_engine_on_actor(requested)
+            res = engine.generate(messages, max_tokens, temperature, top_p, stops, on_delta=on_delta)
+            self._refresh_mem_snapshot()
+            return engine, res
+
+        return self.actor.run(_op)
+
+    def schedule_disk_save(self, engine, pending):
+        if pending is None:
+            return
+        self.actor.submit_async(engine.flush_disk_save, pending)
+
+    def run_batch(self, requested, batch_items, temperature, top_p, completion_batch_size, prefill_batch_size):
+        def _op():
+            engine = self._get_engine_on_actor(requested)
+            res = engine.generate_batch(
+                batch_items,
+                temperature=temperature,
+                top_p=top_p,
+                completion_batch_size=completion_batch_size,
+                prefill_batch_size=prefill_batch_size,
             )
-            with self.reg_lock:
-                self.engines[mid] = engine
-            sys.stderr.write(
-                f"[mac-pro-mlx-serve] loaded {mid} from {spec['path']} in {time.monotonic() - t0:.2f}s "
-                f"(active_mem={self.mx.get_active_memory() / 1024**3:.2f} GiB, prefix_cache={engine.supports_prefix_cache})\n"
-            )
-            sys.stderr.flush()
-            return engine
+            self._refresh_mem_snapshot()
+            return res
+
+        return self.actor.run(_op)
 
     def list_models(self):
+        with self.reg_lock:
+            loaded_ids = set(self.engines.keys())
         return [
             {
                 "id": mid,
                 "object": "model",
                 "created": self.created_ts,
                 "owned_by": "britton-mac-pro",
-                "loaded": mid in self.engines,
+                "loaded": mid in loaded_ids,
             }
             for mid in self.specs
         ]
 
     def health_payload(self):
-        default = self.engines[self.default_id]
+        with self.reg_lock:
+            engines_copy = dict(self.engines)
+        default = engines_copy[self.default_id]
         models_info = {}
         for mid in self.specs:
-            eng = self.engines.get(mid)
+            eng = engines_copy.get(mid)
             if eng is None:
                 models_info[mid] = {"loaded": False}
             else:
@@ -777,15 +865,16 @@ class ModelRegistry:
                     "disk_kv_hits": eng.disk_kv_hits,
                     "speculative_draft": eng.draft_model is not None,
                 }
+        snap = self._mem_snapshot
         return {
             "status": "ok",
             "model": default.model_id,
             "device": self.gpu_info.get("device_name", "unknown"),
             "driver": self.gpu_info.get("driver", "unknown"),
             "mlx_version": MLX_VERSION,
-            "active_memory_gb": round(self.mx.get_active_memory() / 1024**3, 3),
-            "peak_memory_gb": round(self.mx.get_peak_memory() / 1024**3, 3),
-            "memory_limit_gb": round(self.mx.get_memory_limit() / 1024**3, 3),
+            "active_memory_gb": snap["active_memory_gb"],
+            "peak_memory_gb": snap["peak_memory_gb"],
+            "memory_limit_gb": snap["memory_limit_gb"],
             "kv_entries": len(default.saved),
             "kv_bytes": sum(entry[2] for entry in default.saved),
             "disk_kv_dir": str(default.kv_cache_dir) if default.kv_cache_dir is not None else None,
@@ -833,7 +922,7 @@ def make_handler(registry):
             self.send_json(HTTPStatus.NOT_FOUND, {"error": {"message": f"unknown path: {path}", "type": "invalid_request_error"}})
 
         def _handle_batch(self, req):
-            engine = registry.get_engine(req.get("model"))
+            spec = registry.get_spec(req.get("model"))
             raw_requests = req.get("requests")
             if not isinstance(raw_requests, list) or not raw_requests:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "requests must be a non-empty list", "type": "invalid_request_error"}})
@@ -845,10 +934,10 @@ def make_handler(registry):
                 )
                 return
             try:
-                default_batch_max = req.get("max_completion_tokens", req.get("max_tokens", engine.default_max_tokens))
+                default_batch_max = req.get("max_completion_tokens", req.get("max_tokens", spec["default_max_tokens"]))
                 if default_batch_max is None:
-                    default_batch_max = engine.default_max_tokens
-                default_batch_max = min(int(default_batch_max), engine.default_max_tokens)
+                    default_batch_max = spec["default_max_tokens"]
+                default_batch_max = min(int(default_batch_max), spec["default_max_tokens"])
                 if default_batch_max <= 0:
                     raise ValueError("max_tokens must be positive")
                 temperature = float(req.get("temperature", 0.0) or 0.0)
@@ -868,7 +957,7 @@ def make_handler(registry):
                     sub_max = int(sub_max)
                     if sub_max <= 0:
                         raise ValueError(f"requests[{idx}].max_tokens must be positive")
-                    sub_max = min(sub_max, engine.default_max_tokens)
+                    sub_max = min(sub_max, spec["default_max_tokens"])
                     sub_stops = parse_stops(sub.get("stop", req.get("stop")))
                     batch_items.append({"messages": msgs, "max_tokens": sub_max, "stops": sub_stops})
             except (ValueError, TypeError) as exc:
@@ -876,7 +965,8 @@ def make_handler(registry):
                 return
 
             try:
-                result = engine.generate_batch(
+                result = registry.run_batch(
+                    spec["id"],
                     batch_items,
                     temperature=temperature,
                     top_p=top_p,
@@ -920,16 +1010,16 @@ def make_handler(registry):
                 self._handle_batch(req)
                 return
 
-            engine = registry.get_engine(req.get("model"))
+            spec = registry.get_spec(req.get("model"))
             try:
                 messages = normalize_messages(req.get("messages"))
-                raw_max = req.get("max_completion_tokens", req.get("max_tokens", engine.default_max_tokens))
+                raw_max = req.get("max_completion_tokens", req.get("max_tokens", spec["default_max_tokens"]))
                 if raw_max is None:
-                    raw_max = engine.default_max_tokens
+                    raw_max = spec["default_max_tokens"]
                 max_tokens = int(raw_max)
                 if max_tokens <= 0:
                     raise ValueError("max_tokens must be positive")
-                max_tokens = min(max_tokens, engine.default_max_tokens)
+                max_tokens = min(max_tokens, spec["default_max_tokens"])
                 temperature = float(req.get("temperature", 0.0) or 0.0)
                 if temperature < 0.0:
                     raise ValueError("temperature must be non-negative")
@@ -947,7 +1037,7 @@ def make_handler(registry):
 
             if not stream:
                 try:
-                    result = engine.generate(messages, max_tokens, temperature, top_p, stops)
+                    engine, result = registry.run_generate(spec["id"], messages, max_tokens, temperature, top_p, stops)
                 except ValueError as exc:
                     self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc), "type": "invalid_request_error"}})
                     return
@@ -979,7 +1069,7 @@ def make_handler(registry):
                         },
                     },
                 )
-                engine.flush_disk_save(result.get("pending_disk_save"))
+                registry.schedule_disk_save(engine, result.get("pending_disk_save"))
                 return
 
             # Stream unchunked SSE (Connection: close, no Transfer-Encoding: chunked)
@@ -1001,7 +1091,7 @@ def make_handler(registry):
                         "id": completion_id,
                         "object": "chat.completion.chunk",
                         "created": created,
-                        "model": engine.model_id,
+                        "model": spec["id"],
                         "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
                     }
                 )
@@ -1012,12 +1102,14 @@ def make_handler(registry):
                             "id": completion_id,
                             "object": "chat.completion.chunk",
                             "created": created,
-                            "model": engine.model_id,
+                            "model": spec["id"],
                             "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
                         }
                     )
 
-                result = engine.generate(messages, max_tokens, temperature, top_p, stops, on_delta=on_delta)
+                engine, result = registry.run_generate(
+                    spec["id"], messages, max_tokens, temperature, top_p, stops, on_delta=on_delta
+                )
                 send_sse(
                     {
                         "id": completion_id,
@@ -1044,7 +1136,7 @@ def make_handler(registry):
                     )
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
-                engine.flush_disk_save(result.get("pending_disk_save"))
+                registry.schedule_disk_save(engine, result.get("pending_disk_save"))
             except BrokenPipeError:
                 return
             except Exception as exc:
@@ -1092,48 +1184,53 @@ def main():
     vendor = args.vendor_site.resolve(strict=True)
     sys.path.insert(0, str(vendor))
 
-    mx, gpu_info, dispatches = physical_gpu()
-    lm = importlib.import_module("mlx_lm")
-    if lm.__version__ != LM_VERSION:
-        raise RuntimeError(f"expected mlx-lm {LM_VERSION}, got {lm.__version__}")
-    generate_mod = importlib.import_module("mlx_lm.generate")
-    cache_mod = importlib.import_module("mlx_lm.models.cache")
-    sample_mod = importlib.import_module("mlx_lm.sample_utils")
-
-    t0 = time.monotonic()
-    model, tokenizer = lm.load(model_dir, lazy=False)
-    sys.stderr.write(
-        f"[mac-pro-mlx-serve] loaded {model_id} from {model_dir} on {gpu_info.get('device_name')} in {time.monotonic() - t0:.2f}s\n"
-    )
-    sys.stderr.flush()
-
     kv_cache_dir_str = os.environ.get("MLX_SERVE_KV_CACHE_DIR") or (str(args.kv_cache_dir) if args.kv_cache_dir else "")
-    default_engine = MLXEngine(
-        mx=mx,
-        gpu_info=gpu_info,
-        dispatches=dispatches,
-        model=model,
-        tokenizer=tokenizer,
-        generate_mod=generate_mod,
-        cache_mod=cache_mod,
-        sample_mod=sample_mod,
-        model_id=model_id,
-        max_context=args.max_context,
-        default_max_tokens=args.max_tokens,
-        kv_cache_dir=kv_cache_dir_str or None,
-    )
+    actor = GpuActor()
 
-    registry = ModelRegistry(
-        mx=mx,
-        gpu_info=gpu_info,
-        dispatches=dispatches,
-        lm_mod=lm,
-        generate_mod=generate_mod,
-        cache_mod=cache_mod,
-        sample_mod=sample_mod,
-        kv_cache_dir=kv_cache_dir_str or None,
-        default_engine=default_engine,
-    )
+    def _init_on_actor():
+        mx, gpu_info, dispatches = physical_gpu()
+        lm = importlib.import_module("mlx_lm")
+        if lm.__version__ != LM_VERSION:
+            raise RuntimeError(f"expected mlx-lm {LM_VERSION}, got {lm.__version__}")
+        generate_mod = importlib.import_module("mlx_lm.generate")
+        cache_mod = importlib.import_module("mlx_lm.models.cache")
+        sample_mod = importlib.import_module("mlx_lm.sample_utils")
+
+        t0 = time.monotonic()
+        model, tokenizer = lm.load(model_dir, lazy=False)
+        sys.stderr.write(
+            f"[mac-pro-mlx-serve] loaded {model_id} from {model_dir} on {gpu_info.get('device_name')} in {time.monotonic() - t0:.2f}s\n"
+        )
+        sys.stderr.flush()
+
+        default_engine = MLXEngine(
+            mx=mx,
+            gpu_info=gpu_info,
+            dispatches=dispatches,
+            model=model,
+            tokenizer=tokenizer,
+            generate_mod=generate_mod,
+            cache_mod=cache_mod,
+            sample_mod=sample_mod,
+            model_id=model_id,
+            max_context=args.max_context,
+            default_max_tokens=args.max_tokens,
+            kv_cache_dir=kv_cache_dir_str or None,
+        )
+        return ModelRegistry(
+            actor=actor,
+            mx=mx,
+            gpu_info=gpu_info,
+            dispatches=dispatches,
+            lm_mod=lm,
+            generate_mod=generate_mod,
+            cache_mod=cache_mod,
+            sample_mod=sample_mod,
+            kv_cache_dir=kv_cache_dir_str or None,
+            default_engine=default_engine,
+        )
+
+    registry = actor.run(_init_on_actor)
 
     models_cfg_str = os.environ.get("MLX_SERVE_MODELS_CONFIG") or (str(args.models_config) if args.models_config else "")
     if models_cfg_str:
