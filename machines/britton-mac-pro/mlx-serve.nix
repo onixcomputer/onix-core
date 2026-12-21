@@ -217,6 +217,12 @@ let
       if [[ -d /sys/module/aurora ]]; then
         export VK_DRIVER_FILES=${lib.escapeShellArg stage2Icd}
         export DRIRC_CONFIGDIR="''${DRIRC_CONFIGDIR:-${stage2DrircDir}}"
+        export MLX_OMARCHY_QUEUE_PRIORITY="''${MLX_OMARCHY_QUEUE_PRIORITY:-high}"
+        export MLX_OMARCHY_CPU_UCLAMP="''${MLX_OMARCHY_CPU_UCLAMP:-1}"
+        export MLX_OMARCHY_SDPA_ONLINE_ROPE_SPLIT="''${MLX_OMARCHY_SDPA_ONLINE_ROPE_SPLIT:-1}"
+        export MLX_OMARCHY_SDPA_FLASH_STEEL="''${MLX_OMARCHY_SDPA_FLASH_STEEL:-1}"
+        export MLX_OMARCHY_FUSED_CHAIN="''${MLX_OMARCHY_FUSED_CHAIN:-1}"
+        export MLX_OMARCHY_CHAIN_KICK_EARLY="''${MLX_OMARCHY_CHAIN_KICK_EARLY:-1}"
       else
         export VK_DRIVER_FILES=${lib.escapeShellArg stage1Icd}
       fi
@@ -268,12 +274,13 @@ let
       # - linux-aurora (drm/aurora): Borealis 27.0-devel + 170.1 GiB UMA (heap_memory_percent=90) + 4 GiB SSBOs
       # - linux-asahi (drm/asahi): Stage 1 Honeykrisp CoopMat (439dc032d7, 7.26x BF16, 746.9 tok/s prefill)
       ${icdSelectSnippet}
-      # Sandboxed persistent Mesa, SPIR-V, and NVMe prefix KV caches inside StateDirectory (/var/lib/mac-pro-mlx-serve).
+      # Sandboxed persistent Mesa, SPIR-V, NVMe prefix KV caches, and optional multi-model registry inside StateDirectory.
       cache_root="''${STATE_DIRECTORY:-/var/lib/mac-pro-mlx-serve}"
       export MESA_SHADER_CACHE_DIR="''${MESA_SHADER_CACHE_DIR:-$cache_root/mesa-cache}"
       export MLX_OMARCHY_SPIRV_CACHE="''${MLX_OMARCHY_SPIRV_CACHE:-$cache_root/spirv-cache}"
       export MLX_SERVE_KV_CACHE_DIR="''${MLX_SERVE_KV_CACHE_DIR:-$cache_root/kv-cache}"
-      mkdir -p "$MESA_SHADER_CACHE_DIR" "$MLX_OMARCHY_SPIRV_CACHE" "$MLX_SERVE_KV_CACHE_DIR"
+      export MLX_SERVE_MODELS_CONFIG="''${MLX_SERVE_MODELS_CONFIG:-$cache_root/models.json}"
+      mkdir -p "$MESA_SHADER_CACHE_DIR" "$MLX_OMARCHY_SPIRV_CACHE" "$MLX_SERVE_KV_CACHE_DIR" "$cache_root/models"
       exec ${python}/bin/python3.14 -IB ${./mlx-serve.py} \
         --vendor-site ${assets}/vendor-site \
         --model-dir ${assets}/model \

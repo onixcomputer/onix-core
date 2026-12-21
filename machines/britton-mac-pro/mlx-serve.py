@@ -158,6 +158,9 @@ class MLXEngine:
         max_context,
         default_max_tokens,
         kv_cache_dir=None,
+        gpu_lock=None,
+        draft_model=None,
+        num_draft_tokens=3,
     ):
         self.mx = mx
         self.gpu_info = gpu_info
@@ -171,13 +174,18 @@ class MLXEngine:
         self.max_context = max_context
         self.default_max_tokens = default_max_tokens
         self.created_ts = int(time.time())
-        self.lock = threading.Lock()
+        self.lock = gpu_lock if gpu_lock is not None else threading.Lock()
+        self.draft_model = draft_model
+        self.num_draft_tokens = max(1, int(num_draft_tokens))
         self.saved = []
         self.kv_cache_dir = Path(kv_cache_dir) if kv_cache_dir else None
         self.disk_index = {}
         self.ram_kv_hits = 0
         self.disk_kv_hits = 0
-        if self.kv_cache_dir is not None:
+        probe_cache = self.cache_mod.make_prompt_cache(self.model)
+        self.supports_prefix_cache = bool(self.cache_mod.can_trim_prompt_cache(probe_cache))
+        del probe_cache
+        if self.kv_cache_dir is not None and self.supports_prefix_cache:
             self.kv_cache_dir.mkdir(parents=True, exist_ok=True)
             self._load_disk_index()
 
@@ -320,6 +328,13 @@ class MLXEngine:
             tokens = list(tokens)
         return [int(t) for t in tokens]
 
+    def flush_disk_save(self, pending):
+        if pending is None:
+            return
+        prompt_prefix, layers = pending
+        with self.lock:
+            self._save_disk_kv(prompt_prefix, layers)
+
     def generate(self, messages, max_tokens, temperature, top_p, stops, on_delta=None):
         prompt = self.encode_prompt(messages)
         if not prompt:
@@ -332,34 +347,36 @@ class MLXEngine:
         if temperature > 0.0:
             sampler = self.sample_mod.make_sampler(temp=float(temperature), top_p=float(top_p))
 
+        pending_disk_save = None
         with self.lock:
-            ram_reused, ram_match = 0, None
-            for i, entry in enumerate(self.saved):
-                length = match_length(prompt, entry[0])
-                if length and length >= ram_reused:
-                    ram_reused, ram_match = length, i
-
-            disk_reused, disk_match = 0, None
-            for key, entry in self.disk_index.items():
-                length = match_length(prompt, entry["tokens"])
-                if length and length > disk_reused:
-                    disk_reused, disk_match = length, key
-
             reused = 0
             kv_source = "cold"
             layers = None
-            if ram_match is not None and ram_reused >= disk_reused:
-                saved_ids, layers, _ = self.saved.pop(ram_match)
-                trim_to(self.cache_mod, layers, len(saved_ids), ram_reused)
-                reused = ram_reused
-                kv_source = "ram"
-                self.ram_kv_hits += 1
-            elif disk_match is not None:
-                layers = self._load_disk_kv(disk_match, disk_reused)
-                if layers is not None:
-                    reused = disk_reused
-                    kv_source = "nvme"
-                    self.disk_kv_hits += 1
+            if self.supports_prefix_cache:
+                ram_reused, ram_match = 0, None
+                for i, entry in enumerate(self.saved):
+                    length = match_length(prompt, entry[0])
+                    if length and length >= ram_reused:
+                        ram_reused, ram_match = length, i
+
+                disk_reused, disk_match = 0, None
+                for key, entry in self.disk_index.items():
+                    length = match_length(prompt, entry["tokens"])
+                    if length and length > disk_reused:
+                        disk_reused, disk_match = length, key
+
+                if ram_match is not None and ram_reused >= disk_reused:
+                    saved_ids, layers, _ = self.saved.pop(ram_match)
+                    trim_to(self.cache_mod, layers, len(saved_ids), ram_reused)
+                    reused = ram_reused
+                    kv_source = "ram"
+                    self.ram_kv_hits += 1
+                elif disk_match is not None:
+                    layers = self._load_disk_kv(disk_match, disk_reused)
+                    if layers is not None:
+                        reused = disk_reused
+                        kv_source = "nvme"
+                        self.disk_kv_hits += 1
             if layers is None:
                 layers = self.cache_mod.make_prompt_cache(self.model)
 
@@ -372,16 +389,31 @@ class MLXEngine:
             finish_reason = "length"
             max_stop_len = max((len(s) for s in stops), default=0)
 
-            steps = self.generate_mod.generate_step(
-                self.mx.array(prompt[reused:], dtype=self.mx.int32),
-                self.model,
-                max_tokens=effective_max,
-                sampler=sampler,
-                prefill_step_size=PREFILL_STEP_SIZE,
-                prompt_cache=layers,
-            )
+            use_spec = self.draft_model is not None and reused == 0
+            if use_spec:
+                draft_cache = self.cache_mod.make_prompt_cache(self.draft_model)
+                steps = self.generate_mod.speculative_generate_step(
+                    self.mx.array(prompt, dtype=self.mx.int32),
+                    self.model,
+                    self.draft_model,
+                    num_draft_tokens=self.num_draft_tokens,
+                    max_tokens=effective_max,
+                    sampler=sampler,
+                    prompt_cache=layers + draft_cache,
+                    prefill_step_size=PREFILL_STEP_SIZE,
+                )
+            else:
+                steps = self.generate_mod.generate_step(
+                    self.mx.array(prompt[reused:], dtype=self.mx.int32),
+                    self.model,
+                    max_tokens=effective_max,
+                    sampler=sampler,
+                    prefill_step_size=PREFILL_STEP_SIZE,
+                    prompt_cache=layers,
+                )
             try:
-                for token, _ in steps:
+                for step_item in steps:
+                    token = step_item[0]
                     tok_id = int(token)
                     ids.append(tok_id)
                     if tok_id in self.tokenizer.eos_token_ids:
@@ -441,13 +473,14 @@ class MLXEngine:
                 raise RuntimeError("no physical Vulkan compute dispatch observed")
 
             keep = len(prompt) - 1
-            if layers is not None and keep >= CHUNK:
+            if self.supports_prefix_cache and layers is not None and keep >= CHUNK:
                 try:
                     actual_offset = layers[0].offset
                     if actual_offset >= keep:
                         trim_to(self.cache_mod, layers, actual_offset, keep)
                         prompt_prefix = tuple(prompt[:keep])
-                        self._save_disk_kv(prompt_prefix, layers)
+                        if self.kv_cache_dir is not None and (keep - reused) >= MIN_DISK_KV_TOKENS:
+                            pending_disk_save = (prompt_prefix, layers)
                         allocated = sum(layer.nbytes for layer in layers)
                         if allocated <= MAX_KV_BYTES:
                             kv_bytes = sum(entry[2] for entry in self.saved)
@@ -465,6 +498,7 @@ class MLXEngine:
                 "reused_tokens": reused,
                 "kv_cache_source": kv_source,
                 "vulkan_dispatches": vk_dispatches,
+                "pending_disk_save": pending_disk_save,
             }
 
     def generate_batch(
@@ -570,7 +604,201 @@ class MLXEngine:
             }
 
 
-def make_handler(engine):
+class ModelRegistry:
+    def __init__(
+        self,
+        mx,
+        gpu_info,
+        dispatches,
+        lm_mod,
+        generate_mod,
+        cache_mod,
+        sample_mod,
+        kv_cache_dir,
+        default_engine,
+    ):
+        self.mx = mx
+        self.gpu_info = gpu_info
+        self.dispatches = dispatches
+        self.lm_mod = lm_mod
+        self.generate_mod = generate_mod
+        self.cache_mod = cache_mod
+        self.sample_mod = sample_mod
+        self.kv_cache_dir = kv_cache_dir
+        self.gpu_lock = default_engine.lock
+        self.reg_lock = threading.Lock()
+        self.default_id = default_engine.model_id
+        self.created_ts = default_engine.created_ts
+        self.specs = {
+            default_engine.model_id: {
+                "id": default_engine.model_id,
+                "path": None,
+                "preload": True,
+                "max_context": default_engine.max_context,
+                "default_max_tokens": default_engine.default_max_tokens,
+            }
+        }
+        self.engines = {default_engine.model_id: default_engine}
+
+    def register_from_config(self, config_path):
+        if not config_path or not config_path.is_file():
+            return
+        try:
+            cfg = json.loads(config_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            sys.stderr.write(f"[mac-pro-mlx-serve] warn: failed to parse {config_path}: {exc}\n")
+            sys.stderr.flush()
+            return
+        entries = cfg.get("models", []) if isinstance(cfg, dict) else []
+        preload_ids = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            mid = entry.get("id")
+            mpath = entry.get("path")
+            if not isinstance(mid, str) or not mid or not isinstance(mpath, str) or not mpath:
+                continue
+            p = Path(mpath)
+            if not (p.is_dir() and (p / "config.json").is_file()):
+                sys.stderr.write(f"[mac-pro-mlx-serve] warn: skipping unregistered/incomplete model {mid} at {mpath}\n")
+                sys.stderr.flush()
+                continue
+            if mid in self.specs:
+                continue
+            spec = {
+                "id": mid,
+                "path": p.resolve(),
+                "preload": bool(entry.get("preload", False)),
+                "max_context": int(entry.get("max_context", 32768)),
+                "default_max_tokens": int(entry.get("default_max_tokens", 4096)),
+                "draft_model_path": entry.get("draft_model_path"),
+                "num_draft_tokens": int(entry.get("num_draft_tokens", 3)),
+            }
+            self.specs[mid] = spec
+            if spec["preload"]:
+                preload_ids.append(mid)
+            sys.stderr.write(f"[mac-pro-mlx-serve] registered model {mid} ({spec['path']}, preload={spec['preload']})\n")
+            sys.stderr.flush()
+
+        if preload_ids:
+            def _preload_worker():
+                for mid in preload_ids:
+                    try:
+                        self.get_engine(mid)
+                    except Exception as exc:
+                        sys.stderr.write(f"[mac-pro-mlx-serve] warn: preload failed for {mid}: {exc}\n")
+                        sys.stderr.flush()
+
+            threading.Thread(target=_preload_worker, name="mlx-preload", daemon=True).start()
+
+    def resolve_id(self, requested):
+        if not requested or not isinstance(requested, str):
+            return self.default_id
+        if requested in self.specs:
+            return requested
+        for mid in self.specs:
+            if mid.split("/")[-1] == requested:
+                return mid
+        return self.default_id
+
+    def get_engine(self, requested=None):
+        mid = self.resolve_id(requested)
+        with self.reg_lock:
+            existing = self.engines.get(mid)
+            if existing is not None:
+                return existing
+            spec = self.specs[mid]
+
+        with self.gpu_lock:
+            with self.reg_lock:
+                existing = self.engines.get(mid)
+                if existing is not None:
+                    return existing
+            t0 = time.monotonic()
+            model, tokenizer = self.lm_mod.load(spec["path"], lazy=False)
+            draft_model = None
+            draft_path = spec.get("draft_model_path")
+            if draft_path and Path(draft_path).is_dir():
+                draft_model, _ = self.lm_mod.load(Path(draft_path), lazy=False)
+            engine = MLXEngine(
+                mx=self.mx,
+                gpu_info=self.gpu_info,
+                dispatches=self.dispatches,
+                model=model,
+                tokenizer=tokenizer,
+                generate_mod=self.generate_mod,
+                cache_mod=self.cache_mod,
+                sample_mod=self.sample_mod,
+                model_id=mid,
+                max_context=spec["max_context"],
+                default_max_tokens=spec["default_max_tokens"],
+                kv_cache_dir=self.kv_cache_dir,
+                gpu_lock=self.gpu_lock,
+                draft_model=draft_model,
+                num_draft_tokens=spec.get("num_draft_tokens", 3),
+            )
+            with self.reg_lock:
+                self.engines[mid] = engine
+            sys.stderr.write(
+                f"[mac-pro-mlx-serve] loaded {mid} from {spec['path']} in {time.monotonic() - t0:.2f}s "
+                f"(active_mem={self.mx.get_active_memory() / 1024**3:.2f} GiB, prefix_cache={engine.supports_prefix_cache})\n"
+            )
+            sys.stderr.flush()
+            return engine
+
+    def list_models(self):
+        return [
+            {
+                "id": mid,
+                "object": "model",
+                "created": self.created_ts,
+                "owned_by": "britton-mac-pro",
+                "loaded": mid in self.engines,
+            }
+            for mid in self.specs
+        ]
+
+    def health_payload(self):
+        default = self.engines[self.default_id]
+        models_info = {}
+        for mid in self.specs:
+            eng = self.engines.get(mid)
+            if eng is None:
+                models_info[mid] = {"loaded": False}
+            else:
+                models_info[mid] = {
+                    "loaded": True,
+                    "supports_prefix_cache": eng.supports_prefix_cache,
+                    "kv_entries": len(eng.saved),
+                    "kv_bytes": sum(entry[2] for entry in eng.saved),
+                    "disk_kv_entries": len(eng.disk_index),
+                    "disk_kv_bytes": sum(entry["nbytes"] for entry in eng.disk_index.values()),
+                    "ram_kv_hits": eng.ram_kv_hits,
+                    "disk_kv_hits": eng.disk_kv_hits,
+                    "speculative_draft": eng.draft_model is not None,
+                }
+        return {
+            "status": "ok",
+            "model": default.model_id,
+            "device": self.gpu_info.get("device_name", "unknown"),
+            "driver": self.gpu_info.get("driver", "unknown"),
+            "mlx_version": MLX_VERSION,
+            "active_memory_gb": round(self.mx.get_active_memory() / 1024**3, 3),
+            "peak_memory_gb": round(self.mx.get_peak_memory() / 1024**3, 3),
+            "memory_limit_gb": round(self.mx.get_memory_limit() / 1024**3, 3),
+            "kv_entries": len(default.saved),
+            "kv_bytes": sum(entry[2] for entry in default.saved),
+            "disk_kv_dir": str(default.kv_cache_dir) if default.kv_cache_dir is not None else None,
+            "disk_kv_entries": len(default.disk_index),
+            "disk_kv_bytes": sum(entry["nbytes"] for entry in default.disk_index.values()),
+            "ram_kv_hits": default.ram_kv_hits,
+            "disk_kv_hits": default.disk_kv_hits,
+            "batch_endpoint": True,
+            "models": models_info,
+        }
+
+
+def make_handler(registry):
     class OpenAIHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -591,44 +819,21 @@ def make_handler(engine):
         def do_GET(self):
             path = self.path.split("?", 1)[0]
             if path == "/health":
-                self.send_json(
-                    HTTPStatus.OK,
-                    {
-                        "status": "ok",
-                        "model": engine.model_id,
-                        "device": engine.gpu_info.get("device_name", "unknown"),
-                        "driver": engine.gpu_info.get("driver", "unknown"),
-                        "mlx_version": MLX_VERSION,
-                        "kv_entries": len(engine.saved),
-                        "kv_bytes": sum(entry[2] for entry in engine.saved),
-                        "disk_kv_dir": str(engine.kv_cache_dir) if engine.kv_cache_dir is not None else None,
-                        "disk_kv_entries": len(engine.disk_index),
-                        "disk_kv_bytes": sum(entry["nbytes"] for entry in engine.disk_index.values()),
-                        "ram_kv_hits": engine.ram_kv_hits,
-                        "disk_kv_hits": engine.disk_kv_hits,
-                        "batch_endpoint": True,
-                    },
-                )
+                self.send_json(HTTPStatus.OK, registry.health_payload())
                 return
             if path == "/v1/models":
                 self.send_json(
                     HTTPStatus.OK,
                     {
                         "object": "list",
-                        "data": [
-                            {
-                                "id": engine.model_id,
-                                "object": "model",
-                                "created": engine.created_ts,
-                                "owned_by": "britton-mac-pro",
-                            }
-                        ],
+                        "data": registry.list_models(),
                     },
                 )
                 return
             self.send_json(HTTPStatus.NOT_FOUND, {"error": {"message": f"unknown path: {path}", "type": "invalid_request_error"}})
 
         def _handle_batch(self, req):
+            engine = registry.get_engine(req.get("model"))
             raw_requests = req.get("requests")
             if not isinstance(raw_requests, list) or not raw_requests:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "requests must be a non-empty list", "type": "invalid_request_error"}})
@@ -715,6 +920,7 @@ def make_handler(engine):
                 self._handle_batch(req)
                 return
 
+            engine = registry.get_engine(req.get("model"))
             try:
                 messages = normalize_messages(req.get("messages"))
                 raw_max = req.get("max_completion_tokens", req.get("max_tokens", engine.default_max_tokens))
@@ -773,6 +979,7 @@ def make_handler(engine):
                         },
                     },
                 )
+                engine.flush_disk_save(result.get("pending_disk_save"))
                 return
 
             # Stream unchunked SSE (Connection: close, no Transfer-Encoding: chunked)
@@ -837,6 +1044,7 @@ def make_handler(engine):
                     )
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
+                engine.flush_disk_save(result.get("pending_disk_save"))
             except BrokenPipeError:
                 return
             except Exception as exc:
@@ -860,6 +1068,7 @@ def main():
     parser.add_argument("--max-context", type=int, default=int(os.environ.get("MLX_SERVE_MAX_CONTEXT", "16384")))
     parser.add_argument("--max-tokens", type=int, default=int(os.environ.get("MLX_SERVE_MAX_TOKENS", "2048")))
     parser.add_argument("--kv-cache-dir", type=Path, default=None)
+    parser.add_argument("--models-config", type=Path, default=None)
     args = parser.parse_args()
 
     if os.geteuid() == 0:
@@ -899,7 +1108,7 @@ def main():
     sys.stderr.flush()
 
     kv_cache_dir_str = os.environ.get("MLX_SERVE_KV_CACHE_DIR") or (str(args.kv_cache_dir) if args.kv_cache_dir else "")
-    engine = MLXEngine(
+    default_engine = MLXEngine(
         mx=mx,
         gpu_info=gpu_info,
         dispatches=dispatches,
@@ -914,7 +1123,23 @@ def main():
         kv_cache_dir=kv_cache_dir_str or None,
     )
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
+    registry = ModelRegistry(
+        mx=mx,
+        gpu_info=gpu_info,
+        dispatches=dispatches,
+        lm_mod=lm,
+        generate_mod=generate_mod,
+        cache_mod=cache_mod,
+        sample_mod=sample_mod,
+        kv_cache_dir=kv_cache_dir_str or None,
+        default_engine=default_engine,
+    )
+
+    models_cfg_str = os.environ.get("MLX_SERVE_MODELS_CONFIG") or (str(args.models_config) if args.models_config else "")
+    if models_cfg_str:
+        registry.register_from_config(Path(models_cfg_str))
+
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(registry))
 
     def shutdown_handler(_signum, _frame):
         threading.Thread(target=server.shutdown, daemon=True).start()
