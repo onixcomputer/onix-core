@@ -65,15 +65,22 @@ def register_model(
     else:
         cfg = {"models": []}
     models = [m for m in cfg.get("models", []) if m.get("id") != model_id]
-    models.append(
-        {
-            "id": model_id,
-            "path": str(model_dir),
-            "preload": preload,
-            "max_context": max_context,
-            "default_max_tokens": default_max_tokens,
-        }
-    )
+    entry = {
+        "id": model_id,
+        "path": str(model_dir),
+        "preload": preload,
+        "max_context": max_context,
+        "default_max_tokens": default_max_tokens,
+    }
+    cfg_file = model_dir / "config.json"
+    if cfg_file.is_file():
+        try:
+            mcfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            if mcfg.get("model_type") == "qwen3_moe":
+                entry["env"] = {"MLX_OMARCHY_FOLD": "0"}
+        except Exception:
+            pass
+    models.append(entry)
     cfg["models"] = models
     tmp = config_path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")

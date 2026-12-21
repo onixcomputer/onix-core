@@ -2,14 +2,17 @@
 """Loopback OpenAI-compatible HTTP server for pinned mlx-fast on M2 Ultra."""
 
 import argparse
+import atexit
 import ctypes
 import hashlib
+import http.client
 import importlib
 import importlib.metadata
 import json
 import os
 import queue
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -647,6 +650,136 @@ class GpuActor:
         self._q.put((fn, args, kwargs, None, {}))
 
 
+class SubprocessWorker:
+    """Isolated per-model mlx-serve worker process on loopback TCP.
+
+    Gives every extra model its own Vulkan context, libmlx.so graph-folder state,
+    per-model MLX_OMARCHY_* env overrides (e.g. MLX_OMARCHY_FOLD=0 for qwen3_moe,
+    MLX_OMARCHY_FOLD=1 for qwen3_5_moe), fault isolation, and concurrent Borealis
+    GPU scheduling across multiple resident models.
+    """
+
+    def __init__(self, spec, vendor_site, kv_cache_dir, port):
+        self.spec = spec
+        self.vendor_site = vendor_site
+        self.kv_cache_dir = kv_cache_dir
+        self.port = port
+        self.proc = None
+        self.lock = threading.Lock()
+        self.ready = False
+
+    def is_alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def _probe_health(self, timeout=2.0):
+        conn = None
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+            conn.request("GET", "/health")
+            resp = conn.getresponse()
+            body = resp.read()
+            if resp.status == 200:
+                return json.loads(body.decode("utf-8"))
+        except Exception:
+            return None
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        return None
+
+    def ensure_started(self, wait_timeout=120.0):
+        with self.lock:
+            if self.is_alive() and self.ready:
+                return
+            if not self.is_alive():
+                env = os.environ.copy()
+                env.pop("MLX_SERVE_MODELS_CONFIG", None)
+                env.pop("MLX_SERVE_MODEL_DIR", None)
+                env.pop("MLX_SERVE_MODEL_ID", None)
+                for k, v in self.spec.get("env", {}).items():
+                    env[str(k)] = str(v)
+                cmd = [
+                    sys.executable,
+                    "-IB",
+                    str(Path(__file__).resolve()),
+                    "--worker",
+                    "--vendor-site",
+                    str(self.vendor_site),
+                    "--model-dir",
+                    str(self.spec["path"]),
+                    "--model-id",
+                    self.spec["id"],
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(self.port),
+                    "--max-context",
+                    str(self.spec["max_context"]),
+                    "--max-tokens",
+                    str(self.spec["default_max_tokens"]),
+                ]
+                if self.kv_cache_dir:
+                    cmd.extend(["--kv-cache-dir", str(self.kv_cache_dir)])
+                sys.stderr.write(
+                    f"[mac-pro-mlx-serve] spawning isolated worker for {self.spec['id']} on 127.0.0.1:{self.port} "
+                    f"(env_overrides={self.spec.get('env', {})})\n"
+                )
+                sys.stderr.flush()
+                self.proc = subprocess.Popen(cmd, env=env)
+                self.ready = False
+
+            deadline = time.monotonic() + wait_timeout
+            while time.monotonic() < deadline:
+                if not self.is_alive():
+                    rc = self.proc.poll()
+                    raise RuntimeError(f"worker for {self.spec['id']} exited prematurely with status {rc}")
+                if self._probe_health(timeout=2.0) is not None:
+                    self.ready = True
+                    return
+                time.sleep(0.25)
+            raise RuntimeError(f"timed out waiting for worker {self.spec['id']} on 127.0.0.1:{self.port}")
+
+    def health(self):
+        if not self.is_alive():
+            self.ready = False
+            return {"loaded": False, "port": self.port, "pid": None}
+        info = self._probe_health(timeout=1.5)
+        if info is None:
+            return {"loaded": False, "starting": True, "port": self.port, "pid": self.proc.pid}
+        self.ready = True
+        return {
+            "loaded": True,
+            "isolated_worker": True,
+            "port": self.port,
+            "pid": self.proc.pid,
+            "active_memory_gb": info.get("active_memory_gb"),
+            "peak_memory_gb": info.get("peak_memory_gb"),
+            "supports_prefix_cache": info.get("models", {}).get(self.spec["id"], {}).get("supports_prefix_cache"),
+            "kv_entries": info.get("kv_entries", 0),
+            "kv_bytes": info.get("kv_bytes", 0),
+            "disk_kv_entries": info.get("disk_kv_entries", 0),
+            "disk_kv_bytes": info.get("disk_kv_bytes", 0),
+            "ram_kv_hits": info.get("ram_kv_hits", 0),
+            "disk_kv_hits": info.get("disk_kv_hits", 0),
+        }
+
+    def stop(self):
+        proc = self.proc
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            proc.terminate()
+            proc.wait(timeout=10)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
 class ModelRegistry:
     def __init__(
         self,
@@ -660,6 +793,8 @@ class ModelRegistry:
         sample_mod,
         kv_cache_dir,
         default_engine,
+        vendor_site=None,
+        base_port=13305,
     ):
         self.actor = actor
         self.mx = mx
@@ -670,6 +805,8 @@ class ModelRegistry:
         self.cache_mod = cache_mod
         self.sample_mod = sample_mod
         self.kv_cache_dir = kv_cache_dir
+        self.vendor_site = vendor_site
+        self.base_port = base_port
         self.gpu_lock = default_engine.lock
         self.reg_lock = threading.Lock()
         self.default_id = default_engine.model_id
@@ -684,6 +821,7 @@ class ModelRegistry:
             }
         }
         self.engines = {default_engine.model_id: default_engine}
+        self.workers = {}
         self._mem_snapshot = {
             "active_memory_gb": round(self.mx.get_active_memory() / 1024**3, 3),
             "peak_memory_gb": round(self.mx.get_peak_memory() / 1024**3, 3),
@@ -707,7 +845,8 @@ class ModelRegistry:
             sys.stderr.flush()
             return
         entries = cfg.get("models", []) if isinstance(cfg, dict) else []
-        preload_ids = []
+        preload_workers = []
+        next_port = self.base_port + 1
         for entry in entries:
             if not isinstance(entry, dict):
                 continue
@@ -716,36 +855,55 @@ class ModelRegistry:
             if not isinstance(mid, str) or not mid or not isinstance(mpath, str) or not mpath:
                 continue
             p = Path(mpath)
-            if not (p.is_dir() and (p / "config.json").is_file()):
+            cfg_file = p / "config.json"
+            if not (p.is_dir() and cfg_file.is_file()):
                 sys.stderr.write(f"[mac-pro-mlx-serve] warn: skipping unregistered/incomplete model {mid} at {mpath}\n")
                 sys.stderr.flush()
                 continue
             if mid in self.specs:
                 continue
+            worker_env = dict(entry.get("env") or {})
+            try:
+                mcfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+                # Shift-left guard: omarchy-mlx v0.7.58 MLX_OMARCHY_FOLD=1 segfaults on qwen3_moe
+                # across varying prompt shapes; FOLD=0 is both crash-free and faster on qwen3_moe.
+                if mcfg.get("model_type") == "qwen3_moe" and "MLX_OMARCHY_FOLD" not in worker_env:
+                    worker_env["MLX_OMARCHY_FOLD"] = "0"
+            except Exception:
+                pass
             spec = {
                 "id": mid,
                 "path": p.resolve(),
                 "preload": bool(entry.get("preload", False)),
                 "max_context": int(entry.get("max_context", 32768)),
                 "default_max_tokens": int(entry.get("default_max_tokens", 4096)),
-                "draft_model_path": entry.get("draft_model_path"),
-                "num_draft_tokens": int(entry.get("num_draft_tokens", 3)),
+                "env": worker_env,
             }
             self.specs[mid] = spec
+            worker = SubprocessWorker(spec, self.vendor_site, self.kv_cache_dir, next_port)
+            next_port += 1
+            self.workers[mid] = worker
             if spec["preload"]:
-                preload_ids.append(mid)
-            sys.stderr.write(f"[mac-pro-mlx-serve] registered model {mid} ({spec['path']}, preload={spec['preload']})\n")
+                preload_workers.append(worker)
+            sys.stderr.write(
+                f"[mac-pro-mlx-serve] registered isolated worker model {mid} ({spec['path']}, port={worker.port}, preload={spec['preload']})\n"
+            )
             sys.stderr.flush()
 
-        for mid in preload_ids:
-            def _preload_one(target_id=mid):
-                try:
-                    self._get_engine_on_actor(target_id)
-                except Exception as exc:
-                    sys.stderr.write(f"[mac-pro-mlx-serve] warn: preload failed for {target_id}: {exc}\n")
-                    sys.stderr.flush()
+        if preload_workers:
+            def _preload_all():
+                for w in preload_workers:
+                    try:
+                        w.ensure_started()
+                    except Exception as exc:
+                        sys.stderr.write(f"[mac-pro-mlx-serve] warn: preload failed for {w.spec['id']}: {exc}\n")
+                        sys.stderr.flush()
 
-            self.actor.submit_async(_preload_one)
+            threading.Thread(target=_preload_all, name="mlx-worker-preload", daemon=True).start()
+
+    def stop_all_workers(self):
+        for w in self.workers.values():
+            w.stop()
 
     def resolve_id(self, requested):
         if not requested or not isinstance(requested, str):
@@ -760,50 +918,12 @@ class ModelRegistry:
     def get_spec(self, requested=None):
         return self.specs[self.resolve_id(requested)]
 
-    def _get_engine_on_actor(self, requested=None):
-        mid = self.resolve_id(requested)
-        with self.reg_lock:
-            existing = self.engines.get(mid)
-            if existing is not None:
-                return existing
-            spec = self.specs[mid]
-
-        t0 = time.monotonic()
-        model, tokenizer = self.lm_mod.load(spec["path"], lazy=False)
-        draft_model = None
-        draft_path = spec.get("draft_model_path")
-        if draft_path and Path(draft_path).is_dir():
-            draft_model, _ = self.lm_mod.load(Path(draft_path), lazy=False)
-        engine = MLXEngine(
-            mx=self.mx,
-            gpu_info=self.gpu_info,
-            dispatches=self.dispatches,
-            model=model,
-            tokenizer=tokenizer,
-            generate_mod=self.generate_mod,
-            cache_mod=self.cache_mod,
-            sample_mod=self.sample_mod,
-            model_id=mid,
-            max_context=spec["max_context"],
-            default_max_tokens=spec["default_max_tokens"],
-            kv_cache_dir=self.kv_cache_dir,
-            gpu_lock=self.gpu_lock,
-            draft_model=draft_model,
-            num_draft_tokens=spec.get("num_draft_tokens", 3),
-        )
-        with self.reg_lock:
-            self.engines[mid] = engine
-        self._refresh_mem_snapshot()
-        sys.stderr.write(
-            f"[mac-pro-mlx-serve] loaded {mid} from {spec['path']} in {time.monotonic() - t0:.2f}s "
-            f"(active_mem={self._mem_snapshot['active_memory_gb']:.2f} GiB, prefix_cache={engine.supports_prefix_cache})\n"
-        )
-        sys.stderr.flush()
-        return engine
+    def get_worker(self, model_id):
+        return self.workers.get(model_id)
 
     def run_generate(self, requested, messages, max_tokens, temperature, top_p, stops, on_delta=None):
         def _op():
-            engine = self._get_engine_on_actor(requested)
+            engine = self.engines[self.default_id]
             res = engine.generate(messages, max_tokens, temperature, top_p, stops, on_delta=on_delta)
             self._refresh_mem_snapshot()
             return engine, res
@@ -817,7 +937,7 @@ class ModelRegistry:
 
     def run_batch(self, requested, batch_items, temperature, top_p, completion_batch_size, prefill_batch_size):
         def _op():
-            engine = self._get_engine_on_actor(requested)
+            engine = self.engines[self.default_id]
             res = engine.generate_batch(
                 batch_items,
                 temperature=temperature,
@@ -831,41 +951,47 @@ class ModelRegistry:
         return self.actor.run(_op)
 
     def list_models(self):
-        with self.reg_lock:
-            loaded_ids = set(self.engines.keys())
-        return [
-            {
-                "id": mid,
-                "object": "model",
-                "created": self.created_ts,
-                "owned_by": "britton-mac-pro",
-                "loaded": mid in loaded_ids,
-            }
-            for mid in self.specs
-        ]
+        items = []
+        for mid in self.specs:
+            if mid in self.engines:
+                loaded = True
+            else:
+                w = self.workers.get(mid)
+                loaded = bool(w and w.is_alive() and w.ready)
+            items.append(
+                {
+                    "id": mid,
+                    "object": "model",
+                    "created": self.created_ts,
+                    "owned_by": "britton-mac-pro",
+                    "loaded": loaded,
+                }
+            )
+        return items
 
     def health_payload(self):
-        with self.reg_lock:
-            engines_copy = dict(self.engines)
-        default = engines_copy[self.default_id]
-        models_info = {}
-        for mid in self.specs:
-            eng = engines_copy.get(mid)
-            if eng is None:
-                models_info[mid] = {"loaded": False}
-            else:
-                models_info[mid] = {
-                    "loaded": True,
-                    "supports_prefix_cache": eng.supports_prefix_cache,
-                    "kv_entries": len(eng.saved),
-                    "kv_bytes": sum(entry[2] for entry in eng.saved),
-                    "disk_kv_entries": len(eng.disk_index),
-                    "disk_kv_bytes": sum(entry["nbytes"] for entry in eng.disk_index.values()),
-                    "ram_kv_hits": eng.ram_kv_hits,
-                    "disk_kv_hits": eng.disk_kv_hits,
-                    "speculative_draft": eng.draft_model is not None,
-                }
+        default = self.engines[self.default_id]
         snap = self._mem_snapshot
+        total_active_gb = snap["active_memory_gb"]
+        models_info = {
+            self.default_id: {
+                "loaded": True,
+                "isolated_worker": False,
+                "active_memory_gb": snap["active_memory_gb"],
+                "supports_prefix_cache": default.supports_prefix_cache,
+                "kv_entries": len(default.saved),
+                "kv_bytes": sum(entry[2] for entry in default.saved),
+                "disk_kv_entries": len(default.disk_index),
+                "disk_kv_bytes": sum(entry["nbytes"] for entry in default.disk_index.values()),
+                "ram_kv_hits": default.ram_kv_hits,
+                "disk_kv_hits": default.disk_kv_hits,
+            }
+        }
+        for mid, w in self.workers.items():
+            wh = w.health()
+            models_info[mid] = wh
+            if isinstance(wh.get("active_memory_gb"), (int, float)):
+                total_active_gb = round(total_active_gb + wh["active_memory_gb"], 3)
         return {
             "status": "ok",
             "model": default.model_id,
@@ -873,6 +999,7 @@ class ModelRegistry:
             "driver": self.gpu_info.get("driver", "unknown"),
             "mlx_version": MLX_VERSION,
             "active_memory_gb": snap["active_memory_gb"],
+            "total_active_memory_gb": total_active_gb,
             "peak_memory_gb": snap["peak_memory_gb"],
             "memory_limit_gb": snap["memory_limit_gb"],
             "kv_entries": len(default.saved),
@@ -982,6 +1109,51 @@ def make_handler(registry):
 
             self.send_json(HTTPStatus.OK, result)
 
+        def _proxy_to_worker(self, worker, path, raw_body):
+            try:
+                worker.ensure_started()
+            except Exception as exc:
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": {"message": str(exc), "type": "server_error"}})
+                return
+            conn = None
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", worker.port, timeout=600)
+                conn.request("POST", path, body=raw_body, headers={"Content-Type": "application/json", "Content-Length": str(len(raw_body))})
+                resp = conn.getresponse()
+                ctype = resp.getheader("Content-Type", "application/json")
+                self.send_response(resp.status)
+                self.send_header("Content-Type", ctype)
+                clen = resp.getheader("Content-Length")
+                if clen is not None:
+                    self.send_header("Content-Length", clen)
+                if "text/event-stream" in ctype:
+                    self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if "text/event-stream" in ctype:
+                    while True:
+                        line = resp.readline()
+                        if not line:
+                            break
+                        self.wfile.write(line)
+                        if line == b"\n":
+                            self.wfile.flush()
+                    self.wfile.flush()
+                else:
+                    body = resp.read()
+                    self.wfile.write(body)
+                    self.wfile.flush()
+            except BrokenPipeError:
+                return
+            except Exception as exc:
+                self.send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": f"worker proxy error: {exc}", "type": "server_error"}})
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+
         def do_POST(self):
             path = self.path.split("?", 1)[0]
             if path not in ("/v1/chat/completions", "/v1/chat/completions/batch"):
@@ -1006,11 +1178,17 @@ def make_handler(registry):
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc), "type": "invalid_request_error"}})
                 return
 
+            resolved_id = registry.resolve_id(req.get("model"))
+            worker = registry.get_worker(resolved_id)
+            if worker is not None:
+                self._proxy_to_worker(worker, path, raw)
+                return
+
             if path == "/v1/chat/completions/batch":
                 self._handle_batch(req)
                 return
 
-            spec = registry.get_spec(req.get("model"))
+            spec = registry.get_spec(resolved_id)
             try:
                 messages = normalize_messages(req.get("messages"))
                 raw_max = req.get("max_completion_tokens", req.get("max_tokens", spec["default_max_tokens"]))
@@ -1161,6 +1339,7 @@ def main():
     parser.add_argument("--max-tokens", type=int, default=int(os.environ.get("MLX_SERVE_MAX_TOKENS", "2048")))
     parser.add_argument("--kv-cache-dir", type=Path, default=None)
     parser.add_argument("--models-config", type=Path, default=None)
+    parser.add_argument("--worker", action="store_true", help="Run as an isolated single-model worker subprocess")
     args = parser.parse_args()
 
     if os.geteuid() == 0:
@@ -1228,17 +1407,22 @@ def main():
             sample_mod=sample_mod,
             kv_cache_dir=kv_cache_dir_str or None,
             default_engine=default_engine,
+            vendor_site=vendor,
+            base_port=args.port,
         )
 
     registry = actor.run(_init_on_actor)
 
-    models_cfg_str = os.environ.get("MLX_SERVE_MODELS_CONFIG") or (str(args.models_config) if args.models_config else "")
-    if models_cfg_str:
-        registry.register_from_config(Path(models_cfg_str))
+    if not args.worker:
+        models_cfg_str = os.environ.get("MLX_SERVE_MODELS_CONFIG") or (str(args.models_config) if args.models_config else "")
+        if models_cfg_str:
+            registry.register_from_config(Path(models_cfg_str))
+        atexit.register(registry.stop_all_workers)
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(registry))
 
     def shutdown_handler(_signum, _frame):
+        registry.stop_all_workers()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, shutdown_handler)
