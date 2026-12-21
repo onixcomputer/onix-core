@@ -146,43 +146,114 @@ let
     '';
   };
 
-  icd = "${omarchyCoopmatIcd}/share/vulkan/icd.d/omarchy_coopmat_icd.aarch64.json";
+  # Private Stage 2 Aurora Borealis 27.0-devel Vulkan ICD (d3ab9bb2a0) + drirc heap_memory_percent=90
+  # (~170.1 GiB GPU-addressable RAM on 189 GiB M2 Ultra, 4 GiB SSBOs, CoopMat, FP8, NV_cooperative_matrix2).
+  # Auto-selected at runtime strictly when linux-aurora (/sys/module/aurora) is booted; falls back to
+  # Stage 1 omarchyCoopmatIcd on linux-asahi 7.3.x so kernel-ICD ABI mismatch is impossible across rollbacks.
+  vulkanAuroraBorealisIcd = pkgs.stdenvNoCC.mkDerivation {
+    pname = "vulkan-aurora-borealis-icd";
+    version = "27.0.0-devel-d3ab9bb2a0";
+    src = pkgs.fetchurl {
+      url = "https://pkgs.omarchy.org/edge/aarch64/vulkan-aurora-1%3A27.0.0_devel.20261220.243657.d3ab9bb2a08-3-aarch64.pkg.tar.zst";
+      sha256 = "6515134dc43a7976983a8b16355f7aeebb80068f96975eeeeda98e6324ca3cbc";
+    };
+    nativeBuildInputs = [
+      pkgs.zstd
+      pkgs.autoPatchelfHook
+    ];
+    buildInputs = [
+      pkgs.stdenv.cc.cc.lib
+      pkgs.expat
+      pkgs.libdrm
+      pkgs.libdisplay-info
+      pkgs.libx11
+      pkgs.libxcb
+      pkgs.libxshmfence
+      pkgs.libxcb-keysyms
+      pkgs.systemdLibs
+      pkgs.wayland
+      pkgs.zlib
+      pkgs.zstd
+    ];
+    dontUnpack = true;
+    installPhase = ''
+      runHook preInstall
+      mkdir -p work "$out/lib" "$out/share/vulkan/icd.d" "$out/share/drirc.d"
+      tar --zstd -xf "$src" -C work
+      install -m0755 work/usr/lib/libvulkan_aurora.so "$out/lib/libvulkan_aurora.so"
+      cat > "$out/share/vulkan/icd.d/aurora_borealis_icd.aarch64.json" <<EOF
+      {
+        "ICD": {
+          "api_version": "1.4.370",
+          "library_arch": "64",
+          "library_path": "$out/lib/libvulkan_aurora.so"
+        },
+        "file_format_version": "1.0.1"
+      }
+      EOF
+      cat > "$out/share/drirc.d/99-onix-borealis-uma-90.conf" <<'EOF'
+      <?xml version="1.0"?>
+      <driconf>
+        <device>
+          <application name="OnixOS Apple Silicon Compute" executable="python3.14">
+            <option name="heap_memory_percent" value="90" />
+          </application>
+          <application name="OnixOS MLX Serve" executable="mac-pro-mlx-serve">
+            <option name="heap_memory_percent" value="90" />
+          </application>
+        </device>
+      </driconf>
+      EOF
+      runHook postInstall
+    '';
+  };
+
+  stage1Icd = "${omarchyCoopmatIcd}/share/vulkan/icd.d/omarchy_coopmat_icd.aarch64.json";
+  stage2Icd = "${vulkanAuroraBorealisIcd}/share/vulkan/icd.d/aurora_borealis_icd.aarch64.json";
+  stage2DrircDir = "${vulkanAuroraBorealisIcd}/share/drirc.d";
   vulkanLibPath = lib.makeLibraryPath [ cohort.vulkan-loader ];
-  wrapperArgs = lib.escapeShellArgs [
-    "--set-default"
-    "VK_DRIVER_FILES"
-    icd
-    "--set-default"
-    "MLX_OMARCHY_SDPA_ONLINE_ROPE"
-    "1"
-    "--set-default"
-    "MLX_OMARCHY_BATCH_WORK"
-    "100000"
-    "--unset"
-    "MLX_OMARCHY_ALLOW_NON_APPLE"
-    "--prefix"
-    "LD_LIBRARY_PATH"
-    ":"
-    vulkanLibPath
-  ];
+  icdSelectSnippet = ''
+    if [[ -z "''${VK_DRIVER_FILES:-}" ]]; then
+      if [[ -d /sys/module/aurora ]]; then
+        export VK_DRIVER_FILES=${lib.escapeShellArg stage2Icd}
+        export DRIRC_CONFIGDIR="''${DRIRC_CONFIGDIR:-${stage2DrircDir}}"
+        export heap_memory_percent="''${heap_memory_percent:-90}"
+      else
+        export VK_DRIVER_FILES=${lib.escapeShellArg stage1Icd}
+      fi
+    fi
+    export LD_LIBRARY_PATH=${lib.escapeShellArg vulkanLibPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    export MLX_OMARCHY_SDPA_ONLINE_ROPE="''${MLX_OMARCHY_SDPA_ONLINE_ROPE:-1}"
+    export MLX_OMARCHY_BATCH_WORK="''${MLX_OMARCHY_BATCH_WORK:-100000}"
+    unset MLX_OMARCHY_ALLOW_NON_APPLE
+  '';
 
   # r[impl onix.britton-mac-pro.mlx-fast-declarative]
   mlxFast = cohort.stdenvNoCC.mkDerivation {
     pname = "omarchy-mlx-fast";
     version = release;
     dontUnpack = true;
-    nativeBuildInputs = [ makeWrapper ];
     installPhase = ''
       runHook preInstall
       mkdir -p "$out/bin"
-      makeWrapper ${python}/bin/python3.14 "$out/bin/mlx-omarchy" \
-        ${wrapperArgs} --set PYTHONNOUSERSITE 1
-      makeWrapper ${mlx}/${python314.sitePackages}/mlx/bin/mlx-omarchy-info \
-        "$out/bin/mlx-omarchy-info" ${wrapperArgs}
+      cat > "$out/bin/mlx-omarchy" <<'EOF'
+      #!${cohort.bash}/bin/bash
+      set -euo pipefail
+      ${icdSelectSnippet}
+      export PYTHONNOUSERSITE=1
+      exec ${python}/bin/python3.14 "$@"
+      EOF
+      cat > "$out/bin/mlx-omarchy-info" <<'EOF'
+      #!${cohort.bash}/bin/bash
+      set -euo pipefail
+      ${icdSelectSnippet}
+      exec ${mlx}/${python314.sitePackages}/mlx/bin/mlx-omarchy-info "$@"
+      EOF
+      chmod 0755 "$out/bin/mlx-omarchy" "$out/bin/mlx-omarchy-info"
       runHook postInstall
     '';
     meta = {
-      description = "Declarative mlx-fast v0.7.58 superoptimized runtime for Apple GPUs via Honeykrisp Vulkan";
+      description = "Declarative mlx-fast v0.7.58 superoptimized runtime (dual-ABI: Stage 1 Honeykrisp CoopMat & Stage 2 Aurora Borealis 170 GiB UMA)";
       license = lib.licenses.mit;
       platforms = [ "aarch64-linux" ];
       mainProgram = "mlx-omarchy";
@@ -194,18 +265,15 @@ let
     name = "mac-pro-mlx-serve";
     runtimeInputs = [ cohort.coreutils ];
     text = ''
-      export VK_DRIVER_FILES=${lib.escapeShellArg icd}
-      export LD_LIBRARY_PATH=${lib.escapeShellArg vulkanLibPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-      # Verified M2 Ultra Honeykrisp superoptimization: fuses RoPE+KV+SDPA (-72 dispatches/tok)
-      # and packs each decode step into 1 vkQueueSubmit (7x fewer ioctls, 43x fewer flushes).
-      export MLX_OMARCHY_SDPA_ONLINE_ROPE="''${MLX_OMARCHY_SDPA_ONLINE_ROPE:-1}"
-      export MLX_OMARCHY_BATCH_WORK="''${MLX_OMARCHY_BATCH_WORK:-100000}"
+      # Verified M2 Ultra dual-ABI dispatch:
+      # - linux-aurora (drm/aurora): Borealis 27.0-devel + 170.1 GiB UMA (heap_memory_percent=90) + 4 GiB SSBOs
+      # - linux-asahi (drm/asahi): Stage 1 Honeykrisp CoopMat (439dc032d7, 7.26x BF16, 746.9 tok/s prefill)
+      ${icdSelectSnippet}
       # Sandboxed persistent Mesa & SPIR-V caches inside StateDirectory (/var/lib/mac-pro-mlx-serve).
       cache_root="''${STATE_DIRECTORY:-/var/lib/mac-pro-mlx-serve}"
       export MESA_SHADER_CACHE_DIR="''${MESA_SHADER_CACHE_DIR:-$cache_root/mesa-cache}"
       export MLX_OMARCHY_SPIRV_CACHE="''${MLX_OMARCHY_SPIRV_CACHE:-$cache_root/spirv-cache}"
       mkdir -p "$MESA_SHADER_CACHE_DIR" "$MLX_OMARCHY_SPIRV_CACHE"
-      unset MLX_OMARCHY_ALLOW_NON_APPLE
       exec ${python}/bin/python3.14 -IB ${./mlx-serve.py} \
         --vendor-site ${assets}/vendor-site \
         --model-dir ${assets}/model \

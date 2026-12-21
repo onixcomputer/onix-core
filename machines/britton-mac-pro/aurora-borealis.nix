@@ -118,7 +118,7 @@ in
     environment.etc."drirc.d/99-onix-borealis-uma.conf".text = ''
       <?xml version="1.0"?>
       <driconf>
-        <device driver="hk">
+        <device>
           <application name="OnixOS Apple Silicon Compute" executable="python3.14">
             <option name="heap_memory_percent" value="${toString cfg.heapMemoryPercent}" />
           </application>
