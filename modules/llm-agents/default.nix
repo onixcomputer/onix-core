@@ -338,6 +338,14 @@ in
                         command: ($hook + " --antigravity PreInvocation"),
                         timeout: 5
                       }],
+                      PreToolUse: [{
+                        matcher: "ask_question",
+                        hooks: [{
+                          type: "command",
+                          command: ($hook + " --antigravity PreToolUse"),
+                          timeout: 5
+                        }]
+                      }],
                       PostToolUse: [{
                         matcher: "*",
                         hooks: [{

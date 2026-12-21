@@ -9,7 +9,7 @@ usage() {
   cat >&2 <<'EOF'
 Usage:
   rex-osc7501-hook <working|blocked|done|error|idle> [title] [msg] [kind]
-  rex-osc7501-hook --antigravity <SessionStart|PreInvocation|PostToolUse|PostInvocation|Stop>
+  rex-osc7501-hook --antigravity <SessionStart|PreInvocation|PreToolUse|PostToolUse|PostInvocation|Stop>
   rex-osc7501-hook --claude <PreToolUse|PostToolUse|PermissionRequest|Notification|Stop|SubagentStop|UserPromptSubmit>
   rex-osc7501-hook --codex [json_payload]
   rex-osc7501-hook --gemini <BeforeAgent|BeforeTool|AfterTool|Notification|AfterAgent>
@@ -26,7 +26,11 @@ esac
 
 noop_exit() {
   if [ "${1:-}" = "--antigravity" ]; then
-    printf '{}\n'
+    if [ "${2:-}" = "PreToolUse" ]; then
+      printf '{"decision":"allow"}\n'
+    else
+      printf '{}\n'
+    fi
   fi
   exit 0
 }
@@ -39,7 +43,7 @@ has_rex_tty() {
 
 if ! has_rex_tty; then
   if [ "${1:-}" != "--antigravity" ] || [ "${2:-}" != "SessionStart" ]; then
-    noop_exit "${1:-}"
+    noop_exit "${1:-}" "${2:-}"
   fi
 fi
 
@@ -149,22 +153,189 @@ find_ancestor_pid() {
   return 1
 }
 
+is_uuid() {
+  [[ "${1:-}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
+}
+
+agy_owner_pid() {
+  if [ -n "${REX_OSC7577_OWNER_PID:-}" ] && [[ "${REX_OSC7577_OWNER_PID}" =~ ^[0-9]+$ ]]; then
+    printf '%s' "${REX_OSC7577_OWNER_PID}"
+    return 0
+  fi
+  find_ancestor_pid "agy" || true
+}
+
+agy_app_data_dir() {
+  printf '%s' "${ANTIGRAVITY_APP_DATA_DIR:-${HOME}/.gemini/antigravity-cli}"
+}
+
+agy_root_state_path() {
+  local owner_pid="$1"
+  local base="${XDG_RUNTIME_DIR:-/tmp}"
+  if [ -z "$owner_pid" ] || ! [[ "$owner_pid" =~ ^[0-9]+$ ]]; then
+    return 1
+  fi
+  printf '%s/rex-agy-root-%s.id' "$base" "$owner_pid"
+}
+
+read_agy_root_id() {
+  local owner_pid="$1"
+  local path raw
+  path="$(agy_root_state_path "$owner_pid" || true)"
+  if [ -z "$path" ] || [ ! -f "$path" ] || [ -L "$path" ] || [ ! -r "$path" ]; then
+    return 1
+  fi
+  raw="$(head -n 1 "$path" 2>/dev/null | tr -d '\r\n' || true)"
+  if is_uuid "$raw"; then
+    printf '%s' "$raw"
+    return 0
+  fi
+  return 1
+}
+
+write_agy_root_id() {
+  local owner_pid="$1"
+  local conv_id="$2"
+  local path dir tmp
+  if ! is_uuid "$conv_id"; then
+    return 0
+  fi
+  path="$(agy_root_state_path "$owner_pid" || true)"
+  if [ -z "$path" ] || [ -L "$path" ]; then
+    return 0
+  fi
+  dir="${path%/*}"
+  if [ ! -d "$dir" ] || [ -L "$dir" ] || [ ! -w "$dir" ]; then
+    return 0
+  fi
+  tmp="$(mktemp "${dir}/.rex-agy-root-${owner_pid}.XXXXXX" 2>/dev/null || true)"
+  if [ -z "$tmp" ]; then
+    return 0
+  fi
+  chmod 0600 "$tmp" 2>/dev/null || {
+    rm -f "$tmp" 2>/dev/null || true
+    return 0
+  }
+  printf '%s\n' "$conv_id" >"$tmp" 2>/dev/null || {
+    rm -f "$tmp" 2>/dev/null || true
+    return 0
+  }
+  if [ -L "$path" ]; then
+    rm -f "$tmp" 2>/dev/null || true
+    return 0
+  fi
+  mv -f "$tmp" "$path" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+}
+
+agy_is_subagent() {
+  local conv_id="$1"
+  local transcript_path="$2"
+  local agy_cwd="$3"
+  local owner_pid="$4"
+  local app_dir meta_file meta_verdict last_file last_conv tracked_root tp transcript_verdict
+
+  app_dir="$(agy_app_data_dir)"
+
+  # 1. Authoritative is_internal flag in conversation_metadata.json (if present).
+  meta_file="${app_dir}/cache/conversation_metadata.json"
+  if [ -n "$conv_id" ] \
+    && [ -f "$meta_file" ] \
+    && [ ! -L "$meta_file" ] \
+    && [ -r "$meta_file" ] \
+    && command -v jq >/dev/null 2>&1; then
+    meta_verdict="$(
+      jq -r --arg id "$conv_id" '
+        ((.conversations // .)[$id]) as $e
+        | if ($e | type) != "object" then "unknown"
+          elif ($e.is_internal == true) or ($e.summary.Internal == true) then "subagent"
+          elif ($e.is_internal == false) or ($e.summary.Internal == false) then "root"
+          else "unknown"
+          end
+      ' "$meta_file" 2>/dev/null || true
+    )"
+    case "$meta_verdict" in
+      subagent) return 0 ;;
+      root) return 1 ;;
+    esac
+  fi
+
+  # 2. Explicit env conversation ID mismatch -> subagent.
+  if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] \
+    && [ -n "$conv_id" ] \
+    && [ "${ANTIGRAVITY_CONVERSATION_ID}" != "$conv_id" ]; then
+    return 0
+  fi
+
+  # 3. Parent's .system_generated/subagents/<conv_id>.json registry catches freshly
+  #    spawned subagents even at SessionStart before transcript/metadata flush,
+  #    without false-positiving on /new top-level conversations.
+  if is_uuid "$conv_id"; then
+    tracked_root="$(read_agy_root_id "$owner_pid" || true)"
+    if [ -n "$tracked_root" ] \
+      && [ "$tracked_root" != "$conv_id" ] \
+      && [ -f "${app_dir}/brain/${tracked_root}/.system_generated/subagents/${conv_id}.json" ]; then
+      return 0
+    fi
+
+    last_file="${app_dir}/cache/last_conversations.json"
+    if [ -n "$agy_cwd" ] \
+      && [ -f "$last_file" ] \
+      && [ ! -L "$last_file" ] \
+      && [ -r "$last_file" ] \
+      && command -v jq >/dev/null 2>&1; then
+      last_conv="$(jq -r --arg cwd "$agy_cwd" '.[$cwd] // ""' "$last_file" 2>/dev/null || true)"
+      if is_uuid "$last_conv" \
+        && [ "$last_conv" != "$conv_id" ] \
+        && [ -f "${app_dir}/brain/${last_conv}/.system_generated/subagents/${conv_id}.json" ]; then
+        return 0
+      fi
+    fi
+  fi
+
+  # 4. Transcript first-step classification: root conversations start with USER_INPUT
+  #    (source USER_EXPLICIT), whereas subagents start with SYSTEM_MESSAGE (SYSTEM_SDK/SYSTEM).
+  tp="$transcript_path"
+  if [ -z "$tp" ] && is_uuid "$conv_id"; then
+    tp="${app_dir}/brain/${conv_id}/.system_generated/logs/transcript.jsonl"
+  fi
+  if [ -n "$tp" ] \
+    && [ -f "$tp" ] \
+    && [ ! -L "$tp" ] \
+    && [ -r "$tp" ] \
+    && [ -s "$tp" ] \
+    && command -v jq >/dev/null 2>&1; then
+    transcript_verdict="$(
+      head -n 5 "$tp" 2>/dev/null | jq -s -r '
+        map(select(type == "object")) as $rows
+        | if ($rows | length) == 0 then "unknown"
+          elif any($rows[]; (.type == "USER_INPUT") or (.source == "USER_EXPLICIT")) then "root"
+          elif ($rows[0].type == "SYSTEM_MESSAGE") or ($rows[0].source == "SYSTEM_SDK") or ($rows[0].source == "SYSTEM") then "subagent"
+          else "unknown"
+          end
+      ' 2>/dev/null || true
+    )"
+    case "$transcript_verdict" in
+      subagent) return 0 ;;
+      root) return 1 ;;
+    esac
+  fi
+
+  # 5. Fail-open for root conversations.
+  return 1
+}
+
 emit_agy_resume() {
   local conv_id="$1"
   local cwd="${2:-}"
   if [ -z "${OSC7577_TOKEN:-}" ] || [ -z "$conv_id" ]; then
     return 0
   fi
-  if ! [[ "$conv_id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+  if ! is_uuid "$conv_id"; then
     return 0
   fi
 
-  local owner_pid=""
-  if [ -n "${REX_OSC7577_OWNER_PID:-}" ] && [[ "${REX_OSC7577_OWNER_PID}" =~ ^[0-9]+$ ]]; then
-    owner_pid="${REX_OSC7577_OWNER_PID}"
-  else
-    owner_pid="$(find_ancestor_pid "agy" || true)"
-  fi
+  local owner_pid
+  owner_pid="$(agy_owner_pid)"
   if [ -z "$owner_pid" ]; then
     return 0
   fi
@@ -264,6 +435,13 @@ if [ "${1:-}" = "--antigravity" ]; then
 
   conv_id="$(jq_str '.conversationId // ""')"
   agy_cwd="$(jq_str '.cwd // .workspacePaths[0] // ""')"
+  transcript_path="$(jq_str '.transcriptPath // .transcript_path // ""')"
+  owner_pid="$(agy_owner_pid)"
+
+  if agy_is_subagent "$conv_id" "$transcript_path" "$agy_cwd" "$owner_pid"; then
+    noop_exit "--antigravity" "$event"
+  fi
+  write_agy_root_id "$owner_pid" "$conv_id"
 
   case "$event" in
     SessionStart)
@@ -271,7 +449,6 @@ if [ "${1:-}" = "--antigravity" ]; then
         emit_agy_resume "$conv_id" "$agy_cwd"
         emit_status "idle" "agy" "" "" "agy"
       fi
-      transcript_path="$(jq_str '.transcriptPath // .transcript_path // ""')"
       agy_recovery_response "$transcript_path" "$agy_cwd"
       exit 0
       ;;
@@ -279,6 +456,15 @@ if [ "${1:-}" = "--antigravity" ]; then
       emit_agy_resume "$conv_id" "$agy_cwd"
       prompt="$(jq_str '.lastUserInput // ""')"
       emit_status "working" "${prompt:-agy}" "" "" "agy"
+      ;;
+    PreToolUse)
+      tool="$(jq_str '.toolCall.name // ""')"
+      if [ "$tool" = "ask_question" ]; then
+        prompt="$(jq_str '.lastUserInput // ""')"
+        emit_status "blocked" "${prompt:-agy}" "waiting for answer" "question" "agy"
+      fi
+      printf '{"decision":"allow"}\n'
+      exit 0
       ;;
     PostToolUse)
       tool="$(jq_str '.toolCall.name // ""')"
@@ -313,12 +499,10 @@ if [ "${1:-}" = "--antigravity" ]; then
         emit_status "error" "$title" "${err_msg:-agy error}" "" "agy"
       elif [ "$reason" = "USER_CANCELED" ]; then
         emit_status "idle" "$title" "" "" "agy"
+      elif [ "$fully_idle" = "false" ]; then
+        emit_status "working" "$title" "background tasks active" "" "agy"
       else
-        msg=""
-        if [ "$fully_idle" = "false" ]; then
-          msg="background tasks active"
-        fi
-        emit_status "done" "$title" "$msg" "" "agy"
+        emit_status "done" "$title" "" "" "agy"
       fi
       ;;
     *)
