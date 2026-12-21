@@ -357,6 +357,7 @@ fun onix =>
       let net_dev_max_backlog = %{nu_quote (std.to_string cfg.net_dev_max_backlog)}
       let net_tcp_rmem = %{nu_quote cfg.net_tcp_rmem}
       let net_tcp_wmem = %{nu_quote cfg.net_tcp_wmem}
+      let net_rps_ecore_mask = %{nu_quote cfg.net_rps_ecore_mask}
 
       for gov_file in (glob /sys/devices/system/cpu/cpufreq/policy*/scaling_governor) {
         try { $"($governor)\n" | save -f $gov_file }
@@ -396,6 +397,29 @@ fun onix =>
       }
       if ("/proc/sys/net/ipv4/tcp_wmem" | path exists) {
         try { $"($net_tcp_wmem)\n" | save -f /proc/sys/net/ipv4/tcp_wmem }
+      }
+      # Apple AIC2 hardware broadcasts external IRQs across all CPUs (effective_affinity_list=0-23);
+      # steer NIC softirq TCP/IP processing (RPS/RFS + XPS) strictly onto Blizzard E-cores (00f00f).
+      if ("/proc/sys/net/core/rps_sock_flow_entries" | path exists) {
+        try { "32768\n" | save -f /proc/sys/net/core/rps_sock_flow_entries }
+      }
+      for iface in ["end0" "end1"] {
+        for rxq in (glob $"/sys/class/net/($iface)/queues/rx-*") {
+          let rps_f = ($rxq | path join "rps_cpus")
+          let rfs_f = ($rxq | path join "rps_flow_cnt")
+          if ($rps_f | path exists) {
+            try { $"($net_rps_ecore_mask)\n" | save -f $rps_f }
+          }
+          if ($rfs_f | path exists) {
+            try { "4096\n" | save -f $rfs_f }
+          }
+        }
+        for txq in (glob $"/sys/class/net/($iface)/queues/tx-*") {
+          let xps_f = ($txq | path join "xps_cpus")
+          if ($xps_f | path exists) {
+            try { $"($net_rps_ecore_mask)\n" | save -f $xps_f }
+          }
+        }
       }
 
       if ("/proc/interrupts" | path exists) {
@@ -815,6 +839,11 @@ fun onix =>
           | String
           | default
           = "16384 131072 67108864",
+        net_rps_ecore_mask
+          | doc "Hex CPU bitmask for NIC RPS/XPS packet steering onto Blizzard E-cores (00f00f = CPUs 0-3,12-15 on M2 Ultra)."
+          | String
+          | default
+          = "00f00f",
       },
     },
 
@@ -863,6 +892,7 @@ fun onix =>
         net_dev_max_backlog = 16384,
         net_tcp_rmem = "16384 131072 67108864",
         net_tcp_wmem = "16384 131072 67108864",
+        net_rps_ecore_mask = "00f00f",
       }
       in
       let run = fun overrides =>
@@ -941,6 +971,8 @@ fun onix =>
         std.string.contains "--banmod=406408000.mbox-send" mac_pro.dropins."irqbalance.service"."10-apple-silicon-pcore-isolate.conf",
         std.string.contains "let governor = \"performance\"" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "/proc/sys/net/core/rmem_max" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
+        std.string.contains "rps_sock_flow_entries" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
+        std.string.contains "00f00f" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "67108864" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         mac_pro.kernel.params == ["nvme_apple.flush_interval=0"],
 
