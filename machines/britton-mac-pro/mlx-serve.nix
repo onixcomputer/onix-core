@@ -5,9 +5,9 @@
   ...
 }:
 let
-  # Reuse the exact nixpkgs cohort, omarchy-mlx v0.7.55 wheel, vendor wheelset,
-  # and Qwen3-4B-Instruct-2507-4bit checkpoint hashes pinned by pkgs.mlx-review
-  # so Nix reuses the already-verified store paths without re-downloading.
+  # Reuse the exact nixpkgs cohort, vendor wheelset, and Qwen3-4B-Instruct-2507-4bit
+  # checkpoint hashes pinned by pkgs.mlx-review, paired with the superoptimized
+  # omarchy-mlx v0.7.58 wheel qualified on physical M2 Ultra Honeykrisp.
   cohort = import (builtins.fetchTree {
     type = "github";
     owner = "NixOS";
@@ -17,8 +17,8 @@ let
   }) { inherit (pkgs.stdenv.hostPlatform) system; };
 
   inherit (cohort) python314 fetchurl makeWrapper;
-  release = "0.7.55";
-  wheelVersion = "0.32.4.dev202611272152+d75a3d0a";
+  release = "0.7.58";
+  wheelVersion = "0.32.4.dev202612181808+53062f88";
   releases = "https://github.com/joshuaswarren/omarchy-mlx/releases/download";
 
   mlx = python314.pkgs.buildPythonPackage {
@@ -27,8 +27,8 @@ let
     format = "wheel";
     src = fetchurl {
       name = "mlx_omarchy-${wheelVersion}-cp314-cp314-linux_aarch64.whl";
-      url = "${releases}/v${release}/mlx_omarchy-0.32.4.dev202611272152%2Bd75a3d0a-cp314-cp314-linux_aarch64.whl";
-      sha256 = "ec78267506d17f77bd82ac126d54782838c3ff060cabfdaaacccaf5badd66f40";
+      url = "${releases}/v${release}/mlx_omarchy-0.32.4.dev202612181808%2B53062f88-cp314-cp314-linux_aarch64.whl";
+      sha256 = "f197f0850fdba01a57adeff40f9521444018c4d33765025e3f2bd2194a49c77e";
     };
     nativeBuildInputs = [ cohort.autoPatchelfHook ];
     buildInputs = [
@@ -101,6 +101,12 @@ let
     "--set-default"
     "VK_DRIVER_FILES"
     icd
+    "--set-default"
+    "MLX_OMARCHY_SDPA_ONLINE_ROPE"
+    "1"
+    "--set-default"
+    "MLX_OMARCHY_BATCH_WORK"
+    "100000"
     "--unset"
     "MLX_OMARCHY_ALLOW_NON_APPLE"
     "--prefix"
@@ -125,7 +131,7 @@ let
       runHook postInstall
     '';
     meta = {
-      description = "Declarative mlx-fast v0.7.55 runtime for Apple GPUs via Honeykrisp Vulkan";
+      description = "Declarative mlx-fast v0.7.58 superoptimized runtime for Apple GPUs via Honeykrisp Vulkan";
       license = lib.licenses.mit;
       platforms = [ "aarch64-linux" ];
       mainProgram = "mlx-omarchy";
@@ -138,7 +144,15 @@ let
     text = ''
       export VK_DRIVER_FILES=${lib.escapeShellArg icd}
       export LD_LIBRARY_PATH=${lib.escapeShellArg vulkanLibPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-      export MESA_SHADER_CACHE_DISABLE=true
+      # Verified M2 Ultra Honeykrisp superoptimization: fuses RoPE+KV+SDPA (-72 dispatches/tok)
+      # and packs each decode step into 1 vkQueueSubmit (7x fewer ioctls, 43x fewer flushes).
+      export MLX_OMARCHY_SDPA_ONLINE_ROPE="''${MLX_OMARCHY_SDPA_ONLINE_ROPE:-1}"
+      export MLX_OMARCHY_BATCH_WORK="''${MLX_OMARCHY_BATCH_WORK:-100000}"
+      # Sandboxed persistent Mesa & SPIR-V caches inside StateDirectory (/var/lib/mac-pro-mlx-serve).
+      cache_root="''${STATE_DIRECTORY:-/var/lib/mac-pro-mlx-serve}"
+      export MESA_SHADER_CACHE_DIR="''${MESA_SHADER_CACHE_DIR:-$cache_root/mesa-cache}"
+      export MLX_OMARCHY_SPIRV_CACHE="''${MLX_OMARCHY_SPIRV_CACHE:-$cache_root/spirv-cache}"
+      mkdir -p "$MESA_SHADER_CACHE_DIR" "$MLX_OMARCHY_SPIRV_CACHE"
       unset MLX_OMARCHY_ALLOW_NON_APPLE
       exec ${python}/bin/python3.14 -IB ${./mlx-serve.py} \
         --vendor-site ${assets}/vendor-site \

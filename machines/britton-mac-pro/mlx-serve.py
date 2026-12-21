@@ -16,19 +16,21 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-MLX_VERSION = "0.32.4.dev202611272152+d75a3d0a"
+MLX_VERSION = "0.32.4.dev202612181808+53062f88"
 LM_VERSION = "0.31.3"
+TRACE_ABI_U64 = 11
 CHUNK = 512
+PREFILL_STEP_SIZE = int(os.environ.get("MLX_SERVE_PREFILL_STEP_SIZE", "2048"))
 MAX_BODY_BYTES = 2 * 1024 * 1024
-MAX_KV_BYTES = 3 * 1024**3
-MAX_KV_ENTRIES = 2
+MAX_KV_BYTES = int(os.environ.get("MLX_SERVE_MAX_KV_BYTES", str(16 * 1024**3)))
+MAX_KV_ENTRIES = int(os.environ.get("MLX_SERVE_MAX_KV_ENTRIES", "8"))
 
 
 def physical_gpu():
     if (os.uname().sysname, os.uname().machine) != ("Linux", "aarch64"):
         raise RuntimeError("requires Linux AArch64")
     if importlib.metadata.version("mlx-omarchy") != MLX_VERSION:
-        raise RuntimeError("requires the qualified mlx-fast v0.7.55 runtime")
+        raise RuntimeError("requires the qualified mlx-fast v0.7.58 runtime")
     mx = importlib.import_module("mlx.core")
     device = mx.Device(mx.gpu, 0)
     if not mx.is_available(device):
@@ -49,12 +51,12 @@ def physical_gpu():
         str(Path(mx.__file__).resolve().parent / "lib/libmlx.so"),
         mode=os.RTLD_NOLOAD,
     )
-    counter_type = ctypes.c_uint64 * 10
+    counter_type = ctypes.c_uint64 * TRACE_ABI_U64
     size = lib.mlx_omarchy_trace_snapshot_abi_size
     size.argtypes = []
     size.restype = ctypes.c_uint64
     if size() != ctypes.sizeof(counter_type):
-        raise RuntimeError("unsupported MLX trace counter ABI")
+        raise RuntimeError(f"unsupported MLX trace counter ABI: got {size()} bytes, expected {ctypes.sizeof(counter_type)}")
     snapshot = lib.mlx_omarchy_trace_snapshot
     snapshot.argtypes = [ctypes.POINTER(ctypes.c_uint64)]
     snapshot.restype = None
@@ -210,7 +212,7 @@ class MLXEngine:
                 self.model,
                 max_tokens=effective_max,
                 sampler=sampler,
-                prefill_step_size=CHUNK,
+                prefill_step_size=PREFILL_STEP_SIZE,
                 prompt_cache=layers,
             )
             try:
@@ -324,7 +326,9 @@ def make_handler(engine):
                         "model": engine.model_id,
                         "device": engine.gpu_info.get("device_name", "unknown"),
                         "driver": engine.gpu_info.get("driver", "unknown"),
+                        "mlx_version": MLX_VERSION,
                         "kv_entries": len(engine.saved),
+                        "kv_bytes": sum(entry[2] for entry in engine.saved),
                     },
                 )
                 return

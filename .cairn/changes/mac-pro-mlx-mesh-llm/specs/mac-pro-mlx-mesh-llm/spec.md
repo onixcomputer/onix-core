@@ -2,7 +2,7 @@
 
 ### Requirement: Declarative mlx-fast v0.7.55 CLI on the Mac Pro
 
-r[onix.britton-mac-pro.mlx-fast-declarative] `britton-mac-pro` MUST declaratively install `mlx-omarchy` and `mlx-omarchy-info` pinned to the verified `omarchy-mlx` v0.7.55 wheel targeting the NixOS Honeykrisp Vulkan ICD.
+r[onix.britton-mac-pro.mlx-fast-declarative] `britton-mac-pro` MUST declaratively install `mlx-omarchy` and `mlx-omarchy-info` pinned to the verified `omarchy-mlx` v0.7.58 wheel targeting the NixOS Honeykrisp Vulkan ICD.
 
 #### Scenario: Declarative mlx-omarchy selects the physical M2 Ultra GPU
 
