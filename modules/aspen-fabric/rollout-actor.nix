@@ -54,6 +54,17 @@ let
     poll_interval_seconds = cfg.pollIntervalSeconds;
   };
 
+  casHttpCfg = config.onix.mantleFleet.casHttp or {
+    bindAddress = "127.0.0.1";
+    port = 7780;
+  };
+  casHealthUrl = "http://${casHttpCfg.bindAddress}:${toString casHttpCfg.port}/v1/cas/health";
+  voterHealthUrl =
+    if isVoter then
+      "http://127.0.0.1:${toString fleet.clusterNodes.${hostName}.apiPort}/v1/health"
+    else
+      "";
+
   smokeGateScript = pkgs.writeShellApplication {
     name = "aspen-rollout-smoke-gate";
     runtimeInputs = [
@@ -63,19 +74,49 @@ let
     ];
     text = ''
       set -euo pipefail
-      for unit in ${lib.concatMapStringsSep " " lib.escapeShellArg cfg.requiredSmokeUnits}; do
-        if ! /run/current-system/sw/bin/systemctl is-active --quiet "$unit"; then
-          echo "FAIL aspen-rollout-smoke-gate: unit inactive: $unit" >&2
-          exit 1
+      max_attempts=15
+      last_error=""
+
+      for attempt in $(seq 1 "$max_attempts"); do
+        failed=0
+        last_error=""
+
+        for unit in ${lib.concatMapStringsSep " " lib.escapeShellArg cfg.requiredSmokeUnits}; do
+          if ! /run/current-system/sw/bin/systemctl is-active --quiet "$unit"; then
+            last_error="unit inactive: $unit"
+            failed=1
+            break
+          fi
+        done
+
+        if [ "$failed" -eq 0 ]; then
+          if ! curl -fsS --max-time 5 ${lib.escapeShellArg casHealthUrl} >/dev/null 2>&1; then
+            last_error="mantle-cas-http unhealthy (${casHealthUrl})"
+            failed=1
+          fi
+        fi
+
+        ${lib.optionalString isVoter ''
+          if [ "$failed" -eq 0 ]; then
+            if ! curl -fsS --max-time 5 ${lib.escapeShellArg voterHealthUrl} >/dev/null 2>&1; then
+              last_error="local kiln-fleet voter unhealthy (${voterHealthUrl})"
+              failed=1
+            fi
+          fi
+        ''}
+
+        if [ "$failed" -eq 0 ]; then
+          echo "OK   aspen-rollout-smoke-gate: all required units and quorum health checks passed (attempt $attempt/$max_attempts)"
+          exit 0
+        fi
+
+        if [ "$attempt" -lt "$max_attempts" ]; then
+          sleep 1
         fi
       done
-      curl -fsS --max-time 5 http://127.0.0.1:7780/v1/cas/health >/dev/null \
-        || { echo "FAIL aspen-rollout-smoke-gate: mantle-cas-http unhealthy" >&2; exit 1; }
-      ${lib.optionalString isVoter ''
-        curl -fsS --max-time 5 "http://127.0.0.1:${toString fleet.clusterNodes.${hostName}.apiPort}/v1/health" >/dev/null \
-          || { echo "FAIL aspen-rollout-smoke-gate: local kiln-fleet voter unhealthy" >&2; exit 1; }
-      ''}
-      echo "OK   aspen-rollout-smoke-gate: all required units and quorum health checks passed"
+
+      echo "FAIL aspen-rollout-smoke-gate: $last_error after $max_attempts attempts" >&2
+      exit 1
     '';
   };
 
@@ -84,6 +125,7 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.jq
+      pkgs.nix
       smokeGateScript
     ];
     text = ''
@@ -94,27 +136,62 @@ let
         exit 64
       fi
 
+      system_profile="/nix/var/nix/profiles/system"
       prev_gen="$(readlink -f /run/current-system)"
-      echo "aspen-rollout-apply: switching from $prev_gen -> $target_toplevel"
+      if [ -z "$prev_gen" ] || [ ! -x "$prev_gen/bin/switch-to-configuration" ]; then
+        echo "CRITICAL aspen-rollout-apply: cannot resolve executable previous generation ($prev_gen)" >&2
+        exit 99
+      fi
+
+      rolling_back=0
+      committed=0
 
       rollback() {
-        echo "aspen-rollout-apply: smoke gate or activation failed; rolling back to $prev_gen" >&2
-        if [ -x "$prev_gen/bin/switch-to-configuration" ]; then
-          "$prev_gen/bin/switch-to-configuration" switch || true
+        local reason="''${1:-activation or smoke gate failed}"
+        if [ "$rolling_back" -ne 0 ]; then
+          return 0
         fi
+        rolling_back=1
+        echo "aspen-rollout-apply: $reason; rolling back to $prev_gen" >&2
+        if ! nix-env -p "$system_profile" --set "$prev_gen"; then
+          echo "CRITICAL aspen-rollout-apply: failed restoring $system_profile to $prev_gen" >&2
+          exit 99
+        fi
+        if ! "$prev_gen/bin/switch-to-configuration" switch; then
+          echo "CRITICAL aspen-rollout-apply: rollback switch-to-configuration to $prev_gen failed" >&2
+          exit 99
+        fi
+        echo "aspen-rollout-apply: rollback to $prev_gen succeeded" >&2
         exit 1
       }
 
-      if ! "$target_toplevel/bin/switch-to-configuration" switch; then
-        ${lib.optionalString cfg.autoRollback "rollback"}
+      on_interrupt() {
+        if [ "$committed" -eq 0 ]; then
+          ${if cfg.autoRollback then ''rollback "interrupted mid-switch"'' else ''
+            echo "FAIL aspen-rollout-apply: interrupted mid-switch before commit" >&2
+            exit 1
+          ''}
+        fi
+      }
+      trap on_interrupt INT TERM HUP
+
+      echo "aspen-rollout-apply: switching from $prev_gen -> $target_toplevel"
+
+      if ! nix-env -p "$system_profile" --set "$target_toplevel"; then
+        echo "FAIL aspen-rollout-apply: failed setting $system_profile to $target_toplevel" >&2
         exit 1
+      fi
+
+      if ! "$target_toplevel/bin/switch-to-configuration" switch; then
+        ${if cfg.autoRollback then ''rollback "switch-to-configuration failed"'' else "exit 1"}
       fi
 
       if ! timeout ${toString cfg.smokeTimeoutSeconds} aspen-rollout-smoke-gate; then
-        ${lib.optionalString cfg.autoRollback "rollback"}
-        exit 1
+        ${if cfg.autoRollback then ''rollback "smoke gate failed"'' else "exit 1"}
       fi
 
+      committed=1
+      trap - INT TERM HUP
       echo "OK   aspen-rollout-apply: committed $target_toplevel"
     '';
   };
@@ -211,7 +288,11 @@ in
         "network-online.target"
         "mantle-cas-http.service"
       ];
-      restartTriggers = [ rolloutPolicyFile ];
+      # Never stop or restart the rollout actor during switch-to-configuration,
+      # or an in-flight `aspen-rollout-apply` will SIGTERM itself mid-switch
+      # before running its smoke gate or automatic rollback.
+      restartIfChanged = false;
+      stopIfChanged = false;
       path = [
         smokeGateScript
         rolloutApplyScript

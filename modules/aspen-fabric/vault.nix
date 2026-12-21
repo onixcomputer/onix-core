@@ -89,6 +89,7 @@ let
   custodianIds = map (c: c.custodian_id) cfg.frost.custodians;
   shareIndices = map (c: c.share_index) cfg.frost.custodians;
   voterCount = builtins.length (lib.filter (p: p.voter or true) cfg.clusterPeers);
+  hasTpm2Custodian = lib.any (c: c.kind == "host-tpm2") cfg.frost.custodians;
 in
 {
   options.onix.aspenFabric.vault = {
@@ -101,7 +102,13 @@ in
       type = lib.types.package;
       default = inputs.molten.packages.${pkgs.stdenv.hostPlatform.system}.molten-startup-source-binding;
       defaultText = lib.literalExpression "inputs.molten.packages.\${pkgs.stdenv.hostPlatform.system}.molten-startup-source-binding";
-      description = "Package providing `bin/molten` (or standalone `aspen-vault`) serving the vault daemon.";
+      description = ''
+        Package providing `bin/aspen-vault` (from `molten-vault-shell`).
+        Staged rollout note: defaults to the pinned Molten binding while
+        `onix.aspenFabric.vault.enable = false` for cross-fleet evaluation
+        parity; override `package` to the standalone `aspen-vault` package
+        when enabling `aspen-vault.service` on live hosts.
+      '';
     };
 
     user = lib.mkOption {
@@ -192,8 +199,10 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = cfg.socketPath == "/run/aspen-vault/vault.sock" || lib.hasPrefix "/run/aspen-vault/" cfg.socketPath;
-        message = "onix.aspenFabric.vault.socketPath must live under /run/aspen-vault/ (got ${cfg.socketPath})";
+        assertion =
+          (cfg.socketPath == "/run/aspen-vault/vault.sock" || lib.hasPrefix "/run/aspen-vault/" cfg.socketPath)
+          && !(lib.hasInfix ".." cfg.socketPath);
+        message = "onix.aspenFabric.vault.socketPath must live under /run/aspen-vault/ without path traversal (got ${cfg.socketPath})";
       }
       {
         assertion = cfg.socketMode == "0660" || cfg.socketMode == "0600";
@@ -266,8 +275,8 @@ in
         RuntimeDirectory = "aspen-vault";
         RuntimeDirectoryMode = "0750";
         ExecStart = lib.concatStringsSep " " [
-          "${cfg.package}/bin/molten"
-          "vault serve"
+          "${cfg.package}/bin/aspen-vault"
+          "serve"
           "--config /etc/aspen-vault/config.json"
           "--socket ${lib.escapeShellArg cfg.socketPath}"
           "--socket-mode ${lib.escapeShellArg cfg.socketMode}"
@@ -278,13 +287,15 @@ in
         RestartSec = 5;
         TimeoutStopSec = 30;
         KillSignal = "SIGTERM";
-        UMask = "0077";
+        # 0027 preserves 0660 group access on /run/aspen-vault/vault.sock while
+        # denying all world access; StateDirectoryMode=0700 keeps vault state private.
+        UMask = "0027";
         # Hardening profile matching OnixOS minimal-TCB vault posture.
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;
         PrivateTmp = true;
-        PrivateDevices = true;
+        PrivateDevices = !hasTpm2Custodian;
         ProtectKernelTunables = true;
         ProtectKernelModules = true;
         ProtectControlGroups = true;
@@ -308,6 +319,10 @@ in
           "~@privileged"
           "~@resources"
         ];
+      }
+      // lib.optionalAttrs hasTpm2Custodian {
+        DevicePolicy = "closed";
+        DeviceAllow = [ "/dev/tpmrm0 rw" ];
       };
     };
   };

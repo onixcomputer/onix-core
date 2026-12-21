@@ -215,13 +215,13 @@ in
     peers = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = fleet.clusterPeersFor hostName;
-      description = "Map of peer Raft voter nodeId to Tailscale `host:port` address.";
+      description = "Map of peer Raft voter nodeId to direct RFC1918 LAN `host:port` address.";
     };
 
     peerApiUrls = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = fleet.clusterPeerApiUrlsFor hostName;
-      description = "Map of peer Raft voter nodeId to Tailscale HTTP API base URL (`http://<tailnet-ip>:<apiPort>`) for transparent follower-to-leader forwarding.";
+      description = "Map of peer Raft voter nodeId to Ed25519-pinned Iroh RPC URL (`iroh://<endpoint-id>@<lan-ip>:9421`) for transparent follower-to-leader forwarding.";
     };
 
     keyFile = lib.mkOption {
@@ -256,7 +256,7 @@ in
       description = ''
         Pass `--cluster-bootstrap` to designate this voter as the single
         genesis seed node (defaults to `true` on `britton-desktop`, `false` on
-        standby followers `aspen1` and `aspen3`). Safe and idempotent across
+        standby followers `aspen1` and `aspen2`). Safe and idempotent across
         restarts once durable Raft state has persisted its genesis snapshot.
       '';
     };
@@ -267,7 +267,7 @@ in
       description = ''
         Raft tick interval in milliseconds passed to `--cluster-tick-ms`.
         150ms gives a 300ms heartbeat and 900ms-1800ms election timeout on the
-        preferred leader, avoiding spurious elections over Tailscale + ZFS fsync
+        preferred leader, avoiding spurious elections over LAN + ZFS fsync
         while preserving <2s failover.
       '';
     };
@@ -287,8 +287,9 @@ in
       default = true;
       description = ''
         When `enable = true`, open the Raft peer TCP and Iroh QUIC UDP port
-        (9420) — and standby HTTP API port on non-coordinator voters — strictly
-        on `tailscale0`, never on LAN or public interfaces.
+        (9420) — and Iroh RPC UDP port (9421) on non-coordinator voters —
+        strictly on the host's direct LAN interface; HTTP API stays
+        loopback-only.
       '';
     };
   };
@@ -366,7 +367,8 @@ in
     users.groups.${fleet.serviceUser} = { };
 
     # Shared 32-byte (64-hex) cluster frame-authentication secret provisioned
-    # across britton-desktop, aspen1, and aspen3 via Clan shared vars.
+    # across britton-desktop, aspen1, and aspen2 via Clan shared vars / OnixOS
+    # runtime artifacts.
     # Shared generators must match across every machine apart from file ownership/mode.
     # Only attach `restartUnits` when `cluster.enable` is true so generating the
     # secret pre-cutover neither tries to start a non-existent unit on aspens nor
@@ -396,7 +398,7 @@ in
       );
     };
 
-    # Standby Raft voter service on aspen1 and aspen3 (britton-desktop owns its
+    # Standby Raft voter service on aspen1 and aspen2 (britton-desktop owns its
     # full coordinator service in modules/kiln-fleet/coordinator.nix, which also
     # pins to the identical `kilnFleet` binary and matching `--unified --cluster-*`
     # flags when `cluster.enable` is true).
@@ -409,7 +411,13 @@ in
       wants = [
         "network-online.target"
       ];
-      unitConfig.StartLimitIntervalSec = 0;
+      unitConfig = {
+        StartLimitIntervalSec = 0;
+        # Avoid 243/CREDENTIALS crash-loops during switch-to-configuration if
+        # the shared cluster key has not yet been re-encrypted/provisioned onto
+        # a newly enrolled standby voter (e.g., aspen2 before key distribution).
+        ConditionPathExists = clusterKeySecretPath;
+      };
       restartTriggers = [
         kilnFleet
         standbyFleetConfig
