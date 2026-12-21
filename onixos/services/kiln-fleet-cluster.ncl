@@ -15,6 +15,7 @@
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
   let fleet = import "../lib/fleet-contracts.ncl" in
+  let raft_topology = import "../lib/raft-topology.ncl" in
   let nu_quote = fleet.nu_quote in
   let shell_arg = fleet.shell_arg in
   let is_direct_lan_ipv4 = fleet.is_direct_lan_ipv4 in
@@ -49,8 +50,8 @@ fun onix =>
         rp == ip
       )
     in
-    if !(fleet.is_odd_quorum_size voter_count) then
-      'Error { message = "kiln-fleet-cluster requires an odd number >= 3 of Molten Raft voters (e.g. 3 or 5), got %{std.to_string voter_count}" }
+    if !(raft_topology.is_valid_raft_voter_count voter_count) then
+      'Error { message = "kiln-fleet-cluster requires an odd number >= 3 (3 or 5) of Molten Raft voters, got %{std.to_string voter_count}" }
     else if !(std.record.has_field node_id cfg.cluster_nodes) then
       'Error { message = "kiln-fleet-cluster node_id '%{node_id}' is not declared in cluster_nodes" }
     else if cfg.transport_policy != "iroh_only" then
@@ -219,8 +220,8 @@ fun onix =>
           | default
           = false,
         cluster_nodes
-          | doc "Odd >= 3 static Molten Raft voter map over direct LAN IPv4 (e.g. britton-desktop/aspen1/aspen3 or britton-desktop/aspen2/aspen3)."
-          | { _ : fleet.VoterNode onix }
+          | doc "Odd-parity (3 or 5) static Molten Raft voter map over direct LAN IPv4 (e.g. britton-desktop/aspen1/aspen3 or britton-desktop/aspen2/aspen3); even-node quorum traps fail nickel eval."
+          | raft_topology.OddParityVoterTopology onix
           | default
           = default_cluster_nodes,
         extra_iroh_peers

@@ -128,7 +128,6 @@ fun onix =>
         settings = {
           enable = true,
           mode = "observe_only",
-          kiln_bin = "/nix/store/q510hvvmv74sf4pss7hk7921dzirzclc-kiln-0.1.0-1ce2f2f5/bin/kiln",
           fleet_manifest_path = "/etc/kiln/iroh-fleet.json",
           iroh_secret_key_path = "/var/lib/kiln-fleet/iroh-secret.key",
           authority_keys = [

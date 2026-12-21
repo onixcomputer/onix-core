@@ -17,6 +17,7 @@
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
   let fleet = import "../lib/fleet-contracts.ncl" in
+  let raft_topology = import "../lib/raft-topology.ncl" in
   let nu_quote = fleet.nu_quote in
   let shell_arg = fleet.shell_arg in
   let slug_for = fun name => std.string.replace "/" "__" name in
@@ -238,8 +239,8 @@ fun onix =>
     let voter_vals = std.record.values cfg.cluster_nodes in
     let voter_ips = voter_vals |> std.array.map (fun n => n.lan_ipv4) in
     let voter_ids = voter_vals |> std.array.map (fun n => n.endpoint_id) in
-    if cfg.cluster_enable && !(fleet.is_odd_quorum_size voter_count) then
-      'Error { message = "kiln-fleet-coordinator requires an odd number >= 3 of Molten Raft voters (e.g. 3 or 5) when cluster_enable is true" }
+    if cfg.cluster_enable && !(raft_topology.is_valid_raft_voter_count voter_count) then
+      'Error { message = "kiln-fleet-coordinator requires an odd number >= 3 (3 or 5) of Molten Raft voters when cluster_enable is true" }
     else if !(std.record.has_field node_id cfg.cluster_nodes) then
       'Error { message = "kiln-fleet-coordinator node_id '%{node_id}' is not declared in cluster_nodes" }
     else if cfg.transport_policy != "iroh_only" then
@@ -449,8 +450,8 @@ fun onix =>
           | default
           = "/var/lib/kiln-fleet/raft",
         cluster_nodes
-          | doc "Static Molten Raft voter map (3 or 5 nodes) on direct RFC1918 LAN."
-          | { _ : fleet.VoterNode onix }
+          | doc "Odd-parity (3 or 5) static Molten Raft voter map on direct RFC1918 LAN; even-node quorum traps fail nickel eval."
+          | raft_topology.OddParityVoterTopology onix
           | default
           = default_cluster_nodes,
         extra_iroh_peers

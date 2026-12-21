@@ -16,6 +16,10 @@
 # Zero `nix`/`nix-store` packages, zero Clan vars, pure Nickel + Nushell.
 fun onix =>
   let disk_headroom = import "../lib/disk-headroom.ncl" in
+  let fleet = import "../lib/fleet-contracts.ncl" in
+  let default_fleet_tcb_manifest_blake3 =
+    "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47"
+  in
   let is_under_onixos_var = fun path =>
     path == "/nix/var/onixos" || std.string.is_match "^/nix/var/onixos/" path
   in
@@ -26,7 +30,7 @@ fun onix =>
     && std.string.is_match "^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/onix$" v
   in
   let is_valid_vacuum_size = fun v =>
-    std.is_string v && std.string.is_match "^[1-9][0-9]*[KMGTP]?$" v
+    std.is_string v && std.string.is_match "^[1-9][0-9]*[KMGT]$" v
   in
   let OnixBin =
     std.contract.custom (fun label value =>
@@ -76,7 +80,7 @@ fun onix =>
     else if !(disk_headroom.is_valid_disk_used_pct_in 50 95 cfg.max_disk_used_pct) then
       'Error { message = "onixos-gc: max_disk_used_pct must be an integer in 50..=95" }
     else if !(is_valid_vacuum_size cfg.journal_vacuum_size) then
-      'Error { message = "onixos-gc: journal_vacuum_size must match ^[1-9][0-9]*[KMGTP]?$" }
+      'Error { message = "onixos-gc: journal_vacuum_size must match ^[1-9][0-9]*[KMGT]$" }
     else if !(disk_headroom.is_safe_absolute_path cfg.store_dir) then
       'Error { message = "onixos-gc: store_dir must be a safe non-root absolute path without '..' or metacharacters" }
     else if !(disk_headroom.is_safe_absolute_path cfg.gc_roots_dir) then
@@ -91,6 +95,8 @@ fun onix =>
       'Error { message = "onixos-gc: mantle_store_dir must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, and /run" }
     else if has_aspen_state && !(is_valid_persistent_state_dir cfg.aspen_coord_state_root) then
       'Error { message = "onixos-gc: aspen_coord_state_root must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, and /run" }
+    else if std.record.has_field "fleet_tcb_manifest_blake3" cfg && !(fleet.is_lower_hex64 cfg.fleet_tcb_manifest_blake3) then
+      'Error { message = "onixos-gc: fleet_tcb_manifest_blake3 must be a 64-lowercase-hex BLAKE3 digest" }
     else
       'Ok
   in
@@ -198,6 +204,11 @@ fun onix =>
             | disk_headroom.SafeAbsolutePath
             | default
             = "/var/lib/molten-fabric",
+          fleet_tcb_manifest_blake3
+            | doc "Pinned 64-lowercase-hex BLAKE3 digest of fleet-tcb-pins.json passed to onixos-gc/onixos-disk-guard via ONIX_FLEET_TCB_MANIFEST_BLAKE3."
+            | fleet.LowerHex64
+            | default
+            = default_fleet_tcb_manifest_blake3,
         } | SettingsConsistent,
     },
 
@@ -375,6 +386,7 @@ fun onix =>
                   Type = "oneshot",
                   Environment = [
                     "ONIX_MANTLE_STATE_DIR=%{cfg.mantle_state_dir}",
+                    "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{cfg.fleet_tcb_manifest_blake3}",
                   ],
                   ExecStart = gc_exec_start,
                   Nice = "19",
@@ -419,6 +431,7 @@ fun onix =>
                   Type = "oneshot",
                   Environment = [
                     "ONIX_MANTLE_STATE_DIR=%{cfg.mantle_state_dir}",
+                    "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{cfg.fleet_tcb_manifest_blake3}",
                   ],
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/onix/bin/onixos-disk-guard.nu",
                   Nice = "19",
@@ -544,8 +557,10 @@ fun onix =>
         custom_policy.gc_roots_dir == "/var/lib/onixos/gcroots",
         custom_policy.gc_lock_file == "/var/lib/onixos/gc.lock",
 
-        # Mantle store GC + Aspen `molten mantle-coord gc-plan-check --claim` lease gating
+        # Mantle store GC + Aspen `molten mantle-coord gc-plan-check --claim` lease gating + TCB manifest pin
         std.array.elem "ONIX_MANTLE_STATE_DIR=/var/lib/kiln-mantle/state" sample.units."onixos-gc.service".sections.Service.Environment,
+        std.array.elem "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{default_fleet_tcb_manifest_blake3}" sample.units."onixos-gc.service".sections.Service.Environment,
+        std.array.elem "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{default_fleet_tcb_manifest_blake3}" sample.units."onixos-disk-guard.service".sections.Service.Environment,
         std.array.elem "-/var/lib/kiln-mantle/state" sample.units."onixos-gc.service".sections.Service.ReadWritePaths,
         std.array.elem "-/var/lib/kiln-mantle/store" sample.units."onixos-gc.service".sections.Service.ReadWritePaths,
         std.array.elem "-/var/lib/molten-fabric" sample.units."onixos-gc.service".sections.Service.ReadWritePaths,

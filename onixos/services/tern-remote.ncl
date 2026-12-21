@@ -240,6 +240,8 @@ fun onix =>
                   Description = "Tern 1.0.0 remote session & post-quantum (Ed448+ML-DSA-44) multiplexing daemon",
                   After = ["network-online.target"],
                   Wants = ["network-online.target"],
+                  StartLimitBurst = "5",
+                  StartLimitIntervalSec = "60s",
                 },
                 Service =
                   {
@@ -254,6 +256,8 @@ fun onix =>
                     ExecStart = "%{p.tern}/bin/tern remote serve --user --listen %{cfg.listen_addr} --state-dir %{cfg.state_dir}%{relay_flag}",
                     Restart = "on-failure",
                     RestartSec = "5s",
+                    TimeoutStartSec = "25s",
+                    TimeoutStopSec = "30s",
                     NoNewPrivileges = "yes",
                   }
                   & state_dir_service_opts,

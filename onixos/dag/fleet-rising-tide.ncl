@@ -1,13 +1,14 @@
 # Declarative Polyglot Fleet Release `mantle dag` Pipeline (`fleet-rising-tide`).
 #
 # End-to-end zero-Nix, direct-LAN Iroh QUIC release graph with explicit BLAKE3
-# early-cutoff keys across 4 stages (21 topologically ordered nodes):
+# early-cutoff keys across 4 stages (22 topologically ordered nodes):
 #   1. `tcb`              : `noble-fleet-tcb` (Lean 4.35 -> dual-ISA `.npkg v3`)
 #   2. `rust-binaries`    : `onix`, `molten`, `kiln`, `mantle`, `onixos-rescue`
 #                           for `x86_64-linux` and `aarch64-linux`
 #   3. `host-generations` : `aspen1`, `aspen2`, `aspen3`, `britton-desktop`,
 #      & `guest-images`     `britton-mac-pro` + `chaoscontrol` guest image
-#   4. `verification`     : `verify-tcb`, `verify-closure`, `repeatability-gate`,
+#   4. `verification`     : `verify-tcb-x86_64`, `verify-tcb-aarch64`,
+#                           `verify-closure`, `repeatability-gate`,
 #                           `promote-check` (Rising-Tide & Aspen receipts)
 #
 # Eagerly validated at Nickel evaluation time via `dag-schema.build_dag`
@@ -19,6 +20,15 @@ let canonical_state_dir = "/var/lib/kiln-mantle/state" in
 let canonical_remote_builders_file = "/etc/kiln/mantle-remote-builders.json" in
 let canonical_action_result_trust_file = "/etc/kiln/mantle-action-result-trust.json" in
 let canonical_cas_peers_file = "/etc/kiln/mantle-cas-peers.json" in
+let canonical_onixos_lib_dir = "/var/lib/onixos-builder/onixos/lib" in
+let canonical_onixos_modules_dir = "/var/lib/onixos-builder/onixos/modules" in
+let canonical_recipes_dir = "/var/lib/onixos-builder/recipes" in
+let canonical_fleet_tcb_ca_dir =
+  "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792"
+in
+let pinned_fleet_tcb_manifest_blake3 =
+  "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47"
+in
 
 let mk_rust_binary_node = fun pkg arch node_deps =>
   let arch_slug = if arch == "x86_64-linux" then "x86_64" else "aarch64" in
@@ -47,17 +57,13 @@ let mk_rust_binary_node = fun pkg arch node_deps =>
     },
     command = [
       "mantle",
+      "build",
       "--state-dir",
       canonical_state_dir,
-      "build",
-      "--remote-builders",
-      canonical_remote_builders_file,
-      "--trust-policy",
-      canonical_action_result_trust_file,
-      "--target",
-      target_triple,
-      "--rmeta-pipelining",
-      "packages/%{pkg}.ncl",
+      "--builder-pool",
+      arch,
+      "--json",
+      "%{canonical_recipes_dir}/%{pkg}-%{arch_slug}.ncl",
     ],
     outputs = [
       "bin/%{pkg}-%{arch_slug}",
@@ -68,7 +74,7 @@ let mk_rust_binary_node = fun pkg arch node_deps =>
   }
 in
 
-let mk_host_gen_node = fun host arch inventory_path node_deps =>
+let mk_host_gen_node = fun host arch inventory_path catalog_path node_deps =>
   {
     id = "gen-%{host}",
     stage = "host-generations",
@@ -92,15 +98,60 @@ let mk_host_gen_node = fun host arch inventory_path node_deps =>
       host,
       "--inventory",
       inventory_path,
+      "--lib",
+      canonical_onixos_lib_dir,
+      "--services",
+      canonical_onixos_modules_dir,
+      "--services",
+      "onixos/services",
+      "--catalog",
+      catalog_path,
       "--state-dir",
       canonical_state_dir,
-      "--cas-peers",
-      canonical_cas_peers_file,
       "--json",
     ],
     outputs = [
       "generation/%{host}.closure.json",
       "receipt/gen-%{host}.mantle-action-result-v1.json",
+    ],
+    action_result_schema = "mantle-action-result-v1",
+    state_dir = canonical_state_dir,
+  }
+in
+
+let mk_verify_tcb_node = fun arch =>
+  let arch_slug = if arch == "x86_64-linux" then "x86_64" else "aarch64" in
+  {
+    id = "verify-tcb-%{arch_slug}",
+    stage = "verification",
+    language = "nushell",
+    system = arch,
+    builder_route = arch,
+    deps = [
+      "noble-fleet-tcb",
+      "onix-%{arch_slug}",
+    ],
+    early_cutoff = {
+      strategy = "receipt-digest-blake3",
+      key_inputs = [
+        "noble-fleet-tcb:npkg-v3-abi-blake3",
+        "fleet-tcb-manifest:%{pinned_fleet_tcb_manifest_blake3}",
+        "onix-%{arch_slug}:blake3",
+      ],
+      output_digest_kind = "blake3",
+    },
+    command = [
+      "onix",
+      "verify-tcb",
+      "--ca-dir",
+      canonical_fleet_tcb_ca_dir,
+      "--expected-manifest-blake3",
+      pinned_fleet_tcb_manifest_blake3,
+      "--exec-smoke",
+      "--json",
+    ],
+    outputs = [
+      "receipt/verify-tcb-%{arch_slug}.rising-tide.json",
     ],
     action_result_schema = "mantle-action-result-v1",
     state_dir = canonical_state_dir,
@@ -140,7 +191,7 @@ in
 dag_schema.build_dag {
   schema = "mantle.dag.v1",
   name = "fleet-rising-tide",
-  description = "Polyglot Rising-Tide fleet release DAG: Lean 4.35 dual-ISA noble-fleet-tcb -> dual-arch Rust fleet binaries -> 5 OnixOS host generations + chaoscontrol guest -> Aspen verification & promotion receipts.",
+  description = "Polyglot Rising-Tide fleet release DAG: Lean 4.35 dual-ISA noble-fleet-tcb -> dual-arch Rust fleet binaries -> 5 OnixOS host generations + chaoscontrol guest -> dual-ISA onix verify-tcb & onix verify-closure & Aspen promotion receipts.",
   transport = "iroh-only",
   action_result_schema = "mantle-action-result-v1",
   state_dir = canonical_state_dir,
@@ -172,14 +223,13 @@ dag_schema.build_dag {
       },
       command = [
         "mantle",
+        "build",
         "--state-dir",
         canonical_state_dir,
-        "build",
-        "--remote-builders",
-        canonical_remote_builders_file,
-        "--trust-policy",
-        canonical_action_result_trust_file,
-        "packages/noble-fleet-tcb.ncl",
+        "--builder-pool",
+        "x86_64-linux",
+        "--json",
+        "%{canonical_recipes_dir}/noble-fleet-tcb.ncl",
       ],
       outputs = [
         "npkg/noble-fleet-tcb-dual-isa.npkg-v3",
@@ -203,11 +253,11 @@ dag_schema.build_dag {
     mk_rust_binary_node "onixos-rescue" "aarch64-linux" ["noble-fleet-tcb"],
 
     # Stage 3: OnixOS host generations (5 hosts) + chaoscontrol guest image
-    mk_host_gen_node "aspen1" "x86_64-linux" "onixos/host/aspen1-inventory.ncl" x86_64_rust_deps,
-    mk_host_gen_node "aspen2" "x86_64-linux" "onixos/host/inventory.ncl" x86_64_rust_deps,
-    mk_host_gen_node "aspen3" "x86_64-linux" "onixos/host/aspen3-inventory.ncl" x86_64_rust_deps,
-    mk_host_gen_node "britton-desktop" "x86_64-linux" "onixos/host/britton-desktop-inventory.ncl" x86_64_rust_deps,
-    mk_host_gen_node "britton-mac-pro" "aarch64-linux" "onixos/host/britton-mac-pro-inventory.ncl" aarch64_rust_deps,
+    mk_host_gen_node "aspen1" "x86_64-linux" "onixos/host/aspen1-inventory.ncl" "onixos/host/aspen1-catalog.lock.ncl" x86_64_rust_deps,
+    mk_host_gen_node "aspen2" "x86_64-linux" "onixos/host/inventory.ncl" "onixos/host/aspen2-catalog.lock.ncl" x86_64_rust_deps,
+    mk_host_gen_node "aspen3" "x86_64-linux" "onixos/host/aspen3-inventory.ncl" "onixos/host/aspen3-catalog.lock.ncl" x86_64_rust_deps,
+    mk_host_gen_node "britton-desktop" "x86_64-linux" "onixos/host/britton-desktop-inventory.ncl" "onixos/host/britton-desktop-catalog.lock.ncl" x86_64_rust_deps,
+    mk_host_gen_node "britton-mac-pro" "aarch64-linux" "onixos/host/britton-mac-pro-inventory.ncl" "onixos/host/britton-mac-pro-catalog.lock.ncl" aarch64_rust_deps,
     {
       id = "guest-chaoscontrol",
       stage = "guest-images",
@@ -230,12 +280,13 @@ dag_schema.build_dag {
       },
       command = [
         "mantle",
+        "build",
         "--state-dir",
         canonical_state_dir,
-        "build",
-        "--remote-builders",
-        canonical_remote_builders_file,
-        "packages/chaoscontrol-guest.ncl",
+        "--builder-pool",
+        "x86_64-linux",
+        "--json",
+        "%{canonical_recipes_dir}/chaoscontrol-guest.ncl",
       ],
       outputs = [
         "guest/chaoscontrol-x86_64.img",
@@ -246,46 +297,15 @@ dag_schema.build_dag {
     },
 
     # Stage 4: Rising-Tide verification & Aspen receipt emission
-    {
-      id = "verify-tcb",
-      stage = "verification",
-      language = "nushell",
-      system = "dual-isa",
-      builder_route = "x86_64-linux",
-      deps = ["noble-fleet-tcb"],
-      early_cutoff = {
-        strategy = "receipt-digest-blake3",
-        key_inputs = [
-          "noble-fleet-tcb:npkg-v3-abi-blake3",
-          "aspen-fleet-tcb-policy:blake3",
-        ],
-        output_digest_kind = "blake3",
-      },
-      command = [
-        "molten",
-        "rising-tide",
-        "emit",
-        "--state-root",
-        "/var/lib/molten-fabric",
-        "--candidate-gen",
-        "noble-fleet-tcb",
-        "--kind",
-        "verify-tcb",
-        "--json",
-      ],
-      outputs = [
-        "receipt/verify-tcb.rising-tide.json",
-      ],
-      action_result_schema = "mantle-action-result-v1",
-      state_dir = canonical_state_dir,
-    },
+    mk_verify_tcb_node "x86_64-linux",
+    mk_verify_tcb_node "aarch64-linux",
     {
       id = "verify-closure",
       stage = "verification",
       language = "nushell",
       system = "dual-isa",
       builder_route = "x86_64-linux",
-      deps = all_generation_deps @ ["verify-tcb"],
+      deps = all_generation_deps @ ["verify-tcb-x86_64", "verify-tcb-aarch64"],
       early_cutoff = {
         strategy = "receipt-digest-blake3",
         key_inputs = [
@@ -295,16 +315,15 @@ dag_schema.build_dag {
           "britton-desktop:closure-blake3",
           "britton-mac-pro:closure-blake3",
           "chaoscontrol:guest-blake3",
-          "verify-tcb:receipt-blake3",
+          "verify-tcb-x86_64:receipt-blake3",
+          "verify-tcb-aarch64:receipt-blake3",
         ],
         output_digest_kind = "blake3",
       },
       command = [
-        "mantle",
-        "--state-dir",
-        canonical_state_dir,
-        "store",
-        "verify",
+        "onix",
+        "verify-closure",
+        "/nix/var/onixos/profiles/system",
         "--json",
       ],
       outputs = [
@@ -353,14 +372,16 @@ dag_schema.build_dag {
       system = "dual-isa",
       builder_route = "x86_64-linux",
       deps = [
-        "verify-tcb",
+        "verify-tcb-x86_64",
+        "verify-tcb-aarch64",
         "verify-closure",
         "repeatability-gate",
       ],
       early_cutoff = {
         strategy = "receipt-digest-blake3",
         key_inputs = [
-          "verify-tcb:receipt-blake3",
+          "verify-tcb-x86_64:receipt-blake3",
+          "verify-tcb-aarch64:receipt-blake3",
           "verify-closure:receipt-blake3",
           "repeatability-gate:receipt-blake3",
         ],
@@ -375,7 +396,9 @@ dag_schema.build_dag {
         "--candidate-gen",
         "fleet-rising-tide",
         "--require",
-        "verify-tcb",
+        "verify-tcb-x86_64",
+        "--require",
+        "verify-tcb-aarch64",
         "--require",
         "verify-closure",
         "--require",

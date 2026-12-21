@@ -378,6 +378,8 @@ fun onix =>
                   After = ["local-fs.target", "mantle-daemon.service"],
                   Wants = ["mantle-daemon.service"],
                   ConditionPathExists = "/dev/fuse",
+                  StartLimitBurst = "5",
+                  StartLimitIntervalSec = "60s",
                 },
                 Service = {
                   Type = "simple",
@@ -392,6 +394,7 @@ fun onix =>
                   ExecStop = "-%{p.fuse3}/bin/fusermount3 -u %{cfg.omnibin_mount_dir}",
                   Restart = "on-failure",
                   RestartSec = "5s",
+                  TimeoutStartSec = "25s",
                   TimeoutStopSec = "30s",
                   NoNewPrivileges = "true",
                   PrivateTmp = "true",
@@ -442,6 +445,8 @@ fun onix =>
                     Description = "Mantle persistent incremental DICE + .rmeta pipelining daemon (mantle serve daemon)",
                     After = ["local-fs.target", "network-online.target"],
                     Wants = ["network-online.target"],
+                    StartLimitBurst = "5",
+                    StartLimitIntervalSec = "60s",
                   },
                   Service =
                     {
@@ -460,6 +465,7 @@ fun onix =>
                       ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/kiln/mantle-daemon-launch.nu",
                       Restart = "on-failure",
                       RestartSec = "5s",
+                      TimeoutStartSec = "25s",
                       TimeoutStopSec = "30s",
                       KillSignal = "SIGTERM",
                       UMask = "0077",

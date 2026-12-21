@@ -554,6 +554,8 @@ fun onix =>
                     ],
                     Wants = ["network-online.target"],
                     After = ["network-online.target"],
+                    StartLimitBurst = "5",
+                    StartLimitIntervalSec = "60s",
                   },
                   Service = {
                     Type = "simple",
@@ -566,6 +568,7 @@ fun onix =>
                     ],
                     ExecStart = std.string.join " " exec_start_args,
                     KillSignal = "SIGTERM",
+                    TimeoutStartSec = "25s",
                     TimeoutStopSec = "30s",
                     Restart = "always",
                     RestartSec = "5s",

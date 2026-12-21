@@ -3383,36 +3383,65 @@ fun onix =>
       |> std.array.all (fun h =>
         let fab = (eval_inventory_instance h.name h.inv "molten-fabric" "host").host | onix.host.HostOutput in
         let fab_doc = std.deserialize 'Json fab.files."molten/fabric.json".text in
+        let fab_unit = fab.units."molten-fabric.service".sections.Unit in
+        let fab_svc = fab.units."molten-fabric.service".sections.Service in
         let fab_fw = std.record.get h.iface fab.firewall.interfaces in
         let tern_out = (eval_inventory_instance h.name h.inv "tern-remote" "host").host | onix.host.HostOutput in
+        let tern_unit = tern_out.units."tern-remote.service".sections.Unit in
+        let tern_svc = tern_out.units."tern-remote.service".sections.Service in
         let hc = (eval_inventory_instance h.name h.inv "host-common" "host").host | onix.host.HostOutput in
         let tcb_path = "/nix/store/00000000000000000000000000000000-noble-fleet-tcb" in
         let nickel_path = "/nix/store/00000000000000000000000000000000-nickel" in
+        let kiln_fleet_path = "/nix/store/00000000000000000000000000000000-kiln-fleet" in
         let tern_path = "/nix/store/00000000000000000000000000000000-tern" in
-        # Audit H2: molten-fabric wired on all 5 hosts with direct-LAN bind, TCB CA pin, 6 Aspen/Rising-Tide ports, and LAN-scoped UDP :9444
+        let pinned_tcb_manifest_blake3 = "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47" in
+        let conv_settings = h.inv.instances."onixos-converged".roles.host.settings in
+        # Audit H2 & L2-C1/C3: molten-fabric wired on all 5 hosts with direct-LAN bind, TCB CA & manifest BLAKE3 pin,
+        # 6 Aspen/Rising-Tide ports, activation-safe timeouts/burst bounds, and LAN-scoped UDP :9444
         std.record.has_field "molten-fabric" h.inv.instances
         && std.record.has_field "noble-fleet-tcb" h.pkg_index.packages
         && std.array.elem tcb_path fab.packages
         && fab.files."onixos/fleet-tcb-ca-path".text == "%{tcb_path}\n"
+        && fab.files."onixos/fleet-tcb-manifest-blake3".mode == "0644"
+        && fab.files."onixos/fleet-tcb-manifest-blake3".text == "%{pinned_tcb_manifest_blake3}\n"
+        && fab.environment.ONIX_FLEET_TCB_MANIFEST_BLAKE3 == pinned_tcb_manifest_blake3
+        && std.array.elem "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{pinned_tcb_manifest_blake3}" fab_svc.Environment
+        && fab_svc.TimeoutStartSec == "25s"
+        && fab_unit.StartLimitBurst == "5"
+        && fab_unit.StartLimitIntervalSec == "60s"
         && fab_doc.schema == "molten.fabric.config.v1"
         && fab_doc.host == h.name
         && fab_doc.live_bind == "%{h.lan_ip}:9444"
+        && fab_doc.hardware_quorum.enabled == true
+        && fab_doc.hardware_quorum.threshold == 2
         && std.array.elem "onix.rising-tide.receipts.v1" fab_doc.admitted_ports
         && std.array.elem "onix.rising-tide.schedules.v1" fab_doc.admitted_ports
         && fab_doc.fleet_tcb.ca_store_path == tcb_path
+        && fab_doc.fleet_tcb.manifest_blake3 == pinned_tcb_manifest_blake3
         && fab_fw.allowed_udp_ports == [9444]
         && !(std.record.has_field "tailscale0" fab.firewall.interfaces)
-        # Tern 1.0.0 remote session daemon wired on all 5 fleet hosts (UDP :8376)
+        # Tern 1.0.0 remote session daemon wired on all 5 fleet hosts (UDP :8376) with bounded start timeout/burst
         && std.record.has_field "tern-remote" h.inv.instances
         && std.record.has_field "tern" h.pkg_index.packages
         && std.array.elem tern_path tern_out.packages
         && std.record.has_field "tern-remote.service" tern_out.units
+        && tern_svc.TimeoutStartSec == "25s"
+        && tern_unit.StartLimitBurst == "5"
+        && tern_unit.StartLimitIntervalSec == "60s"
         && tern_out.firewall.allowed_udp_ports == [8376]
-        # Audit H3: host-common retains nickel in every host closure so onix gc never sweeps it
+        # Audit H3 & L2-H3: host-common retains nickel & kiln-fleet in every host closure so /run/current-system/sw/bin/kiln-fleet is always present
         && std.record.has_field "nickel" h.pkg_index.packages
         && std.array.elem nickel_path hc.packages
+        && std.record.has_field "kiln-fleet" h.pkg_index.packages
+        && std.array.elem kiln_fleet_path hc.packages
+        # L2-H3: Zero hardcoded raw /nix/store/ kiln_bin overrides on onixos-converged across all 5 hosts
+        && !(std.record.has_field "kiln_bin" conv_settings)
       )
     in
+    let aspen2_molten_fab = (eval_inventory_instance "aspen2" host_inventory "molten-fabric" "host").host | onix.host.HostOutput in
+    let macpro_molten_fab = (eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "molten-fabric" "host").host | onix.host.HostOutput in
+    let aspen2_pubkeys_doc = std.deserialize 'Json aspen2_molten_fab.files."molten/trusted-source-gate-pubkeys.json".text in
+    let macpro_pubkeys_doc = std.deserialize 'Json macpro_molten_fab.files."molten/trusted-source-gate-pubkeys.json".text in
     let mock_store = fun name => "/nix/store/00000000000000000000000000000000-%{name}" in
     let aspen1_runtime_stub = {
       runtime = {
@@ -3449,6 +3478,15 @@ fun onix =>
     [
       all_five_hosts_symmetric_mantle_mesh,
       all_five_hosts_molten_fabric_and_nickel,
+      # L2-C1: Declarative trusted-source-gate-pubkeys.json (mode 0644) pinned on aspen2 & britton-mac-pro
+      aspen2_molten_fab.files."molten/trusted-source-gate-pubkeys.json".mode == "0644",
+      aspen2_pubkeys_doc.schema == "molten-trusted-source-gate-pubkeys-v1",
+      aspen2_pubkeys_doc.ed25519_public_keys == ["cdd2549a01e9a435a9758e4313a77cab8014a8ec53f94f8ab6ab97e0a7f3e68f"],
+      std.array.elem "/etc/molten/trusted-source-gate-pubkeys.json" aspen2_molten_fab.units."molten-fabric.service".sections.Service.ReadOnlyPaths,
+      macpro_molten_fab.files."molten/trusted-source-gate-pubkeys.json".mode == "0644",
+      macpro_pubkeys_doc.schema == "molten-trusted-source-gate-pubkeys-v1",
+      macpro_pubkeys_doc.ed25519_public_keys == ["0c62654d0395ca3c1a376be9c0f2af182381d4b3c9e95b3eaed4ba5964f70f7e"],
+      std.array.elem "/etc/molten/trusted-source-gate-pubkeys.json" macpro_molten_fab.units."molten-fabric.service".sections.Service.ReadOnlyPaths,
       std.record.has_field "molten" aspen1_molten_merge.users,
       std.record.has_field "molten-fabric" aspen1_molten_merge.users,
       std.record.has_field "molten-node.service" aspen1_molten_merge.units,
@@ -3521,10 +3559,13 @@ fun onix =>
     let gen_nodes = dag.nodes |> std.array.filter (fun n => n.stage == "host-generations") in
     let verify_nodes = dag.nodes |> std.array.filter (fun n => n.stage == "verification") in
     let tcb_node = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "noble-fleet-tcb")) in
+    let verify_tcb_x86 = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "verify-tcb-x86_64")) in
+    let verify_tcb_arm = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "verify-tcb-aarch64")) in
+    let verify_closure_node = std.array.first (dag.nodes |> std.array.filter (fun n => n.id == "verify-closure")) in
     let aarch64_nodes = dag.nodes |> std.array.filter (fun n => n.system == "aarch64-linux") in
     let base_node = std.array.first dag.nodes in
     [
-      # Positive: fleet-rising-tide DAG schema, JSON-exportability, 21-node topology, early-cutoff keys
+      # Positive: fleet-rising-tide DAG schema, JSON-exportability, 22-node topology, early-cutoff keys
       std.is_string (std.serialize 'Json dag),
       onix.testing.assert_ok (dag_schema.validate_dag dag),
       dag.schema == "mantle.dag.v1",
@@ -3532,15 +3573,16 @@ fun onix =>
       dag.transport == "iroh-only",
       dag.action_result_schema == "mantle-action-result-v1",
       dag.state_dir == "/var/lib/kiln-mantle/state",
-      std.array.length dag.nodes == 21,
+      std.array.length dag.nodes == 22,
       tcb_node.language == "lean",
       tcb_node.system == "dual-isa",
       tcb_node.early_cutoff.strategy == "abi-manifest-blake3",
       std.array.length rust_nodes == 10,
       std.array.length gen_nodes == 5,
       std.array.elem "guest-chaoscontrol" node_ids,
-      std.array.length verify_nodes == 4,
-      std.array.elem "verify-tcb" node_ids,
+      std.array.length verify_nodes == 5,
+      std.array.elem "verify-tcb-x86_64" node_ids,
+      std.array.elem "verify-tcb-aarch64" node_ids,
       std.array.elem "verify-closure" node_ids,
       std.array.elem "repeatability-gate" node_ids,
       std.array.elem "promote-check" node_ids,
@@ -3549,6 +3591,33 @@ fun onix =>
       std.array.elem "gen-aspen3" node_ids,
       std.array.elem "gen-britton-desktop" node_ids,
       std.array.elem "gen-britton-mac-pro" node_ids,
+      # L2-H4: real OnixOS @ 359d8c70 CLI flags (no --cas-peers, real --lib/--services/--catalog, real verify-tcb & verify-closure, zero relative packages/*.ncl)
+      gen_nodes
+      |> std.array.all (fun n =>
+        !(std.array.elem "--cas-peers" n.command)
+        && std.array.elem "--lib" n.command
+        && std.array.elem "--services" n.command
+        && std.array.elem "--catalog" n.command
+      ),
+      std.array.at 0 verify_tcb_x86.command == "onix",
+      std.array.at 1 verify_tcb_x86.command == "verify-tcb",
+      std.array.elem "--ca-dir" verify_tcb_x86.command,
+      std.array.elem "--expected-manifest-blake3" verify_tcb_x86.command,
+      std.array.elem "--exec-smoke" verify_tcb_x86.command,
+      std.array.elem "--json" verify_tcb_x86.command,
+      std.array.at 0 verify_tcb_arm.command == "onix",
+      std.array.at 1 verify_tcb_arm.command == "verify-tcb",
+      verify_tcb_arm.builder_route == "aarch64-linux",
+      std.array.elem "--expected-manifest-blake3" verify_tcb_arm.command,
+      std.array.elem "--exec-smoke" verify_tcb_arm.command,
+      std.array.at 0 verify_closure_node.command == "onix",
+      std.array.at 1 verify_closure_node.command == "verify-closure",
+      std.array.elem "--json" verify_closure_node.command,
+      !(std.array.elem "mantle" verify_closure_node.command),
+      dag.nodes
+      |> std.array.all (fun n =>
+        !(n.command |> std.array.any (fun tok => std.string.is_match "^packages/" tok))
+      ),
       aarch64_nodes |> std.array.all (fun n => n.builder_route == "aarch64-linux"),
       dag.nodes |> std.array.all (fun n => n.early_cutoff.output_digest_kind == "blake3" && std.array.length n.early_cutoff.key_inputs >= 2),
 
@@ -3692,6 +3761,352 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  # L2-H2: Assert onixos-boot-bless.grub_dir == "<esp>/" ++ host-base.boot_loader.grub_dir across all 5 hosts
+  let boot_bless_grub_dir_parity_tests =
+    let five_hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory, expected = "/boot/grub" },
+      { name = "aspen2", inv = host_inventory, expected = "/boot/grub" },
+      { name = "aspen3", inv = aspen3_host_inventory, expected = "/boot/grub" },
+      { name = "britton-desktop", inv = britton_desktop_host_inventory, expected = "/boot/grub" },
+      { name = "britton-mac-pro", inv = britton_mac_pro_host_inventory, expected = "/boot/EFI/BOOT" },
+    ]
+    in
+    let all_five_hosts_match =
+      five_hosts
+      |> std.array.all (fun h =>
+        let bl = h.inv.instances."host-base".roles.host.settings.boot_loader in
+        let esp = if std.record.has_field "esp" bl then bl.esp else "/boot" in
+        let base_grub_dir = if std.record.has_field "grub_dir" bl then bl.grub_dir else "grub" in
+        let derived_grub_dir = "%{esp}/%{base_grub_dir}" in
+        let bless = (eval_inventory_instance h.name h.inv "onixos-boot-bless" "host").host | onix.host.HostOutput in
+        let bless_pol = std.deserialize 'Json bless.files."onix/boot-bless-policy.json".text in
+        derived_grub_dir == h.expected
+        && bless_pol.grub_dir == derived_grub_dir
+      )
+    in
+    [
+      all_five_hosts_match,
+      britton_mac_pro_host_inventory.instances."host-base".roles.host.settings.boot_loader.grub_dir == "EFI/BOOT",
+      britton_mac_pro_host_inventory.instances."onixos-boot-bless".roles.host.settings.grub_dir == "/boot/EFI/BOOT",
+    ]
+    |> std.test.assert_all
+  in
+  # L2-C3: Assert bounded TimeoutStartSec + StartLimitBurst + StartLimitIntervalSec on all fleet services & ONIX_FLEET_TCB_MANIFEST_BLAKE3 on onixos-gc
+  let activation_safe_timeout_and_burst_tests =
+    let pinned_tcb_manifest_blake3 = "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47" in
+    let five_hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory },
+      { name = "aspen2", inv = host_inventory },
+      { name = "aspen3", inv = aspen3_host_inventory },
+      { name = "britton-desktop", inv = britton_desktop_host_inventory },
+      { name = "britton-mac-pro", inv = britton_mac_pro_host_inventory },
+    ]
+    in
+    let all_five_hosts_bounded =
+      five_hosts
+      |> std.array.all (fun h =>
+        let fab = (eval_inventory_instance h.name h.inv "molten-fabric" "host").host | onix.host.HostOutput in
+        let gc = (eval_inventory_instance h.name h.inv "onixos-gc" "host").host | onix.host.HostOutput in
+        let conv = (eval_inventory_instance h.name h.inv "onixos-converged" "host").host | onix.host.HostOutput in
+        let rescue = (eval_inventory_instance h.name h.inv "onixos-rescue-iroh" "host").host | onix.host.HostOutput in
+        let md = (eval_inventory_instance h.name h.inv "mantle-daemon" "host").host | onix.host.HostOutput in
+        let tern = (eval_inventory_instance h.name h.inv "tern-remote" "host").host | onix.host.HostOutput in
+        let conv_ok =
+          if std.record.has_field "onixos-converged.service" conv.units then
+            conv.units."onixos-converged.service".sections.Service.TimeoutStartSec == "25s"
+            && conv.units."onixos-converged.service".sections.Unit.StartLimitBurst == "5"
+            && conv.units."onixos-converged.service".sections.Unit.StartLimitIntervalSec == "60s"
+          else
+            true
+        in
+        fab.units."molten-fabric.service".sections.Service.TimeoutStartSec == "25s"
+        && fab.units."molten-fabric.service".sections.Unit.StartLimitBurst == "5"
+        && fab.units."molten-fabric.service".sections.Unit.StartLimitIntervalSec == "60s"
+        && std.array.elem "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{pinned_tcb_manifest_blake3}" gc.units."onixos-gc.service".sections.Service.Environment
+        && std.array.elem "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{pinned_tcb_manifest_blake3}" gc.units."onixos-disk-guard.service".sections.Service.Environment
+        && conv_ok
+        && rescue.units."onixos-rescue-iroh.service".sections.Service.TimeoutStartSec == "25s"
+        && rescue.units."onixos-rescue-iroh.service".sections.Unit.StartLimitBurst == "5"
+        && rescue.units."onixos-rescue-iroh.service".sections.Unit.StartLimitIntervalSec == "60s"
+        && md.units."mantle-daemon.service".sections.Service.TimeoutStartSec == "25s"
+        && md.units."mantle-daemon.service".sections.Unit.StartLimitBurst == "5"
+        && md.units."mantle-daemon.service".sections.Unit.StartLimitIntervalSec == "60s"
+        && tern.units."tern-remote.service".sections.Service.TimeoutStartSec == "25s"
+        && tern.units."tern-remote.service".sections.Unit.StartLimitBurst == "5"
+        && tern.units."tern-remote.service".sections.Unit.StartLimitIntervalSec == "60s"
+      )
+    in
+    [
+      all_five_hosts_bounded,
+    ]
+    |> std.test.assert_all
+  in
+  # L4-H2: Shift-left odd-parity Raft voter topology contract (3 or 5 distinct voters; even 2/4/6 & duplicates fail closed)
+  let raft_voter_topology_contract_tests =
+    let fleet_contracts = import "lib/fleet-contracts.ncl" in
+    let raft_topology = import "lib/raft-topology.ncl" in
+    let default_3 = fleet_contracts.default_cluster_nodes in
+    let five_node =
+      fleet_contracts.known_fleet_voters
+      & {
+        britton-mac-pro = {
+          lan_ipv4 = "192.168.1.52",
+          endpoint_id = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846",
+          raft_port = 9420,
+          iroh_rpc_port = 9421,
+          api_port = 8095,
+        },
+      }
+    in
+    let two_node = {
+      britton-desktop = default_3.britton-desktop,
+      aspen1 = default_3.aspen1,
+    }
+    in
+    let four_node = fleet_contracts.known_fleet_voters in
+    let six_node =
+      five_node
+      & {
+        aspen4 = {
+          lan_ipv4 = "192.168.1.134",
+          endpoint_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          raft_port = 9420,
+          iroh_rpc_port = 9421,
+          api_port = 8095,
+        },
+      }
+    in
+    let dup_eid =
+      default_3
+      & {
+        aspen3 = default_3.aspen3 & { endpoint_id | force = default_3.aspen1.endpoint_id },
+      }
+    in
+    let dup_ip =
+      default_3
+      & {
+        aspen3 = default_3.aspen3 & { lan_ipv4 | force = default_3.aspen1.lan_ipv4 },
+      }
+    in
+    let checked_3 = default_3 | raft_topology.OddParityVoterTopology onix in
+    let checked_5 = five_node | raft_topology.OddParityVoterTopology onix in
+    let checked_list_3 = ["britton-desktop", "aspen1", "aspen3"] | raft_topology.OddParityVoterIdList in
+    # Live cluster instances across britton-desktop, aspen1, aspen3 enforce 3-voter odd-parity agreement
+    let desktop_voters =
+      let s = britton_desktop_host_inventory.instances."kiln-fleet-coordinator".roles.host.settings in
+      if std.record.has_field "cluster_nodes" s then s.cluster_nodes else default_3
+    in
+    let aspen1_voters =
+      let s = aspen1_host_inventory.instances."kiln-fleet-cluster".roles.host.settings in
+      if std.record.has_field "cluster_nodes" s then s.cluster_nodes else default_3
+    in
+    let aspen3_voters =
+      let s = aspen3_host_inventory.instances."kiln-fleet-cluster".roles.host.settings in
+      if std.record.has_field "cluster_nodes" s then s.cluster_nodes else default_3
+    in
+    [
+      std.array.length (std.record.fields checked_3) == 3,
+      std.array.length (std.record.fields checked_5) == 5,
+      std.array.length checked_list_3 == 3,
+      onix.testing.assert_ok (raft_topology.validate_raft_voter_topology desktop_voters),
+      onix.testing.assert_ok (raft_topology.validate_raft_voter_topology aspen1_voters),
+      onix.testing.assert_ok (raft_topology.validate_raft_voter_topology aspen3_voters),
+      (std.record.fields desktop_voters |> std.array.sort std.string.compare)
+      == (std.record.fields aspen1_voters |> std.array.sort std.string.compare),
+      (std.record.fields aspen1_voters |> std.array.sort std.string.compare)
+      == (std.record.fields aspen3_voters |> std.array.sort std.string.compare),
+      # Negative: even-node quorum traps (2, 4, 6), degenerate (1), and duplicate IDs/IPs fail closed
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_topology { britton-desktop = default_3.britton-desktop })
+        "odd number >= 3 (3 or 5)",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_topology two_node)
+        "odd number >= 3 (3 or 5)",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_topology four_node)
+        "odd number >= 3 (3 or 5)",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_topology six_node)
+        "odd number >= 3 (3 or 5)",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_topology dup_eid)
+        "endpoint_id values must be distinct",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_topology dup_ip)
+        "lan_ipv4 addresses must be distinct",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_id_list ["britton-desktop", "aspen1"])
+        "odd number >= 3 (3 or 5)",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_id_list ["britton-desktop", "aspen1", "aspen2", "aspen3"])
+        "odd number >= 3 (3 or 5)",
+      onix.testing.assert_error_contains
+        (raft_topology.validate_raft_voter_id_list ["britton-desktop", "aspen1", "aspen1"])
+        "duplicate voter IDs",
+    ]
+    |> std.test.assert_all
+  in
+  # L2-H3: Complete aarch64-linux CatalogLock for britton-mac-pro (100% parity with britton-mac-pro-packages.json + aspen-vault + onixos-rescue + mantle alias)
+  let britton_mac_pro_catalog_lock_tests =
+    let lock = import "host/britton-mac-pro-catalog.lock.ncl" in
+    let macpro_pkg_index = import "host/britton-mac-pro-packages.json" in
+    let store_path_re = "^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
+    let blake3_re = "^[0-9a-f]{64}$" in
+    let sri_hash_re = "^(sha256|blake3)-[A-Za-z0-9+/]{43}=$" in
+    let source_rev_re = "^[A-Za-z0-9._/@:+-]+$" in
+    let allowed_entry_fields = ["blake3", "nar_hash", "outputs", "source_rev", "store_path", "system"] in
+    let pkg_entries = std.record.to_array lock.packages in
+    let all_entries_valid =
+      pkg_entries
+      |> std.array.all (fun pair =>
+        let e = pair.value in
+        let fields_ok =
+          std.record.fields e
+          |> std.array.all (fun f => std.array.elem f allowed_entry_fields)
+        in
+        fields_ok
+        && std.is_string e.store_path
+        && !(std.string.contains ".." e.store_path)
+        && std.string.is_match store_path_re e.store_path
+        && std.is_string e.blake3
+        && std.string.is_match blake3_re e.blake3
+        && e.system == 'Aarch64Linux
+        && std.is_string e.source_rev
+        && std.string.length e.source_rev > 0
+        && !(std.string.contains ".." e.source_rev)
+        && std.string.is_match source_rev_re e.source_rev
+        && std.is_string e.nar_hash
+        && std.string.is_match sri_hash_re e.nar_hash
+        && std.is_array e.outputs
+        && std.array.length e.outputs > 0
+      )
+    in
+    let macpro_pkg_index_names = std.record.fields macpro_pkg_index.packages in
+    let index_parity_ok =
+      macpro_pkg_index_names
+      |> std.array.all (fun name =>
+        std.record.has_field name lock.packages
+        && (std.record.get name lock.packages).store_path == std.record.get name macpro_pkg_index.packages
+      )
+    in
+    let macpro_service_pkg_keys =
+      britton_mac_pro_host_inventory.instances
+      |> std.record.values
+      |> std.array.flat_map (fun inst_def =>
+        if !(std.record.has_field inst_def.service service_catalog) then
+          []
+        else
+          let mod = std.record.get inst_def.service service_catalog in
+          if std.record.has_field "packages" mod.interface then
+            mod.interface.packages |> std.array.map pkg_key
+          else
+            []
+      )
+    in
+    let macpro_unit_packages_covered =
+      macpro_service_pkg_keys
+      |> std.array.all (fun name => std.record.has_field name lock.packages)
+    in
+    [
+      (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
+      lock.schema_version == 1,
+      lock.system == 'Aarch64Linux,
+      std.array.length pkg_entries == 106,
+      std.array.length macpro_pkg_index_names == 103,
+      all_entries_valid,
+      index_parity_ok,
+      std.array.length macpro_service_pkg_keys > 0,
+      macpro_unit_packages_covered,
+      lock.packages."noble-fleet-tcb".store_path == "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792",
+      lock.packages.onix.store_path == "/nix/store/jj75vwz71fgpx7rcy5hzmpf3xlmq2l44-onix-359d8c70-aarch64",
+      lock.packages.molten.store_path == "/nix/store/cy371hq17p0kscqr7zim1ljjc611i5gq-molten-bcbe8cc44-aarch64",
+      lock.packages."kiln-fleet".store_path == "/nix/store/nq4h9kv1lani6q7crfbgssf6vnnq5p55-kiln-fleet-cb5fd36a-aarch64",
+      lock.packages.mantle-bin.store_path == "/nix/store/7s1j7pgy9d02lnzx1mqf3g95j3ia6ba5-mantle-ca0d39c86-aarch64",
+      lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
+      lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
+      "%{lock.packages."aspen-vault".store_path}/bin/aspen-vault" == britton_mac_pro_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin,
+      "%{lock.packages."onixos-rescue".store_path}/bin/onixos-rescue" == britton_mac_pro_host_inventory.instances."onixos-rescue-iroh".roles.host.settings.rescue_source_bin,
+    ]
+    |> std.test.assert_all
+  in
+  # L2-H3: 5-host fleet parity & catalog lock contract (onix, molten, mantle-bin, kiln-fleet, noble-fleet-tcb + zero stale overrides)
+  let five_host_fleet_parity_tests =
+    let required_fleet_pkgs = [
+      "onix",
+      "molten",
+      "mantle-bin",
+      "kiln-fleet",
+      "noble-fleet-tcb",
+    ]
+    in
+    let pinned_tcb_store_path = "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792" in
+    let five_hosts = [
+      {
+        name = "aspen1",
+        inv = aspen1_host_inventory,
+        lock = import "host/aspen1-catalog.lock.ncl",
+        pkg_index = import "host/aspen1-packages.json",
+        expected_sys = 'X86_64Linux,
+      },
+      {
+        name = "aspen2",
+        inv = host_inventory,
+        lock = import "host/aspen2-catalog.lock.ncl",
+        pkg_index = import "host/aspen2-packages.json",
+        expected_sys = 'X86_64Linux,
+      },
+      {
+        name = "aspen3",
+        inv = aspen3_host_inventory,
+        lock = import "host/aspen3-catalog.lock.ncl",
+        pkg_index = import "host/aspen3-packages.json",
+        expected_sys = 'X86_64Linux,
+      },
+      {
+        name = "britton-desktop",
+        inv = britton_desktop_host_inventory,
+        lock = import "host/britton-desktop-catalog.lock.ncl",
+        pkg_index = import "host/britton-desktop-packages.json",
+        expected_sys = 'X86_64Linux,
+      },
+      {
+        name = "britton-mac-pro",
+        inv = britton_mac_pro_host_inventory,
+        lock = import "host/britton-mac-pro-catalog.lock.ncl",
+        pkg_index = import "host/britton-mac-pro-packages.json",
+        expected_sys = 'Aarch64Linux,
+      },
+    ]
+    in
+    let all_five_hosts_have_parity =
+      five_hosts
+      |> std.array.all (fun h =>
+        let has_required =
+          required_fleet_pkgs
+          |> std.array.all (fun pkg =>
+            std.record.has_field pkg h.pkg_index.packages
+            && std.record.has_field pkg h.lock.packages
+            && (std.record.get pkg h.lock.packages).store_path == std.record.get pkg h.pkg_index.packages
+          )
+        in
+        let hc = (eval_inventory_instance h.name h.inv "host-common" "host").host | onix.host.HostOutput in
+        let conv_settings = h.inv.instances."onixos-converged".roles.host.settings in
+        let vault_bin = h.inv.instances."aspen-vault".roles.host.settings.aspen_vault_bin in
+        h.lock.schema_version == 1
+        && h.lock.system == h.expected_sys
+        && has_required
+        && h.lock.packages."noble-fleet-tcb".store_path == pinned_tcb_store_path
+        && std.array.elem "/nix/store/00000000000000000000000000000000-kiln-fleet" hc.packages
+        && !(std.record.has_field "kiln_bin" conv_settings)
+        && std.record.has_field "aspen-vault" h.lock.packages
+        && vault_bin == "%{h.lock.packages."aspen-vault".store_path}/bin/aspen-vault"
+      )
+    in
+    [
+      all_five_hosts_have_parity,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -3701,6 +4116,9 @@ fun onix =>
     ha_fleet_wiring = ha_fleet_wiring_tests,
     fleet_rising_tide_dag = fleet_rising_tide_dag_tests,
     mantle_active_fleet_wiring = mantle_active_fleet_wiring_tests,
+    boot_bless_grub_dir_parity = boot_bless_grub_dir_parity_tests,
+    activation_safe_timeout_and_burst = activation_safe_timeout_and_burst_tests,
+    raft_voter_topology_contract = raft_voter_topology_contract_tests,
     p2p_builder_pool_host_wiring = p2p_builder_pool_host_wiring_tests,
     swarm_worker_toolchain = swarm_worker_toolchain_tests,
     aspen3_desktop_stack = aspen3_desktop_stack_tests,
@@ -3715,6 +4133,8 @@ fun onix =>
     aspen2_catalog_lock_json_export = aspen2_catalog_lock_json_export_tests,
     aspen3_catalog_lock = aspen3_catalog_lock_tests,
     britton_desktop_catalog_lock = britton_desktop_catalog_lock_tests,
+    britton_mac_pro_catalog_lock = britton_mac_pro_catalog_lock_tests,
+    five_host_fleet_parity = five_host_fleet_parity_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = aspen2_host_instance_names,

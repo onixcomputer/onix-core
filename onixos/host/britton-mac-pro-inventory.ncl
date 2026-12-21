@@ -487,7 +487,6 @@ fun onix =>
         settings = {
           enable = true,
           mode = "observe_only",
-          kiln_bin = "/nix/store/0x39j4324diylrwgq342a6l0x0wrzarv-kiln-0.1.0-1ce2f2f5-aarch64/bin/kiln",
           fleet_manifest_path = "/etc/kiln/iroh-fleet.json",
           iroh_secret_key_path = "/var/lib/kiln-fleet/iroh-secret.key",
           authority_keys = [
@@ -510,6 +509,9 @@ fun onix =>
         settings = {
           live_bind = "192.168.1.52:9444",
           lan_interface = "end0",
+          trusted_source_gate_pubkeys = [
+            "0c62654d0395ca3c1a376be9c0f2af182381d4b3c9e95b3eaed4ba5964f70f7e",
+          ],
         },
       },
     },

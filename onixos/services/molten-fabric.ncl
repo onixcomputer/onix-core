@@ -114,6 +114,9 @@ fun onix =>
     "onix.rising-tide.schedules.v1",
   ]
   in
+  let default_fleet_tcb_manifest_blake3 =
+    "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47"
+  in
   let forbidden_secret_fields = [
     "private_key",
     "endpoint_private_key",
@@ -134,6 +137,7 @@ fun onix =>
       |> std.array.filter (fun f => std.record.has_field f cfg)
     in
     let has_lan_interface = std.record.has_field "lan_interface" cfg in
+    let has_trusted_pubkeys = std.record.has_field "trusted_source_gate_pubkeys" cfg in
     if std.array.length present_forbidden > 0 then
       'Error { message = "molten-fabric rejects inline secret fields: %{std.string.join ", " present_forbidden}" }
     else if !(is_node_id node_id) then
@@ -144,6 +148,14 @@ fun onix =>
       'Error { message = "molten-fabric live_bind '%{std.to_string cfg.live_bind}' must be explicit unicast 127.0.0.1:<port> or RFC1918 LAN IPv4:<port> (wildcards, port 0, and CGNAT are refused)" }
     else if has_lan_interface && !(is_lan_interface cfg.lan_interface) then
       'Error { message = "molten-fabric lan_interface must be a physical LAN interface and never tailscale0" }
+    else if has_trusted_pubkeys && (!(std.is_array cfg.trusted_source_gate_pubkeys) || std.array.length cfg.trusted_source_gate_pubkeys == 0) then
+      'Error { message = "molten-fabric trusted_source_gate_pubkeys must be a non-empty array of 64-lowercase-hex Ed25519 public keys" }
+    else if has_trusted_pubkeys && (cfg.trusted_source_gate_pubkeys |> std.array.any (fun k => !(fleet.is_lower_hex64 k))) then
+      'Error { message = "molten-fabric trusted_source_gate_pubkeys entries must be 64-lowercase-hex Ed25519 public keys" }
+    else if has_trusted_pubkeys && fleet.has_duplicates cfg.trusted_source_gate_pubkeys then
+      'Error { message = "molten-fabric trusted_source_gate_pubkeys must not contain duplicates" }
+    else if !(fleet.is_lower_hex64 cfg.fleet_tcb_manifest_blake3) then
+      'Error { message = "molten-fabric fleet_tcb_manifest_blake3 must be a 64-lowercase-hex BLAKE3 digest" }
     else if !(std.is_array cfg.admitted_ports) || std.array.length cfg.admitted_ports == 0 then
       'Error { message = "molten-fabric admitted_ports must be a non-empty array of versioned Aspen fabric port IDs" }
     else if cfg.admitted_ports |> std.array.any (fun port_id => !(is_fabric_port_id port_id)) then
@@ -219,6 +231,15 @@ fun onix =>
           | Array FabricPortId
           | default
           = default_admitted_ports,
+        trusted_source_gate_pubkeys
+          | doc "Optional non-empty array of 64-lowercase-hex Ed25519 operator public keys written as a real non-symlink file to /etc/molten/trusted-source-gate-pubkeys.json (mode 0644)."
+          | Array fleet.LowerHex64
+          | optional,
+        fleet_tcb_manifest_blake3
+          | doc "Pinned 64-lowercase-hex BLAKE3 digest of fleet-tcb-pins.json written to /etc/onixos/fleet-tcb-manifest-blake3 (mode 0644) and exported via ONIX_FLEET_TCB_MANIFEST_BLAKE3."
+          | fleet.LowerHex64
+          | default
+          = default_fleet_tcb_manifest_blake3,
         live_max_events
           | doc "Bounded `--live-max-events` budget per serve run (1..=4096, matching molten MAX_CONTROL_LIVE_LISTENER_EVENTS)."
           | onix.PositiveInteger
@@ -269,6 +290,7 @@ fun onix =>
         if std.record.has_field "node_id" cfg then cfg.node_id else "node:%{args.machine_name}"
       in
       let resolved_live_port = extract_socket_port cfg.live_bind in
+      let has_trusted_pubkeys = std.record.has_field "trusted_source_gate_pubkeys" cfg in
       let tcb_ca_path = p."noble-fleet-tcb" in
       let tcb_manifest_path = "%{tcb_ca_path}/fleet-tcb-pins.json" in
       let fabric_config_json =
@@ -292,9 +314,26 @@ fun onix =>
           fleet_tcb = {
             ca_store_path = tcb_ca_path,
             manifest_path = tcb_manifest_path,
+            manifest_blake3 = cfg.fleet_tcb_manifest_blake3,
           },
         }
         ++ "\n"
+      in
+      let trusted_pubkeys_files =
+        if has_trusted_pubkeys then
+          {
+            "molten/trusted-source-gate-pubkeys.json" = {
+              text =
+                std.serialize 'Json {
+                  schema = "molten-trusted-source-gate-pubkeys-v1",
+                  ed25519_public_keys = cfg.trusted_source_gate_pubkeys,
+                }
+                ++ "\n",
+              mode = "0644",
+            },
+          }
+        else
+          {}
       in
       let state_dir_service_opts =
         if cfg.state_dir == "/var/lib/molten-fabric" then
@@ -396,23 +435,30 @@ fun onix =>
             MOLTEN_FABRIC_STATE_DIR = cfg.state_dir,
             ONIXOS_FLEET_TCB_CA_PATH = tcb_ca_path,
             ONIXOS_FLEET_TCB_MANIFEST = tcb_manifest_path,
+            ONIX_FLEET_TCB_MANIFEST_BLAKE3 = cfg.fleet_tcb_manifest_blake3,
           },
-          files = {
-            "molten/fabric.json".text = fabric_config_json,
-            "molten/fabric-start.nu" = {
-              text = start_script,
-              mode = "0755",
-            },
-            "molten/fabric-serve.nu" = {
-              text = serve_script,
-              mode = "0755",
-            },
-            "molten/fabric-stop.nu" = {
-              text = stop_script,
-              mode = "0755",
-            },
-            "onixos/fleet-tcb-ca-path".text = "%{tcb_ca_path}\n",
-          },
+          files =
+            {
+              "molten/fabric.json".text = fabric_config_json,
+              "molten/fabric-start.nu" = {
+                text = start_script,
+                mode = "0755",
+              },
+              "molten/fabric-serve.nu" = {
+                text = serve_script,
+                mode = "0755",
+              },
+              "molten/fabric-stop.nu" = {
+                text = stop_script,
+                mode = "0755",
+              },
+              "onixos/fleet-tcb-ca-path".text = "%{tcb_ca_path}\n",
+              "onixos/fleet-tcb-manifest-blake3" = {
+                text = "%{cfg.fleet_tcb_manifest_blake3}\n",
+                mode = "0644",
+              },
+            }
+            & trusted_pubkeys_files,
           units."molten-fabric.service" = {
             sections = {
               Unit = {
@@ -420,6 +466,8 @@ fun onix =>
                 After = ["network-online.target"],
                 Wants = ["network-online.target"],
                 ConditionPathExists = "%{cfg.state_dir}/source-gate-trust.json",
+                StartLimitBurst = "5",
+                StartLimitIntervalSec = "60s",
               },
               Service =
                 {
@@ -431,6 +479,7 @@ fun onix =>
                     "HOME=%{cfg.state_dir}",
                     "MOLTEN_FABRIC_CONFIG=/etc/molten/fabric.json",
                     "ONIXOS_FLEET_TCB_CA_PATH=%{tcb_ca_path}",
+                    "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{cfg.fleet_tcb_manifest_blake3}",
                   ],
                   ExecStartPre = "%{p.nushell}/bin/nu --no-config-file /etc/molten/fabric-start.nu",
                   ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/molten/fabric-serve.nu",
@@ -438,20 +487,24 @@ fun onix =>
                   KillMode = "control-group",
                   Restart = "on-failure",
                   RestartSec = "5s",
+                  TimeoutStartSec = "25s",
                   TimeoutStopSec = "30s",
                   UMask = "0077",
                   MemoryMax = cfg.memory_max,
                   CPUQuota = cfg.cpu_quota,
                   TasksMax = std.to_string cfg.tasks_max,
                   ReadWritePaths = [cfg.state_dir],
-                  ReadOnlyPaths = [
-                    "/etc/molten/fabric.json",
-                    "/etc/molten/fabric-start.nu",
-                    "/etc/molten/fabric-serve.nu",
-                    "/etc/molten/fabric-stop.nu",
-                    "/etc/onixos/fleet-tcb-ca-path",
-                    tcb_ca_path,
-                  ],
+                  ReadOnlyPaths =
+                    [
+                      "/etc/molten/fabric.json",
+                      "/etc/molten/fabric-start.nu",
+                      "/etc/molten/fabric-serve.nu",
+                      "/etc/molten/fabric-stop.nu",
+                      "/etc/onixos/fleet-tcb-ca-path",
+                      "/etc/onixos/fleet-tcb-manifest-blake3",
+                      tcb_ca_path,
+                    ]
+                    @ (if has_trusted_pubkeys then ["/etc/molten/trusted-source-gate-pubkeys.json"] else []),
                   InaccessiblePaths = ["/run/secrets"],
                   ProtectSystem = "strict",
                   NoNewPrivileges = "yes",
@@ -502,10 +555,26 @@ fun onix =>
         ).output.host
         | onix.host.HostOutput
       in
+      let aspen2_pubkey = "cdd2549a01e9a435a9758e4313a77cab8014a8ec53f94f8ab6ab97e0a7f3e68f" in
+      let mac_pubkey = "0c62654d0395ca3c1a376be9c0f2af182381d4b3c9e95b3eaed4ba5964f70f7e" in
       let sample = run "aspen2" {} in
-      let lan_sample = run "aspen2" { live_bind | force = "192.168.1.130:9444", lan_interface = "enp191s0" } in
-      let mac_sample = run "britton-mac-pro" { live_bind | force = "192.168.1.52:9444", lan_interface = "end0" } in
+      let lan_sample =
+        run "aspen2" {
+          live_bind | force = "192.168.1.130:9444",
+          lan_interface = "enp191s0",
+          trusted_source_gate_pubkeys = [aspen2_pubkey],
+        }
+      in
+      let mac_sample =
+        run "britton-mac-pro" {
+          live_bind | force = "192.168.1.52:9444",
+          lan_interface = "end0",
+          trusted_source_gate_pubkeys = [mac_pubkey],
+        }
+      in
       let fabric_doc = std.deserialize 'Json lan_sample.files."molten/fabric.json".text in
+      let pubkeys_doc = std.deserialize 'Json lan_sample.files."molten/trusted-source-gate-pubkeys.json".text in
+      let unit_sec = lan_sample.units."molten-fabric.service".sections.Unit in
       let svc = lan_sample.units."molten-fabric.service".sections.Service in
       let has_nix_pkg = fun pkg =>
         pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])|[-_]nix$" pkg
@@ -517,6 +586,8 @@ fun onix =>
         live_bind = "192.168.1.130:9444",
         lan_interface = "enp191s0",
         admitted_ports = default_admitted_ports,
+        trusted_source_gate_pubkeys = [aspen2_pubkey],
+        fleet_tcb_manifest_blake3 = default_fleet_tcb_manifest_blake3,
         live_max_events = 4096,
         live_event_timeout_ms = 60000,
         max_requests_per_tick = 64,
@@ -538,7 +609,7 @@ fun onix =>
         lan_sample.tmpfiles == ["d /var/lib/molten-fabric 0700 molten molten -"],
         svc.StateDirectory == "molten-fabric",
         svc.StateDirectoryMode == "0700",
-        # Valid /etc/molten/fabric.json with host, direct-LAN bind, all 6 admitted ports, and pinned TCB paths
+        # Valid /etc/molten/fabric.json with host, direct-LAN bind, all 6 admitted ports, hardware_quorum, and pinned TCB paths
         fabric_doc.schema == "molten.fabric.config.v1",
         fabric_doc.host == "aspen2",
         fabric_doc.node_id == "node:aspen2",
@@ -546,6 +617,9 @@ fun onix =>
         fabric_doc.live_bind == "192.168.1.130:9444",
         fabric_doc.live_port == 9444,
         fabric_doc.transport == "iroh-direct-lan",
+        fabric_doc.hardware_quorum.enabled == true,
+        fabric_doc.hardware_quorum.threshold == 2,
+        std.array.length fabric_doc.hardware_quorum.authenticators == 2,
         fabric_doc.admitted_ports
         == [
           "onix.mesh.continuity.dataspace.v1",
@@ -563,10 +637,27 @@ fun onix =>
         std.array.elem "onix.rising-tide.schedules.v1" fabric_doc.admitted_ports,
         fabric_doc.fleet_tcb.ca_store_path == mock_tcb,
         fabric_doc.fleet_tcb.manifest_path == "%{mock_tcb}/fleet-tcb-pins.json",
-        # Deterministic /etc/onixos/fleet-tcb-ca-path pointer
+        fabric_doc.fleet_tcb.manifest_blake3 == default_fleet_tcb_manifest_blake3,
+        # Declarative trusted-source-gate-pubkeys.json (mode 0644, real non-symlink file) + ReadOnlyPaths
+        !(std.record.has_field "molten/trusted-source-gate-pubkeys.json" sample.files),
+        lan_sample.files."molten/trusted-source-gate-pubkeys.json".mode == "0644",
+        pubkeys_doc.schema == "molten-trusted-source-gate-pubkeys-v1",
+        pubkeys_doc.ed25519_public_keys == [aspen2_pubkey],
+        std.array.elem "/etc/molten/trusted-source-gate-pubkeys.json" svc.ReadOnlyPaths,
+        !(std.array.elem "/etc/molten/trusted-source-gate-pubkeys.json" sample.units."molten-fabric.service".sections.Service.ReadOnlyPaths),
+        # Deterministic /etc/onixos/fleet-tcb-ca-path & /etc/onixos/fleet-tcb-manifest-blake3 pins
         lan_sample.files."onixos/fleet-tcb-ca-path".text == "%{mock_tcb}\n",
+        lan_sample.files."onixos/fleet-tcb-manifest-blake3".mode == "0644",
+        lan_sample.files."onixos/fleet-tcb-manifest-blake3".text == "%{default_fleet_tcb_manifest_blake3}\n",
+        std.array.elem "/etc/onixos/fleet-tcb-manifest-blake3" svc.ReadOnlyPaths,
         lan_sample.environment.ONIXOS_FLEET_TCB_CA_PATH == mock_tcb,
         lan_sample.environment.ONIXOS_FLEET_TCB_MANIFEST == "%{mock_tcb}/fleet-tcb-pins.json",
+        lan_sample.environment.ONIX_FLEET_TCB_MANIFEST_BLAKE3 == default_fleet_tcb_manifest_blake3,
+        std.array.elem "ONIX_FLEET_TCB_MANIFEST_BLAKE3=%{default_fleet_tcb_manifest_blake3}" svc.Environment,
+        # Activation-safe timeouts and restart burst bounds
+        svc.TimeoutStartSec == "25s",
+        unit_sec.StartLimitBurst == "5",
+        unit_sec.StartLimitIntervalSec == "60s",
         # Verified live molten CLI lifecycle (init -> run -> serve loop -> clean stop) + strict systemd hardening
         svc.ExecStartPre == "%{mock_nushell}/bin/nu --no-config-file /etc/molten/fabric-start.nu",
         svc.ExecStart == "%{mock_nushell}/bin/nu --no-config-file /etc/molten/fabric-serve.nu",
@@ -614,6 +705,18 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { admitted_ports | force = [] }) "aspen2")
           "non-empty array",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { trusted_source_gate_pubkeys | force = [] }) "aspen2")
+          "non-empty array",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { trusted_source_gate_pubkeys | force = ["not-hex"] }) "aspen2")
+          "64-lowercase-hex",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { trusted_source_gate_pubkeys | force = [aspen2_pubkey, aspen2_pubkey] }) "aspen2")
+          "duplicates",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { fleet_tcb_manifest_blake3 | force = "BADHEX" }) "aspen2")
+          "64-lowercase-hex",
       ]
       |> std.test.assert_all,
   }

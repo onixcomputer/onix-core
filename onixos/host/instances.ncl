@@ -253,6 +253,9 @@ in
       settings = {
         live_bind = "192.168.1.130:9444",
         lan_interface = "enp191s0",
+        trusted_source_gate_pubkeys = [
+          "cdd2549a01e9a435a9758e4313a77cab8014a8ec53f94f8ab6ab97e0a7f3e68f",
+        ],
       },
     },
   },
