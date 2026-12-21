@@ -1413,6 +1413,7 @@ in
     ../../modules/rex/shared.nix
     ../../modules/mantle-fleet/default.nix
     ./mlx-serve.nix
+    ./aurora-borealis.nix
   ];
   multiverse.lock = ../../multiverse.lock;
 

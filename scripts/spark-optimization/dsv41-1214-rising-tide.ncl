@@ -208,7 +208,7 @@ let shell_config = fun id cmd timeout =>
     },
     {
       id = 11,
-      label = "multilab-summary",
+      label = "onix-darwin-apple-compute",
       x = 280,
       y = 0,
       input_ports = [
@@ -218,6 +218,20 @@ let shell_config = fun id cmd timeout =>
         { id = 111, label = "stdout", type_tag = "string" },
         { id = 112, label = "stderr", type_tag = "string" },
         { id = 113, label = "exit",   type_tag = "exitcode" },
+      ],
+    },
+    {
+      id = 12,
+      label = "multilab-summary",
+      x = 308,
+      y = 0,
+      input_ports = [
+        { id = 120, label = "stdin", type_tag = "string" },
+      ],
+      output_ports = [
+        { id = 121, label = "stdout", type_tag = "string" },
+        { id = 122, label = "stderr", type_tag = "string" },
+        { id = 123, label = "exit",   type_tag = "exitcode" },
       ],
     },
   ],
@@ -232,10 +246,11 @@ let shell_config = fun id cmd timeout =>
     { source = 81, target = 90 },
     { source = 91, target = 100 },
     { source = 101, target = 110 },
+    { source = 111, target = 120 },
   ],
   configs = [
     shell_config 1 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; CLAB=${CLAB_DIR:-/home/brittonr/git/OnixResearch/compiler-lab}; rm -rf \"$RUN_DIR/compiler_qualify\" \"$RUN_DIR/flashinfer_guard\" \"$RUN_DIR/exl3_qualify\" \"$RUN_DIR/exl3_moe_sm121_qualify\" \"$RUN_DIR/exl3_moe_w13_qualify\" \"$RUN_DIR/mxfp8_small_m_qualify\" \"$RUN_DIR/mxfp8_woa_bmm_qualify\" \"$RUN_DIR/dspark_markov_qualify\" \"$RUN_DIR/dspark_lm_head_qualify\" \"$RUN_DIR/mhc_dispatch_qualify\" \"$RUN_DIR/dspark_fp4_moe_qualify\" \"$RUN_DIR/mhc_prenorm_qualify\" \"$RUN_DIR/mac_pro_m2_ultra_qualify\" && python3 \"$CLAB/extensions/engram_fast/qualify.py\" --out \"$RUN_DIR/compiler_qualify\" && python3 \"$CLAB/extensions/exl3_swiglu_clamp/qualify.py\" --out \"$RUN_DIR/exl3_qualify\" && python3 \"$CLAB/extensions/exl3_moe_sm121_guard/qualify.py\" --out \"$RUN_DIR/exl3_moe_sm121_qualify\" && python3 \"$CLAB/extensions/exl3_moe_w13_sm121/qualify.py\" --out \"$RUN_DIR/exl3_moe_w13_qualify\" && python3 \"$CLAB/extensions/mxfp8_small_m/qualify.py\" --out \"$RUN_DIR/mxfp8_small_m_qualify\" && python3 \"$CLAB/extensions/mxfp8_woa_bmm_sm121/qualify.py\" --out \"$RUN_DIR/mxfp8_woa_bmm_qualify\" && python3 \"$CLAB/extensions/dspark_markov_int8/qualify.py\" --out \"$RUN_DIR/dspark_markov_qualify\" && python3 \"$CLAB/extensions/dspark_lm_head_int8/qualify.py\" --out \"$RUN_DIR/dspark_lm_head_qualify\" && python3 \"$CLAB/extensions/mhc_dispatch_guard/qualify.py\" --out \"$RUN_DIR/mhc_dispatch_qualify\" && python3 \"$CLAB/extensions/dspark_mxfp4_moe_sm121/qualify.py\" --out \"$RUN_DIR/dspark_fp4_moe_qualify\" && python3 \"$CLAB/extensions/mhc_prenorm_sm121/qualify.py\" --out \"$RUN_DIR/mhc_prenorm_qualify\" && python3 \"$CLAB/extensions/mlx_m2_ultra_superopt/qualify.py\" --out \"$RUN_DIR/mac_pro_m2_ultra_qualify\" && if [ -f \"$RUN_DIR/flashinfer_autotune_configs.json\" ]; then python3 \"$CLAB/extensions/flashinfer_autotune_guard/qualify.py\" --cache \"$RUN_DIR/flashinfer_autotune_configs.json\" --out \"$RUN_DIR/flashinfer_guard\"; else python3 \"$CLAB/extensions/flashinfer_autotune_guard/qualify.py\" --out \"$RUN_DIR/flashinfer_guard\"; fi" 120,
-    shell_config 2 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; mkdir -p \"$RUN_DIR\"; if [ -f \"$RUN_DIR/wave_arms.json\" ]; then echo \"using existing $RUN_DIR/wave_arms.json\"; else python3 /home/brittonr/git/onix-core/scripts/spark-optimization/spark_probe.py --mode arm --arm-id lattice_live_check --samples 2 --max-tokens 128 --out \"$RUN_DIR/live_probe.json\"; fi" 300,
+    shell_config 2 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; mkdir -p \"$RUN_DIR\"; if [ -f \"$RUN_DIR/wave_arms.json\" ]; then echo \"using existing $RUN_DIR/wave_arms.json\"; elif [ -z \"${FORCE_LIVE_PROBE:-}\" ] && [ -f \"$RUN_DIR/live_probe.json\" ]; then echo \"using existing $RUN_DIR/live_probe.json\"; else python3 /home/brittonr/git/onix-core/scripts/spark-optimization/spark_probe.py --mode arm --arm-id lattice_live_check --samples 2 --max-tokens 128 --out \"$RUN_DIR/live_probe.json\"; fi" 300,
     shell_config 3 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; ILAB=${ILAB_DIR:-/home/brittonr/git/OnixResearch/inference-lab}; rm -rf \"$RUN_DIR/nvme_receipt\" && if [ -f \"$RUN_DIR/nvme_input.json\" ]; then cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- nvme-coalescing --input \"$RUN_DIR/nvme_input.json\" --out \"$RUN_DIR/nvme_receipt\"; else cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- nvme-coalescing --out \"$RUN_DIR/nvme_receipt\"; fi" 120,
     shell_config 4 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; ILAB=${ILAB_DIR:-/home/brittonr/git/OnixResearch/inference-lab}; rm -rf \"$RUN_DIR/hillclimb_receipt\" && if [ -f \"$RUN_DIR/hillclimb_input.json\" ]; then cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- serving-hill-climb --input \"$RUN_DIR/hillclimb_input.json\" --out \"$RUN_DIR/hillclimb_receipt\"; else cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- serving-hill-climb --out \"$RUN_DIR/hillclimb_receipt\"; fi" 120,
     shell_config 5 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; ILAB=${ILAB_DIR:-/home/brittonr/git/OnixResearch/inference-lab}; rm -rf \"$RUN_DIR/roce_receipt\" && if [ -f \"$RUN_DIR/roce_input.json\" ]; then cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- spark-rdma-tp --input \"$RUN_DIR/roce_input.json\" --out \"$RUN_DIR/roce_receipt\"; else cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- spark-rdma-tp --out \"$RUN_DIR/roce_receipt\"; fi" 120,
@@ -244,7 +259,8 @@ let shell_config = fun id cmd timeout =>
     shell_config 8 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; ILAB=${ILAB_DIR:-/home/brittonr/git/OnixResearch/inference-lab}; rm -rf \"$RUN_DIR/wave10_stack_receipt\" && cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- wave10-sm121-stack --out \"$RUN_DIR/wave10_stack_receipt\"" 120,
     shell_config 9 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; ILAB=${ILAB_DIR:-/home/brittonr/git/OnixResearch/inference-lab}; rm -rf \"$RUN_DIR/wave11_w13_receipt\" && cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- wave11-exl3-w13-guard --out \"$RUN_DIR/wave11_w13_receipt\"" 120,
     shell_config 10 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; ILAB=${ILAB_DIR:-/home/brittonr/git/OnixResearch/inference-lab}; rm -rf \"$RUN_DIR/mac_pro_m2_ultra_receipt\" && cargo run --manifest-path \"$ILAB/Cargo.toml\" --locked --quiet -- mac-pro-m2-ultra-superopt --out \"$RUN_DIR/mac_pro_m2_ultra_receipt\"" 120,
-    shell_config 11 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; sha256sum \"$RUN_DIR/compiler_qualify/summary.json\" \"$RUN_DIR/flashinfer_guard/summary.json\" \"$RUN_DIR/exl3_qualify/summary.json\" \"$RUN_DIR/exl3_moe_sm121_qualify/summary.json\" \"$RUN_DIR/exl3_moe_w13_qualify/summary.json\" \"$RUN_DIR/mxfp8_small_m_qualify/summary.json\" \"$RUN_DIR/mxfp8_woa_bmm_qualify/summary.json\" \"$RUN_DIR/dspark_markov_qualify/summary.json\" \"$RUN_DIR/dspark_lm_head_qualify/summary.json\" \"$RUN_DIR/mhc_dispatch_qualify/summary.json\" \"$RUN_DIR/dspark_fp4_moe_qualify/summary.json\" \"$RUN_DIR/mhc_prenorm_qualify/summary.json\" \"$RUN_DIR/mac_pro_m2_ultra_qualify/summary.json\" \"$RUN_DIR/nvme_receipt/results.json\" \"$RUN_DIR/hillclimb_receipt/results.json\" \"$RUN_DIR/roce_receipt/results.json\" \"$RUN_DIR/engram_io_receipt/results.json\" \"$RUN_DIR/exl3_moe_spec_receipt/results.json\" \"$RUN_DIR/wave10_stack_receipt/results.json\" \"$RUN_DIR/wave11_w13_receipt/results.json\" \"$RUN_DIR/mac_pro_m2_ultra_receipt/results.json\"" 60,
+    shell_config 11 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; ODARWIN=${ODARWIN_DIR:-/home/brittonr/git/OnixResearch/onix-darwin}; mkdir -p \"$RUN_DIR/onix_darwin_apple_compute\" && cargo run --manifest-path \"$ODARWIN/Cargo.toml\" -p onix-darwin-ctl --bin onix-darwin-ctl --locked --quiet -- apple-compute audit-m2-ultra > \"$RUN_DIR/onix_darwin_apple_compute/audit.json\"" 120,
+    shell_config 12 "RUN_DIR=${DSV41_RUN_DIR:-/tmp/dsv41-rising-tide-latest}; sha256sum \"$RUN_DIR/compiler_qualify/summary.json\" \"$RUN_DIR/flashinfer_guard/summary.json\" \"$RUN_DIR/exl3_qualify/summary.json\" \"$RUN_DIR/exl3_moe_sm121_qualify/summary.json\" \"$RUN_DIR/exl3_moe_w13_qualify/summary.json\" \"$RUN_DIR/mxfp8_small_m_qualify/summary.json\" \"$RUN_DIR/mxfp8_woa_bmm_qualify/summary.json\" \"$RUN_DIR/dspark_markov_qualify/summary.json\" \"$RUN_DIR/dspark_lm_head_qualify/summary.json\" \"$RUN_DIR/mhc_dispatch_qualify/summary.json\" \"$RUN_DIR/dspark_fp4_moe_qualify/summary.json\" \"$RUN_DIR/mhc_prenorm_qualify/summary.json\" \"$RUN_DIR/mac_pro_m2_ultra_qualify/summary.json\" \"$RUN_DIR/nvme_receipt/results.json\" \"$RUN_DIR/hillclimb_receipt/results.json\" \"$RUN_DIR/roce_receipt/results.json\" \"$RUN_DIR/engram_io_receipt/results.json\" \"$RUN_DIR/exl3_moe_spec_receipt/results.json\" \"$RUN_DIR/wave10_stack_receipt/results.json\" \"$RUN_DIR/wave11_w13_receipt/results.json\" \"$RUN_DIR/mac_pro_m2_ultra_receipt/results.json\" \"$RUN_DIR/onix_darwin_apple_compute/audit.json\"" 60,
   ],
 }
 ) | Workflow

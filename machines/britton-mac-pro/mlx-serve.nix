@@ -95,7 +95,57 @@ let
     install -m0444 wheelset "$out/vendor-site/WHEELSET.SHA256"
   '';
 
-  icd = "/run/opengl-driver/share/vulkan/icd.d/asahi_icd.aarch64.json";
+  # Private Stage 1 Honeykrisp VK_KHR_cooperative_matrix ICD (Mesa 26.3-devel 439dc032d7)
+  # scoped strictly to mlx-omarchy & mac-pro-mlx-serve (desktop Mesa 26.2.6 & AVD untouched).
+  # Verified live on britton-mac-pro (linux-asahi 7.3.7): 7.26x BF16 GEMM (2.09 -> 15.17 TFLOPS),
+  # 3.04x FP16 GEMM (5.43 -> 16.50 TFLOPS), 746.9 tok/s long prefill, 446 GB/s DeepSeek-V4.1 MoE.
+  omarchyCoopmatIcd = cohort.stdenvNoCC.mkDerivation {
+    pname = "omarchy-mlx-vulkan-icd";
+    version = "0.7.40-5";
+    src = fetchurl {
+      url = "https://pkgs.omarchy.org/edge/aarch64/omarchy-mlx-vulkan-0.7.40-5-aarch64.pkg.tar.zst";
+      sha256 = "a1ed1771880d4568c3af124a77157ebb2e89265e40e85460eb0d56476b113562";
+    };
+    nativeBuildInputs = [
+      cohort.zstd
+      cohort.autoPatchelfHook
+    ];
+    buildInputs = [
+      cohort.stdenv.cc.cc.lib
+      cohort.expat
+      cohort.libdrm
+      cohort.elfutils
+      cohort.llvmPackages_21.libllvm.lib
+      cohort.spirv-tools.lib
+      cohort.zlib
+      cohort.zstd
+    ];
+    dontUnpack = true;
+    installPhase = ''
+      runHook preInstall
+      mkdir -p work "$out/lib" "$out/share/vulkan/icd.d"
+      tar --zstd -xf "$src" -C work
+      install -m0755 work/usr/lib/omarchy-mlx/vulkan/libvulkan_asahi.so "$out/lib/libvulkan_asahi.so"
+      install -m0444 work/usr/lib/omarchy-mlx/vulkan/mesa-git-sha "$out/lib/mesa-git-sha"
+      ln -s ${cohort.spirv-tools.lib}/lib/libSPIRV-Tools-shared.so "$out/lib/libSPIRV-Tools.so"
+      cat > "$out/share/vulkan/icd.d/omarchy_coopmat_icd.aarch64.json" <<EOF
+      {
+        "ICD": {
+          "api_version": "1.4.362",
+          "library_arch": "64",
+          "library_path": "$out/lib/libvulkan_asahi.so"
+        },
+        "file_format_version": "1.0.1"
+      }
+      EOF
+      runHook postInstall
+    '';
+    preFixup = ''
+      addAutoPatchelfSearchPath "$out/lib"
+    '';
+  };
+
+  icd = "${omarchyCoopmatIcd}/share/vulkan/icd.d/omarchy_coopmat_icd.aarch64.json";
   vulkanLibPath = lib.makeLibraryPath [ cohort.vulkan-loader ];
   wrapperArgs = lib.escapeShellArgs [
     "--set-default"
