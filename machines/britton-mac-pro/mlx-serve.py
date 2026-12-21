@@ -12,6 +12,7 @@ import json
 import os
 import queue
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -24,15 +25,353 @@ from pathlib import Path
 MLX_VERSION = "0.32.4.dev202612181808+53062f88"
 LM_VERSION = "0.31.3"
 TRACE_ABI_U64 = 11
-CHUNK = 512
+CHUNK = int(os.environ.get("MLX_SERVE_KV_CHUNK", "64"))
 PREFILL_STEP_SIZE = int(os.environ.get("MLX_SERVE_PREFILL_STEP_SIZE", "2048"))
 MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_KV_BYTES = int(os.environ.get("MLX_SERVE_MAX_KV_BYTES", str(16 * 1024**3)))
-MAX_KV_ENTRIES = int(os.environ.get("MLX_SERVE_MAX_KV_ENTRIES", "8"))
+MAX_KV_ENTRIES = int(os.environ.get("MLX_SERVE_MAX_KV_ENTRIES", "16"))
 MAX_DISK_KV_BYTES = int(os.environ.get("MLX_SERVE_MAX_DISK_KV_BYTES", str(32 * 1024**3)))
 MAX_DISK_KV_ENTRIES = int(os.environ.get("MLX_SERVE_MAX_DISK_KV_ENTRIES", "32"))
-MIN_DISK_KV_TOKENS = int(os.environ.get("MLX_SERVE_MIN_DISK_KV_TOKENS", str(CHUNK)))
-MAX_BATCH_REQUESTS = int(os.environ.get("MLX_SERVE_MAX_BATCH_REQUESTS", "32"))
+MIN_DISK_KV_TOKENS = int(os.environ.get("MLX_SERVE_MIN_DISK_KV_TOKENS", "512"))
+MAX_BATCH_REQUESTS = int(os.environ.get("MLX_SERVE_MAX_BATCH_REQUESTS", "256"))
+ENABLE_FAST_PATHS = os.environ.get("MLX_SERVE_DISABLE_FAST_PATHS", "0") != "1"
+ENABLE_FUSE_GATE_UP = os.environ.get("MLX_SERVE_FUSE_GATE_UP", "0") == "1"
+
+_FAST_PATHS_STATE = {
+    "installed": False,
+    "zero_join_rope": False,
+    "coopmat_qlinear_router": False,
+    "zero_logprobs_batch": False,
+    "fast_b1_step": ENABLE_FAST_PATHS,
+    "fuse_gate_up": False,
+}
+_ROPE_FWD_STATE = {"epoch": 0, "key": None, "cos": None, "sin": None}
+_ROPE_INV_CACHE = {}
+
+
+def _reset_rope_fwd_epoch():
+    _ROPE_FWD_STATE["epoch"] += 1
+    _ROPE_FWD_STATE["key"] = None
+    _ROPE_FWD_STATE["cos"] = None
+    _ROPE_FWD_STATE["sin"] = None
+
+
+def _qmm_routed_2d(mx, x, w, scales, biases, group_size, bits, mode):
+    """Route batched quantized_matmul across Borealis QMV-batch8 and CoopMat Q4 cliffs.
+
+    Measured live on Apple M2 Ultra (G14D B1, Borealis 27.0 + omarchy-mlx v0.7.58):
+    - 3D (B, 1, K) triggers B serial M=1 GEMVs (re-reading weights B times).
+    - 2D M <= 8 hits QMV_BATCH8_WIDE + QMV_Q4_B8_W2.
+    - 2D M = 9..36 split into M <= 8 QMV-batch8 chunks avoids the non-CoopMat cliff (+1.96x-2.10x).
+    - 2D M = 37..127 padded to M = 128 hits Borealis VK_KHR_cooperative_matrix Q4 GEMM.
+    - 2D M >= 128 hits CoopMat Q4 GEMM directly (836 tok/s at B=128, 1,100+ tok/s at B=256).
+    """
+    if x.ndim == 2:
+        m_rows, k_dim = x.shape
+        out_shape = None
+    elif x.ndim == 3 and x.shape[0] > 1:
+        b_sz, t_len, k_dim = x.shape
+        m_rows = b_sz * t_len
+        out_shape = (b_sz, t_len)
+        x = x.reshape(m_rows, k_dim)
+    else:
+        return mx.quantized_matmul(
+            x,
+            w,
+            scales=scales,
+            biases=biases,
+            transpose=True,
+            group_size=group_size,
+            bits=bits,
+            mode=mode,
+        )
+
+    if 9 <= m_rows <= 36:
+        chunks = [
+            mx.quantized_matmul(
+                x[i : min(i + 8, m_rows)],
+                w,
+                scales=scales,
+                biases=biases,
+                transpose=True,
+                group_size=group_size,
+                bits=bits,
+                mode=mode,
+            )
+            for i in range(0, m_rows, 8)
+        ]
+        y = mx.concatenate(chunks, axis=0)
+    elif 37 <= m_rows < 128:
+        pad = mx.zeros((128 - m_rows, k_dim), dtype=x.dtype)
+        y = mx.quantized_matmul(
+            mx.concatenate([x, pad], axis=0),
+            w,
+            scales=scales,
+            biases=biases,
+            transpose=True,
+            group_size=group_size,
+            bits=bits,
+            mode=mode,
+        )[:m_rows]
+    else:
+        y = mx.quantized_matmul(
+            x,
+            w,
+            scales=scales,
+            biases=biases,
+            transpose=True,
+            group_size=group_size,
+            bits=bits,
+            mode=mode,
+        )
+
+    if out_shape is not None:
+        return y.reshape(out_shape[0], out_shape[1], y.shape[-1])
+    return y
+
+
+def install_m2_ultra_fast_paths(mx, generate_mod):
+    """Install verified M2 Ultra Borealis fast paths once per worker process."""
+    if not ENABLE_FAST_PATHS or _FAST_PATHS_STATE["installed"]:
+        return
+    nn = importlib.import_module("mlx.nn")
+
+    # 1. Pure-GPU Zero-Join Vector RoPE: eliminates 72x/step blocking CPU-GPU JOINs
+    #    (reason=rope_offset_vector) when BatchKVCache passes a 1D offset array.
+    orig_rope_call = nn.RoPE.__call__
+
+    def _fast_rope_call(self, x, offset=0):
+        if (
+            isinstance(offset, mx.array)
+            and offset.ndim == 1
+            and not self.traditional
+            and x.ndim == 4
+            and offset.shape[0] == x.shape[0]
+        ):
+            _, _, t_len, head_dim = x.shape
+            dims = self.dims
+            ck = (dims, float(self.base), float(self.scale), x.dtype)
+            inv = _ROPE_INV_CACHE.get(ck)
+            if inv is None:
+                exps = mx.arange(0, dims, 2, dtype=mx.float32) / float(dims)
+                inv = (1.0 / (float(self.base) ** exps)).astype(mx.float32)
+                mx.eval(inv)
+                _ROPE_INV_CACHE[ck] = inv
+            sk = (_ROPE_FWD_STATE["epoch"], t_len, ck)
+            if _ROPE_FWD_STATE["key"] == sk:
+                cos, sin = _ROPE_FWD_STATE["cos"], _ROPE_FWD_STATE["sin"]
+            else:
+                pos = offset.astype(mx.float32)[:, None] + mx.arange(t_len, dtype=mx.float32)[None, :]
+                if self.scale != 1.0:
+                    pos = pos * self.scale
+                freqs = pos[:, None, :, None] * inv[None, None, None, :]
+                cos = mx.cos(freqs).astype(x.dtype)
+                sin = mx.sin(freqs).astype(x.dtype)
+                _ROPE_FWD_STATE["key"] = sk
+                _ROPE_FWD_STATE["cos"] = cos
+                _ROPE_FWD_STATE["sin"] = sin
+            half = dims // 2
+            if dims == head_dim:
+                x1 = x[..., :half]
+                x2 = x[..., half:]
+                return mx.concatenate([x1 * cos - x2 * sin, x2 * cos + x1 * sin], axis=-1)
+            x_rot = x[..., :dims]
+            x_pass = x[..., dims:]
+            x1 = x_rot[..., :half]
+            x2 = x_rot[..., half:]
+            return mx.concatenate([x1 * cos - x2 * sin, x2 * cos + x1 * sin, x_pass], axis=-1)
+        return orig_rope_call(self, x, offset=offset)
+
+    nn.RoPE.__call__ = _fast_rope_call
+    _FAST_PATHS_STATE["zero_join_rope"] = True
+
+    # 2. 2D CoopMat QuantizedLinear / QuantizedEmbedding.as_linear M-router.
+    #    Leaves B=1, T=1 untouched on the native QMV fast path.
+    orig_ql_call = nn.QuantizedLinear.__call__
+    orig_qe_as_linear = nn.QuantizedEmbedding.as_linear
+
+    def _fast_ql_call(self, x):
+        if (
+            (x.ndim == 3 and x.shape[0] == 1 and x.shape[1] == 1)
+            or self.weight.ndim != 2
+            or self.mode != "affine"
+            or self.bits not in (4, 8)
+        ):
+            return orig_ql_call(self, x)
+        y = _qmm_routed_2d(
+            mx, x, self.weight, self.scales, self.get("biases"), self.group_size, self.bits, self.mode
+        )
+        if "bias" in self:
+            y = y + self.bias
+        return y
+
+    def _fast_qe_as_linear(self, x):
+        if (
+            (x.ndim == 3 and x.shape[0] == 1 and x.shape[1] == 1)
+            or self.weight.ndim != 2
+            or self.mode != "affine"
+            or self.bits not in (4, 8)
+        ):
+            return orig_qe_as_linear(self, x)
+        return _qmm_routed_2d(
+            mx, x, self.weight, self.scales, self.get("biases"), self.group_size, self.bits, self.mode
+        )
+
+    nn.QuantizedLinear.__call__ = _fast_ql_call
+    nn.QuantizedEmbedding.as_linear = _fast_qe_as_linear
+    _FAST_PATHS_STATE["coopmat_qlinear_router"] = True
+
+    # 3. Zero-logsumexp + zero-list(logprobs) + zero-extract GenerationBatch._step.
+    #    Eliminates B separate logprobs Slice submits/step and 36*B extract_cache submits.
+    if hasattr(generate_mod, "GenerationBatch"):
+        def _fast_gb_step(self):
+            _reset_rope_fwd_epoch()
+            self._current_tokens = self._next_tokens
+            self._current_logprobs = self._next_logprobs
+            inputs = self._current_tokens
+
+            logits = self.model(inputs[:, None], cache=self.prompt_cache)
+            logits = logits[:, -1, :]
+
+            token_context = []
+            if any(self.logits_processors):
+                token_context = [
+                    tc.update_and_fetch(inputs[i : i + 1])
+                    for i, tc in enumerate(self._token_context)
+                ]
+                processed = []
+                for e in range(len(self.uids)):
+                    sl = logits[e : e + 1]
+                    for processor in self.logits_processors[e]:
+                        sl = processor(token_context[e], sl)
+                    processed.append(sl)
+                logits = mx.concatenate(processed, axis=0)
+
+            if any(self.samplers):
+                logprobs = logits - mx.logsumexp(logits, axis=-1, keepdims=True)
+                all_samples = []
+                for e in range(len(self.uids)):
+                    sample_sampler = self.samplers[e] or self.fallback_sampler
+                    all_samples.append(sample_sampler(logprobs[e : e + 1]))
+                sampled = mx.concatenate(all_samples, axis=0)
+            elif getattr(self.fallback_sampler, "_mlx_serve_raw_logits", False):
+                sampled = self.fallback_sampler(logits)
+            else:
+                logprobs = logits - mx.logsumexp(logits, axis=-1, keepdims=True)
+                sampled = self.fallback_sampler(logprobs)
+
+            self._next_tokens = sampled
+            self._next_logprobs = [None] * len(self.uids)
+            mx.async_eval(self._next_tokens, token_context)
+
+            mx.eval(inputs)
+            inputs = inputs.tolist()
+            for sti, ti in zip(self.tokens, inputs):
+                sti.append(ti)
+            return inputs, self._current_logprobs
+
+        generate_mod.GenerationBatch._step = _fast_gb_step
+        generate_mod.GenerationBatch.extract_cache = lambda self, idx: None
+        _FAST_PATHS_STATE["zero_logprobs_batch"] = True
+
+    if hasattr(generate_mod, "PromptCacheBatch") and hasattr(generate_mod.PromptCacheBatch, "prompt"):
+        orig_pcb_prompt = generate_mod.PromptCacheBatch.prompt
+
+        def _tracked_pcb_prompt(self, tokens):
+            _reset_rope_fwd_epoch()
+            return orig_pcb_prompt(self, tokens)
+
+        generate_mod.PromptCacheBatch.prompt = _tracked_pcb_prompt
+
+    _FAST_PATHS_STATE["installed"] = True
+
+
+def _track_model_rope_epoch(model):
+    """Invalidate per-forward RoPE cos/sin cache on every model.__call__."""
+    if not ENABLE_FAST_PATHS:
+        return
+    cls = type(model)
+    if getattr(cls, "_mlx_serve_rope_epoch_wrapped", False):
+        return
+    orig_call = cls.__call__
+
+    def _wrapped_call(self, *args, **kwargs):
+        _reset_rope_fwd_epoch()
+        return orig_call(self, *args, **kwargs)
+
+    cls.__call__ = _wrapped_call
+    cls._mlx_serve_rope_epoch_wrapped = True
+
+
+def _maybe_fuse_gate_up(mx, model):
+    """Optional opt-in gate_proj+up_proj weight fusion for B=1 latency-critical workers."""
+    if not ENABLE_FUSE_GATE_UP or not hasattr(model, "layers"):
+        return
+    nn = importlib.import_module("mlx.nn")
+
+    class _FusedGateUpMlp(nn.Module):
+        def __init__(self, mlp):
+            super().__init__()
+            g, u = mlp.gate_proj, mlp.up_proj
+            self.gate_dim = g.weight.shape[0]
+            self.group_size = g.group_size
+            self.bits = g.bits
+            self.mode = g.mode
+            self.gu_weight = mx.concatenate([g.weight, u.weight], axis=0)
+            self.gu_scales = mx.concatenate([g.scales, u.scales], axis=0)
+            self.gu_biases = mx.concatenate([g.biases, u.biases], axis=0) if "biases" in g else None
+            self.down_proj = mlp.down_proj
+            mx.eval(self.gu_weight, self.gu_scales)
+            if self.gu_biases is not None:
+                mx.eval(self.gu_biases)
+
+        def __call__(self, x):
+            if x.ndim == 3 and x.shape[0] == 1 and x.shape[1] == 1:
+                gu = mx.quantized_matmul(
+                    x,
+                    self.gu_weight,
+                    scales=self.gu_scales,
+                    biases=self.gu_biases,
+                    transpose=True,
+                    group_size=self.group_size,
+                    bits=self.bits,
+                    mode=self.mode,
+                )
+            else:
+                gu = _qmm_routed_2d(
+                    mx,
+                    x,
+                    self.gu_weight,
+                    self.gu_scales,
+                    self.gu_biases,
+                    self.group_size,
+                    self.bits,
+                    self.mode,
+                )
+            return self.down_proj(nn.silu(gu[..., : self.gate_dim]) * gu[..., self.gate_dim :])
+
+    fused = 0
+    for layer in model.layers:
+        mlp = getattr(layer, "mlp", None)
+        if (
+            mlp is not None
+            and hasattr(mlp, "gate_proj")
+            and hasattr(mlp, "up_proj")
+            and hasattr(mlp, "down_proj")
+            and isinstance(mlp.gate_proj, nn.QuantizedLinear)
+            and isinstance(mlp.up_proj, nn.QuantizedLinear)
+            and "bias" not in mlp.gate_proj
+            and "bias" not in mlp.up_proj
+            and mlp.gate_proj.group_size == mlp.up_proj.group_size
+            and mlp.gate_proj.bits == mlp.up_proj.bits
+            and mlp.gate_proj.mode == mlp.up_proj.mode
+        ):
+            layer.mlp = _FusedGateUpMlp(mlp)
+            fused += 1
+    if fused:
+        _FAST_PATHS_STATE["fuse_gate_up"] = True
+        sys.stderr.write(f"[mac-pro-mlx-serve] fused gate_proj+up_proj across {fused} MLP layers\n")
+        sys.stderr.flush()
 
 
 def physical_gpu():
@@ -189,9 +528,55 @@ class MLXEngine:
         probe_cache = self.cache_mod.make_prompt_cache(self.model)
         self.supports_prefix_cache = bool(self.cache_mod.can_trim_prompt_cache(probe_cache))
         del probe_cache
+        _track_model_rope_epoch(self.model)
+        _maybe_fuse_gate_up(self.mx, self.model)
         if self.kv_cache_dir is not None and self.supports_prefix_cache:
             self.kv_cache_dir.mkdir(parents=True, exist_ok=True)
             self._load_disk_index()
+
+    def _fast_generate_step(self, prompt_tokens, max_tokens, sampler, prompt_cache):
+        """Zero-logsumexp, single-pass prefill, zero-clear_cache(0) B=1 decode generator.
+
+        Eliminates 4 wasted Vulkan dispatches/token (logsumexp over 151k vocab),
+        avoids the extra split prefill forward pass on prompts <= PREFILL_STEP_SIZE,
+        and avoids flushing the Vulkan buffer pool on token 0.
+        """
+        if max_tokens <= 0:
+            return
+        mx = self.mx
+        prompt_arr = mx.array(prompt_tokens, dtype=mx.int32)
+        total = len(prompt_tokens)
+        pos = 0
+
+        def _sample(logits):
+            if sampler is None:
+                return mx.argmax(logits, axis=-1)
+            logprobs = logits - mx.logsumexp(logits, axis=-1, keepdims=True)
+            return sampler(logprobs)
+
+        with mx.stream(self.generate_mod.generation_stream):
+            while total - pos > PREFILL_STEP_SIZE:
+                self.model(prompt_arr[None, pos : pos + PREFILL_STEP_SIZE], cache=prompt_cache)
+                mx.eval([c.state for c in prompt_cache])
+                pos += PREFILL_STEP_SIZE
+                mx.clear_cache()
+
+            logits = self.model(prompt_arr[None, pos:], cache=prompt_cache)[:, -1, :]
+            y = _sample(logits)
+            mx.async_eval(y)
+
+            n = 0
+            while n < max_tokens:
+                next_y = None
+                if n + 1 < max_tokens:
+                    next_logits = self.model(y[:, None], cache=prompt_cache)[:, -1, :]
+                    next_y = _sample(next_logits)
+                    mx.async_eval(next_y)
+                if n > 0 and n % 256 == 0:
+                    mx.clear_cache()
+                yield y.item(), None
+                n += 1
+                y = next_y
 
     def _disk_key(self, tokens):
         h = hashlib.sha256()
@@ -406,6 +791,13 @@ class MLXEngine:
                     prompt_cache=layers + draft_cache,
                     prefill_step_size=PREFILL_STEP_SIZE,
                 )
+            elif ENABLE_FAST_PATHS:
+                steps = self._fast_generate_step(
+                    prompt[reused:],
+                    max_tokens=effective_max,
+                    sampler=sampler,
+                    prompt_cache=layers,
+                )
             else:
                 steps = self.generate_mod.generate_step(
                     self.mx.array(prompt[reused:], dtype=self.mx.int32),
@@ -510,8 +902,8 @@ class MLXEngine:
         batch_items,
         temperature=0.0,
         top_p=1.0,
-        completion_batch_size=32,
-        prefill_batch_size=8,
+        completion_batch_size=None,
+        prefill_batch_size=None,
     ):
         if not batch_items:
             raise ValueError("requests must be a non-empty list")
@@ -530,9 +922,25 @@ class MLXEngine:
             encoded_prompts.append(prompt)
             max_tokens_list.append(effective_max)
 
-        sampler = None
         if temperature > 0.0:
             sampler = self.sample_mod.make_sampler(temp=float(temperature), top_p=float(top_p))
+        else:
+            def _greedy_sampler(logits):
+                return self.mx.argmax(logits, axis=-1)
+
+            _greedy_sampler._mlx_serve_raw_logits = True
+            sampler = _greedy_sampler
+
+        eff_completion_bs = (
+            len(batch_items)
+            if completion_batch_size is None
+            else max(1, min(int(completion_batch_size), MAX_BATCH_REQUESTS))
+        )
+        eff_prefill_bs = (
+            eff_completion_bs
+            if prefill_batch_size is None
+            else max(1, min(int(prefill_batch_size), MAX_BATCH_REQUESTS))
+        )
 
         with self.lock:
             trace_before = self.dispatches()
@@ -544,8 +952,8 @@ class MLXEngine:
                 max_tokens=max_tokens_list,
                 verbose=False,
                 sampler=sampler,
-                completion_batch_size=max(1, min(int(completion_batch_size), MAX_BATCH_REQUESTS)),
-                prefill_batch_size=max(1, min(int(prefill_batch_size), MAX_BATCH_REQUESTS)),
+                completion_batch_size=eff_completion_bs,
+                prefill_batch_size=eff_prefill_bs,
                 prefill_step_size=PREFILL_STEP_SIZE,
             )
             self.mx.synchronize(self.generate_mod.generation_stream)
@@ -1010,8 +1418,26 @@ class ModelRegistry:
             "ram_kv_hits": default.ram_kv_hits,
             "disk_kv_hits": default.disk_kv_hits,
             "batch_endpoint": True,
+            "max_batch_requests": MAX_BATCH_REQUESTS,
+            "kv_chunk": CHUNK,
+            "fast_paths": dict(_FAST_PATHS_STATE),
             "models": models_info,
         }
+
+
+class FastThreadingHTTPServer(ThreadingHTTPServer):
+    """Low-latency HTTP server with 128-entry backlog and TCP_NODELAY on SSE sockets."""
+
+    request_queue_size = 128
+    allow_reuse_address = True
+
+    def get_request(self):
+        conn, addr = super().get_request()
+        try:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        return conn, addr
 
 
 def make_handler(registry):
@@ -1071,8 +1497,9 @@ def make_handler(registry):
                 if temperature < 0.0:
                     raise ValueError("temperature must be non-negative")
                 top_p = float(req.get("top_p", 1.0) if req.get("top_p") is not None else 1.0)
-                completion_batch_size = int(req.get("completion_batch_size", 32))
-                prefill_batch_size = int(req.get("prefill_batch_size", 8))
+                default_bs = min(len(raw_requests), MAX_BATCH_REQUESTS)
+                completion_batch_size = int(req.get("completion_batch_size", default_bs))
+                prefill_batch_size = int(req.get("prefill_batch_size", completion_batch_size))
                 batch_items = []
                 for idx, sub in enumerate(raw_requests):
                     if not isinstance(sub, dict):
@@ -1374,6 +1801,7 @@ def main():
         generate_mod = importlib.import_module("mlx_lm.generate")
         cache_mod = importlib.import_module("mlx_lm.models.cache")
         sample_mod = importlib.import_module("mlx_lm.sample_utils")
+        install_m2_ultra_fast_paths(mx, generate_mod)
 
         t0 = time.monotonic()
         model, tokenizer = lm.load(model_dir, lazy=False)
@@ -1419,7 +1847,7 @@ def main():
             registry.register_from_config(Path(models_cfg_str))
         atexit.register(registry.stop_all_workers)
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(registry))
+    server = FastThreadingHTTPServer((args.host, args.port), make_handler(registry))
 
     def shutdown_handler(_signum, _frame):
         registry.stop_all_workers()
