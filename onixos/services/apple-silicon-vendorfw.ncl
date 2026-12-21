@@ -588,17 +588,23 @@ fun onix =>
               text = hw_perf_script,
               mode = "0755",
             },
-            "systemd/system/irqbalance.service.d/10-apple-silicon-pcore-isolate.conf" = {
-              text = m%"
-                [Service]
-                Environment="IRQBALANCE_BANNED_CPULIST=%{cfg.irqbalance_banned_cpulist}"
-              "%,
-              mode = "0644",
-            },
           }
         else
           {}
       )
+    in
+    let emitted_dropins =
+      if cfg.hw_perf_enable then
+        {
+          "irqbalance.service" = {
+            "10-apple-silicon-pcore-isolate.conf" = m%"
+              [Service]
+              Environment="IRQBALANCE_BANNED_CPULIST=%{cfg.irqbalance_banned_cpulist}"
+            "%,
+          },
+        }
+      else
+        {}
     in
     {
       output.host = {
@@ -606,6 +612,7 @@ fun onix =>
         tmpfiles = ["d %{cfg.target_dir} 0755 root root -"],
         files = emitted_files,
         units = vendorfw_unit & nvme_unit & hw_perf_unit,
+        dropins = emitted_dropins,
         udev_rules = emitted_udev_rules,
         kernel = {
           params = kernel_params,
@@ -905,7 +912,7 @@ fun onix =>
         !(std.record.has_field "PrivateNetwork" mac_pro.units."apple-silicon-hw-perf.service".sections.Service),
         std.string.contains "406408000.mbox" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "end0" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
-        std.string.contains "IRQBALANCE_BANNED_CPULIST=4-11,16-23" mac_pro.files."systemd/system/irqbalance.service.d/10-apple-silicon-pcore-isolate.conf".text,
+        std.string.contains "IRQBALANCE_BANNED_CPULIST=4-11,16-23" mac_pro.dropins."irqbalance.service"."10-apple-silicon-pcore-isolate.conf",
         std.string.contains "let governor = \"performance\"" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "/proc/sys/net/core/rmem_max" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "67108864" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
