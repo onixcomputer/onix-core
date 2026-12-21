@@ -191,6 +191,12 @@ fun onix =>
       else
         credentials.output_artifacts_for_mode creds_mode onix [{ path = cfg.environment_file, secret = true }]
     in
+    let cpu_affinity_section =
+      if std.record.has_field "cpu_affinity" cfg && cfg.cpu_affinity != null then
+        { CPUAffinity = cfg.cpu_affinity }
+      else
+        {}
+    in
     let state_dir_name =
       let parts = std.string.split "/" cfg.state_dir in
       std.array.last parts
@@ -273,7 +279,8 @@ fun onix =>
                     SystemCallArchitectures = "native",
                     UMask = "0027",
                   }
-                  & env_file_section,
+                  & env_file_section
+                  & cpu_affinity_section,
               },
               wanted_by = ["multi-user.target"],
             },
@@ -375,6 +382,10 @@ fun onix =>
           | credentials.NonStoreSecretPath
           | default
           = "/run/onix-creds/socket",
+        cpu_affinity
+          | doc "Optional systemd CPUAffinity= list (e.g. '4-11 16-23' to pin inference to M2 Ultra Avalanche P-cores)."
+          | default
+          = null,
       },
     },
 

@@ -244,6 +244,8 @@ fun onix =>
       let ra_file = ($queue_dir | path join "read_ahead_kb")
       let sched_file = ($queue_dir | path join "scheduler")
       let wbt_file = ($queue_dir | path join "wbt_lat_usec")
+      let rqa_file = ($queue_dir | path join "rq_affinity")
+      let rq_affinity = %{nu_quote (std.to_string cfg.nvme_rq_affinity)}
 
       $"($read_ahead_kib)\n" | save -f $ra_file
       let observed_ra = (open --raw $ra_file | str trim)
@@ -264,6 +266,64 @@ fun onix =>
           error make { msg: $"apple-silicon-nvme-tuning: expected wbt_lat_usec=($wbt_lat_usec), got ($observed_wbt)" }
         }
       }
+
+      if ($rqa_file | path exists) {
+        $"($rq_affinity)\n" | save -f $rqa_file
+      }
+    "%
+  in
+  let render_hw_perf_script = fun p cfg =>
+    m%"
+      #!%{p.nushell}/bin/nu
+      # Apply verified Apple M2 Ultra hardware-performance tunings:
+      #  1. Pin all cpufreq clusters (Avalanche P-cores 3.504 GHz + Blizzard E-cores 2.424 GHz) to performance governor.
+      #  2. Enable 16 KiB-page Transparent Huge Pages (32 MiB THP) and low-overhead 189 GiB UMA VM sysctls.
+      #  3. Pin AGX GPU mailbox IRQs (406408000.mbox*) and Apple NVMe IRQs onto dedicated Avalanche P-cores.
+
+      let governor = %{nu_quote cfg.cpu_governor}
+      let thp_mode = %{nu_quote cfg.thp_enabled}
+      let swappiness = %{nu_quote (std.to_string cfg.vm_swappiness)}
+      let vfs_pressure = %{nu_quote (std.to_string cfg.vm_vfs_cache_pressure)}
+      let gpu_irq_cpus = %{nu_quote cfg.gpu_mbox_irq_cpus}
+      let nvme_irq_cpus = %{nu_quote cfg.nvme_irq_cpus}
+
+      for gov_file in (glob /sys/devices/system/cpu/cpufreq/policy*/scaling_governor) {
+        try { $"($governor)\n" | save -f $gov_file }
+      }
+
+      if ("/sys/kernel/mm/transparent_hugepage/enabled" | path exists) {
+        try { $"($thp_mode)\n" | save -f /sys/kernel/mm/transparent_hugepage/enabled }
+      }
+      if ("/sys/kernel/mm/transparent_hugepage/defrag" | path exists) {
+        try { "defer+madvise\n" | save -f /sys/kernel/mm/transparent_hugepage/defrag }
+      }
+      if ("/proc/sys/vm/swappiness" | path exists) {
+        try { $"($swappiness)\n" | save -f /proc/sys/vm/swappiness }
+      }
+      if ("/proc/sys/vm/vfs_cache_pressure" | path exists) {
+        try { $"($vfs_pressure)\n" | save -f /proc/sys/vm/vfs_cache_pressure }
+      }
+      if ("/proc/sys/kernel/sched_autogroup_enabled" | path exists) {
+        try { "0\n" | save -f /proc/sys/kernel/sched_autogroup_enabled }
+      }
+
+      if ("/proc/interrupts" | path exists) {
+        let lines = (open --raw /proc/interrupts | lines)
+        for line in $lines {
+          let trimmed = ($line | str trim)
+          if ($trimmed =~ '^[0-9]+:') {
+            let irq = ($trimmed | split row ":" | first | str trim)
+            let aff_file = $"/proc/irq/($irq)/smp_affinity_list"
+            if ($aff_file | path exists) {
+              if ($trimmed | str contains "406408000.mbox") {
+                try { $"($gpu_irq_cpus)\n" | save -f $aff_file }
+              } else if ($trimmed | str contains "nvme-apple") {
+                try { $"($nvme_irq_cpus)\n" | save -f $aff_file }
+              }
+            }
+          }
+        }
+      }
     "%
   in
   let host_impl = fun args =>
@@ -278,6 +338,7 @@ fun onix =>
     let p = args.package_paths in
     let extract_script = render_extract_script p cfg in
     let nvme_script = render_nvme_script p cfg in
+    let hw_perf_script = render_hw_perf_script p cfg in
     let sched = scheduler_name cfg.nvme_scheduler in
     let kernel_params =
       (if cfg.set_firmware_class_path then ["firmware_class.path=%{cfg.target_dir}"] else [])
@@ -360,12 +421,48 @@ fun onix =>
       else
         {}
     in
+    let hw_perf_unit =
+      if cfg.hw_perf_enable then
+        {
+          "apple-silicon-hw-perf.service" = {
+            sections = {
+              Unit = {
+                Description = "Apply Apple Silicon M2 Ultra CPU performance governor, 32 MiB THP, UMA VM, and P-core IRQ affinity",
+                After = ["multi-user.target"],
+              },
+              Service = {
+                Type = "oneshot",
+                RemainAfterExit = "yes",
+                ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/apple-silicon-vendorfw/hw-perf.nu",
+                NoNewPrivileges = "true",
+                PrivateTmp = "true",
+                PrivateNetwork = "true",
+                ProtectHome = "true",
+                ProtectClock = "true",
+                ProtectHostname = "true",
+                ProtectKernelLogs = "true",
+                ProtectKernelModules = "true",
+                ProtectControlGroups = "true",
+                LockPersonality = "true",
+                RestrictNamespaces = "true",
+                RestrictRealtime = "true",
+                RestrictSUIDSGID = "true",
+                SystemCallArchitectures = "native",
+                UMask = "0022",
+              },
+            },
+            wanted_by = ["multi-user.target"],
+          },
+        }
+      else
+        {}
+    in
     let emitted_udev_rules =
       if cfg.nvme_tuning_enable && cfg.nvme_udev_rule_enable then
         {
           "99-apple-nvme-tuning.rules" = m%"
             # Qualified read-ahead and queue tuning for internal Apple NVMe (nvme-apple).
-            ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme[0-9]*n1", DRIVERS=="nvme-apple", ATTR{queue/read_ahead_kb}="%{std.to_string cfg.nvme_read_ahead_kib}", ATTR{queue/scheduler}="%{sched}", ATTR{queue/wbt_lat_usec}="%{std.to_string cfg.nvme_wbt_lat_usec}"
+            ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme[0-9]*n1", DRIVERS=="nvme-apple", ATTR{queue/read_ahead_kb}="%{std.to_string cfg.nvme_read_ahead_kib}", ATTR{queue/scheduler}="%{sched}", ATTR{queue/wbt_lat_usec}="%{std.to_string cfg.nvme_wbt_lat_usec}", ATTR{queue/rq_affinity}="%{std.to_string cfg.nvme_rq_affinity}"
           "%,
         }
       else
@@ -389,13 +486,24 @@ fun onix =>
         else
           {}
       )
+      & (
+        if cfg.hw_perf_enable then
+          {
+            "apple-silicon-vendorfw/hw-perf.nu" = {
+              text = hw_perf_script,
+              mode = "0755",
+            },
+          }
+        else
+          {}
+      )
     in
     {
       output.host = {
         packages = [p.cpio, p.nushell],
         tmpfiles = ["d %{cfg.target_dir} 0755 root root -"],
         files = emitted_files,
-        units = vendorfw_unit & nvme_unit,
+        units = vendorfw_unit & nvme_unit & hw_perf_unit,
         udev_rules = emitted_udev_rules,
         kernel = {
           params = kernel_params,
@@ -488,6 +596,46 @@ fun onix =>
           | Bool
           | default
           = true,
+        nvme_rq_affinity
+          | doc "Block queue rq_affinity value (2 = strict submitting-CPU completion affinity)."
+          | std.number.Nat
+          | default
+          = 2,
+        hw_perf_enable
+          | doc "Enable Apple Silicon hardware-performance service (performance cpufreq governor, 32 MiB THP, UMA VM sysctls, and Avalanche P-core GPU/NVMe IRQ affinity)."
+          | Bool
+          | default
+          = true,
+        cpu_governor
+          | doc "cpufreq scaling governor applied to all Apple Silicon clusters."
+          | String
+          | default
+          = "performance",
+        thp_enabled
+          | doc "Transparent Huge Page mode for 16 KiB ARM64 pages (always/madvise/never)."
+          | String
+          | default
+          = "always",
+        vm_swappiness
+          | doc "VM swappiness for high-memory UMA Apple Silicon hosts."
+          | std.number.Nat
+          | default
+          = 1,
+        vm_vfs_cache_pressure
+          | doc "VFS inode/dentry cache reclaim pressure."
+          | std.number.Nat
+          | default
+          = 50,
+        gpu_mbox_irq_cpus
+          | doc "CPU affinity list for AGX GPU mailbox IRQs (406408000.mbox*; Die-0 Avalanche P-cores 4-7)."
+          | String
+          | default
+          = "4-7",
+        nvme_irq_cpus
+          | doc "CPU affinity list for internal Apple NVMe IRQ (nvme-apple; Die-0 Avalanche P-cores 8-11)."
+          | String
+          | default
+          = "8-11",
       },
     },
 
@@ -515,6 +663,14 @@ fun onix =>
         nvme_wbt_lat_usec = 0,
         nvme_flush_interval = 0,
         nvme_udev_rule_enable = true,
+        nvme_rq_affinity = 2,
+        hw_perf_enable = true,
+        cpu_governor = "performance",
+        thp_enabled = "always",
+        vm_swappiness = 1,
+        vm_vfs_cache_pressure = 50,
+        gpu_mbox_irq_cpus = "4-7",
+        nvme_irq_cpus = "8-11",
       }
       in
       let run = fun overrides =>
@@ -567,13 +723,17 @@ fun onix =>
         std.string.contains ".vendorfw.manifest" extract_nu,
         std.string.contains "vendorfw" extract_nu,
 
-        # Positive: Apple NVMe tuning unit, udev rule, and kernel parameter
+        # Positive: Apple NVMe tuning unit, udev rule, hw-perf unit, and kernel parameter
         nvme_unit.wanted_by == ["multi-user.target"],
         nvme_unit.sections.Unit.ConditionPathExists == "/dev/disk/by-path/platform-234bcc0000.nvme-nvme-1",
         std.string.contains "/sys/bus/platform/drivers/nvme-apple" nvme_nu,
         std.string.contains "let read_ahead_kib = \"4096\"" nvme_nu,
         std.string.contains "ATTR{queue/read_ahead_kb}=\"4096\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.string.contains "ATTR{queue/scheduler}=\"none\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
+        std.string.contains "ATTR{queue/rq_affinity}=\"2\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
+        std.record.has_field "apple-silicon-hw-perf.service" mac_pro.units,
+        std.string.contains "406408000.mbox" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
+        std.string.contains "let governor = \"performance\"" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         mac_pro.kernel.params == ["nvme_apple.flush_interval=0"],
 
         # Positive: optional firmware_class.path + disabling NVMe tuning

@@ -88,6 +88,9 @@ fun onix =>
           kernel_params = [
             "aurora.client_mem_limit_pct=90",
             "aurora.mem_limit_pct=90",
+            "aurora.legacy_rx_util_min=1024",
+            "aurora.compute_preempt=0",
+            "transparent_hugepage=always",
             "earlycon",
             "boot.shell_on_fail",
             "loglevel=4",
@@ -306,6 +309,7 @@ fun onix =>
           gpu_render_node = "/dev/dri/renderD128",
           gpu_render_by_path = "/dev/dri/by-path/platform-406400000.gpu-render",
           vulkan_icd_path = "/run/opengl-driver/share/vulkan/icd.d/asahi_icd.aarch64.json",
+          cpu_affinity = "4-11 16-23",
         },
       },
     },
