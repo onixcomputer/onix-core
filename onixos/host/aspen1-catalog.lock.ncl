@@ -543,11 +543,11 @@
       outputs = ["out"],
     },
     kiln = {
-      store_path = "/nix/store/lnbkd1ylgnk7vpn6if4dpyz52pi9cakm-kiln-0.1.0",
-      blake3 = "8d9bd79ca1ab22df6f628d9afc11a9b9da71a601c91778e33b6ade03bb98518d",
+      store_path = "/nix/store/q510hvvmv74sf4pss7hk7921dzirzclc-kiln-0.1.0-1ce2f2f5",
+      blake3 = "2a200493b6200edd718a5cede69959b8e6638f7abceb224828399a062a338f72",
       system = 'X86_64Linux,
-      source_rev = "kiln-fleet/cc66c78f5f1b0c2d695600a756c7060cfd21122b",
-      nar_hash = "sha256-ICOr1LlzwBV1bj3nPA96F6ipQ8IYbYWtQ2J/AiS5DdI=",
+      source_rev = "kiln-fleet/1ce2f2f5",
+      nar_hash = "sha256-MQ3OGW4NSwIeZwX26wDBRQhQaPH6Ah2V19CtbWLBQbU=",
       outputs = ["out"],
     },
     kiln-branchfs-fuse = {
