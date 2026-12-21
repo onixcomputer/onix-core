@@ -281,6 +281,14 @@ fun onix =>
           live_port = resolved_live_port,
           transport = "iroh-direct-lan",
           admitted_ports = cfg.admitted_ports,
+          hardware_quorum = {
+            enabled = true,
+            threshold = 2,
+            authenticators = [
+              { id = "iphone-se-duo", kind = "secure-enclave" },
+              { id = "yubikey-fido2", kind = "fido2" },
+            ],
+          },
           fleet_tcb = {
             ca_store_path = tcb_ca_path,
             manifest_path = tcb_manifest_path,
@@ -470,8 +478,8 @@ fun onix =>
 
     tests | not_exported =
       let defaults = interface.roles.host in
-      let mock_tcb = "/nix/store/q8zdknkk8bkjnylhc6jz9zlvzcwdsjba-noble-fleet-tcb-npkg-v3-6d766daf" in
-      let mock_molten = "/nix/store/i7cw2g9drqnz7s11zsg3ja873ykz4z9h-molten-076dea2d4-x86_64" in
+      let mock_tcb = "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792" in
+      let mock_molten = "/nix/store/y36c013dj1b5x6z6v1h3qz9pnbfyla56-molten-bcbe8cc44-x86_64" in
       let mock_nushell = "/nix/store/00000000000000000000000000000000-nushell" in
       let mock_pkgs = {
         molten = mock_molten,
