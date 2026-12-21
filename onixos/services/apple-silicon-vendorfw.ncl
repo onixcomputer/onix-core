@@ -522,7 +522,7 @@ fun onix =>
             sections = {
               Unit = {
                 Description = "Apply Apple Silicon M2 Ultra CPU performance governor, 32 MiB THP, UMA VM, and P-core IRQ affinity",
-                After = ["multi-user.target"],
+                After = ["local-fs.target", "systemd-networkd.service", "irqbalance.service"],
               },
               Service = {
                 Type = "oneshot",
@@ -593,6 +593,17 @@ fun onix =>
           {}
       )
     in
+    let banmod_flags =
+      cfg.irqbalance_banned_mods
+      |> std.array.map (fun m => "--banmod=%{m}")
+      |> std.string.join " "
+    in
+    let irqbalance_exec =
+      if std.string.length banmod_flags > 0 then
+        "%{p.irqbalance}/bin/irqbalance --journal %{banmod_flags}"
+      else
+        "%{p.irqbalance}/bin/irqbalance --journal"
+    in
     let emitted_dropins =
       if cfg.hw_perf_enable then
         {
@@ -600,6 +611,8 @@ fun onix =>
             "10-apple-silicon-pcore-isolate.conf" = m%"
               [Service]
               Environment="IRQBALANCE_BANNED_CPULIST=%{cfg.irqbalance_banned_cpulist}"
+              ExecStart=
+              ExecStart=%{irqbalance_exec}
             "%,
           },
         }
@@ -641,6 +654,7 @@ fun onix =>
         "coreutils",
         "cpio",
         "firmware",
+        "irqbalance",
         "nushell",
         "util-linux-bin=util-linux.bin",
         "util-linux-mount=util-linux.mount",
@@ -766,6 +780,11 @@ fun onix =>
           | String
           | default
           = "4-11,16-23",
+        irqbalance_banned_mods
+          | doc "IRQ action names banned from irqbalance migrations so AGX GPU mailbox (4-7) and internal Apple NVMe (8-11) stay locked on their dedicated Die-0 Avalanche P-cores."
+          | Array String
+          | default
+          = ["nvme-apple", "406408000.mbox-recv", "406408000.mbox-send"],
         net_rmem_max
           | doc "Socket receive buffer max bytes (64 MiB default for 10GbE / Tailscale / Iroh)."
           | std.number.Nat
@@ -806,6 +825,7 @@ fun onix =>
         coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
         cpio = "/nix/store/00000000000000000000000000000000-cpio",
         firmware = "/nix/store/00000000000000000000000000000000-firmware",
+        irqbalance = "/nix/store/00000000000000000000000000000000-irqbalance",
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
         "util-linux-bin" = "/nix/store/00000000000000000000000000000000-util-linux-bin",
         "util-linux-mount" = "/nix/store/00000000000000000000000000000000-util-linux-mount",
@@ -836,6 +856,7 @@ fun onix =>
         gpu_mbox_irq_cpus = "4-7",
         nvme_irq_cpus = "8-11",
         irqbalance_banned_cpulist = "4-11,16-23",
+        irqbalance_banned_mods = ["nvme-apple", "406408000.mbox-recv", "406408000.mbox-send"],
         net_rmem_max = 67108864,
         net_wmem_max = 67108864,
         net_optmem_max = 16777216,
@@ -909,10 +930,15 @@ fun onix =>
         std.string.contains "ATTR{queue/rq_affinity}=\"2\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.string.contains "ATTR{queue/iostats}=\"0\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.record.has_field "apple-silicon-hw-perf.service" mac_pro.units,
+        std.array.elem "irqbalance.service" mac_pro.units."apple-silicon-hw-perf.service".sections.Unit.After,
+        !(std.array.elem "multi-user.target" mac_pro.units."apple-silicon-hw-perf.service".sections.Unit.After),
         !(std.record.has_field "PrivateNetwork" mac_pro.units."apple-silicon-hw-perf.service".sections.Service),
         std.string.contains "406408000.mbox" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "end0" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "IRQBALANCE_BANNED_CPULIST=4-11,16-23" mac_pro.dropins."irqbalance.service"."10-apple-silicon-pcore-isolate.conf",
+        std.string.contains "--banmod=nvme-apple" mac_pro.dropins."irqbalance.service"."10-apple-silicon-pcore-isolate.conf",
+        std.string.contains "--banmod=406408000.mbox-recv" mac_pro.dropins."irqbalance.service"."10-apple-silicon-pcore-isolate.conf",
+        std.string.contains "--banmod=406408000.mbox-send" mac_pro.dropins."irqbalance.service"."10-apple-silicon-pcore-isolate.conf",
         std.string.contains "let governor = \"performance\"" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "/proc/sys/net/core/rmem_max" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "67108864" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
