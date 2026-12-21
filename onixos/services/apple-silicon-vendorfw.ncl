@@ -304,7 +304,9 @@ fun onix =>
       let sched_file = ($queue_dir | path join "scheduler")
       let wbt_file = ($queue_dir | path join "wbt_lat_usec")
       let rqa_file = ($queue_dir | path join "rq_affinity")
+      let iostats_file = ($queue_dir | path join "iostats")
       let rq_affinity = %{nu_quote (std.to_string cfg.nvme_rq_affinity)}
+      let iostats = %{nu_quote (std.to_string cfg.nvme_iostats)}
 
       $"($read_ahead_kib)\n" | save -f $ra_file
       let observed_ra = (open --raw $ra_file | str trim)
@@ -328,6 +330,10 @@ fun onix =>
 
       if ($rqa_file | path exists) {
         $"($rq_affinity)\n" | save -f $rqa_file
+      }
+
+      if ($iostats_file | path exists) {
+        $"($iostats)\n" | save -f $iostats_file
       }
     "%
   in
@@ -393,6 +399,9 @@ fun onix =>
       }
 
       if ("/proc/interrupts" | path exists) {
+        let ecore_list = [0 1 2 3 12 13 14 15]
+        let ecore_range = "0-3,12-15"
+        mut nic_idx = 0
         let lines = (open --raw /proc/interrupts | lines)
         for line in $lines {
           let trimmed = ($line | str trim)
@@ -404,6 +413,12 @@ fun onix =>
                 try { $"($gpu_irq_cpus)\n" | save -f $aff_file }
               } else if ($trimmed | str contains "nvme-apple") {
                 try { $"($nvme_irq_cpus)\n" | save -f $aff_file }
+              } else if ($trimmed | str contains "end0") or ($trimmed | str contains "end1") {
+                let cpu = ($ecore_list | get ($nic_idx mod ($ecore_list | length)))
+                $nic_idx = ($nic_idx + 1)
+                try { $"($cpu)\n" | save -f $aff_file }
+              } else if ($trimmed | str contains "xhci_hcd") or ($trimmed | str contains "brcmfmac") or ($trimmed | str contains ".avd") {
+                try { $"($ecore_range)\n" | save -f $aff_file }
               }
             }
           }
@@ -542,7 +557,7 @@ fun onix =>
         {
           "99-apple-nvme-tuning.rules" = m%"
             # Qualified read-ahead and queue tuning for internal Apple NVMe (nvme-apple).
-            ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme[0-9]*n1", DRIVERS=="nvme-apple", ATTR{queue/read_ahead_kb}="%{std.to_string cfg.nvme_read_ahead_kib}", ATTR{queue/scheduler}="%{sched}", ATTR{queue/wbt_lat_usec}="%{std.to_string cfg.nvme_wbt_lat_usec}", ATTR{queue/rq_affinity}="%{std.to_string cfg.nvme_rq_affinity}"
+            ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme[0-9]*n1", DRIVERS=="nvme-apple", ATTR{queue/read_ahead_kb}="%{std.to_string cfg.nvme_read_ahead_kib}", ATTR{queue/scheduler}="%{sched}", ATTR{queue/wbt_lat_usec}="%{std.to_string cfg.nvme_wbt_lat_usec}", ATTR{queue/rq_affinity}="%{std.to_string cfg.nvme_rq_affinity}", ATTR{queue/iostats}="%{std.to_string cfg.nvme_iostats}"
           "%,
         }
       else
@@ -572,6 +587,13 @@ fun onix =>
             "apple-silicon-vendorfw/hw-perf.nu" = {
               text = hw_perf_script,
               mode = "0755",
+            },
+            "systemd/system/irqbalance.service.d/10-apple-silicon-pcore-isolate.conf" = {
+              text = m%"
+                [Service]
+                Environment="IRQBALANCE_BANNED_CPULIST=%{cfg.irqbalance_banned_cpulist}"
+              "%,
+              mode = "0644",
             },
           }
         else
@@ -692,6 +714,11 @@ fun onix =>
           | std.number.Nat
           | default
           = 2,
+        nvme_iostats
+          | doc "Block queue iostats accounting (0 disables per-I/O atomic stat overhead on internal Apple NVMe)."
+          | std.number.Nat
+          | default
+          = 0,
         hw_perf_enable
           | doc "Enable Apple Silicon hardware-performance service (performance cpufreq governor, 32 MiB THP, UMA VM sysctls, and Avalanche P-core GPU/NVMe IRQ affinity)."
           | Bool
@@ -727,6 +754,11 @@ fun onix =>
           | String
           | default
           = "8-11",
+        irqbalance_banned_cpulist
+          | doc "CPU list banned from irqbalance migrations so Avalanche P-cores and AMX clusters stay IRQ-clean."
+          | String
+          | default
+          = "4-11,16-23",
         net_rmem_max
           | doc "Socket receive buffer max bytes (64 MiB default for 10GbE / Tailscale / Iroh)."
           | std.number.Nat
@@ -788,6 +820,7 @@ fun onix =>
         nvme_flush_interval = 0,
         nvme_udev_rule_enable = true,
         nvme_rq_affinity = 2,
+        nvme_iostats = 0,
         hw_perf_enable = true,
         cpu_governor = "performance",
         thp_enabled = "always",
@@ -795,6 +828,7 @@ fun onix =>
         vm_vfs_cache_pressure = 50,
         gpu_mbox_irq_cpus = "4-7",
         nvme_irq_cpus = "8-11",
+        irqbalance_banned_cpulist = "4-11,16-23",
         net_rmem_max = 67108864,
         net_wmem_max = 67108864,
         net_optmem_max = 16777216,
@@ -866,9 +900,12 @@ fun onix =>
         std.string.contains "ATTR{queue/read_ahead_kb}=\"4096\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.string.contains "ATTR{queue/scheduler}=\"none\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.string.contains "ATTR{queue/rq_affinity}=\"2\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
+        std.string.contains "ATTR{queue/iostats}=\"0\"" mac_pro.udev_rules."99-apple-nvme-tuning.rules",
         std.record.has_field "apple-silicon-hw-perf.service" mac_pro.units,
         !(std.record.has_field "PrivateNetwork" mac_pro.units."apple-silicon-hw-perf.service".sections.Service),
         std.string.contains "406408000.mbox" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
+        std.string.contains "end0" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
+        std.string.contains "IRQBALANCE_BANNED_CPULIST=4-11,16-23" mac_pro.files."systemd/system/irqbalance.service.d/10-apple-silicon-pcore-isolate.conf".text,
         std.string.contains "let governor = \"performance\"" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "/proc/sys/net/core/rmem_max" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
         std.string.contains "67108864" mac_pro.files."apple-silicon-vendorfw/hw-perf.nu".text,
