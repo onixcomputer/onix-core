@@ -38,11 +38,11 @@ def physical_gpu():
     info = mx.device_info(device)
     if (
         info.get("simulated")
-        or info.get("architecture") != "honeykrisp"
+        or info.get("architecture") not in ("honeykrisp", "borealis")
         or "apple,t6022" not in info.get("chip_compatible", "").split()
         or "G14D" not in info.get("device_name", "")
     ):
-        raise RuntimeError("requires physical Apple M2 Ultra Honeykrisp GPU")
+        raise RuntimeError("requires physical Apple M2 Ultra Honeykrisp or Borealis GPU")
     mx.set_default_device(device)
     if mx.default_device() != device:
         raise RuntimeError("failed to select MLX GPU device")

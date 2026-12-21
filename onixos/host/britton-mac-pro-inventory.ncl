@@ -86,6 +86,8 @@ fun onix =>
           firmware = 'apple_silicon,
           console = ["tty0"],
           kernel_params = [
+            "aurora.client_mem_limit_pct=90",
+            "aurora.mem_limit_pct=90",
             "earlycon",
             "boot.shell_on_fail",
             "loglevel=4",

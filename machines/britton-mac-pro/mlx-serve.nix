@@ -196,10 +196,10 @@ let
       <driconf>
         <device>
           <application name="OnixOS Apple Silicon Compute" executable="python3.14">
-            <option name="heap_memory_percent" value="90" />
+            <option name="heap_memory_percent" value="0.90" />
           </application>
           <application name="OnixOS MLX Serve" executable="mac-pro-mlx-serve">
-            <option name="heap_memory_percent" value="90" />
+            <option name="heap_memory_percent" value="0.90" />
           </application>
         </device>
       </driconf>
@@ -217,7 +217,6 @@ let
       if [[ -d /sys/module/aurora ]]; then
         export VK_DRIVER_FILES=${lib.escapeShellArg stage2Icd}
         export DRIRC_CONFIGDIR="''${DRIRC_CONFIGDIR:-${stage2DrircDir}}"
-        export heap_memory_percent="''${heap_memory_percent:-90}"
       else
         export VK_DRIVER_FILES=${lib.escapeShellArg stage1Icd}
       fi

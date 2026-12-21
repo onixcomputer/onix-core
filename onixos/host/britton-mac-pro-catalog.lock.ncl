@@ -496,11 +496,11 @@
       outputs = ["out"],
     },
     mac-pro-mlx-serve = {
-      store_path = "/nix/store/0bwfvxc2xqh60z7p5hj0ld2x647jgmsq-mac-pro-mlx-serve",
-      blake3 = "e95562e677560abdf464c7e1c7f31bb6f3c0d5cf4346dc54b2f7c3251363c08a",
+      store_path = "/nix/store/sz2n2cfi84msw2zrh2rz2a40r18vh3nj-mac-pro-mlx-serve",
+      blake3 = "01577c2082264b7804d96c09c03af2d07b34a43e139e78943755c00d5737af60",
       system = 'Aarch64Linux,
-      source_rev = "onix-core/432ea90d",
-      nar_hash = "sha256-9g46VuGNRAHCIbCxxhuO40FY7m2bgLba91OLzvF2v/k=",
+      source_rev = "onix-core/4242b110",
+      nar_hash = "sha256-yuL9wUwEV+LxBe7dWSH+3glU+O0fzcLkUn8ppmi/V/g=",
       outputs = ["out"],
     },
     mantle = {
@@ -616,11 +616,11 @@
       outputs = ["out"],
     },
     omarchy-mlx-fast = {
-      store_path = "/nix/store/17k6y6cvqjiklgscrp04pqqrrmw129w1-omarchy-mlx-fast-0.7.58",
-      blake3 = "8afb7a9dd6cfddc8cdd61a943a8ad997347beec2d2bfb469a50fd71eb8d2313a",
+      store_path = "/nix/store/dis31h4hslx24makk6rkk9z3qkcysgc7-omarchy-mlx-fast-0.7.58",
+      blake3 = "1e6b15c6f4c4642eeba8ce2c34a951bde54aac1b3fa29696fb23f9047c1b9088",
       system = 'Aarch64Linux,
-      source_rev = "onix-core/432ea90d",
-      nar_hash = "sha256-pByxn6RfrzWqRK6fm4fng3mdJsuTeDcp1RWtT+B2s2Y=",
+      source_rev = "onix-core/4242b110",
+      nar_hash = "sha256-P57i215lAy4eFZEug6JYv51N1KwROXzg/a3B0v5bL/I=",
       outputs = ["out"],
     },
     onix = {
