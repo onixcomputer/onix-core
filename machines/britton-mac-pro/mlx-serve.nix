@@ -192,6 +192,7 @@ let
   # r[impl onix.britton-mac-pro.mlx-openai-server]
   mlxServe = cohort.writeShellApplication {
     name = "mac-pro-mlx-serve";
+    runtimeInputs = [ cohort.coreutils ];
     text = ''
       export VK_DRIVER_FILES=${lib.escapeShellArg icd}
       export LD_LIBRARY_PATH=${lib.escapeShellArg vulkanLibPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}

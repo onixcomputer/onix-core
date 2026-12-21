@@ -496,11 +496,11 @@
       outputs = ["out"],
     },
     mac-pro-mlx-serve = {
-      store_path = "/nix/store/bb7n7n6z2z60fcp0839hbms3bhxji3yw-mac-pro-mlx-serve",
-      blake3 = "a865119b94987ba74b31ebee625c92b7b3bd475b8708eb50fb22cd4e8d398bac",
+      store_path = "/nix/store/pllk23fm1zry1h71k3fbcgia987igla5-mac-pro-mlx-serve",
+      blake3 = "5d470790d7bee214f99ee11bc427fc5c7a662a02f2bab1e84e62ca4767c3d08d",
       system = 'Aarch64Linux,
-      source_rev = "onix-core/f698bd67",
-      nar_hash = "sha256-srA8W152TVFueNJ2AvaP7uU+/NTO8D29gsXCdinxuY0=",
+      source_rev = "onix-core/d241abdd",
+      nar_hash = "sha256-T8f5vPyo/gE4R70Y6X322Cv7p0dKMcHRzcg1TWzJhxk=",
       outputs = ["out"],
     },
     mantle = {
