@@ -13,7 +13,10 @@
     "public": 7500
   },
   "controller": "britton-desktop",
+  "productionAdmission": "onix-home-lan-3vm-v1",
   "activeCohort": "production",
+  "nativeHostVoters": ["britton-desktop", "aspen1", "aspen2"],
+  "retiredLaptopVoter": "aspen3",
   "cohorts": {
     "production": ["molten-vm-bd1", "molten-vm-a1-1", "molten-vm-a3-1"],
     "five": [
@@ -28,7 +31,8 @@
   "hosts": {
     "britton-desktop": { "inhibitSleep": true },
     "aspen1": { "inhibitSleep": true },
-    "aspen3": { "inhibitSleep": true }
+    "aspen2": { "inhibitSleep": true },
+    "aspen3": { "inhibitSleep": false }
   },
   "guests": {
     "molten-vm-bd1": { "host": "britton-desktop", "address": "172.16.0.21" },

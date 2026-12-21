@@ -1,20 +1,22 @@
-# 3-node Molten Raft HA voter wiring for Kiln Fleet across britton-desktop,
-# aspen1, and aspen3 over Tailscale (`tailscale0`), authenticated with a
-# Clan-shared cluster secret (`kiln-fleet-cluster-key`).
+# 3-node Molten Raft HA voter wiring for Kiln Fleet across the 3 always-on
+# hosts (britton-desktop, aspen1, and aspen2) over direct LAN (QUIC :9420 Raft,
+# Iroh QUIC :9421 RPC, loopback-only local HTTP API), authenticated with a
+# Clan-shared cluster secret (`kiln-fleet-cluster-key`). Portable laptop aspen3
+# and aarch64 worker britton-mac-pro stay non-voting learners/agent hosts so
+# unplugging aspen3 never threatens Raft quorum.
 #
 # Staging model:
-#   1. Importing this module on all 3 hosts provisions the `kiln-fleet` system
+#   1. Importing this module on all 3 voters provisions the `kiln-fleet` system
 #      account and the shared Clan var generator (`share = true`) immediately,
 #      so `clan vars generate` can mint `vars/shared/kiln-fleet-cluster-key`
 #      before cutover without opening firewall ports or restarting services.
-#   2. Setting `onix.kilnFleet.cluster.enable = true` across all 3 hosts (after
-#      generating the shared key and bumping `inputs.kiln-fleet` to include
-#      durable Redb Raft storage + snapshot catch-up) switches all 3 voters to
-#      the exact same Nix-pinned `inputs.kiln-fleet.packages.<sys>.kiln-fleet`
-#      binary in `--unified --cluster-*` mode, opens TCP and Iroh QUIC UDP 9420
-#      (and standby API ports: 8096 on aspen1 to avoid music-assistant:8095,
-#      8095 on aspen3) strictly on `tailscale0`, and brings up the standby Raft
-#      voters.
+#   2. Setting `onix.kilnFleet.cluster.enable = true` across all 3 voters
+#      switches them to the exact same Nix-pinned
+#      `inputs.kiln-fleet.packages.<sys>.kiln-fleet` binary in
+#      `--unified --cluster-*` mode, opens TCP and Iroh QUIC UDP 9420 + Iroh
+#      RPC UDP 9421 on the host LAN interface (and loopback-only standby API
+#      ports: 8096 on aspen1 and aspen2 to avoid music-assistant:8095), and
+#      brings up the standby Raft voters.
 {
   config,
   inputs,
@@ -41,7 +43,20 @@ let
     };
 
   generators = config.clan.core.vars.generators;
-  clusterKeySecretPath = generators.${fleet.clusterKeyGenerator}.files."cluster.key".path;
+  clusterArtifactName = "${fleet.clusterKeyGenerator}/cluster.key";
+  isClanVarsBackend = config.clan.core.vars ? settings;
+  hasOnixOsClusterArtifact =
+    config ? sops
+    && config.sops ? secrets
+    && builtins.hasAttr clusterArtifactName config.sops.secrets;
+  defaultClusterKeySecretPath =
+    if isClanVarsBackend then
+      generators.${fleet.clusterKeyGenerator}.files."cluster.key".path
+    else if hasOnixOsClusterArtifact then
+      config.sops.secrets.${clusterArtifactName}.path
+    else
+      "/run/artifacts/${fleet.clusterKeyGenerator}/cluster.key";
+  clusterKeySecretPath = cfg.secretPath;
   stateDir = "/var/lib/${fleet.serviceUser}";
 
   kilnPackages = inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system};
@@ -101,9 +116,9 @@ let
     ++ lib.optional cfg.bootstrap (utils.escapeSystemdExecArg "--cluster-bootstrap")
   );
 
-  # Standby voter configuration (aspen1 / aspen3): participates in Raft quorum,
-  # replicates the full SQLite control-plane state, and serves the Tailscale
-  # HTTP API on failover without running duplicate dispatch/swarm/cairn loops.
+  # Standby voter configuration (aspen1 / aspen2): participates in Raft quorum,
+  # replicates the full SQLite control-plane state, and serves the loopback
+  # HTTP API + Iroh QUIC RPC on failover without running duplicate dispatch/swarm/cairn loops.
   standbyEnrollment = json.generate "kiln-fleet-standby-enrollment.json" {
     repositories = lib.unique (map lib.toLower fleet.allEnrolledRepositories);
     actors = fleet.enrolledActors;
@@ -169,10 +184,21 @@ in
   options.onix.kilnFleet.cluster = {
     enable = lib.mkEnableOption ''
       3-node Molten Raft HA consensus for `kiln-fleet run --unified` across
-      britton-desktop, aspen1, and aspen3. Keep disabled until
+      always-on voters britton-desktop, aspen1, and aspen2. Keep disabled until
       `clan vars generate` provisions `kiln-fleet-cluster-key` and
       `inputs.kiln-fleet` includes durable Raft state + snapshot catch-up
     '';
+
+    secretPath = lib.mkOption {
+      type = lib.types.str;
+      default = defaultClusterKeySecretPath;
+      description = ''
+        Host path of the shared 32-byte (64-hex) cluster frame-authentication
+        secret loaded via systemd `LoadCredential=cluster-key:<secretPath>`.
+        Uses Clan vars on Clan-managed hosts and OnixOS sops/runtime artifact
+        paths on OnixOS-cutover hosts (such as aspen2).
+      '';
+    };
 
     nodeId = lib.mkOption {
       type = lib.types.str;

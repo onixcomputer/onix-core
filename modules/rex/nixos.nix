@@ -27,6 +27,7 @@ let
     aspen3 = "https://aspen3-1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen1 = "https://aspen1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen2 = "https://aspen2-1.bison-tailor.ts.net:${toString tailscaleServePort}";
+    britton-mac-pro = "https://britton-mac-pro.bison-tailor.ts.net:${toString tailscaleServePort}";
     britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:${toString tailscaleServePort}";
     instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net";
   };
@@ -261,7 +262,7 @@ in
             REX_NIRI_KILN_URL = "http://100.110.43.11:8095";
             REX_NIRI_SPEACHES_URL = "http://aspen3-1.bison-tailor.ts.net:13305";
             REX_NIRI_SPEACHES_MODEL = "Whisper-Large-v3-Turbo";
-            REX_NIRI_ALLOW_REMOTE_OPEN = "aspen3,aspen1,aspen2,britton-air,cproof-brittonr";
+            REX_NIRI_ALLOW_REMOTE_OPEN = "aspen3,aspen1,aspen2,britton-mac-pro,britton-air,cproof-brittonr";
             REX_NIRI_IROH_GROUP = "bots.liquid";
           };
           serviceConfig = {

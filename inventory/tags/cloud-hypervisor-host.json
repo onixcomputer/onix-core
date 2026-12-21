@@ -11,6 +11,11 @@
       "lanAddress": "192.168.1.239",
       "lanIface": "enp191s0"
     },
+    "aspen2": {
+      "vmPrefix": "172.16.3",
+      "lanAddress": "192.168.1.130",
+      "lanIface": "enp191s0"
+    },
     "aspen3": {
       "vmPrefix": "172.16.2",
       "lanAddress": "192.168.1.132",

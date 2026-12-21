@@ -307,6 +307,7 @@ in
     ../../modules/kiln-fleet/cluster.nix
     ../../modules/kiln-fleet/worker-daemon.nix
     ../../modules/kiln-factory/default.nix
+    inputs.molten.nixosModules.molten
     ../../modules/molten-node/default.nix
     ../../modules/slurm
     ../../modules/pi-branchfs/nixos.nix

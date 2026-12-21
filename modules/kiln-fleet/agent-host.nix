@@ -171,19 +171,33 @@ in
     # recursion during `imports` resolution.
     ./iroh-discovery.nix
     ../mantle-fleet/default.nix
+    ../aspen-fabric/default.nix
   ];
 
   onix.kilnFleet.irohDiscovery.enable = lib.mkDefault true;
 
   # Hourly garbage collection of stale scratch Cargo targets so agent hosts
-  # (especially aspen1 and aspen3 /tmp and /var/tmp) never hit 0B free.
-  # `onix-worktree-gc` queries `http://127.0.0.1:8095/v1/claims` without an
-  # override flag, so enable `runWorktreeGc` on hosts where 127.0.0.1:8095
-  # serves Kiln Fleet (the coordinator and aspen3's local Raft follower;
-  # aspen1 keeps port 8095 for music-assistant).
+  # (especially aspen1, aspen2, and aspen3 /tmp and /var/tmp) never hit 0B free.
+  #
+  # `kiln disk-gc --worktree-gc` invokes `onix-worktree-gc --apply` without a
+  # `--claims-url` override, which defaults to `http://127.0.0.1:8095/v1/claims`.
+  # That collides with `music-assistant:8095` on aspen1 and aspen2, whose local
+  # Kiln Raft voter loopback API listens on `127.0.0.1:8096`. On those voters,
+  # keep `runWorktreeGc = false` in `kiln disk-gc` and run `onix-worktree-gc`
+  # in `ExecStartPost` with the host's real local Kiln API URL (`--claims-url`).
+  environment.variables.KILN_CLAIMS_URL =
+    let
+      clusterNode = fleet.clusterNodes.${hostName} or null;
+    in
+    if clusterNode != null then
+      "http://127.0.0.1:${toString clusterNode.apiPort}/v1/claims"
+    else
+      "${fleet.serverUrl}/v1/claims";
+
   services.kiln.diskGc =
     let
-      hasLocalKiln8095 = hostName == fleet.coordinator || hostName == "aspen3";
+      clusterNode = fleet.clusterNodes.${hostName} or null;
+      hasLocalKiln8095 = clusterNode != null && clusterNode.apiPort == 8095;
     in
     {
       enable = true;
@@ -201,6 +215,22 @@ in
         "${account.home}/.local/state/worktrees"
         "${account.home}/git"
       ];
+    };
+
+  systemd.services.kiln-disk-gc =
+    let
+      clusterNode = fleet.clusterNodes.${hostName} or null;
+      hasLocalKilnAltPort = clusterNode != null && clusterNode.apiPort != 8095;
+      altClaimsUrl = "http://127.0.0.1:${toString clusterNode.apiPort}/v1/claims";
+    in
+    lib.mkIf hasLocalKilnAltPort {
+      serviceConfig = {
+        ReadWritePaths = lib.mkAfter [
+          "-${account.home}/.local/state/worktrees"
+          "-${account.home}/git"
+        ];
+        ExecStartPost = "${lib.getExe kilnPackages.onix-worktree-gc} scan --apply --json --claims-url ${lib.escapeShellArg altClaimsUrl}";
+      };
     };
 
   users.users.${fleet.user}.openssh.authorizedKeys.keys = lib.optional (

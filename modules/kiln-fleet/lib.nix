@@ -30,11 +30,14 @@ rec {
 
   # Machines whose herdr `kiln` session runs dispatched agents or participates
   # in Kiln fleet observation, pressure probes, and status reporting.
+  # All 5 live fleet nodes are enrolled; britton-mac-pro (aarch64-linux) runs
+  # with 0 omp dispatch slots as a native builder + MLX inference worker.
   agentHosts = [
     "britton-desktop"
-    "aspen3"
     "aspen1"
     "aspen2"
+    "aspen3"
+    "britton-mac-pro"
   ];
   herdrSession = "kiln";
 
@@ -45,14 +48,18 @@ rec {
     aspen3 = "aspen3";
     aspen1 = "aspen1";
     aspen2 = "aspen2";
+    britton-mac-pro = "britton-mac-pro";
   };
   sshTargets = {
     britton-desktop = "${user}@localhost";
     aspen3 = "${user}@aspen3-1";
     aspen1 = "${user}@aspen1.local";
     aspen2 = "${user}@100.82.25.30";
+    britton-mac-pro = "root@100.106.23.67";
   };
-  homes = lib.genAttrs agentHosts (_: "/home/${user}");
+  homes = lib.genAttrs agentHosts (
+    host: if host == "britton-mac-pro" then "/var/lib/kiln-mantle" else "/home/${user}"
+  );
   worktreeRoot = machine: "${homes.${machine}}/.local/state/kiln-fleet/worktrees";
 
   # Kiln's ssh public key (clan vars `kiln-fleet-ssh` on the coordinator);
@@ -89,6 +96,7 @@ rec {
         args = [ ];
       }
     ];
+    britton-mac-pro = [ ];
   };
 
   # Repositories enrolled for dispatched work, with each host's checkout.
@@ -197,15 +205,18 @@ rec {
     "aspen3-1.bison-tailor.ts.net." = "aspen3";
     "aspen1.bison-tailor.ts.net." = "aspen1";
     "aspen2-1.bison-tailor.ts.net." = "aspen2";
+    "britton-mac-pro.bison-tailor.ts.net." = "britton-mac-pro";
   };
 
   # Cryptographic Ed25519 Iroh EndpointIds per fleet machine (persisted at
-  # /var/lib/kiln-fleet/iroh-secret.key on each host).
+  # /var/lib/kiln-fleet/iroh-secret.key on each host; britton-mac-pro shares
+  # its Mantle/Iroh Ed25519 host identity).
   irohEndpointIds = {
     britton-desktop = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5";
     aspen1 = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94";
     aspen3 = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b";
     aspen2 = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa";
+    britton-mac-pro = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47";
   };
 
   # Cryptographic Ed25519 Iroh EndpointIds the fleet API accepts over
@@ -215,6 +226,7 @@ rec {
     "${irohEndpointIds.aspen1}" = "aspen1";
     "${irohEndpointIds.aspen3}" = "aspen3";
     "${irohEndpointIds.aspen2}" = "aspen2";
+    "${irohEndpointIds.britton-mac-pro}" = "britton-mac-pro";
   };
 
   # Direct RFC1918 LAN addresses & physical interfaces for zero-Tailscale
@@ -224,6 +236,7 @@ rec {
     aspen1 = "192.168.1.239";
     aspen3 = "192.168.1.132";
     aspen2 = "192.168.1.130";
+    britton-mac-pro = "192.168.1.52";
   };
 
   lanInterfaces = {
@@ -231,6 +244,7 @@ rec {
     aspen1 = "enp191s0";
     aspen3 = "eth0";
     aspen2 = "enp191s0";
+    britton-mac-pro = "end0";
   };
 
   coordinatorLanAddress = lanAddresses.${coordinator};
@@ -242,7 +256,10 @@ rec {
 
   # 3-node static Molten Raft HA voter topology over direct LAN (QUIC :9420
   # Raft, Iroh QUIC :9421 RPC, loopback-only local HTTP API on :8095 / :8096 on
-  # aspen1 to avoid music-assistant:8095). Zero Tailscale dependency.
+  # aspen1 & aspen2 to avoid music-assistant:8095). Zero Tailscale dependency.
+  # Quorum stays strictly on always-on hosts (britton-desktop, aspen1, aspen2);
+  # portable laptop aspen3 and aarch64 worker britton-mac-pro stay non-voting
+  # learners/agent hosts so unplugging aspen3 never threatens Raft quorum.
   raftPort = 9420;
   irohRpcPort = 9421;
   clusterKeyGenerator = "kiln-fleet-cluster-key";
@@ -265,12 +282,13 @@ rec {
       raftPort = raftPort;
       apiPort = 8096;
     };
-    aspen3 = {
-      tailnetAddress = "100.108.13.4";
-      lanAddress = lanAddresses.aspen3; # 192.168.1.132
-      lanIface = lanInterfaces.aspen3; # eth0
+    aspen2 = {
+      tailnetAddress = "100.82.25.30";
+      lanAddress = lanAddresses.aspen2; # 192.168.1.130
+      lanIface = lanInterfaces.aspen2; # enp191s0
       raftPort = raftPort;
-      apiPort = port; # 8095
+      # Avoid music-assistant on :8095 (same as aspen1).
+      apiPort = 8096;
     };
   };
 

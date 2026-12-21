@@ -1,0 +1,60 @@
+{
+  "schema": "molten.consensus.production-admission-registration.v1",
+  "algorithm_profile": "raft",
+  "profile_version": "live-raft-static-v1",
+  "implementation_id": "live-raft-static-v1",
+  "production_status": "policy-gated-denied-production",
+  "default_decision": "deny",
+  "evidence_classes": [
+    "separate-process-identity",
+    "separate-durable-namespaces",
+    "admitted-live-transport",
+    "quorum-formation-and-loss",
+    "elections",
+    "commit",
+    "read-currentness",
+    "crash-and-restart",
+    "durable-recovery",
+    "single-member-disk-loss",
+    "snapshot-catch-up",
+    "stale-epoch-fencing",
+    "placement-and-membership",
+    "bounded-resources",
+    "operator-recovery"
+  ],
+  "environment_policies": [
+    {
+      "schema": "molten.consensus.engine-production-policy.v2",
+      "policy_id": "onix-home-lan-3vm-v1-r7-production-admission",
+      "algorithm_profile": "raft",
+      "profile_version": "live-raft-static-v1",
+      "implementation_id": "live-raft-static-v1",
+      "environment": "onix-home-lan-3vm-v1",
+      "failure_model_ref": "blake3:9b20e7ab14ecbda9fc19c696a7d13d771da865bd6022597292c7b9232a794e44",
+      "source_binding_ref": "blake3:007703c2007e3706de26d2f77ef5721ac3db1f3e6bd39f364badf363ff3ae9fa",
+      "evidence": {
+        "separate-process-identity": "blake3:f162aceba59b272262418090d0c9910f7aeb302c14ae647570601cdbec7e3c70",
+        "separate-durable-namespaces": "blake3:9421a2917fedc3bbcb04ccf2551bc5dc454c1dd14eb71b1d2e1250fb79075dc5",
+        "admitted-live-transport": "blake3:a392e11be16296ed19d2d8c013307781b7e2bc17ef62ed16a0536ef2aa1ce8b4",
+        "quorum-formation-and-loss": "blake3:f006c1b8a693e59de432e4e9239ff9d28c68077b04c65fcf2a574653905258f6",
+        "elections": "blake3:721b1c5bc6b95ebcf97f513ede314359aac36afd76bc6348df3225b5dcb70ad1",
+        "commit": "blake3:f162aceba59b272262418090d0c9910f7aeb302c14ae647570601cdbec7e3c70",
+        "read-currentness": "blake3:a392e11be16296ed19d2d8c013307781b7e2bc17ef62ed16a0536ef2aa1ce8b4",
+        "crash-and-restart": "blake3:60f0e6e32029a6938f3fa67bae06e809b12894d2ccd2518fddac8fcc262e07c7",
+        "durable-recovery": "blake3:dce11ce8fe274cd71bcf816d883f36662fff83b0e4e080c7bcf205669ba827a6",
+        "single-member-disk-loss": "blake3:f6b28c66d8308b9be4bac3130a26004489e9173f9d5c15520539c0f1c25b019f",
+        "snapshot-catch-up": "blake3:ae4dd6c550c929fc4ae834261c3da9394db465297a5f219c095c60387e23b24e",
+        "stale-epoch-fencing": "blake3:0b6bdbde4fca98783cc76cfadb897077c782b3a109bb13016413d9db51a3c449",
+        "placement-and-membership": "blake3:88f72704473b189117d5360da75be223b1342bafae089543e3eba21b24a51323",
+        "bounded-resources": "blake3:49813ef1b0fdcfaeced3e3b4570756007789f26ba0fc40a3c46cccd1494e813b",
+        "operator-recovery": "blake3:bcb33c8e3eb094975ec76f1da67fd078fd97575f113741a0a3e27f25ba0be8bf"
+      },
+      "rollback_posture": "rollback-supported"
+    }
+  ],
+  "non_claims": [
+    "loopback-distinct-process-evidence-is-not-environment-evidence",
+    "policy-admits-only-its-named-startup-source-binding",
+    "admission-scoped-to-onix-home-lan-3vm-v1-only"
+  ]
+}

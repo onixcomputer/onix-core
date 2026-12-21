@@ -1411,10 +1411,14 @@ in
     ../../inventory/tags/common/shared-nix.nix
     inputs.multiverse.nixosModules.default
     ../../modules/rex/shared.nix
+    ../../modules/kiln-fleet/iroh-discovery.nix
     ../../modules/mantle-fleet/default.nix
+    ../../modules/aspen-fabric/default.nix
     ./mlx-serve.nix
     ./aurora-borealis.nix
   ];
+
+  onix.kilnFleet.irohDiscovery.enable = true;
   multiverse.lock = ../../multiverse.lock;
 
   # r[impl onix.britton-mac-pro.clan-update]

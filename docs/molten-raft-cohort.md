@@ -467,6 +467,23 @@ environment, with its exported `policy.preserves` and `environment.json` under
 `docs/live-raft-production-admission.md` gives the procedure: de-admit, upgrade,
 campaigns in denial mode, bundle, author and check the policy, re-admit.
 
+Production admission is enabled for `onix-home-lan-3vm-v1` via
+`modules/molten-cohort/production-admission/onix-home-lan-3vm-v1/{environment.json,policy.preserves}`
+bound to R7 startup source binding
+`blake3:007703c2007e3706de26d2f77ef5721ac3db1f3e6bd39f364badf363ff3ae9fa`
+(verified with `molten reliability verify-production-policy` -> `"decision": "pass"`).
+
+### Voter topology & laptop voter retirement (`aspen3` -> `aspen2`)
+
+The native host Molten/Kiln Raft voter quorum runs strictly on the three
+always-on LAN hosts (`britton-desktop`, `aspen1`, `aspen2`; `nativeHostVoters`
+in `inventory/tags/molten-raft-cohort.json` and `clusterNodes` in
+`modules/kiln-fleet/lib.nix`). Portable laptop `aspen3` has been retired from
+voting (`inhibitSleep = false`, `retiredLaptopVoter = "aspen3"`) so unplugging
+or suspending `aspen3` never disrupts consensus quorum. Legacy VM guest
+definitions (`molten-vm-*`) and their SOPS machine keys remain intact for
+reproducible campaign replay and rollback.
+
 ### Grants
 
 Grants are capped at 24 h (`grantLifetimeMs` = 86400000). Aspen's renew timer

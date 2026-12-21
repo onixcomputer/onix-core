@@ -1,0 +1,147 @@
+{
+  "algorithm_profile": "raft",
+  "clock": {
+    "discipline": "kvm-clock in each guest, NTP-disciplined",
+    "max_offset_ms": 1000,
+    "usage": "grant windows only; Raft timing uses ticks; grants are backdated 60 s for skew"
+  },
+  "environment": "onix-home-lan-3vm-v1",
+  "failure_model": {
+    "durable-virtio-blk": "each guest's state lives on a virtio-blk disk whose cache mode honours guest flushes; ext4 on NVMe (britton-desktop, aspen1) and ZFS with sync=standard (aspen3) both honour fsync",
+    "minority-loss-tolerance": "loss of 1 of 3 voters",
+    "no-byzantine": "every guest runs the admitted binding under its source trust and keys are honest",
+    "non-adversarial-clocks": "guest clocks within 1 s of each other",
+    "physical-host-failure": "covered only as VM power loss of that host's one guest, with the same node daemon classification or operator step: one voter per host, flushes reach host storage that honours fsync, and the host's other duties are not cohort state; a lost physical disk takes the guest's whole image, keys and grants included, and stays out of model (single-member-disk-loss keeps them)",
+    "process-crash-and-restart": "molten-coordination.service inside a guest is SIGKILLed or stopped cleanly and restarts from that guest's durable state; the node daemon molten.service restarts after an unclean stop only through its receipted classification (uncleanRestart = classify), and otherwise only after an operator classifies the interrupted run",
+    "single-member-disk-loss": "one guest loses only its Raft store and snapshots (ledger/coordination/fabric-durability.redb and ledger/coordination/snapshots under its state root) while its identity, grants and authority stay and the other two members keep their state; restarted over the empty namespace, molten-coordination.service rebuilds automatically with no operator step: it votes, pre-votes and acknowledges nothing until both other members have reported their terms, moves one term above the highest report, and votes again only after it has caught up through a commit of that term; meanwhile the two surviving voters retain quorum, and a second member failing during the rebuild leaves no quorum, never an unsafe one, until it returns",
+    "subnet-partition": "traffic between VM subnets is cut, symmetric or one-way, at a host's forwarding path and healed within the campaign bound; no message forgery",
+    "vm-power-loss": "the Cloud Hypervisor process of a guest is killed; only writes the guest saw flushed survive and the guest boots from them; its node daemon classifies the interrupted run and restarts automatically only when no control work, open job or adapter with unknown effects was pending, otherwise an operator classifies it before coordination recovers",
+    "vm-reboot": "a guest reboots cleanly and recovers from its own durable state; a reset without a clean shutdown is vm-power-loss"
+  },
+  "hosts": [
+    {
+      "address": "172.16.0.21",
+      "client_port": 7600,
+      "co_tenancy": [
+        "operator-workstation",
+        "underclass-gateway",
+        "campaign-controller",
+        "agent-swarm"
+      ],
+      "hardware": "guest on Ryzen 9 9950X3D workstation; virtio-blk image on ext4 NVMe; VM unit MemorySwapMax=0, MemoryMin=infinity, CPUWeight=10000, so the guest never swaps",
+      "hypervisor": "cloud-hypervisor",
+      "member": "molten-vm-bd1",
+      "node_id": "node:molten-vm-bd1",
+      "peer_port": 7400,
+      "physical_address": "192.168.1.252",
+      "physical_host": "britton-desktop",
+      "physical_interface": "enp13s0",
+      "probe_public_key": "70826b97c6458d92f81b99128ff7f2415b1368f12903843df25c65bd9ee1b510",
+      "public_port": 7500,
+      "vm_subnet": "172.16.0.0/24"
+    },
+    {
+      "address": "172.16.1.21",
+      "client_port": 7600,
+      "co_tenancy": [
+        "buildbot",
+        "radicle-ci",
+        "swarm-news",
+        "agent-swarm"
+      ],
+      "hardware": "guest on Ryzen AI MAX+ 395; virtio-blk image on ext4 NVMe; VM unit MemorySwapMax=0, MemoryMin=infinity, CPUWeight=10000, so the guest never swaps",
+      "hypervisor": "cloud-hypervisor",
+      "member": "molten-vm-a1-1",
+      "node_id": "node:molten-vm-a1-1",
+      "peer_port": 7400,
+      "physical_address": "192.168.1.239",
+      "physical_host": "aspen1",
+      "physical_interface": "enp191s0",
+      "probe_public_key": "59a9de212c6026170b7ad87662a8159c40d1b7da7ffde89f761ba857b56f272d",
+      "public_port": 7500,
+      "vm_subnet": "172.16.1.0/24"
+    },
+    {
+      "address": "172.16.2.21",
+      "client_port": 7600,
+      "co_tenancy": [
+        "interactive-agent",
+        "laptop",
+        "agent-swarm"
+      ],
+      "hardware": "guest on Ryzen AI MAX+ 395 laptop; virtio-blk image on ZFS zroot, sync=standard; wired USB ethernet only; VM unit MemorySwapMax=0, MemoryMin=infinity, CPUWeight=10000, so the guest never swaps",
+      "hypervisor": "cloud-hypervisor",
+      "member": "molten-vm-a3-1",
+      "node_id": "node:molten-vm-a3-1",
+      "peer_port": 7400,
+      "physical_address": "192.168.1.132",
+      "physical_host": "aspen3",
+      "physical_interface": "eth0",
+      "probe_public_key": "83388bbd31f543ed220002cb2b32cc70105e6ee18b3f77f3bf2bf07ea79fa65f",
+      "public_port": 7500,
+      "vm_subnet": "172.16.2.0/24"
+    }
+  ],
+  "implementation_id": "live-raft-static-v1",
+  "non_claims": [
+    "single-l2-lan-with-routed-vm-subnets-only",
+    "static-membership-only",
+    "disk-loss-recovery-for-one-member-at-a-time-only",
+    "physical-host-failure-evidenced-only-as-vm-power-loss",
+    "coordination-operator-key-held-by-members",
+    "controller-holds-coordination-operator-key-during-campaigns",
+    "co-tenant-physical-hosts",
+    "admission-scoped-to-onix-home-lan-3vm-v1-only",
+    "collaboration-scope-and-fast-path-stay-denied",
+    "bounded-resources-covers-the-coordination-unit-only",
+    "register-workload-runs-start-from-an-operator-wiped-cohort",
+    "stale-epoch-replay-across-cohort-incarnations-not-covered",
+    "node-daemon-unclean-restart-only-when-classified"
+  ],
+  "out_of_model": [
+    "wan",
+    "rtt-above-bound",
+    "membership-change",
+    "multi-member-disk-loss",
+    "guest-image-loss",
+    "host-storage-without-flush",
+    "shared-physical-host",
+    "vm-live-migration",
+    "nat",
+    "clock-attack",
+    "byzantine-peer",
+    "ipv6",
+    "wifi",
+    "physical-host-suspend"
+  ],
+  "profile_version": "live-raft-static-v1",
+  "rtt_bound": {
+    "max_ms": 100,
+    "method": [
+      "ping -c 600 -i 0.1 <peer guest> from inside each guest, per ordered member pair, idle and under campaign load",
+      "ip -4 route get <peer guest> on each guest and physical host shows the declared static route via the owner's LAN address",
+      "re-measured before every policy is authored"
+    ],
+    "p99_ms": 10
+  },
+  "schema": "molten.consensus.environment-declaration.v1",
+  "topology": {
+    "controller": "britton-desktop",
+    "controller_access": "operator account on the britton-desktop host holding RAM-only copies of the client key and the coordination operator key for the campaign; keeps public TCP to every guest during subnet partitions",
+    "controller_client_public_key": "f6f8ac90497be0a4ad7e354f5560bd8c7838ff3f6c5ebc0d708b20e3245cf825",
+    "excluded_links": [
+      "wan",
+      "tailnet",
+      "usb4",
+      "aspen1-thunderbolt-10.10.10.0/24",
+      "aspen3-wlan0",
+      "vm-bridges-to-other-guests"
+    ],
+    "lan_subnet": "192.168.1.0/24",
+    "membership": "static-voters",
+    "nat": "none",
+    "routing": "each physical host forwards for its own VM subnet; static routes on every host send each other VM subnet via its owner's LAN address; the hosts share the one 192.168.1.0/24 LAN in two halves ({aspen1, aspen3} and {britton-desktop, router}), and a bulk transfer on either half can add queueing the re-measured RTT bound must absorb",
+    "segment": "routed-l3-vm-subnets-over-one-l2-lan"
+  },
+  "voters": 3
+}

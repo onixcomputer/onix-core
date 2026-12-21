@@ -25,6 +25,7 @@ in
     ../../modules/swarm-news/server.nix
     ../../modules/kiln-fleet/agent-host.nix
     ../../modules/kiln-fleet/cluster.nix
+    inputs.molten.nixosModules.molten
     ../../modules/molten-node/default.nix
     ../../modules/slurm
   ];
@@ -58,6 +59,8 @@ in
     opentofu # OpenTofu (Terraform fork)
     # r[impl onix.herdr.fleet.aspen1]
     herdr
+    inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-deploy
+    inputs.kiln-fleet.packages.${pkgs.stdenv.hostPlatform.system}.onix-worktree-gc
   ];
 
   # Ensure Music Assistant starts after the 60 TiB encrypted Drive vault mount so

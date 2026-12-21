@@ -1,6 +1,7 @@
 # Native host Molten node daemon (`molten-node.service`, aliased to Aspen's
 # `molten.service` unit) replacing legacy per-host Cloud Hypervisor Molten VMs
-# (`cloud-hypervisor-molten-vm-*`) across britton-desktop, aspen1, and aspen3.
+# (`cloud-hypervisor-molten-vm-*`) across always-on voters britton-desktop,
+# aspen1, and aspen2 (with aspen3 as a non-voting host).
 #
 # Runs alongside the 3-node Aspen `molten-raft-runtime` quorum embedded in
 # `kiln-fleet.service` over Iroh QUIC.
@@ -25,10 +26,9 @@ let
   };
 in
 {
-  imports = [
-    inputs.molten.nixosModules.molten
-  ];
-
+  # NOTE: `inputs.molten.nixosModules.molten` is imported at the top-level
+  # `machines/<host>/configuration.nix` so OnixOS machines (like `aspen2`)
+  # avoid infinite recursion resolving `inputs` inside nested `imports`.
   config = {
     services.molten = {
       enable = true;

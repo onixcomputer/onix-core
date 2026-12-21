@@ -96,7 +96,10 @@ in
   imports = [
     ../../inventory/tags/common/herdr-iroh.nix
     ../../modules/kiln-fleet/agent-host.nix
-    ../../modules/kiln-fleet/cluster.nix
+    # Voter #3 retired from portable laptop aspen3 to always-on aspen2 so
+    # unplugging aspen3 never threatens 3-node Kiln/Molten Raft quorum.
+    # aspen3 stays an enrolled non-voting learner/agent host + native Molten node.
+    inputs.molten.nixosModules.molten
     ../../modules/molten-node/default.nix
     # aspen3 stays a Slurm compute node: modules/slurm/lib.nix lists it in
     # the cluster's node set and `compute` partition, so dropping the worker
@@ -116,9 +119,6 @@ in
     inputs.nixos-hardware.nixosModules.common-pc-laptop
     inputs.nixos-hardware.nixosModules.common-pc-ssd
   ];
-
-  # 3-node Molten Raft HA standby voter (Tailscale :9420 Raft, :8095 API).
-  onix.kilnFleet.cluster.enable = true;
 
   networking = {
     hostName = "aspen3";

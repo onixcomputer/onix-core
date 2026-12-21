@@ -186,6 +186,18 @@ let
         path = "${account.home}/git/OnixResearch/mantle";
       }
       {
+        name = "aspen";
+        path = "${account.home}/git/OnixResearch/aspen";
+      }
+      {
+        name = "onix-core";
+        path = "${account.home}/git/onix-core";
+      }
+      {
+        name = "cairn";
+        path = "${account.home}/git/OnixResearch/cairn";
+      }
+      {
         name = "bounded-exec";
         path = "${account.home}/git/OnixResearch/bounded-exec";
       }
@@ -475,8 +487,7 @@ in
     };
 
     networking.firewall.interfaces.${
-      fleet.lanInterfaces.${config.networking.hostName}
-        or (if config.networking.hostName == "britton-mac-pro" then "end0" else "tailscale0")
+      fleet.lanInterfaces.${config.networking.hostName} or "tailscale0"
     }.allowedUDPPorts = lib.mkIf casHttpCfg.enable [
       casHttpCfg.irohPort
     ];
