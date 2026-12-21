@@ -268,11 +268,12 @@ let
       # - linux-aurora (drm/aurora): Borealis 27.0-devel + 170.1 GiB UMA (heap_memory_percent=90) + 4 GiB SSBOs
       # - linux-asahi (drm/asahi): Stage 1 Honeykrisp CoopMat (439dc032d7, 7.26x BF16, 746.9 tok/s prefill)
       ${icdSelectSnippet}
-      # Sandboxed persistent Mesa & SPIR-V caches inside StateDirectory (/var/lib/mac-pro-mlx-serve).
+      # Sandboxed persistent Mesa, SPIR-V, and NVMe prefix KV caches inside StateDirectory (/var/lib/mac-pro-mlx-serve).
       cache_root="''${STATE_DIRECTORY:-/var/lib/mac-pro-mlx-serve}"
       export MESA_SHADER_CACHE_DIR="''${MESA_SHADER_CACHE_DIR:-$cache_root/mesa-cache}"
       export MLX_OMARCHY_SPIRV_CACHE="''${MLX_OMARCHY_SPIRV_CACHE:-$cache_root/spirv-cache}"
-      mkdir -p "$MESA_SHADER_CACHE_DIR" "$MLX_OMARCHY_SPIRV_CACHE"
+      export MLX_SERVE_KV_CACHE_DIR="''${MLX_SERVE_KV_CACHE_DIR:-$cache_root/kv-cache}"
+      mkdir -p "$MESA_SHADER_CACHE_DIR" "$MLX_OMARCHY_SPIRV_CACHE" "$MLX_SERVE_KV_CACHE_DIR"
       exec ${python}/bin/python3.14 -IB ${./mlx-serve.py} \
         --vendor-site ${assets}/vendor-site \
         --model-dir ${assets}/model \

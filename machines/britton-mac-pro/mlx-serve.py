@@ -3,6 +3,7 @@
 
 import argparse
 import ctypes
+import hashlib
 import importlib
 import importlib.metadata
 import json
@@ -24,6 +25,10 @@ PREFILL_STEP_SIZE = int(os.environ.get("MLX_SERVE_PREFILL_STEP_SIZE", "2048"))
 MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_KV_BYTES = int(os.environ.get("MLX_SERVE_MAX_KV_BYTES", str(16 * 1024**3)))
 MAX_KV_ENTRIES = int(os.environ.get("MLX_SERVE_MAX_KV_ENTRIES", "8"))
+MAX_DISK_KV_BYTES = int(os.environ.get("MLX_SERVE_MAX_DISK_KV_BYTES", str(32 * 1024**3)))
+MAX_DISK_KV_ENTRIES = int(os.environ.get("MLX_SERVE_MAX_DISK_KV_ENTRIES", "32"))
+MIN_DISK_KV_TOKENS = int(os.environ.get("MLX_SERVE_MIN_DISK_KV_TOKENS", str(CHUNK)))
+MAX_BATCH_REQUESTS = int(os.environ.get("MLX_SERVE_MAX_BATCH_REQUESTS", "32"))
 
 
 def physical_gpu():
@@ -139,7 +144,21 @@ def apply_stop_sequences(text, stops):
 
 
 class MLXEngine:
-    def __init__(self, mx, gpu_info, dispatches, model, tokenizer, generate_mod, cache_mod, sample_mod, model_id, max_context, default_max_tokens):
+    def __init__(
+        self,
+        mx,
+        gpu_info,
+        dispatches,
+        model,
+        tokenizer,
+        generate_mod,
+        cache_mod,
+        sample_mod,
+        model_id,
+        max_context,
+        default_max_tokens,
+        kv_cache_dir=None,
+    ):
         self.mx = mx
         self.gpu_info = gpu_info
         self.dispatches = dispatches
@@ -154,6 +173,134 @@ class MLXEngine:
         self.created_ts = int(time.time())
         self.lock = threading.Lock()
         self.saved = []
+        self.kv_cache_dir = Path(kv_cache_dir) if kv_cache_dir else None
+        self.disk_index = {}
+        self.ram_kv_hits = 0
+        self.disk_kv_hits = 0
+        if self.kv_cache_dir is not None:
+            self.kv_cache_dir.mkdir(parents=True, exist_ok=True)
+            self._load_disk_index()
+
+    def _disk_key(self, tokens):
+        h = hashlib.sha256()
+        h.update(self.model_id.encode("utf-8"))
+        h.update(b"\0")
+        h.update(",".join(str(t) for t in tokens).encode("ascii"))
+        return h.hexdigest()[:24]
+
+    def _load_disk_index(self):
+        if self.kv_cache_dir is None:
+            return
+        loaded = 0
+        for meta_path in sorted(self.kv_cache_dir.glob("*.meta.json")):
+            if meta_path.name.startswith(".tmp-"):
+                continue
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if meta.get("model_id") != self.model_id:
+                    continue
+                tokens = meta.get("tokens")
+                if not isinstance(tokens, list) or len(tokens) < MIN_DISK_KV_TOKENS:
+                    continue
+                key = meta_path.name[: -len(".meta.json")]
+                st_path = self.kv_cache_dir / f"{key}.safetensors"
+                if not st_path.is_file():
+                    continue
+                nbytes = st_path.stat().st_size
+                self.disk_index[key] = {
+                    "tokens": tuple(int(t) for t in tokens),
+                    "path": st_path,
+                    "meta_path": meta_path,
+                    "nbytes": nbytes,
+                    "last_used": float(meta.get("last_used", st_path.stat().st_mtime)),
+                }
+                loaded += 1
+            except Exception:
+                continue
+        if loaded:
+            total_mb = sum(e["nbytes"] for e in self.disk_index.values()) / (1024**2)
+            sys.stderr.write(
+                f"[mac-pro-mlx-serve] indexed {loaded} persistent NVMe KV cache entries ({total_mb:.1f} MiB) from {self.kv_cache_dir}\n"
+            )
+            sys.stderr.flush()
+
+    def _evict_disk_kv(self):
+        total_bytes = sum(e["nbytes"] for e in self.disk_index.values())
+        while (len(self.disk_index) > MAX_DISK_KV_ENTRIES or total_bytes > MAX_DISK_KV_BYTES) and self.disk_index:
+            oldest_key = min(self.disk_index, key=lambda k: self.disk_index[k]["last_used"])
+            entry = self.disk_index.pop(oldest_key)
+            total_bytes -= entry["nbytes"]
+            for p in (entry["path"], entry["meta_path"]):
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _save_disk_kv(self, tokens, layers):
+        if self.kv_cache_dir is None or len(tokens) < MIN_DISK_KV_TOKENS:
+            return
+        key = self._disk_key(tokens)
+        now = time.time()
+        if key in self.disk_index:
+            self.disk_index[key]["last_used"] = now
+            return
+        st_path = self.kv_cache_dir / f"{key}.safetensors"
+        meta_path = self.kv_cache_dir / f"{key}.meta.json"
+        pid = os.getpid()
+        tmp_st = self.kv_cache_dir / f".tmp-{key}-{pid}.safetensors"
+        tmp_meta = self.kv_cache_dir / f".tmp-{key}-{pid}.meta.json"
+        try:
+            self.cache_mod.save_prompt_cache(
+                str(tmp_st),
+                layers,
+                metadata={"model_id": self.model_id, "num_tokens": str(len(tokens))},
+            )
+            nbytes = tmp_st.stat().st_size
+            if nbytes > MAX_DISK_KV_BYTES:
+                tmp_st.unlink(missing_ok=True)
+                return
+            os.replace(tmp_st, st_path)
+            meta_payload = {
+                "model_id": self.model_id,
+                "tokens": list(tokens),
+                "nbytes": nbytes,
+                "last_used": now,
+            }
+            tmp_meta.write_text(json.dumps(meta_payload), encoding="utf-8")
+            os.replace(tmp_meta, meta_path)
+            self.disk_index[key] = {
+                "tokens": tokens,
+                "path": st_path,
+                "meta_path": meta_path,
+                "nbytes": nbytes,
+                "last_used": now,
+            }
+            self._evict_disk_kv()
+        except Exception as exc:
+            sys.stderr.write(f"[mac-pro-mlx-serve] warn: failed to persist NVMe KV cache {key}: {exc}\n")
+            sys.stderr.flush()
+            for p in (tmp_st, tmp_meta):
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _load_disk_kv(self, key, target_reused):
+        entry = self.disk_index.get(key)
+        if entry is None:
+            return None
+        try:
+            layers = self.cache_mod.load_prompt_cache(str(entry["path"]))
+            if not layers:
+                return None
+            actual_offset = layers[0].offset
+            trim_to(self.cache_mod, layers, actual_offset, target_reused)
+            entry["last_used"] = time.time()
+            return layers
+        except Exception as exc:
+            sys.stderr.write(f"[mac-pro-mlx-serve] warn: failed to reload NVMe KV cache {key}: {exc}\n")
+            sys.stderr.flush()
+            return None
 
     def encode_prompt(self, messages):
         try:
@@ -186,16 +333,34 @@ class MLXEngine:
             sampler = self.sample_mod.make_sampler(temp=float(temperature), top_p=float(top_p))
 
         with self.lock:
-            reused, match = 0, None
+            ram_reused, ram_match = 0, None
             for i, entry in enumerate(self.saved):
                 length = match_length(prompt, entry[0])
-                if length and length >= reused:
-                    reused, match = length, i
+                if length and length >= ram_reused:
+                    ram_reused, ram_match = length, i
 
-            if match is not None:
-                saved_ids, layers, _ = self.saved.pop(match)
-                trim_to(self.cache_mod, layers, len(saved_ids), reused)
-            else:
+            disk_reused, disk_match = 0, None
+            for key, entry in self.disk_index.items():
+                length = match_length(prompt, entry["tokens"])
+                if length and length > disk_reused:
+                    disk_reused, disk_match = length, key
+
+            reused = 0
+            kv_source = "cold"
+            layers = None
+            if ram_match is not None and ram_reused >= disk_reused:
+                saved_ids, layers, _ = self.saved.pop(ram_match)
+                trim_to(self.cache_mod, layers, len(saved_ids), ram_reused)
+                reused = ram_reused
+                kv_source = "ram"
+                self.ram_kv_hits += 1
+            elif disk_match is not None:
+                layers = self._load_disk_kv(disk_match, disk_reused)
+                if layers is not None:
+                    reused = disk_reused
+                    kv_source = "nvme"
+                    self.disk_kv_hits += 1
+            if layers is None:
                 layers = self.cache_mod.make_prompt_cache(self.model)
 
             trace_before = self.dispatches()
@@ -278,13 +443,17 @@ class MLXEngine:
             keep = len(prompt) - 1
             if layers is not None and keep >= CHUNK:
                 try:
-                    trim_to(self.cache_mod, layers, len(prompt) + len(ids), keep)
-                    allocated = sum(layer.nbytes for layer in layers)
-                    if allocated <= MAX_KV_BYTES:
-                        kv_bytes = sum(entry[2] for entry in self.saved)
-                        while len(self.saved) >= MAX_KV_ENTRIES or kv_bytes + allocated > MAX_KV_BYTES:
-                            kv_bytes -= self.saved.pop(0)[2]
-                        self.saved.append((tuple(prompt[:keep]), layers, allocated))
+                    actual_offset = layers[0].offset
+                    if actual_offset >= keep:
+                        trim_to(self.cache_mod, layers, actual_offset, keep)
+                        prompt_prefix = tuple(prompt[:keep])
+                        self._save_disk_kv(prompt_prefix, layers)
+                        allocated = sum(layer.nbytes for layer in layers)
+                        if allocated <= MAX_KV_BYTES:
+                            kv_bytes = sum(entry[2] for entry in self.saved)
+                            while len(self.saved) >= MAX_KV_ENTRIES or kv_bytes + allocated > MAX_KV_BYTES:
+                                kv_bytes -= self.saved.pop(0)[2]
+                            self.saved.append((prompt_prefix, layers, allocated))
                 except Exception:
                     pass
 
@@ -294,7 +463,110 @@ class MLXEngine:
                 "prompt_tokens": len(prompt),
                 "completion_tokens": len(ids),
                 "reused_tokens": reused,
+                "kv_cache_source": kv_source,
                 "vulkan_dispatches": vk_dispatches,
+            }
+
+    def generate_batch(
+        self,
+        batch_items,
+        temperature=0.0,
+        top_p=1.0,
+        completion_batch_size=32,
+        prefill_batch_size=8,
+    ):
+        if not batch_items:
+            raise ValueError("requests must be a non-empty list")
+        if len(batch_items) > MAX_BATCH_REQUESTS:
+            raise ValueError(f"batch size {len(batch_items)} exceeds limit {MAX_BATCH_REQUESTS}")
+
+        encoded_prompts = []
+        max_tokens_list = []
+        for idx, item in enumerate(batch_items):
+            prompt = self.encode_prompt(item["messages"])
+            if not prompt:
+                raise ValueError(f"request[{idx}] encoded prompt is empty")
+            if len(prompt) >= self.max_context:
+                raise ValueError(f"request[{idx}] prompt length {len(prompt)} exceeds max context {self.max_context}")
+            effective_max = min(item["max_tokens"], self.max_context - len(prompt))
+            encoded_prompts.append(prompt)
+            max_tokens_list.append(effective_max)
+
+        sampler = None
+        if temperature > 0.0:
+            sampler = self.sample_mod.make_sampler(temp=float(temperature), top_p=float(top_p))
+
+        with self.lock:
+            trace_before = self.dispatches()
+            t0 = time.monotonic()
+            resp = self.generate_mod.batch_generate(
+                self.model,
+                self.tokenizer,
+                prompts=encoded_prompts,
+                max_tokens=max_tokens_list,
+                verbose=False,
+                sampler=sampler,
+                completion_batch_size=max(1, min(int(completion_batch_size), MAX_BATCH_REQUESTS)),
+                prefill_batch_size=max(1, min(int(prefill_batch_size), MAX_BATCH_REQUESTS)),
+                prefill_step_size=PREFILL_STEP_SIZE,
+            )
+            self.mx.synchronize(self.generate_mod.generation_stream)
+            wall_ms = (time.monotonic() - t0) * 1000.0
+            vk_dispatches = self.dispatches() - trace_before
+            if resp.stats.generation_tokens > 0 and vk_dispatches <= 0:
+                raise RuntimeError("no physical Vulkan compute dispatch observed in batch_generate")
+
+            created = int(time.time())
+            items_out = []
+            for idx, (raw_text, item, prompt_toks, max_tok) in enumerate(
+                zip(resp.texts, batch_items, encoded_prompts, max_tokens_list)
+            ):
+                stops = item["stops"]
+                if stops:
+                    text, hit_stop = apply_stop_sequences(raw_text, stops)
+                else:
+                    text, hit_stop = raw_text, False
+                comp_toks = len(self.tokenizer.encode(text, add_special_tokens=False)) if text else 0
+                finish_reason = "stop" if hit_stop or comp_toks < max_tok else "length"
+                items_out.append(
+                    {
+                        "index": idx,
+                        "id": f"chatcmpl-{uuid.uuid4().hex}",
+                        "object": "chat.completion",
+                        "created": created,
+                        "model": self.model_id,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "message": {
+                                    "role": "assistant",
+                                    "content": text,
+                                },
+                                "finish_reason": finish_reason,
+                            }
+                        ],
+                        "usage": {
+                            "prompt_tokens": len(prompt_toks),
+                            "completion_tokens": comp_toks,
+                            "total_tokens": len(prompt_toks) + comp_toks,
+                        },
+                    }
+                )
+
+            return {
+                "object": "list",
+                "model": self.model_id,
+                "data": items_out,
+                "stats": {
+                    "batch_size": len(items_out),
+                    "prompt_tokens": int(resp.stats.prompt_tokens),
+                    "prompt_tps": round(float(resp.stats.prompt_tps), 2),
+                    "generation_tokens": int(resp.stats.generation_tokens),
+                    "generation_tps": round(float(resp.stats.generation_tps), 2),
+                    "peak_memory_gb": round(float(resp.stats.peak_memory), 3),
+                    "wall_ms": round(wall_ms, 2),
+                    "vulkan_dispatches": vk_dispatches,
+                },
             }
 
 
@@ -329,6 +601,12 @@ def make_handler(engine):
                         "mlx_version": MLX_VERSION,
                         "kv_entries": len(engine.saved),
                         "kv_bytes": sum(entry[2] for entry in engine.saved),
+                        "disk_kv_dir": str(engine.kv_cache_dir) if engine.kv_cache_dir is not None else None,
+                        "disk_kv_entries": len(engine.disk_index),
+                        "disk_kv_bytes": sum(entry["nbytes"] for entry in engine.disk_index.values()),
+                        "ram_kv_hits": engine.ram_kv_hits,
+                        "disk_kv_hits": engine.disk_kv_hits,
+                        "batch_endpoint": True,
                     },
                 )
                 return
@@ -350,9 +628,68 @@ def make_handler(engine):
                 return
             self.send_json(HTTPStatus.NOT_FOUND, {"error": {"message": f"unknown path: {path}", "type": "invalid_request_error"}})
 
+        def _handle_batch(self, req):
+            raw_requests = req.get("requests")
+            if not isinstance(raw_requests, list) or not raw_requests:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "requests must be a non-empty list", "type": "invalid_request_error"}})
+                return
+            if len(raw_requests) > MAX_BATCH_REQUESTS:
+                self.send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": {"message": f"requests length {len(raw_requests)} exceeds max {MAX_BATCH_REQUESTS}", "type": "invalid_request_error"}},
+                )
+                return
+            try:
+                default_batch_max = req.get("max_completion_tokens", req.get("max_tokens", engine.default_max_tokens))
+                if default_batch_max is None:
+                    default_batch_max = engine.default_max_tokens
+                default_batch_max = min(int(default_batch_max), engine.default_max_tokens)
+                if default_batch_max <= 0:
+                    raise ValueError("max_tokens must be positive")
+                temperature = float(req.get("temperature", 0.0) or 0.0)
+                if temperature < 0.0:
+                    raise ValueError("temperature must be non-negative")
+                top_p = float(req.get("top_p", 1.0) if req.get("top_p") is not None else 1.0)
+                completion_batch_size = int(req.get("completion_batch_size", 32))
+                prefill_batch_size = int(req.get("prefill_batch_size", 8))
+                batch_items = []
+                for idx, sub in enumerate(raw_requests):
+                    if not isinstance(sub, dict):
+                        raise ValueError(f"requests[{idx}] must be an object")
+                    msgs = normalize_messages(sub.get("messages"))
+                    sub_max = sub.get("max_completion_tokens", sub.get("max_tokens", default_batch_max))
+                    if sub_max is None:
+                        sub_max = default_batch_max
+                    sub_max = int(sub_max)
+                    if sub_max <= 0:
+                        raise ValueError(f"requests[{idx}].max_tokens must be positive")
+                    sub_max = min(sub_max, engine.default_max_tokens)
+                    sub_stops = parse_stops(sub.get("stop", req.get("stop")))
+                    batch_items.append({"messages": msgs, "max_tokens": sub_max, "stops": sub_stops})
+            except (ValueError, TypeError) as exc:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc), "type": "invalid_request_error"}})
+                return
+
+            try:
+                result = engine.generate_batch(
+                    batch_items,
+                    temperature=temperature,
+                    top_p=top_p,
+                    completion_batch_size=completion_batch_size,
+                    prefill_batch_size=prefill_batch_size,
+                )
+            except ValueError as exc:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc), "type": "invalid_request_error"}})
+                return
+            except Exception as exc:
+                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": {"message": str(exc), "type": "server_error"}})
+                return
+
+            self.send_json(HTTPStatus.OK, result)
+
         def do_POST(self):
             path = self.path.split("?", 1)[0]
-            if path != "/v1/chat/completions":
+            if path not in ("/v1/chat/completions", "/v1/chat/completions/batch"):
                 self.send_json(HTTPStatus.NOT_FOUND, {"error": {"message": f"unknown path: {path}", "type": "invalid_request_error"}})
                 return
 
@@ -370,6 +707,15 @@ def make_handler(engine):
                 req = json.loads(raw.decode("utf-8"))
                 if not isinstance(req, dict):
                     raise ValueError("JSON body must be an object")
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc), "type": "invalid_request_error"}})
+                return
+
+            if path == "/v1/chat/completions/batch":
+                self._handle_batch(req)
+                return
+
+            try:
                 messages = normalize_messages(req.get("messages"))
                 raw_max = req.get("max_completion_tokens", req.get("max_tokens", engine.default_max_tokens))
                 if raw_max is None:
@@ -386,7 +732,7 @@ def make_handler(engine):
                 stream = bool(req.get("stream", False))
                 stream_options = req.get("stream_options") or {}
                 include_usage = bool(isinstance(stream_options, dict) and stream_options.get("include_usage"))
-            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            except (ValueError, TypeError) as exc:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc), "type": "invalid_request_error"}})
                 return
 
@@ -513,6 +859,7 @@ def main():
     parser.add_argument("--port", type=int, default=int(os.environ.get("MLX_SERVE_PORT", "13305")))
     parser.add_argument("--max-context", type=int, default=int(os.environ.get("MLX_SERVE_MAX_CONTEXT", "16384")))
     parser.add_argument("--max-tokens", type=int, default=int(os.environ.get("MLX_SERVE_MAX_TOKENS", "2048")))
+    parser.add_argument("--kv-cache-dir", type=Path, default=None)
     args = parser.parse_args()
 
     if os.geteuid() == 0:
@@ -551,6 +898,7 @@ def main():
     )
     sys.stderr.flush()
 
+    kv_cache_dir_str = os.environ.get("MLX_SERVE_KV_CACHE_DIR") or (str(args.kv_cache_dir) if args.kv_cache_dir else "")
     engine = MLXEngine(
         mx=mx,
         gpu_info=gpu_info,
@@ -563,6 +911,7 @@ def main():
         model_id=model_id,
         max_context=args.max_context,
         default_max_tokens=args.max_tokens,
+        kv_cache_dir=kv_cache_dir_str or None,
     )
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))

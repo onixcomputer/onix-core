@@ -2065,7 +2065,7 @@ fun onix =>
       aspen2_unit_packages_covered,
       lock.packages.aspen-vault.store_path == "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
-      lock.packages.kiln-fleet.store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+      lock.packages.kiln-fleet.store_path == "/nix/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
       lock.packages.molten.store_path == "/nix/store/2m4q97mg17d10vjj6jsqxc9chyq4347w-molten-765772f24-x86_64",
       lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
@@ -2287,7 +2287,7 @@ fun onix =>
       aspen1_unit_packages_covered,
       lock.packages.aspen-vault.store_path == "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
-      lock.packages.kiln-fleet.store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+      lock.packages.kiln-fleet.store_path == "/nix/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
       lock.packages.molten.store_path == "/nix/store/2m4q97mg17d10vjj6jsqxc9chyq4347w-molten-765772f24-x86_64",
       lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
@@ -2752,7 +2752,7 @@ fun onix =>
       std.string.contains "syncthing-" lock.packages.syncthing.store_path,
       std.string.contains "cloud-hypervisor-" lock.packages."cloud-hypervisor".store_path,
       std.string.contains "dnsmasq-" lock.packages.dnsmasq.store_path,
-      lock.packages."kiln-fleet".store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+      lock.packages."kiln-fleet".store_path == "/nix/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
       lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
@@ -3116,7 +3116,7 @@ fun onix =>
       std.string.contains "zfs-user-" lock.packages.zfs.store_path,
       std.string.contains "zfs-kernel-" lock.packages."zfs-kernel-modules".store_path,
       std.string.contains "6.18.60" lock.packages."zfs-kernel-modules".store_path,
-      lock.packages."kiln-fleet".store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+      lock.packages."kiln-fleet".store_path == "/nix/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
     ]
@@ -4092,7 +4092,7 @@ fun onix =>
       lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
       lock.packages.onix.store_path == "/nix/store/1fl3c1n4pdb3i4grfkvahpwgj876gfhp-onix-ff52c032-aarch64",
       lock.packages.molten.store_path == "/nix/store/3k52n3qd6c0jvhx3jcm1ygc6sy87pcxl-molten-765772f24-aarch64",
-      lock.packages."kiln-fleet".store_path == "/nix/store/p4vhjz4ri5pbm7yx8lfc7k9fk58yaj8a-kiln-fleet-178486f9-aarch64",
+      lock.packages."kiln-fleet".store_path == "/nix/store/xq1h2gvs44g7fi2zfpm1f0rvvmm2lggf-kiln-fleet-27526747-aarch64",
       lock.packages.mantle-bin.store_path == "/nix/store/ipigqky6n01j2vk62mp8mmnw16gcvrwv-mantle-c888281e0-aarch64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
@@ -4179,6 +4179,26 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  # Shift-left 4-layer contract for britton-mac-pro Stage 2 Aurora Borealis + 170 GiB UMA:
+  # enforces coupled (kernel, kernel_modules, kernel_params, catalog lock) invariants so
+  # kernel/ICD ABI drift or missing aurora UMA boot params fail evaluation before deploy.
+  let britton_mac_pro_aurora_four_layer_contract_tests =
+    let hb = britton_mac_pro_host_inventory.instances."host-base".roles.host.settings in
+    let lock = import "host/britton-mac-pro-catalog.lock.ncl" in
+    let pkg_index = import "host/britton-mac-pro-packages.json" in
+    [
+      hb.kernel_version == "7.3.0-21-1-ARCH",
+      std.array.elem "aurora" hb.kernel_modules,
+      !(std.array.elem "asahi" hb.kernel_modules),
+      std.array.elem "ane_t6021" hb.kernel_modules,
+      std.array.elem "aurora.client_mem_limit_pct=90" hb.kernel_params,
+      std.array.elem "aurora.mem_limit_pct=90" hb.kernel_params,
+      std.string.is_match "linux-aurora-7\\.3\\.0\\.aurora21-1$" lock.packages.kernel.store_path,
+      std.string.is_match "linux-aurora-modules-7\\.3\\.0\\.aurora21-1$" lock.packages."kernel-modules".store_path,
+      lock.packages."mac-pro-mlx-serve".store_path == pkg_index.packages."mac-pro-mlx-serve",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -4206,6 +4226,7 @@ fun onix =>
     aspen3_catalog_lock = aspen3_catalog_lock_tests,
     britton_desktop_catalog_lock = britton_desktop_catalog_lock_tests,
     britton_mac_pro_catalog_lock = britton_mac_pro_catalog_lock_tests,
+    britton_mac_pro_aurora_four_layer_contract = britton_mac_pro_aurora_four_layer_contract_tests,
     five_host_fleet_parity = five_host_fleet_parity_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
