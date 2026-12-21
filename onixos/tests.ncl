@@ -2065,14 +2065,14 @@ fun onix =>
       aspen2_unit_packages_covered,
       lock.packages.aspen-vault.store_path == "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
-      lock.packages.kiln-fleet.store_path == "/nix/store/qas8cbsl5j6xv70gb91ngx2qmjyfhqzm-kiln-fleet-cb5fd36a-x86_64",
-      lock.packages.molten.store_path == "/nix/store/y36c013dj1b5x6z6v1h3qz9pnbfyla56-molten-bcbe8cc44-x86_64",
+      lock.packages.kiln-fleet.store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+      lock.packages.molten.store_path == "/nix/store/2m4q97mg17d10vjj6jsqxc9chyq4347w-molten-765772f24-x86_64",
       lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
-      lock.packages."noble-fleet-tcb".store_path == "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792",
-      lock.packages."noble-fleet-tcb".blake3 == "9715f81618178749a847f4c48845a1760d158d59187287dfd944f52da4f136e2",
-      lock.packages."noble-fleet-tcb".nar_hash == "sha256-9msfGiy5w38hXIhHuK5BmjZPmnins/MA+6bKEi1EPcA=",
-      lock.packages.mantle.store_path == "/nix/store/29gwbijybp3kvrnzm2qml4brw59rzwzp-mantle-ca0d39c86-x86_64",
+      lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
+      lock.packages."noble-fleet-tcb".blake3 == "6b7d0233b132ec6532e8f2bfe56e83d5ae7d2b53c9ad096d05a69e664129c7d2",
+      lock.packages."noble-fleet-tcb".nar_hash == "sha256-VR+3zJDoz0GfuMQVVkgML4jNeJhV2HHheJAwKtcIkzI=",
+      lock.packages.mantle.store_path == "/nix/store/5k327c65qa9zzab7zldv8lx32cp1hmc8-mantle-c888281e0-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       lock.packages."rust-minimal".store_path == "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
@@ -2287,12 +2287,12 @@ fun onix =>
       aspen1_unit_packages_covered,
       lock.packages.aspen-vault.store_path == "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
       lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
-      lock.packages.kiln-fleet.store_path == "/nix/store/qas8cbsl5j6xv70gb91ngx2qmjyfhqzm-kiln-fleet-cb5fd36a-x86_64",
-      lock.packages.molten.store_path == "/nix/store/y36c013dj1b5x6z6v1h3qz9pnbfyla56-molten-bcbe8cc44-x86_64",
+      lock.packages.kiln-fleet.store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+      lock.packages.molten.store_path == "/nix/store/2m4q97mg17d10vjj6jsqxc9chyq4347w-molten-765772f24-x86_64",
       lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
-      lock.packages."noble-fleet-tcb".store_path == "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792",
-      lock.packages.mantle.store_path == "/nix/store/29gwbijybp3kvrnzm2qml4brw59rzwzp-mantle-ca0d39c86-x86_64",
+      lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
+      lock.packages.mantle.store_path == "/nix/store/5k327c65qa9zzab7zldv8lx32cp1hmc8-mantle-c888281e0-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       lock.packages."rust-minimal".store_path == "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
@@ -2752,8 +2752,8 @@ fun onix =>
       std.string.contains "syncthing-" lock.packages.syncthing.store_path,
       std.string.contains "cloud-hypervisor-" lock.packages."cloud-hypervisor".store_path,
       std.string.contains "dnsmasq-" lock.packages.dnsmasq.store_path,
-      lock.packages."kiln-fleet".store_path == "/nix/store/qas8cbsl5j6xv70gb91ngx2qmjyfhqzm-kiln-fleet-cb5fd36a-x86_64",
-      lock.packages."noble-fleet-tcb".store_path == "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792",
+      lock.packages."kiln-fleet".store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
+      lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
       lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
       std.record.has_field "kanata-default.service" aspen3_audit.merged_output.units,
@@ -3102,7 +3102,7 @@ fun onix =>
       index_parity_ok,
       std.array.length desktop_service_pkg_keys > 0,
       desktop_unit_packages_covered,
-      lock.packages."noble-fleet-tcb".store_path == "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792",
+      lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
       lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
       # Strict zero-Nix invariant on britton-desktop package index & catalog lock
@@ -3116,7 +3116,7 @@ fun onix =>
       std.string.contains "zfs-user-" lock.packages.zfs.store_path,
       std.string.contains "zfs-kernel-" lock.packages."zfs-kernel-modules".store_path,
       std.string.contains "6.18.60" lock.packages."zfs-kernel-modules".store_path,
-      lock.packages."kiln-fleet".store_path == "/nix/store/qas8cbsl5j6xv70gb91ngx2qmjyfhqzm-kiln-fleet-cb5fd36a-x86_64",
+      lock.packages."kiln-fleet".store_path == "/nix/store/b099yxs824cak403xsqzrkxa9awsk6pi-kiln-fleet-178486f9-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
     ]
@@ -3394,7 +3394,7 @@ fun onix =>
         let nickel_path = "/nix/store/00000000000000000000000000000000-nickel" in
         let kiln_fleet_path = "/nix/store/00000000000000000000000000000000-kiln-fleet" in
         let tern_path = "/nix/store/00000000000000000000000000000000-tern" in
-        let pinned_tcb_manifest_blake3 = "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47" in
+        let pinned_tcb_manifest_blake3 = "611e7831d72e8be615d37b921f78b26283e150e416b40ed6dd673e5028e7fe69" in
         let conv_settings = h.inv.instances."onixos-converged".roles.host.settings in
         # Audit H2 & L2-C1/C3: molten-fabric wired on all 5 hosts with direct-LAN bind, TCB CA & manifest BLAKE3 pin,
         # 6 Aspen/Rising-Tide ports, activation-safe timeouts/burst bounds, and LAN-scoped UDP :9444
@@ -3639,7 +3639,7 @@ fun onix =>
       std.array.at 0 promote_node.command == "molten",
       std.array.at 1 promote_node.command == "rising-tide",
       std.array.at 2 promote_node.command == "promote-check",
-      std.array.elem "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47" promote_node.command,
+      std.array.elem "611e7831d72e8be615d37b921f78b26283e150e416b40ed6dd673e5028e7fe69" promote_node.command,
       std.array.elem "fresh_physical_host" promote_node.command,
       std.array.elem "deterministic_chaos_control_vm" promote_node.command,
       !(std.array.elem "verify-tcb-x86_64" promote_node.command),
@@ -3823,7 +3823,7 @@ fun onix =>
   in
   # L2-C3: Assert bounded TimeoutStartSec + StartLimitBurst + StartLimitIntervalSec on all fleet services & ONIX_FLEET_TCB_MANIFEST_BLAKE3 on onixos-gc
   let activation_safe_timeout_and_burst_tests =
-    let pinned_tcb_manifest_blake3 = "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47" in
+    let pinned_tcb_manifest_blake3 = "611e7831d72e8be615d37b921f78b26283e150e416b40ed6dd673e5028e7fe69" in
     let five_hosts = [
       { name = "aspen1", inv = aspen1_host_inventory },
       { name = "aspen2", inv = host_inventory },
@@ -4089,11 +4089,11 @@ fun onix =>
       index_parity_ok,
       std.array.length macpro_service_pkg_keys > 0,
       macpro_unit_packages_covered,
-      lock.packages."noble-fleet-tcb".store_path == "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792",
-      lock.packages.onix.store_path == "/nix/store/jj75vwz71fgpx7rcy5hzmpf3xlmq2l44-onix-359d8c70-aarch64",
-      lock.packages.molten.store_path == "/nix/store/cy371hq17p0kscqr7zim1ljjc611i5gq-molten-bcbe8cc44-aarch64",
-      lock.packages."kiln-fleet".store_path == "/nix/store/nq4h9kv1lani6q7crfbgssf6vnnq5p55-kiln-fleet-cb5fd36a-aarch64",
-      lock.packages.mantle-bin.store_path == "/nix/store/7s1j7pgy9d02lnzx1mqf3g95j3ia6ba5-mantle-ca0d39c86-aarch64",
+      lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
+      lock.packages.onix.store_path == "/nix/store/1fl3c1n4pdb3i4grfkvahpwgj876gfhp-onix-ff52c032-aarch64",
+      lock.packages.molten.store_path == "/nix/store/3k52n3qd6c0jvhx3jcm1ygc6sy87pcxl-molten-765772f24-aarch64",
+      lock.packages."kiln-fleet".store_path == "/nix/store/p4vhjz4ri5pbm7yx8lfc7k9fk58yaj8a-kiln-fleet-178486f9-aarch64",
+      lock.packages.mantle-bin.store_path == "/nix/store/ipigqky6n01j2vk62mp8mmnw16gcvrwv-mantle-c888281e0-aarch64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       "%{lock.packages."aspen-vault".store_path}/bin/aspen-vault" == britton_mac_pro_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin,
@@ -4111,7 +4111,7 @@ fun onix =>
       "noble-fleet-tcb",
     ]
     in
-    let pinned_tcb_store_path = "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792" in
+    let pinned_tcb_store_path = "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007" in
     let five_hosts = [
       {
         name = "aspen1",

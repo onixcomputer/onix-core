@@ -115,7 +115,7 @@ fun onix =>
   ]
   in
   let default_fleet_tcb_manifest_blake3 =
-    "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47"
+    "611e7831d72e8be615d37b921f78b26283e150e416b40ed6dd673e5028e7fe69"
   in
   let forbidden_secret_fields = [
     "private_key",
@@ -531,8 +531,8 @@ fun onix =>
 
     tests | not_exported =
       let defaults = interface.roles.host in
-      let mock_tcb = "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792" in
-      let mock_molten = "/nix/store/y36c013dj1b5x6z6v1h3qz9pnbfyla56-molten-bcbe8cc44-x86_64" in
+      let mock_tcb = "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007" in
+      let mock_molten = "/nix/store/2m4q97mg17d10vjj6jsqxc9chyq4347w-molten-765772f24-x86_64" in
       let mock_nushell = "/nix/store/00000000000000000000000000000000-nushell" in
       let mock_pkgs = {
         molten = mock_molten,

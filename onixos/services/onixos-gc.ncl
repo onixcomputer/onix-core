@@ -18,7 +18,7 @@ fun onix =>
   let disk_headroom = import "../lib/disk-headroom.ncl" in
   let fleet = import "../lib/fleet-contracts.ncl" in
   let default_fleet_tcb_manifest_blake3 =
-    "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47"
+    "611e7831d72e8be615d37b921f78b26283e150e416b40ed6dd673e5028e7fe69"
   in
   let is_under_onixos_var = fun path =>
     path == "/nix/var/onixos" || std.string.is_match "^/nix/var/onixos/" path

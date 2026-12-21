@@ -24,10 +24,10 @@ let canonical_onixos_lib_dir = "/var/lib/onixos-builder/onixos/lib" in
 let canonical_onixos_modules_dir = "/var/lib/onixos-builder/onixos/modules" in
 let canonical_recipes_dir = "/var/lib/onixos-builder/recipes" in
 let canonical_fleet_tcb_ca_dir =
-  "/nix/store/g5swcjd1wpsk4g10afy411dy1plkbiwf-noble-fleet-tcb-npkg-v3-4e714792"
+  "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007"
 in
 let pinned_fleet_tcb_manifest_blake3 =
-  "c77f6aa680baf5d5e09c09b95565e9ed6c2ecc8e2a8c290eefee8259ee818e47"
+  "611e7831d72e8be615d37b921f78b26283e150e416b40ed6dd673e5028e7fe69"
 in
 
 let mk_rust_binary_node = fun pkg arch node_deps =>
