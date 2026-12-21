@@ -447,12 +447,11 @@ fun onix =>
             Type = "oneshot",
             RemainAfterExit = "yes",
             ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/apple-silicon-vendorfw/extract.nu",
-            # IMPORTANT: Do NOT set PrivateTmp/ProtectHome/ProtectKernel*/ReadOnlyPaths here!
-            # Any systemd filesystem-namespace directive spawns CLONE_NEWNS (MountFlags=slave),
-            # causing `mount -t tmpfs vendorfw /lib/firmware/vendor` to vanish on oneshot exit
-            # and leaving /lib/firmware/vendor empty for the kernel firmware loader.
+            # IMPORTANT: Do NOT set PrivateTmp/PrivateNetwork/ProtectHome/ProtectKernel*/
+            # ReadOnlyPaths here! In systemd 262, ANY of those (including PrivateNetwork=true,
+            # which remounts /sys/class/net) spawns CLONE_NEWNS (MountFlags=slave), causing
+            # `mount -t tmpfs vendorfw /lib/firmware/vendor` to vanish on oneshot exit.
             NoNewPrivileges = "true",
-            PrivateNetwork = "true",
             LockPersonality = "true",
             RestrictRealtime = "true",
             RestrictSUIDSGID = "true",
@@ -849,6 +848,7 @@ fun onix =>
         fw_unit.sections.Service.Type == "oneshot",
         fw_unit.sections.Service.RemainAfterExit == "yes",
         !(std.record.has_field "PrivateTmp" fw_unit.sections.Service),
+        !(std.record.has_field "PrivateNetwork" fw_unit.sections.Service),
         !(std.record.has_field "ReadOnlyPaths" fw_unit.sections.Service),
         !(std.record.has_field "ProtectHome" fw_unit.sections.Service),
         fw_unit.sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/apple-silicon-vendorfw/extract.nu",
