@@ -8,19 +8,23 @@
 let
   rex = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
   rexNiri = pkgs.callPackage ../../pkgs/rex-niri { };
+  nuBin = lib.getExe pkgs.nushell;
+  tailscaleBin = lib.getExe config.services.tailscale.package;
+  rexBin = lib.getExe rex;
   tailscaleEnabled = config.services.tailscale.enable or false;
   hasBrittonr = config.users.users ? brittonr;
   tailscaleServeEnabled = tailscaleEnabled && hasBrittonr;
   tailscaleServePort = 7443;
   isBrittonDesktop = config.networking.hostName == "britton-desktop";
+  meshCfg = config.services.onix-mesh;
   portMeshServeEnabled = config.onix.rex.portMeshServe.enable;
   portMeshServePort = 7444;
   portMeshLocalPort = config.onix.rex.portMeshServe.localPort;
-  portMeshBaseUrl =
+  legacyPortMeshBaseUrl =
     if isBrittonDesktop then
       "https://britton-desktop.bison-tailor.ts.net:${toString portMeshServePort}"
     else
-      "https://aspen3-1.bison-tailor.ts.net:${toString portMeshServePort}";
+      "https://${config.networking.hostName}.bison-tailor.ts.net:${toString portMeshServePort}";
 
   fleetEndpoints = {
     britton-desktop = "https://britton-desktop.bison-tailor.ts.net:${toString tailscaleServePort}";
@@ -32,166 +36,173 @@ let
     instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net";
   };
   peerFleetEndpoints = lib.filterAttrs (host: _: host != config.networking.hostName) fleetEndpoints;
+  peerEndpointsJson = builtins.toJSON peerFleetEndpoints;
 
-  rexTailscaleServe = pkgs.writeShellApplication {
+  rexTailscaleServe = pkgs.writeTextFile {
     name = "rex-tailscale-serve";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-      config.services.tailscale.package
-    ];
+    destination = "/bin/rex-tailscale-serve";
+    executable = true;
     text = ''
-      uid="$(id -u brittonr)"
-      for _ in $(seq 1 30); do
-        if tailscale status --peers=false --json 2>/dev/null | jq -e '.BackendState == "Running"' >/dev/null 2>&1; then
-          tailscale serve --bg --https=${toString tailscaleServePort} "unix:/run/user/''${uid}/rex/tailnet.sock"
-          ${lib.optionalString portMeshServeEnabled ''
-            tailscale serve --bg --https=${toString portMeshServePort} "http://127.0.0.1:${toString portMeshLocalPort}"
-          ''}
-          exit 0
-        fi
-        sleep 1
-      done
-      echo "rex-tailscale-serve: tailscale is not running after 30s" >&2
+      #!${nuBin}
+      let uid = (^${lib.getExe' pkgs.coreutils "id"} -u brittonr | str trim)
+      for _ in 1..30 {
+        let st = (do { ^${tailscaleBin} status --peers=false --json } | complete)
+        if $st.exit_code == 0 {
+          let parsed = (try { $st.stdout | from json --strict } catch { {} })
+          if (($parsed.BackendState? | default "") == "Running") {
+            ^${tailscaleBin} serve --bg --https=${toString tailscaleServePort} $"unix:/run/user/($uid)/rex/tailnet.sock"
+            ${lib.optionalString portMeshServeEnabled ''
+              ^${tailscaleBin} serve --bg --https=${toString portMeshServePort} "http://127.0.0.1:${toString portMeshLocalPort}"
+            ''}
+            exit 0
+          }
+        }
+        sleep 1sec
+      }
+      print -e "rex-tailscale-serve: tailscale is not running after 30s"
       exit 1
     '';
   };
 
-  rexHostsSeed = pkgs.writeShellApplication {
+  rexHostsSeed = pkgs.writeTextFile {
     name = "rex-hosts-seed";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-      rex
-    ];
+    destination = "/bin/rex-hosts-seed";
+    executable = true;
     text = ''
-      hosts_json=""
-      for _ in $(seq 1 10); do
-        if hosts_json="$(rex --autostart=false --timeout 3s hosts list --json 2>/dev/null)"; then
+      #!${nuBin}
+      mut hosts_json = ""
+      for _ in 1..10 {
+        let res = (do { ^${rexBin} --autostart=false --timeout 3s hosts list --json } | complete)
+        if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
+          $hosts_json = $res.stdout
           break
-        fi
-        sleep 1
-      done
-
-      if [ -z "$hosts_json" ]; then
-        echo "rex-hosts-seed: rex hosts list did not succeed within 10s" >&2
-        exit 1
-      fi
-
-      seed_host() {
-        local label="$1"
-        local endpoint="$2"
-
-        if printf '%s\n' "$hosts_json" | jq -e --arg label "$label" '
-          any(((.hosts // [])[] | (.host // .)); (.label // "" | ascii_downcase) == ($label | ascii_downcase))
-        ' >/dev/null; then
-          if ! printf '%s\n' "$hosts_json" | jq -e --arg label "$label" --arg ep "$endpoint" '
-            any(((.hosts // [])[] | (.host // .));
-              ((.label // "" | ascii_downcase) == ($label | ascii_downcase))
-              and (((.endpoints // []) | index($ep)) != null)
-            )
-          ' >/dev/null; then
-            local -a args=(--endpoint "$endpoint")
-            local existing
-            while IFS= read -r existing; do
-              if [ -n "$existing" ] && [ "$existing" != "$endpoint" ]; then
-                args+=(--endpoint "$existing")
-              fi
-            done < <(printf '%s\n' "$hosts_json" | jq -r --arg label "$label" '
-              ((.hosts // [])[] | (.host // .))
-              | select((.label // "" | ascii_downcase) == ($label | ascii_downcase))
-              | (.endpoints // [])[]
-            ')
-            rex --autostart=false --timeout 5s hosts edit "$label" "''${args[@]}"
-          fi
-        else
-          rex --autostart=false --timeout 5s hosts add "$label" "$endpoint"
-        fi
+        }
+        sleep 1sec
       }
 
-      ${lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (
-          label: endpoint: "seed_host ${lib.escapeShellArg label} ${lib.escapeShellArg endpoint}"
-        ) peerFleetEndpoints
-      )}
+      if ($hosts_json | is-empty) {
+        print -e "rex-hosts-seed: rex hosts list did not succeed within 10s"
+        exit 1
+      }
+
+      let parsed = (try { $hosts_json | from json --strict } catch { { hosts: [] } })
+      let current_hosts = (
+        ($parsed.hosts? | default [])
+        | each {|entry| if ($entry.host? != null) { $entry.host } else { $entry } }
+      )
+      let desired = (${builtins.toJSON peerEndpointsJson} | from json --strict)
+
+      for row in ($desired | transpose label endpoint) {
+        let target_label = ($row.label | str lowercase)
+        let matching = ($current_hosts | where {|h| (($h.label? | default "" | str lowercase) == $target_label) })
+        if ($matching | is-not-empty) {
+          let existing_eps = ($matching | each {|h| ($h.endpoints? | default []) } | flatten)
+          if not ($row.endpoint in $existing_eps) {
+            mut args = [--endpoint $row.endpoint]
+            for ep in $existing_eps {
+              if ($ep | is-not-empty) and ($ep != $row.endpoint) {
+                $args = ($args | append [--endpoint $ep])
+              }
+            }
+            ^${rexBin} --autostart=false --timeout 5s hosts edit $row.label ...$args
+          }
+        } else {
+          ^${rexBin} --autostart=false --timeout 5s hosts add $row.label $row.endpoint
+        }
+      }
     '';
   };
 
-  rexAutoResurrect = pkgs.writeShellApplication {
+  rexAutoResurrect = pkgs.writeTextFile {
     name = "rex-auto-resurrect";
-    runtimeInputs = [
-      pkgs.coreutils
-      rex
-    ];
+    destination = "/bin/rex-auto-resurrect";
+    executable = true;
     text = ''
-      export PATH="/etc/profiles/per-user/''${USER:-brittonr}/bin:''${HOME}/.nix-profile/bin:$PATH"
-      if ! command -v rex-niri >/dev/null 2>&1; then
-        exit 0
-      fi
-
-      ls_out=""
-      ready=0
-      for _ in $(seq 1 10); do
-        if ls_out="$(rex --autostart=false --timeout 2s ls 2>/dev/null)"; then
-          ready=1
+      #!${nuBin}
+      let rex_niri_bin = "${lib.getExe' rexNiri "rex-niri"}"
+      mut ls_out = ""
+      mut ready = false
+      for _ in 1..10 {
+        let res = (do { ^${rexBin} --autostart=false --timeout 2s ls } | complete)
+        if $res.exit_code == 0 {
+          $ls_out = $res.stdout
+          $ready = true
           break
-        fi
-        sleep 1
-      done
+        }
+        sleep 1sec
+      }
 
-      if [ "$ready" -ne 1 ]; then
-        echo "rex-auto-resurrect: rex server did not become ready within 10s" >&2
+      if not $ready {
+        print -e "rex-auto-resurrect: rex server did not become ready within 10s"
         exit 0
-      fi
+      }
 
-      live_count=0
-      line_no=0
-      while IFS= read -r line; do
-        line_no=$((line_no + 1))
-        if [ "$line_no" -le 1 ]; then
-          continue
-        fi
-        if [ -n "''${line//[[:space:]]/}" ]; then
-          live_count=$((live_count + 1))
-        fi
-      done <<< "$ls_out"
-
-      if [ "$live_count" -ne 0 ]; then
+      let live_rows = (
+        $ls_out
+        | lines
+        | skip 1
+        | where {|line| ($line | str trim | is-not-empty) }
+      )
+      if ($live_rows | length) > 0 {
         exit 0
-      fi
+      }
 
-      state_home="''${XDG_STATE_HOME:-''${HOME}/.local/state}"
-      snapshot_file="''${state_home}/rex-niri/snapshots/local.json"
-      if [ -s "$snapshot_file" ]; then
-        exec rex-niri resurrect local --resume-programs
-      fi
+      let state_home = ($env.XDG_STATE_HOME? | default $"($env.HOME)/.local/state")
+      let snapshot_file = $"($state_home)/rex-niri/snapshots/local.json"
+      if ($snapshot_file | path exists) and ((ls $snapshot_file | get 0.size) > 0b) {
+        ^$rex_niri_bin resurrect local --resume-programs
+      }
     '';
   };
+
+  peerIrohUrls = map (peer: peer.iroh_url) meshCfg.peers;
 in
 {
-  options.onix.rex.portMeshServe = {
-    enable = lib.mkOption {
-      type = lib.types.bool;
-      default = config.networking.hostName == "aspen3" || isBrittonDesktop;
-      description = ''
-        Expose the local rex-niri Port Mesh HTTP dashboard/proxy
-        (127.0.0.1:<localPort>) over Tailscale Serve on tailnet-only HTTPS port
-        7444. On hosts where Traefik owns 127.0.0.1:18080 (such as
-        britton-desktop), localPort defaults to 18088.
-      '';
+  imports = [
+    ./onix-mesh.nix
+  ];
+
+  options.onix.rex = {
+    portMeshServe = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Opt-in legacy Tailscale Serve HTTP bridge exposing the local rex-niri
+          Port Mesh dashboard/proxy (`127.0.0.1:<localPort>`) on tailnet HTTPS
+          port 7444. Defaults to `false`: `services.onix-mesh` Aspen Dataspace
+          continuity (`onix.mesh.continuity.dataspace.v1`) is the active default
+          across all fleet hosts, retiring the `britton-desktop:7444` SPOF.
+        '';
+      };
+
+      localPort = lib.mkOption {
+        type = lib.types.port;
+        default = if isBrittonDesktop then 18088 else 18080;
+        description = ''
+          Local loopback port on which rex-niri's Port Mesh HTTP server listens
+          when `portMeshServe.enable = true` (or desktop `rex-niri-daemon`).
+          Override away from 18080 on hosts where Traefik owns 127.0.0.1:18080.
+        '';
+      };
     };
 
-    localPort = lib.mkOption {
-      type = lib.types.port;
-      default = if isBrittonDesktop then 18088 else 18080;
-      description = ''
-        Local loopback port on which rex-niri's Port Mesh HTTP server listens.
-        Override away from 18080 on hosts where Traefik owns 127.0.0.1:18080.
-      '';
+    legacySshTunnels = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Opt-in compatibility flag re-enabling legacy SSH tunnel polling in
+          `rex-niri tunnels`. Defaults to `false` under `onix-mesh` Aspen
+          Dataspace continuity.
+        '';
+      };
     };
   };
 
   config = {
+    services.onix-mesh.legacySshTunnels.enable = lib.mkDefault config.onix.rex.legacySshTunnels.enable;
+
     assertions = [
       {
         assertion =
@@ -221,13 +232,22 @@ in
           restartIfChanged = false;
           stopIfChanged = false;
           unitConfig.ConditionUser = "brittonr";
-          environment = {
-            # Keep SSH to machines without xterm-rex working without changing ssh_config.
-            REX_TERM = "xterm-256color";
-            GODEBUG = "";
-            REX_CGROUP_DELEGATED = "1";
-            REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
-          };
+          environment =
+            {
+              # Keep SSH to machines without xterm-rex working without changing ssh_config.
+              REX_TERM = "xterm-256color";
+              GODEBUG = "";
+              REX_CGROUP_DELEGATED = "1";
+              ONIX_MESH_CONFIG = "/etc/aspen-fabric/onix-mesh.json";
+              ONIX_MESH_CONTINUITY_MODE = meshCfg.continuityMode;
+              ONIX_MESH_DATASPACE_PORT = meshCfg.dataspacePort;
+              ONIX_MESH_CONTINUITY_URL = "http://127.0.0.1:${toString meshCfg.continuityHttpPort}";
+              ONIX_MESH_PEERS = lib.concatStringsSep "," peerIrohUrls;
+              REX_NIRI_LEGACY_SSH_TUNNELS = if meshCfg.legacySshTunnels.enable then "1" else "0";
+            }
+            // lib.optionalAttrs portMeshServeEnabled {
+              REX_NIRI_PORT_MESH_BASE_URL = legacyPortMeshBaseUrl;
+            };
           serviceConfig = {
             Type = "notify";
             ExecStart = "${lib.getExe rex} server run --config ${./init.lua}${lib.optionalString tailscaleEnabled " --extra-listen tailnet-serve://%t/rex/tailnet.sock"}";
@@ -240,8 +260,10 @@ in
           };
         };
 
+        # Opt-in legacy Tailscale Serve :7444 Port Mesh bridge (retired by default
+        # in favor of `services.onix-mesh` / `onix-mesh-continuity.service`).
         rex-port-mesh = lib.mkIf (portMeshServeEnabled && isBrittonDesktop) {
-          description = "Always-on headless Rex Port Mesh daemon (britton-desktop :${toString portMeshServePort})";
+          description = "Opt-in legacy headless Rex Port Mesh bridge (:${toString portMeshServePort})";
           path = [
             "/etc/profiles/per-user/brittonr"
             "/run/current-system/sw"
@@ -258,12 +280,16 @@ in
           unitConfig.ConditionUser = "brittonr";
           environment = {
             REX_NIRI_PORT_MESH_PORT = toString portMeshLocalPort;
-            REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+            REX_NIRI_PORT_MESH_BASE_URL = legacyPortMeshBaseUrl;
+            ONIX_MESH_CONFIG = "/etc/aspen-fabric/onix-mesh.json";
+            ONIX_MESH_CONTINUITY_MODE = meshCfg.continuityMode;
+            ONIX_MESH_PEERS = lib.concatStringsSep "," peerIrohUrls;
             REX_NIRI_KILN_URL = "http://100.110.43.11:8095";
             REX_NIRI_SPEACHES_URL = "http://aspen3-1.bison-tailor.ts.net:13305";
             REX_NIRI_SPEACHES_MODEL = "Whisper-Large-v3-Turbo";
             REX_NIRI_ALLOW_REMOTE_OPEN = "aspen3,aspen1,aspen2,britton-mac-pro,britton-air,cproof-brittonr";
             REX_NIRI_IROH_GROUP = "bots.liquid";
+            REX_NIRI_LEGACY_SSH_TUNNELS = if meshCfg.legacySshTunnels.enable then "1" else "0";
           };
           serviceConfig = {
             Type = "simple";
@@ -284,7 +310,7 @@ in
           unitConfig.ConditionUser = "brittonr";
           serviceConfig = {
             Type = "oneshot";
-            ExecStart = lib.getExe rexHostsSeed;
+            ExecStart = "${rexHostsSeed}/bin/rex-hosts-seed";
           };
         };
 
@@ -300,13 +326,13 @@ in
           unitConfig.ConditionUser = "brittonr";
           serviceConfig = {
             Type = "oneshot";
-            ExecStart = lib.getExe rexAutoResurrect;
+            ExecStart = "${rexAutoResurrect}/bin/rex-auto-resurrect";
           };
         };
       };
 
       services.rex-tailscale-serve = lib.mkIf tailscaleServeEnabled {
-        description = "Expose personal Rex server via host Tailscale Serve (:${toString tailscaleServePort}${lib.optionalString portMeshServeEnabled ", Port Mesh :${toString portMeshServePort}"})";
+        description = "Expose personal Rex server via host Tailscale Serve (:${toString tailscaleServePort}${lib.optionalString portMeshServeEnabled ", legacy Port Mesh :${toString portMeshServePort}"})";
         after = [
           "tailscaled.service"
           "network-online.target"
@@ -326,7 +352,7 @@ in
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
-          ExecStart = lib.getExe rexTailscaleServe;
+          ExecStart = "${rexTailscaleServe}/bin/rex-tailscale-serve";
           Restart = "on-failure";
           RestartSec = "10s";
         };

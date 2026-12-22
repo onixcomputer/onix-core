@@ -12,17 +12,20 @@
   choose-gui ? null,
   defaultTerminal ? null,
   extraSuffixDeps ? [ ],
+  headless ? false,
 }:
 let
   prefixDeps =
-    lib.optionals stdenv.hostPlatform.isLinux [
-      openssh
-      fuzzel
-      libnotify
-      xdg-utils
-      wl-clipboard
-    ]
-    ++ lib.optionals (stdenv.hostPlatform.isDarwin && choose-gui != null) [
+    lib.optionals stdenv.hostPlatform.isLinux (
+      [ openssh ]
+      ++ lib.optionals (!headless) [
+        fuzzel
+        libnotify
+        xdg-utils
+        wl-clipboard
+      ]
+    )
+    ++ lib.optionals (stdenv.hostPlatform.isDarwin && !headless && choose-gui != null) [
       choose-gui
     ];
   suffixDeps = lib.optionals stdenv.hostPlatform.isDarwin [ openssh ] ++ extraSuffixDeps;
@@ -42,6 +45,9 @@ rustPlatform.buildRustPackage {
       wrapProgram "$out/bin/$bin" \
         --prefix PATH : "${lib.makeBinPath prefixDeps}" \
         ${lib.optionalString (suffixDeps != [ ]) ''--suffix PATH : "${lib.makeBinPath suffixDeps}"''} \
+        --set-default ONIX_MESH_CONFIG "/etc/aspen-fabric/onix-mesh.json" \
+        --set-default ONIX_MESH_CONTINUITY_MODE "dataspace" \
+        --set-default ONIX_MESH_DATASPACE_PORT "onix.mesh.continuity.dataspace.v1" \
         ${
           lib.optionalString (
             defaultTerminal != null

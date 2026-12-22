@@ -7,6 +7,8 @@
 }:
 let
   rex = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
+  nuBin = lib.getExe pkgs.nushell;
+  rexBin = lib.getExe rex;
   username = config.system.primaryUser;
   inherit (config.users.users.${username}) home;
 
@@ -20,69 +22,89 @@ let
   # Bind Rex's extra listener to a loopback-only HTTP port and expose it via
   # Tailscale Serve on tailnet-only HTTPS :7443 instead.
   tailscaleServeLocalPort = 17443;
-  portMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:7444";
 
-  rexOpenMesh = pkgs.writeShellApplication {
+  # Multi-peer `onix-mesh` Aspen Dataspace continuity over direct-LAN Iroh QUIC
+  # (:9436), retiring the hardcoded `britton-desktop:7444` SPOF. Local HTTP
+  # continuity stays strictly loopback (`http://127.0.0.1:18090`).
+  fleet = import ../kiln-fleet/lib.nix {
+    inherit lib;
+    inherit (inputs) self;
+  };
+  onixMeshContinuityPort = 18090;
+  onixMeshIrohPort = 9436;
+  localContinuityUrl = "http://127.0.0.1:${toString onixMeshContinuityPort}";
+  onixMeshPeerIrohUrls = lib.mapAttrsToList (
+    peerHost: addr:
+    "iroh://${fleet.irohEndpointIds.${peerHost}}@${addr}:${toString onixMeshIrohPort}"
+  ) fleet.lanAddresses;
+  onixMeshPeersCsv = lib.concatStringsSep "," onixMeshPeerIrohUrls;
+  legacySshBridgeEnabled = config.onix.rex.legacySshBridge.enable;
+  legacyPortMeshBaseUrl = config.onix.rex.legacyPortMeshBaseUrl;
+
+  rexOpenMesh = pkgs.writeTextFile {
     name = "rex-open-mesh";
-    runtimeInputs = [
-      pkgs.coreutils
-      rex
-    ];
+    destination = "/bin/rex-open-mesh";
+    executable = true;
     text = ''
-      if [ "$#" -lt 1 ]; then
-        echo "Usage: rex-open-mesh <url-or-path> [...]" >&2
-        exit 1
-      fi
-
-      in_rex=0
-      if [ -n "''${REX_SESSION:-}" ] || [ -n "''${REX_BLOCK:-}" ]; then
-        in_rex=1
-      fi
-
-      base_url="''${REX_NIRI_PORT_MESH_BASE_URL:-${portMeshBaseUrl}}"
-      base_url="''${base_url%/}"
-
-      short_host="''${REX_OPEN_MESH_HOST:-$(uname -n | tr '[:upper:]' '[:lower:]')}"
-      short_host="''${short_host%%.*}"
-      case "$short_host" in
-        brittonrs-macbook-air) short_host="britton-air" ;;
-        "") short_host="local" ;;
-      esac
-
-      rewrite_url() {
-        local url="$1"
-        local port rest suffix
-        shopt -s nocasematch
-        if [[ "$url" =~ ^https?://(localhost|127\.0\.0\.1|\[::1\]):([0-9]+)([/?#].*)?$ ]]; then
-          shopt -u nocasematch
-          port="''${BASH_REMATCH[2]}"
-          rest="''${BASH_REMATCH[3]:-}"
-          if [[ "$port" != 0* ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; then
-            if [ -z "$rest" ]; then
-              suffix="/"
-            elif [[ "$rest" == /* ]]; then
-              suffix="$rest"
-            else
-              suffix="/''${rest}"
-            fi
-            printf '%s/p/%s/%s%s\n' "$base_url" "$short_host" "$port" "$suffix"
-            return 0
-          fi
-        else
-          shopt -u nocasematch
-        fi
-        printf '%s\n' "$url"
+      #!${nuBin}
+      def rewrite-url [url: string, base_url: string, short_host: string] {
+        let m = ($url | parse --regex '(?i)^https?://(?:localhost|127\.0\.0\.1|\[::1\]):([0-9]+)([/?#].*)?$')
+        if ($m | is-empty) {
+          return $url
+        }
+        let port_str = ($m | get 0.capture0)
+        let rest = ($m | get 0.capture1? | default "")
+        if ($port_str | str starts-with "0") {
+          return $url
+        }
+        let port = ($port_str | into int)
+        if $port < 1 or $port > 65535 {
+          return $url
+        }
+        let suffix = if ($rest | is-empty) {
+          "/"
+        } else if ($rest | str starts-with "/") {
+          $rest
+        } else {
+          $"/($rest)"
+        }
+        $"($base_url)/p/($short_host)/($port)($suffix)"
       }
 
-      if [ "$in_rex" -eq 1 ]; then
-        rewritten_args=()
-        for arg in "$@"; do
-          rewritten_args+=("$(rewrite_url "$arg")")
-        done
-        exec rex open "''${rewritten_args[@]}"
-      fi
-
-      exec /usr/bin/open "$@"
+      def main [...args: string] {
+        if ($args | is-empty) {
+          print -e "Usage: rex-open-mesh <url-or-path> [...]"
+          exit 1
+        }
+        let in_rex = (($env.REX_SESSION? | default "" | is-not-empty) or ($env.REX_BLOCK? | default "" | is-not-empty))
+        let env_continuity = ($env.ONIX_MESH_CONTINUITY_URL? | default "" | str trim)
+        let env_legacy = ($env.REX_NIRI_PORT_MESH_BASE_URL? | default "" | str trim)
+        let raw_base = if ($env_continuity | is-not-empty) {
+          $env_continuity
+        } else if ($env_legacy | is-not-empty) {
+          $env_legacy
+        } else {
+          "${localContinuityUrl}"
+        }
+        let base_url = ($raw_base | str trim --right --char "/")
+        let raw_host = (
+          $env.REX_OPEN_MESH_HOST?
+          | default (^/usr/bin/uname -n | str trim | str lowercase)
+          | split row "."
+          | first
+        )
+        let short_host = match $raw_host {
+          "brittonrs-macbook-air" => "britton-air"
+          "" => "local"
+          _ => $raw_host
+        }
+        if $in_rex {
+          let rewritten = ($args | each {|a| rewrite-url $a $base_url $short_host })
+          ^${rexBin} open ...$rewritten
+        } else {
+          ^/usr/bin/open ...$args
+        }
+      }
     '';
   };
 
@@ -105,8 +127,8 @@ let
   };
 
   # Use Rex's registry for the CLI, native client, and both OmniWM palettes.
-  # Seed SSH only for tailnet machines and the LAN Sparks. The inventory
-  # also contains local and retired guests that aren't remote work hosts.
+  # Prefer direct HTTPS/onix-mesh endpoints across all 5 fleet hosts; SSH
+  # session bridges remain strictly opt-in via `onix.rex.legacySshBridge.enable`.
   machines = inputs.self.lib.machines;
   sshHostKeys = import ../../lib/ssh-host-keys.nix { inherit lib; };
   sparks = lib.filterAttrs (name: _: machines.hasTag name "kindling-spark") machines.definitions;
@@ -119,11 +141,8 @@ let
   ) machines.definitions;
   sshPeers = directPeers // sparks;
 
-  # A plain ssh -N does not start a logind session for the Sparks' user
-  # sockets. The Mac Pro's operator key also disallows -L. Use a fixed SSH
-  # command, never an interactive root shell or a network listener. Drop to
-  # the shared server's uid *before* opening its 0600 socket.
-  sessionPeers =
+  # Legacy opt-in SSH session bridge for hosts without direct HTTPS/onix-mesh.
+  sessionPeers = lib.optionalAttrs legacySshBridgeEnabled (
     (lib.mapAttrs (_: _: {
       user = username;
       command = ''exec nc -N -U "$XDG_RUNTIME_DIR/rex/server.sock"'';
@@ -133,30 +152,39 @@ let
         user = "root";
         command = "exec runuser -u rex -- nc -N -U /run/rex/server.sock";
       };
-    };
+    }
+  );
 
   socketDir = "${home}/Library/Caches/rex-niri/rex-fleet";
   socketPath = name: "${socketDir}/${name}.sock";
   sessionAgent =
     name: peer:
     let
-      transport = pkgs.writeShellScript "rex-connect-${name}" ''
-        exec /usr/bin/ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
-          -o ConnectTimeout=5 -o ClearAllForwardings=yes \
-          ${lib.escapeShellArg "${peer.user}@${name}"} ${lib.escapeShellArg peer.command}
-      '';
-      listen = pkgs.writeShellScript "rex-listen-${name}" ''
-        umask 077
-        /bin/mkdir -p ${lib.escapeShellArg socketDir} || exit 1
-        exec ${lib.getExe pkgs.socat} \
-          ${lib.escapeShellArg "UNIX-LISTEN:${socketPath name},mode=0600,unlink-early,fork"} \
-          EXEC:${transport}
-      '';
+      transport = pkgs.writeTextFile {
+        name = "rex-connect-${name}";
+        destination = "/bin/rex-connect-${name}";
+        executable = true;
+        text = ''
+          #!${nuBin}
+          ^/usr/bin/ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 -o ClearAllForwardings=yes "${peer.user}@${name}" ${builtins.toJSON peer.command}
+        '';
+      };
+      listen = pkgs.writeTextFile {
+        name = "rex-listen-${name}";
+        destination = "/bin/rex-listen-${name}";
+        executable = true;
+        text = ''
+          #!${nuBin}
+          mkdir ${builtins.toJSON socketDir}
+          ^/bin/chmod 0700 ${builtins.toJSON socketDir}
+          ^${lib.getExe pkgs.socat} "UNIX-LISTEN:${socketPath name},mode=0600,unlink-early,fork" "EXEC:${transport}/bin/rex-connect-${name}"
+        '';
+      };
     in
     lib.nameValuePair "rex-connect-${name}" {
       serviceConfig = {
         Label = "org.nixos.rex-connect-${name}";
-        ProgramArguments = waitAndExec (lib.escapeShellArg listen);
+        ProgramArguments = waitAndExec (lib.escapeShellArg "${listen}/bin/rex-listen-${name}");
         EnvironmentVariables = {
           HOME = home;
           PATH = rexPath;
@@ -173,15 +201,19 @@ let
     aspen1 = "https://aspen1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen2 = "https://aspen2-1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen3 = "https://aspen3-1.bison-tailor.ts.net:${toString tailscaleServePort}";
+    britton-mac-pro = "https://britton-mac-pro.bison-tailor.ts.net:${toString tailscaleServePort}";
     instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net";
   };
   fleetEndpoints =
     httpsPeers
-    // lib.mapAttrs (name: _: "ssh://${username}@${name}") directPeers
-    // lib.mapAttrs (name: _: "unix://${socketPath name}") sessionPeers
-    // {
-      cproof-brittonr = "ssh://brittonr@cproof-brittonr/Users/brittonr/Library/Application%20Support/rex/server.sock";
-    };
+    // lib.optionalAttrs legacySshBridgeEnabled (
+      lib.mapAttrs (name: _: "ssh://${username}@${name}") directPeers
+      // lib.mapAttrs (name: _: "unix://${socketPath name}") sessionPeers
+      // {
+        cproof-brittonr = "ssh://brittonr@cproof-brittonr/Users/brittonr/Library/Application%20Support/rex/server.sock";
+      }
+    );
+  fleetEndpointsJson = builtins.toJSON fleetEndpoints;
 
   rexPath = lib.concatStringsSep ":" [
     "/etc/profiles/per-user/${username}/bin"
@@ -201,195 +233,213 @@ let
     "/bin/wait4path /nix/store && exec ${cmd}"
   ];
 
-  rexTailscaleServe = pkgs.writeShellApplication {
+  rexTailscaleServe = pkgs.writeTextFile {
     name = "rex-tailscale-serve-macos";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-    ];
+    destination = "/bin/rex-tailscale-serve-macos";
+    executable = true;
     text = ''
-      tailscale_bin=${lib.escapeShellArg tailscaleAppBin}
-      if [ ! -x "$tailscale_bin" ]; then
-        echo "rex-tailscale-serve: $tailscale_bin is not installed" >&2
+      #!${nuBin}
+      let tailscale_bin = ${builtins.toJSON tailscaleAppBin}
+      if not ($tailscale_bin | path exists) {
+        print -e $"rex-tailscale-serve: ($tailscale_bin) is not installed"
         exit 1
-      fi
-
+      }
       # Tailscale.app shares one binary for GUI and CLI and checks TERM/SHLVL
       # to select CLI mode; without them under launchd it fails with CLIError 3.
-      export TERM="''${TERM:-dumb}"
-      export SHLVL="''${SHLVL:-1}"
-
-      for _ in $(seq 1 30); do
-        if "$tailscale_bin" status --peers=false --json 2>/dev/null \
-          | jq -e '.BackendState == "Running"' >/dev/null 2>&1; then
-          "$tailscale_bin" serve --bg --https=${toString tailscaleServePort} \
-            "http://127.0.0.1:${toString tailscaleServeLocalPort}"
-          exit 0
-        fi
-        sleep 1
-      done
-
-      echo "rex-tailscale-serve: Tailscale.app is not running after 30s" >&2
+      with-env { TERM: ($env.TERM? | default "dumb"), SHLVL: ($env.SHLVL? | default "1") } {
+        for _ in 1..30 {
+          let st = (do { ^$tailscale_bin status --peers=false --json } | complete)
+          if $st.exit_code == 0 {
+            let parsed = (try { $st.stdout | from json --strict } catch { {} })
+            if (($parsed.BackendState? | default "") == "Running") {
+              ^$tailscale_bin serve --bg --https=${toString tailscaleServePort} "http://127.0.0.1:${toString tailscaleServeLocalPort}"
+              exit 0
+            }
+          }
+          sleep 1sec
+        }
+      }
+      print -e "rex-tailscale-serve: Tailscale.app is not running after 30s"
       exit 1
     '';
   };
 
-  rexHostsSeed = pkgs.writeShellApplication {
+  rexHostsSeed = pkgs.writeTextFile {
     name = "rex-hosts-seed-macos";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-      rex
-    ];
+    destination = "/bin/rex-hosts-seed-macos";
+    executable = true;
     text = ''
-      hosts_json=""
-      for _ in $(seq 1 30); do
-        if hosts_json="$(rex --autostart=false --timeout 3s hosts list --json 2>/dev/null)"; then
+      #!${nuBin}
+      mut hosts_json = ""
+      for _ in 1..30 {
+        let res = (do { ^${rexBin} --autostart=false --timeout 3s hosts list --json } | complete)
+        if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
+          $hosts_json = $res.stdout
           break
-        fi
-        sleep 1
-      done
-
-      if [ -z "$hosts_json" ]; then
-        echo "rex-hosts-seed: rex hosts list did not succeed within 30s" >&2
-        exit 1
-      fi
-
-      seed_host() {
-        local label="$1"
-        local endpoint="$2"
-
-        if printf '%s\n' "$hosts_json" | jq -e --arg label "$label" '
-          any(((.hosts // [])[] | (.host // .)); (.label // "" | ascii_downcase) == ($label | ascii_downcase))
-        ' >/dev/null; then
-          if ! printf '%s\n' "$hosts_json" | jq -e --arg label "$label" --arg ep "$endpoint" '
-            any(((.hosts // [])[] | (.host // .));
-              ((.label // "" | ascii_downcase) == ($label | ascii_downcase))
-              and (((.endpoints // []) | index($ep)) != null)
-            )
-          ' >/dev/null; then
-            local -a args=(--endpoint "$endpoint")
-            local existing
-            while IFS= read -r existing; do
-              if [ -n "$existing" ] && [ "$existing" != "$endpoint" ]; then
-                args+=(--endpoint "$existing")
-              fi
-            done < <(printf '%s\n' "$hosts_json" | jq -r --arg label "$label" '
-              ((.hosts // [])[] | (.host // .))
-              | select((.label // "" | ascii_downcase) == ($label | ascii_downcase))
-              | (.endpoints // [])[]
-            ')
-            rex --autostart=false --timeout 5s hosts edit "$label" "''${args[@]}"
-          fi
-        else
-          rex --autostart=false --timeout 5s hosts add "$label" "$endpoint"
-        fi
+        }
+        sleep 1sec
       }
 
-      ${lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (
-          label: endpoint: "seed_host ${lib.escapeShellArg label} ${lib.escapeShellArg endpoint}"
-        ) fleetEndpoints
-      )}
+      if ($hosts_json | is-empty) {
+        print -e "rex-hosts-seed: rex hosts list did not succeed within 30s"
+        exit 1
+      }
+
+      let parsed = (try { $hosts_json | from json --strict } catch { { hosts: [] } })
+      let current_hosts = (
+        ($parsed.hosts? | default [])
+        | each {|entry| if ($entry.host? != null) { $entry.host } else { $entry } }
+      )
+      let desired = (${builtins.toJSON fleetEndpointsJson} | from json --strict)
+
+      for row in ($desired | transpose label endpoint) {
+        let target_label = ($row.label | str lowercase)
+        let matching = ($current_hosts | where {|h| (($h.label? | default "" | str lowercase) == $target_label) })
+        if ($matching | is-not-empty) {
+          let existing_eps = ($matching | each {|h| ($h.endpoints? | default []) } | flatten)
+          if not ($row.endpoint in $existing_eps) {
+            mut args = [--endpoint $row.endpoint]
+            for ep in $existing_eps {
+              if ($ep | is-not-empty) and ($ep != $row.endpoint) {
+                $args = ($args | append [--endpoint $ep])
+              }
+            }
+            ^${rexBin} --autostart=false --timeout 5s hosts edit $row.label ...$args
+          }
+        } else {
+          ^${rexBin} --autostart=false --timeout 5s hosts add $row.label $row.endpoint
+        }
+      }
     '';
   };
 in
 {
-  # r[impl onix.rex.mac-server]
-  environment.systemPackages = [
-    rex
-    rexApp
-    rexOpenMesh
-  ];
-
-  programs.ssh.knownHosts = lib.mapAttrs (name: _: {
-    hostNames = [ name ];
-    publicKey = sshHostKeys.requirePublicKey name;
-  }) sshPeers;
-  home-manager.users.${username}.programs.ssh.settings = lib.mapAttrs (
-    name: m:
-    {
-      HostName = lib.last (lib.splitString "@" m.deploy.targetHost);
-      HostKeyAlias = name;
-      User = username;
-      IdentityFile = "~/.ssh/framework";
-      IdentitiesOnly = true;
-      StrictHostKeyChecking = "yes";
-      ConnectTimeout = 5;
-      ServerAliveInterval = 15;
-      ServerAliveCountMax = 3;
-    }
-    // lib.optionalAttrs (sparks ? ${name}) {
-      ProxyJump = "britton-desktop";
-      ControlMaster = "auto";
-      ControlPath = "~/.ssh/cm-%r@%h:%p";
-      ControlPersist = "10m";
-    }
-  ) sshPeers;
-
-  # Run Rex in the user's Aqua launchd domain (instead of a system LaunchDaemon
-  # with UserName) so boot does not race /nix mount (EX_CONFIG 78) and Rex
-  # sessions can reach macOS GUI/Keychain/OmniWM/Tailscale user services.
-  launchd.user.agents = lib.mapAttrs' sessionAgent sessionPeers // {
-    rex.serviceConfig = {
-      Label = "org.nixos.rex";
-      ProgramArguments = waitAndExec (
-        lib.concatStringsSep " " [
-          (lib.escapeShellArg (lib.getExe rex))
-          "server"
-          "run"
-          "--config"
-          (lib.escapeShellArg "${./init.lua}")
-          "--extra-listen"
-          (lib.escapeShellArg "http://127.0.0.1:${toString tailscaleServeLocalPort}")
-          "--allow-anonymous"
-        ]
-      );
-      EnvironmentVariables = {
-        HOME = home;
-        PATH = rexPath;
-        REX_TERM = "xterm-256color";
-        REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
-        BROWSER = "rex-open-mesh";
-      };
-      WorkingDirectory = home;
-      RunAtLoad = true;
-      KeepAlive = true;
-      ThrottleInterval = 5;
-      StandardOutPath = "${home}/Library/Logs/rex.log";
-      StandardErrorPath = "${home}/Library/Logs/rex.err.log";
+  options.onix.rex = {
+    legacySshBridge.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Opt-in legacy SSH Unix-socket bridge LaunchAgents for macOS. Defaults
+        to `false` under `onix-mesh` Aspen Dataspace continuity.
+      '';
     };
 
-    rex-tailscale-serve.serviceConfig = {
-      Label = "org.nixos.rex-tailscale-serve";
-      ProgramArguments = waitAndExec (lib.escapeShellArg (lib.getExe rexTailscaleServe));
-      EnvironmentVariables = {
-        HOME = home;
-        PATH = rexPath;
-        TERM = "dumb";
-        SHLVL = "1";
-      };
-      WorkingDirectory = home;
-      RunAtLoad = true;
-      KeepAlive.SuccessfulExit = false;
-      ThrottleInterval = 30;
-      StandardOutPath = "${home}/Library/Logs/rex-tailscale-serve.log";
-      StandardErrorPath = "${home}/Library/Logs/rex-tailscale-serve.err.log";
+    legacyPortMeshBaseUrl = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Optional legacy Tailscale Serve Port Mesh base URL override. Defaults to
+        `null` so macOS clients use peer-discovered `ONIX_MESH_PEERS` instead of
+        a hardcoded `britton-desktop:7444` SPOF.
+      '';
     };
+  };
 
-    rex-hosts-seed.serviceConfig = {
-      Label = "org.nixos.rex-hosts-seed";
-      ProgramArguments = waitAndExec (lib.escapeShellArg (lib.getExe rexHostsSeed));
-      EnvironmentVariables = {
-        HOME = home;
-        PATH = rexPath;
+  config = {
+    # r[impl onix.rex.mac-server]
+    environment.systemPackages = [
+      rex
+      rexApp
+      rexOpenMesh
+    ];
+
+    programs.ssh.knownHosts = lib.mapAttrs (name: _: {
+      hostNames = [ name ];
+      publicKey = sshHostKeys.requirePublicKey name;
+    }) sshPeers;
+    home-manager.users.${username}.programs.ssh.settings = lib.mapAttrs (
+      name: m:
+      {
+        HostName = lib.last (lib.splitString "@" m.deploy.targetHost);
+        HostKeyAlias = name;
+        User = username;
+        IdentityFile = "~/.ssh/framework";
+        IdentitiesOnly = true;
+        StrictHostKeyChecking = "yes";
+        ConnectTimeout = 5;
+        ServerAliveInterval = 15;
+        ServerAliveCountMax = 3;
+      }
+      // lib.optionalAttrs (sparks ? ${name}) {
+        ProxyJump = "britton-desktop";
+        ControlMaster = "auto";
+        ControlPath = "~/.ssh/cm-%r@%h:%p";
+        ControlPersist = "10m";
+      }
+    ) sshPeers;
+
+    # Run Rex in the user's Aqua launchd domain (instead of a system LaunchDaemon
+    # with UserName) so boot does not race /nix mount (EX_CONFIG 78) and Rex
+    # sessions can reach macOS GUI/Keychain/OmniWM/Tailscale user services.
+    launchd.user.agents = lib.mapAttrs' sessionAgent sessionPeers // {
+      rex.serviceConfig = {
+        Label = "org.nixos.rex";
+        ProgramArguments = waitAndExec (
+          lib.concatStringsSep " " [
+            (lib.escapeShellArg (lib.getExe rex))
+            "server"
+            "run"
+            "--config"
+            (lib.escapeShellArg "${./init.lua}")
+            "--extra-listen"
+            (lib.escapeShellArg "http://127.0.0.1:${toString tailscaleServeLocalPort}")
+            "--allow-anonymous"
+          ]
+        );
+        EnvironmentVariables =
+          {
+            HOME = home;
+            PATH = rexPath;
+            REX_TERM = "xterm-256color";
+            ONIX_MESH_CONTINUITY_MODE = "dataspace";
+            ONIX_MESH_DATASPACE_PORT = "onix.mesh.continuity.dataspace.v1";
+            ONIX_MESH_CONTINUITY_URL = localContinuityUrl;
+            ONIX_MESH_PEERS = onixMeshPeersCsv;
+            REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshBridgeEnabled then "1" else "0";
+            BROWSER = "rex-open-mesh";
+          }
+          // lib.optionalAttrs (legacyPortMeshBaseUrl != null) {
+            REX_NIRI_PORT_MESH_BASE_URL = legacyPortMeshBaseUrl;
+          };
+        WorkingDirectory = home;
+        RunAtLoad = true;
+        KeepAlive = true;
+        ThrottleInterval = 5;
+        StandardOutPath = "${home}/Library/Logs/rex.log";
+        StandardErrorPath = "${home}/Library/Logs/rex.err.log";
       };
-      WorkingDirectory = home;
-      RunAtLoad = true;
-      KeepAlive.SuccessfulExit = false;
-      ThrottleInterval = 30;
-      StandardOutPath = "${home}/Library/Logs/rex-hosts-seed.log";
-      StandardErrorPath = "${home}/Library/Logs/rex-hosts-seed.err.log";
+
+      rex-tailscale-serve.serviceConfig = {
+        Label = "org.nixos.rex-tailscale-serve";
+        ProgramArguments = waitAndExec (lib.escapeShellArg "${rexTailscaleServe}/bin/rex-tailscale-serve-macos");
+        EnvironmentVariables = {
+          HOME = home;
+          PATH = rexPath;
+          TERM = "dumb";
+          SHLVL = "1";
+        };
+        WorkingDirectory = home;
+        RunAtLoad = true;
+        KeepAlive.SuccessfulExit = false;
+        ThrottleInterval = 30;
+        StandardOutPath = "${home}/Library/Logs/rex-tailscale-serve.log";
+        StandardErrorPath = "${home}/Library/Logs/rex-tailscale-serve.err.log";
+      };
+
+      rex-hosts-seed.serviceConfig = {
+        Label = "org.nixos.rex-hosts-seed";
+        ProgramArguments = waitAndExec (lib.escapeShellArg "${rexHostsSeed}/bin/rex-hosts-seed-macos");
+        EnvironmentVariables = {
+          HOME = home;
+          PATH = rexPath;
+        };
+        WorkingDirectory = home;
+        RunAtLoad = true;
+        KeepAlive.SuccessfulExit = false;
+        ThrottleInterval = 30;
+        StandardOutPath = "${home}/Library/Logs/rex-hosts-seed.log";
+        StandardErrorPath = "${home}/Library/Logs/rex-hosts-seed.err.log";
+      };
     };
   };
 }
