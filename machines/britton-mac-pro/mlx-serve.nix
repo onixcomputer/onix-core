@@ -377,6 +377,8 @@ let
 
       mut next_activity = {}
       mut evicted = []
+      mut survivors = []
+      mut remaining_active_gb = $total_active_gb
       for row in ($models | transpose id info) {
         let mid = $row.id
         let info = $row.info
@@ -386,18 +388,29 @@ let
         if $is_worker and $loaded and ($pid != null) {
           let hits = (($info.ram_kv_hits? | default 0) + ($info.disk_kv_hits? | default 0))
           let prev_rec = ($prev | get -o $mid | default { last_active: $now, hits: $hits })
-          let last_active = if $hits != ($prev_rec.hits? | default -1) {
+          let last_active = if $hits != ($prev_rec.hits? | default (-1)) {
             $now
           } else {
             ($prev_rec.last_active? | default $now)
           }
           let idle_for = ($now - $last_active)
-          if ($idle_for >= $idle_evict_sec) or ($total_active_gb > $high_watermark_gib) {
+          let worker_gb = ($info.active_memory_gb? | default 0.0)
+          if $idle_for >= $idle_evict_sec {
             do -i { ^${pkgs.util-linux}/bin/kill -TERM ($pid | into string) }
-            $evicted = ($evicted | append { model: $mid, pid: $pid, idle_seconds: $idle_for, total_active_memory_gb: $total_active_gb })
+            $remaining_active_gb = ($remaining_active_gb - $worker_gb)
+            $evicted = ($evicted | append { model: $mid, pid: $pid, reason: "idle", idle_seconds: $idle_for, worker_memory_gb: $worker_gb })
           } else {
-            $next_activity = ($next_activity | upsert $mid { last_active: $last_active, hits: $hits, pid: $pid })
+            $survivors = ($survivors | append { model: $mid, pid: $pid, last_active: $last_active, hits: $hits, idle_seconds: $idle_for, worker_memory_gb: $worker_gb })
           }
+        }
+      }
+      for w in ($survivors | sort-by last_active) {
+        if $remaining_active_gb > $high_watermark_gib {
+          do -i { ^${pkgs.util-linux}/bin/kill -TERM ($w.pid | into string) }
+          $remaining_active_gb = ($remaining_active_gb - $w.worker_memory_gb)
+          $evicted = ($evicted | append { model: $w.model, pid: $w.pid, reason: "memory_pressure_lru", idle_seconds: $w.idle_seconds, worker_memory_gb: $w.worker_memory_gb })
+        } else {
+          $next_activity = ($next_activity | upsert $w.model { last_active: $w.last_active, hits: $w.hits, pid: $w.pid })
         }
       }
       $next_activity | to json --indent 2 | save -f $activity_path
@@ -478,7 +491,8 @@ let
       mode = "joiner";
       endpointUrl = "http://127.0.0.1:13305/v1";
       extraEndpoints = {
-        "mac-pro-amx" = "http://127.0.0.1:13306/v1";
+        # Port 13320 avoids mlx-serve.py's isolated worker ports (13306..13311).
+        "mac-pro-amx" = "http://127.0.0.1:13320/v1";
       };
       researchMode = "disabled";
       researchArxivAddress = null;
@@ -618,8 +632,9 @@ lib.mkMerge [
     };
 
     # On-demand Apple AMX / 16 Avalanche P-core CPU spillover OpenAI server
-    # (127.0.0.1:13306) unlocking up to 128 GiB of the 192 GiB unified memory
-    # pool for oversized GGUF models when Stage 1 G14D GPU heap is 62 GiB.
+    # (127.0.0.1:13320, clear of mlx-serve.py's isolated worker ports 13306..13311)
+    # unlocking up to 128 GiB of the 192 GiB unified memory pool for oversized
+    # GGUF models when Stage 1 G14D GPU heap is 62 GiB.
     systemd.tmpfiles.rules = [
       "d ${amxServeStateDir}/models 0750 mlx-serve mlx-serve -"
     ];
@@ -646,7 +661,7 @@ lib.mkMerge [
           "--host"
           "127.0.0.1"
           "--port"
-          "13306"
+          "13320"
           "--model"
           amxServeModelPath
           "--ctx-size"

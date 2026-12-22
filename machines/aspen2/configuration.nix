@@ -53,11 +53,12 @@ let
     }
 
     def "main activate" [model_path: path] {
-      if not ($model_path | path exists) {
-        error make { msg: $"aspen2-residency-ctl: model not found: ($model_path)" }
+      let expanded_model = ($model_path | path expand)
+      if not ($expanded_model | path exists) {
+        error make { msg: $"aspen2-residency-ctl: model not found: ($expanded_model)" }
       }
       mkdir $models_dir
-      ^${pkgs.coreutils}/bin/ln -sfn $model_path $active_link
+      ^${pkgs.coreutils}/bin/ln -sfn $expanded_model $active_link
       ^${pkgs.systemd}/bin/systemctl start $service
       main status
     }
@@ -78,19 +79,19 @@ let
       if $metrics_res.exit_code != 0 {
         exit 0
       }
-      let tokens_total = (
+      let token_vals = (
         $metrics_res.stdout
         | lines
         | where {|l| ($l | str starts-with "llamacpp:tokens_predicted_total ") or ($l | str starts-with "llamacpp:prompt_tokens_total ") }
         | each {|l| ($l | split row " " | last | into float) }
-        | math sum
       )
+      let tokens_total = if ($token_vals | is-empty) { 0.0 } else { $token_vals | math sum }
       let prev = if ($activity_file | path exists) {
         try { open $activity_file } catch { { last_active: $now, tokens: $tokens_total } }
       } else {
         { last_active: $now, tokens: $tokens_total }
       }
-      let last_active = if $tokens_total != ($prev.tokens? | default -1.0) {
+      let last_active = if $tokens_total != ($prev.tokens? | default (-1.0)) {
         $now
       } else {
         ($prev.last_active? | default $now)

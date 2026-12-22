@@ -170,11 +170,12 @@ let
       if $topology.role != "server" {
         error make { msg: "llamacpp-cluster-ctl activate is only valid on the cluster head (aspen1)" }
       }
-      if not ($model_path | path exists) {
-        error make { msg: $"model GGUF not found: ($model_path)" }
+      let expanded_model = ($model_path | path expand)
+      if not ($expanded_model | path exists) {
+        error make { msg: $"model GGUF not found: ($expanded_model)" }
       }
       mkdir ($topology.spillover_model_symlink | path dirname)
-      ^${pkgs.coreutils}/bin/ln -sfn $model_path $topology.spillover_model_symlink
+      ^${pkgs.coreutils}/bin/ln -sfn $expanded_model $topology.spillover_model_symlink
       ^${pkgs.systemd}/bin/systemctl start $"($topology.spillover_service).service"
       main status
     }
