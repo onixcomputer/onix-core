@@ -25,10 +25,7 @@ let
   hostName = config.networking.hostName;
   worktreeRoot = fleet.worktreeRoot hostName;
   fleetApiUrl =
-    if hostName == fleet.coordinator then
-      fleet.loopbackServerUrl
-    else
-      fleet.coordinatorIrohUrl;
+    if hostName == fleet.coordinator then fleet.loopbackServerUrl else fleet.coordinatorIrohUrl;
   useIrohReporter = hostName != fleet.coordinator;
   clusterActive = config.onix.kilnFleet.cluster.enable or false;
   moltenActive = config.services.molten.enable or false;
@@ -123,6 +120,26 @@ let
           )
         )
       }')"
+
+    # Wait briefly if kiln-fleet is mid-restart, and skip cleanly when the Raft
+    # cluster has no quorum/leader (e.g. a peer is offline) so periodic status
+    # reporting does not poison NixOS switch-to-configuration.
+    health_json=""
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      health_json="$(${pkgs.curl}/bin/curl -fsS --max-time 2 "$api/v1/health" 2>/dev/null || true)"
+      if [ -n "$health_json" ]; then
+        break
+      fi
+      ${pkgs.coreutils}/bin/sleep 1
+    done
+    if [ -n "$health_json" ]; then
+      cluster_enabled="$(${pkgs.jq}/bin/jq -r 'if .control_plane.cluster.enabled == true then "true" else "false" end' <<<"$health_json" 2>/dev/null || echo false)"
+      has_quorum="$(${pkgs.jq}/bin/jq -r 'if .control_plane.cluster.has_quorum == false then "false" else "true" end' <<<"$health_json" 2>/dev/null || echo true)"
+      if [ "$cluster_enabled" = "true" ] && [ "$has_quorum" != "true" ]; then
+        echo "kiln-fleet-status-reporter: cluster has no quorum; deferring status report for $host" >&2
+        exit 0
+      fi
+    fi
 
     reported=0
     for _ in 1 2 3; do

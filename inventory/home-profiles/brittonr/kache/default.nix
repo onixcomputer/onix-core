@@ -173,6 +173,20 @@ let
         exec "$real_rustc" "$@"
       fi
 
+      # Prefer the local Mantle bounded Rust compiler cache daemon whenever a
+      # manifest-bound Mantle/Kiln compilation is active and the daemon socket
+      # and policy are present. Canonicalize the policy path because
+      # mantle-rustc-wrapper opens MANTLE_RUST_CACHE_POLICY with O_NOFOLLOW.
+      if [ "''${MANTLE_RUST_CACHE_DISABLED:-0}" != 1 ] \
+        && { [ -n "''${MANTLE_RUSTC_MANIFEST:-}" ] || [ -n "''${MANTLE_RUSTC_MANIFEST_DIR:-}" ]; } \
+        && [ -x /run/current-system/sw/bin/mantle-rustc-wrapper ] \
+        && [ -S "''${KILN_MANTLE_RUST_CACHE_SOCKET:-/run/mantle-rust-cache/daemon.sock}" ] \
+        && [ -r "''${MANTLE_RUST_CACHE_POLICY:-/etc/kiln/mantle-rust-cache-policy.json}" ]; then
+        mantle_policy_path="$(resolve_path "''${MANTLE_RUST_CACHE_POLICY:-/etc/kiln/mantle-rust-cache-policy.json}")"
+        export MANTLE_RUST_CACHE_POLICY="$mantle_policy_path"
+        exec /run/current-system/sw/bin/mantle-rustc-wrapper "$real_rustc" "$@"
+      fi
+
       # Zero-fork liveness check: when the managed kache-rustfs daemon is not
       # running, pass straight through to rustc instead of spawning an
       # unprivileged user daemon without S3 credentials or hitting a wedged store.

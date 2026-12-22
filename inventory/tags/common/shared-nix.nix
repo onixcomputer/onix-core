@@ -229,17 +229,29 @@ in
       min-free = 0;
       max-free = 0;
 
+      # Fail fast on dead or unreachable binary caches instead of blocking
+      # every path probe and build for 25-50s before falling back.
+      connect-timeout = lib.mkOverride 90 2;
+      download-attempts = lib.mkOverride 90 2;
+      stalled-download-timeout = lib.mkOverride 90 15;
+
       # Caches: flake.nixConfig provides nix-community.cachix.org;
       # additional caches are appended here so all machines share them.
-      substituters = (flake.nixConfig.extra-substituters or [ ]) ++ [
-        "https://cache.dataaturservice.se/spectrum/"
-        # Disabled: snix daemon doesn't support Nix protocol 1.35 yet (HTTP 500)
-        # "https://cache.snix.dev"
-      ];
-      trusted-public-keys = (flake.nixConfig.extra-trusted-public-keys or [ ]) ++ [
-        "spectrum-os.org-2:foQk3r7t2VpRx92CaXb5ROyy/NBdRJQG2uX2XJMYZfU="
-        # "cache.snix.dev-1:miTqzIzmCbX/DyK2tLNXDROk77CbbvcRdWA4y2F8pno="
-      ];
+      substituters = lib.unique (
+        (flake.nixConfig.extra-substituters or [ ])
+        ++ [
+          "https://cache.dataaturservice.se/spectrum/"
+          # Disabled: snix daemon doesn't support Nix protocol 1.35 yet (HTTP 500)
+          # "https://cache.snix.dev"
+        ]
+      );
+      trusted-public-keys = lib.unique (
+        (flake.nixConfig.extra-trusted-public-keys or [ ])
+        ++ [
+          "spectrum-os.org-2:foQk3r7t2VpRx92CaXb5ROyy/NBdRJQG2uX2XJMYZfU="
+          # "cache.snix.dev-1:miTqzIzmCbX/DyK2tLNXDROk77CbbvcRdWA4y2F8pno="
+        ]
+      );
     };
   };
 }

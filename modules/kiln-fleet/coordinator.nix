@@ -867,7 +867,6 @@ in
   # remaining `unknown: missing machine spec`.
   systemd.services.kiln-fleet-spec-sync = {
     description = "Sync desired NixOS MachineSpec revisions into Kiln Fleet";
-    wantedBy = [ "multi-user.target" ];
     after = [ "kiln-fleet.service" ];
     wants = [ "kiln-fleet.service" ];
     serviceConfig = {

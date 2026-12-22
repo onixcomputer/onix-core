@@ -31,6 +31,10 @@ let
   # never contends with `mantle build` / `mantle store` against `mantleStateDir`.
   mantleRustCacheStateDir = "${mantleRoot}/rust-cache-state";
   mantleRustCacheReceiptsDir = "${mantleRoot}/rust-cache-receipts";
+  # Dedicated state dir for the persistent incremental Nickel 1.18 eval daemon.
+  mantleEvalStateDir = "${mantleRoot}/eval-daemon-state";
+  mantlePkgsDir = "${mantleRoot}/mantlepkgs";
+  mantleProfilesDir = "${mantleRoot}/profiles";
   mantleWorkDir = "${mantleRoot}/work";
 
   kilnShipRuntimeDir = "/run/kiln-ship";
@@ -151,22 +155,22 @@ let
 
   isCgnatIpv4 =
     addr:
-    builtins.match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}$" addr != null;
+    builtins.match "^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}$" addr
+    != null;
 
   isRfc1918Ipv4 =
     addr:
     !(isCgnatIpv4 addr)
     && addr != "0.0.0.0"
     && (
-      builtins.match
-        "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
-        addr != null
-      || builtins.match
-        "^10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
-        addr != null
-      || builtins.match
-        "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
-        addr != null
+      builtins.match "^192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$" addr
+      != null
+      ||
+        builtins.match "^10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$" addr
+        != null
+      ||
+        builtins.match "^172\\.(1[6-9]|2[0-9]|3[0-1])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$" addr
+        != null
     );
 
   buildersConfig = json.generate "kiln-mantle-builders.json" {
@@ -198,12 +202,96 @@ let
         path = "${account.home}/git/OnixResearch/cairn";
       }
       {
+        name = "onixos";
+        path = "${account.home}/git/OnixResearch/onixos";
+      }
+      {
+        name = "lattice";
+        path = "${account.home}/git/OnixResearch/lattice";
+      }
+      {
+        name = "octet";
+        path = "${account.home}/git/OnixResearch/octet";
+      }
+      {
+        name = "vein";
+        path = "${account.home}/git/OnixResearch/vein";
+      }
+      {
+        name = "mneme";
+        path = "${account.home}/git/OnixResearch/mneme";
+      }
+      {
+        name = "mneme-core";
+        path = "${account.home}/git/OnixResearch/mneme-core";
+      }
+      {
+        name = "noble-lang";
+        path = "${account.home}/git/OnixResearch/noble-lang";
+      }
+      {
+        name = "valence";
+        path = "${account.home}/git/OnixResearch/valence";
+      }
+      {
+        name = "kamacite";
+        path = "${account.home}/git/OnixResearch/kamacite";
+      }
+      {
+        name = "basalt";
+        path = "${account.home}/git/OnixResearch/basalt";
+      }
+      {
+        name = "ucan";
+        path = "${account.home}/git/OnixResearch/ucan";
+      }
+      {
+        name = "chaoscontrol";
+        path = "${account.home}/git/OnixResearch/chaoscontrol";
+      }
+      {
+        name = "trellis";
+        path = "${account.home}/git/OnixResearch/trellis";
+      }
+      {
+        name = "kiln-cockpit-gui";
+        path = "${account.home}/git/OnixResearch/kiln-cockpit-gui";
+      }
+      {
+        name = "onix-mesh";
+        path = "${account.home}/git/OnixResearch/onix-mesh";
+      }
+      {
+        name = "onix-darwin";
+        path = "${account.home}/git/OnixResearch/onix-darwin";
+      }
+      {
+        name = "rsi-lab";
+        path = "${account.home}/git/OnixResearch/rsi-lab";
+      }
+      {
+        name = "compiler-lab";
+        path = "${account.home}/git/OnixResearch/compiler-lab";
+      }
+      {
+        name = "inference-lab";
+        path = "${account.home}/git/OnixResearch/inference-lab";
+      }
+      {
         name = "bounded-exec";
         path = "${account.home}/git/OnixResearch/bounded-exec";
       }
       {
         name = "cap-root";
         path = "${account.home}/git/OnixResearch/cap-root";
+      }
+      {
+        name = "choregraph";
+        path = "${account.home}/git/OnixResearch/choregraph";
+      }
+      {
+        name = "campaign";
+        path = "${account.home}/git/OnixResearch/campaign";
       }
     ];
   };
@@ -224,10 +312,15 @@ let
     socket_path = mantleRustCacheSocket;
     allowed_peer_uids = config.onix.mantleFleet.allowedPeerUids;
     readable_roots = lib.sort builtins.lessThan [
+      "${account.home}/.cargo"
+      "${account.home}/.cargo-target"
+      "${account.home}/.local/state/worktrees"
       "${account.home}/git"
       "/nix/store"
+      "/tmp"
     ];
     writable_roots = lib.sort builtins.lessThan [
+      "${account.home}/.cargo-target"
       "/tmp"
       mantleWorkDir
     ];
@@ -328,6 +421,7 @@ let
   );
   defaultCasIrohBindAddress = casPeersByHost.${config.networking.hostName} or "127.0.0.1";
   casHttpCfg = config.onix.mantleFleet.casHttp;
+  evalDaemonCfg = config.onix.mantleFleet.evalDaemon;
 
   kilnShipSmoke = pkgs.writeShellApplication {
     name = "kiln-ship-smoke";
@@ -370,47 +464,73 @@ in
     };
 
     casHttp = {
-    enable = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = ''
-        Enable the Tailscale-only `mantle-cas-http.service` listener serving
-        BLAKE3-verified CAS objects via `mantle rust-cache cas-serve`.
-        Defaults to true; binds strictly to Tailscale CGNAT (`100.*`) or
-        loopback (`127.0.0.1`).
-      '';
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Enable the Tailscale-only `mantle-cas-http.service` listener serving
+          BLAKE3-verified CAS objects via `mantle rust-cache cas-serve`.
+          Defaults to true; binds strictly to Tailscale CGNAT (`100.*`) or
+          loopback (`127.0.0.1`).
+        '';
+      };
+
+      bindAddress = lib.mkOption {
+        type = lib.types.str;
+        default = "127.0.0.1";
+        description = ''
+          Loopback (`127.0.0.1`) IPv4 address for local `mantle-cas-http.service`
+          HTTP health/metrics/CLI access. Remote peer traffic uses Ed25519-pinned
+          Iroh QUIC on `irohBindAddress:irohPort`.
+        '';
+      };
+
+      irohBindAddress = lib.mkOption {
+        type = lib.types.str;
+        default = defaultCasIrohBindAddress;
+        description = ''
+          Tailscale CGNAT (`100.*`) or loopback (`127.0.0.1`) IPv4 address for
+          the Ed25519-pinned Iroh QUIC `/onix/mantle-cas/1` listener.
+        '';
+      };
+
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 7780;
+        description = "Loopback TCP port for local `mantle-cas-http.service` health/metrics/CLI.";
+      };
+
+      irohPort = lib.mkOption {
+        type = lib.types.port;
+        default = 7781;
+        description = "UDP port for `mantle-cas-http.service` Iroh QUIC `/onix/mantle-cas/1` listener (opened only on `tailscale0`).";
+      };
     };
 
-    bindAddress = lib.mkOption {
-      type = lib.types.str;
-      default = "127.0.0.1";
-      description = ''
-        Loopback (`127.0.0.1`) IPv4 address for local `mantle-cas-http.service`
-        HTTP health/metrics/CLI access. Remote peer traffic uses Ed25519-pinned
-        Iroh QUIC on `irohBindAddress:irohPort`.
-      '';
-    };
+    evalDaemon = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Enable the persistent loopback incremental Nickel 1.18 evaluation daemon (`mantle-eval-daemon.service`).";
+      };
 
-    irohBindAddress = lib.mkOption {
-      type = lib.types.str;
-      default = defaultCasIrohBindAddress;
-      description = ''
-        Tailscale CGNAT (`100.*`) or loopback (`127.0.0.1`) IPv4 address for
-        the Ed25519-pinned Iroh QUIC `/onix/mantle-cas/1` listener.
-      '';
-    };
+      bindAddress = lib.mkOption {
+        type = lib.types.str;
+        default = "127.0.0.1";
+        description = "Loopback IPv4 bind address (`127.0.0.1`) for `mantle-eval-daemon.service`.";
+      };
 
-    port = lib.mkOption {
-      type = lib.types.port;
-      default = 7780;
-      description = "Loopback TCP port for local `mantle-cas-http.service` health/metrics/CLI.";
-    };
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 7782;
+        description = "Loopback TCP port for `mantle-eval-daemon.service`.";
+      };
 
-    irohPort = lib.mkOption {
-      type = lib.types.port;
-      default = 7781;
-      description = "UDP port for `mantle-cas-http.service` Iroh QUIC `/onix/mantle-cas/1` listener (opened only on `tailscale0`).";
-    };
+      maxSessions = lib.mkOption {
+        type = lib.types.ints.between 1 1024;
+        default = 256;
+        description = "Maximum warm incremental Nickel evaluation sessions retained in memory (1..=1024, LRU eviction).";
+      };
     };
   };
 
@@ -458,6 +578,10 @@ in
           );
         message = "modules/mantle-fleet: onix.mantleFleet.casHttp.irohBindAddress must be strict RFC1918 LAN IPv4 or 127.0.0.1 (Tailscale CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden).";
       }
+      {
+        assertion = !evalDaemonCfg.enable || evalDaemonCfg.bindAddress == "127.0.0.1";
+        message = "modules/mantle-fleet: onix.mantleFleet.evalDaemon.bindAddress must be strict loopback 127.0.0.1.";
+      }
     ];
 
     environment.systemPackages = [
@@ -475,8 +599,12 @@ in
       KILN_MANTLE_CAS_PEERS_FILE = mantleCasPeersFile;
       KILN_MANTLE_PROJECTS_FILE = mantleProjectsFile;
       KILN_MANTLE_RUST_CACHE_SOCKET = mantleRustCacheSocket;
+      MANTLE_RUST_CACHE_POLICY = "${rustCachePolicy}";
       KILN_SHIP_BUNDLE_DIR = mantleBundlesDir;
       KILN_SHIP_ACTIVE_DIR = kilnShipActiveDir;
+    }
+    // lib.optionalAttrs evalDaemonCfg.enable {
+      KILN_MANTLE_EVAL_DAEMON = "${evalDaemonCfg.bindAddress}:${toString evalDaemonCfg.port}";
     };
 
     environment.etc = {
@@ -488,9 +616,10 @@ in
 
     networking.firewall.interfaces.${
       fleet.lanInterfaces.${config.networking.hostName} or "tailscale0"
-    }.allowedUDPPorts = lib.mkIf casHttpCfg.enable [
-      casHttpCfg.irohPort
-    ];
+    }.allowedUDPPorts =
+      lib.mkIf casHttpCfg.enable [
+        casHttpCfg.irohPort
+      ];
 
     systemd.tmpfiles.rules = [
       "d ${mantleRoot} 0755 ${serviceUser} ${account.group} -"
@@ -500,6 +629,9 @@ in
       "d ${mantleStateDir} 0750 ${serviceUser} ${account.group} -"
       "d ${mantleRustCacheStateDir} 0750 ${serviceUser} ${account.group} -"
       "d ${mantleRustCacheReceiptsDir} 0750 ${serviceUser} ${account.group} -"
+      "d ${mantleEvalStateDir} 0750 ${serviceUser} ${account.group} -"
+      "d ${mantlePkgsDir} 0755 ${serviceUser} ${account.group} -"
+      "d ${mantleProfilesDir} 0755 ${serviceUser} ${account.group} -"
       "d ${mantleWorkDir} 0750 ${serviceUser} ${account.group} -"
       "d ${mantleRustCacheRuntimeDir} 0700 ${serviceUser} ${account.group} -"
       "d ${kilnShipRuntimeDir} 0755 ${serviceUser} ${account.group} -"
@@ -587,6 +719,41 @@ in
         ProtectSystem = "strict";
         ReadWritePaths = [
           mantleCasDir
+        ];
+      };
+    };
+
+    systemd.services.mantle-eval-daemon = lib.mkIf evalDaemonCfg.enable {
+      description = "Mantle persistent loopback incremental Nickel 1.18 evaluation daemon";
+      after = [ "local-fs.target" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "simple";
+        User = serviceUser;
+        Group = account.group;
+        ExecStart = lib.concatStringsSep " " [
+          "${mantlePkg}/bin/mantle"
+          "--state-dir ${mantleEvalStateDir}"
+          "--store ${mantleStoreDir}"
+          "eval-daemon serve"
+          "--listen ${evalDaemonCfg.bindAddress}:${toString evalDaemonCfg.port}"
+          "--max-sessions ${toString evalDaemonCfg.maxSessions}"
+        ];
+        Restart = "on-failure";
+        RestartSec = 5;
+        TimeoutStopSec = 15;
+        KillSignal = "SIGTERM";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        IPAddressAllow = [ "localhost" ];
+        IPAddressDeny = [ "any" ];
+        RestrictAddressFamilies = [ "AF_INET" ];
+        ProtectSystem = "strict";
+        ReadWritePaths = [
+          mantleEvalStateDir
+          mantleStoreDir
         ];
       };
     };

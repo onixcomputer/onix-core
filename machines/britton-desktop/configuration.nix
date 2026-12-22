@@ -473,6 +473,17 @@ in
       "nixos-test"
       "big-parallel"
     ];
+
+    # aspen1 (100.100.103.95:39400) is offline; drop unreachable Tailscale
+    # extra-substituters on britton-desktop and query cache.nixos.org first
+    # with deduplicated caches so Nix path probes and builds do not stall.
+    substituters = lib.mkForce [
+      "https://cache.nixos.org/"
+      "https://nix-community.cachix.org"
+      "https://devenv.cachix.org"
+      "https://cache.dataaturservice.se/spectrum/"
+    ];
+    extra-substituters = lib.mkForce [ ];
   };
 
   boot = {
