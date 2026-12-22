@@ -319,6 +319,16 @@ fun onix =>
                 },
               }
               & avahi_units,
+            dropins =
+              if cfg.enable_network_configuration then
+                {
+                  "systemd-networkd-wait-online.service"."iwd-wifi-only.conf" = m%"
+                    [Service]
+                    SuccessExitStatus=1
+                  "%,
+                }
+              else
+                {},
             firewall = {
               allowed_udp_ports = if cfg.mdns_mode != "none" then [5353] else [],
             },
@@ -417,6 +427,8 @@ fun onix =>
         std.record.has_field "avahi-daemon.service" with_avahi.units,
         std.string.contains "host-name=aspen3" with_avahi.files."avahi/avahi-daemon.conf".text,
         no_mdns.firewall.allowed_udp_ports == [],
+        std.string.contains "SuccessExitStatus=1" sample.dropins."systemd-networkd-wait-online.service"."iwd-wifi-only.conf",
+        !(std.record.has_field "systemd-networkd-wait-online.service" (run { enable_network_configuration | force = false }).dropins),
 
         # Negative: fail-closed contract validation
         onix.testing.assert_ok (_validate_settings_impl plain_cfg),
