@@ -301,10 +301,55 @@ fun onix =>
         'Error {
           message = "%{context}: host.users.'%{user_name}' has unknown User contract field(s): %{std.string.join ", " unknown_fields}",
         }
+      else if !(std.record.has_field "group" user_def) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}' is missing required field 'group'",
+        }
+      else if !(std.is_string user_def.group) || std.string.length user_def.group == 0 then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.group must be a non-empty String",
+        }
+      else if std.record.has_field "uid" user_def
+      && (!(std.is_number user_def.uid) || user_def.uid < 0 || !(std.number.is_integer user_def.uid)) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.uid must be a non-negative integer",
+        }
       else if std.record.has_field "extra_groups" user_def
       && (!(std.is_array user_def.extra_groups) || !(std.array.all std.is_string user_def.extra_groups)) then
         'Error {
           message = "%{context}: host.users.'%{user_name}'.extra_groups must be an Array String",
+        }
+      else if std.record.has_field "description" user_def && !(std.is_string user_def.description) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.description must be a String",
+        }
+      else if std.record.has_field "home" user_def && !(std.is_string user_def.home) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.home must be a String",
+        }
+      else if std.record.has_field "shell" user_def && !(std.is_string user_def.shell) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.shell must be a String",
+        }
+      else if std.record.has_field "hashed_password" user_def && !(std.is_string user_def.hashed_password) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.hashed_password must be a String",
+        }
+      else if std.record.has_field "hashed_password_file" user_def
+      && (!(std.is_string user_def.hashed_password_file)
+      || std.string.length user_def.hashed_password_file <= 1
+      || std.string.substring 0 1 user_def.hashed_password_file != "/") then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.hashed_password_file must be a non-empty absolute path String starting with '/'",
+        }
+      else if std.record.has_field "authorized_keys" user_def
+      && (!(std.is_array user_def.authorized_keys) || !(std.array.all std.is_string user_def.authorized_keys)) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.authorized_keys must be an Array String",
+        }
+      else if std.record.has_field "create_home" user_def && !(std.is_bool user_def.create_home) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.create_home must be a Bool",
         }
       else
         'Ok
@@ -2801,6 +2846,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
+      std.array.length aspen3_pkg_index_names > 0,
+      std.array.length pkg_entries >= std.array.length aspen3_pkg_index_names,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen3_service_pkg_keys > 0,
@@ -4420,15 +4467,59 @@ fun onix =>
         validate_host_user_record
           "positive-self-test"
           "aspen-compute"
-          { group = "aspen-compute", extra_groups = ["video", "render"], home = "/var/lib/aspen-compute" }
+          {
+            uid = 991,
+            group = "aspen-compute",
+            extra_groups = ["video", "render"],
+            description = "Aspen Compute service user",
+            home = "/var/lib/aspen-compute",
+            shell = "/run/current-system/sw/bin/nologin",
+            hashed_password = "!",
+            hashed_password_file = "/run/artifacts/aspen-compute/password-hash",
+            authorized_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest"],
+            create_home = false,
+          }
       ),
-      # Negative: fail-closed regression proofs against `groups` and NixOS camelCase `extraGroups`
+      # Negative: fail-closed regression proofs across all 10 lib/host.ncl User contract fields
       onix.testing.assert_error_contains
         (validate_host_user_record "negative-self-test" "aspen-compute" { group = "aspen-compute", groups = ["video", "render"] })
         "disallowed field 'groups'",
       onix.testing.assert_error_contains
         (validate_host_user_record "negative-self-test" "svc" { group = "svc", extraGroups = ["wheel"] })
         "unknown User contract field",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { extra_groups = ["video"] })
+        "missing required field 'group'",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "" })
+        ".group must be a non-empty String",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = 42 })
+        ".group must be a non-empty String",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", extra_groups = "video" })
+        ".extra_groups must be an Array String",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", extra_groups = [123] })
+        ".extra_groups must be an Array String",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", uid = -1 })
+        ".uid must be a non-negative integer",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", uid = 1.5 })
+        ".uid must be a non-negative integer",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", create_home = "yes" })
+        ".create_home must be a Bool",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", hashed_password_file = "relative/pass" })
+        ".hashed_password_file must be a non-empty absolute path String",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", description = 7 })
+        ".description must be a String",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", authorized_keys = "ssh-ed25519 ..." })
+        ".authorized_keys must be an Array String",
     ]
     |> std.test.assert_all
   in
