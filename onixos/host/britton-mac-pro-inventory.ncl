@@ -321,7 +321,22 @@ fun onix =>
         settings = {
           bind_addr = "127.0.0.1:13306",
           model_id = "noble/qwen3-4b-4bit",
-          max_seq = 1024,
+          max_seq = 4096,
+          kv_quant = "q4",
+        },
+      },
+    },
+
+    noble-qwen3-coder-30b-serve = {
+      service = "noble-qwen3-serve",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          model_dir = "/var/lib/noble-qwen3-serve/models/qwen3-coder-30b-a3b-4bit",
+          bind_addr = "127.0.0.1:13307",
+          model_id = "noble/qwen3-coder-30b-a3b-4bit",
+          max_seq = 4096,
+          kv_quant = "q4",
         },
       },
     },
@@ -349,6 +364,7 @@ fun onix =>
           endpoint_url = "http://127.0.0.1:13305/v1",
           extra_endpoints = {
             "noble-qwen3" = "http://127.0.0.1:13306/v1",
+            "noble-qwen3-coder-30b" = "http://127.0.0.1:13307/v1",
           },
           research_mode = "disabled",
           proxy_activation_model = "Qwen3-0.6B-Q4_K_M",
