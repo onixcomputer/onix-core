@@ -193,6 +193,7 @@ let
     arch = systemArch;
     platform = pkgs.stdenv.hostPlatform.system;
     state_dir = cfg.stateDir;
+    offer_path = cfg.offerPath;
     publish_interval_seconds = cfg.publishIntervalSeconds;
     cgroup_v2 = {
       delegated = true;
@@ -216,6 +217,7 @@ let
   };
 
   acceleratorIds = map (a: a.id) cfg.accelerators;
+  offerDir = builtins.dirOf cfg.offerPath;
 in
 {
   options.services.aspen-compute-agent = {
@@ -266,6 +268,12 @@ in
       type = lib.types.nonEmptyStr;
       default = "/var/lib/aspen-compute-agent";
       description = "Durable local state directory for compute offer leases and reservation receipts.";
+    };
+
+    offerPath = lib.mkOption {
+      type = lib.types.nonEmptyStr;
+      default = "/run/molten/compute-offer.v1.json";
+      description = "Runtime JSON path where live host compute offers are published for Kiln metrics ingestion (`KILN_COMPUTE_OFFER_PATH`).";
     };
 
     publishIntervalSeconds = lib.mkOption {
@@ -346,6 +354,15 @@ in
         message = "services.aspen-compute-agent.stateDir must be a durable local absolute path outside /nix/store and /run/secrets (got ${cfg.stateDir})";
       }
       {
+        assertion =
+          lib.hasPrefix "/" cfg.offerPath
+          && !(lib.hasSuffix "/" cfg.offerPath)
+          && !(lib.hasInfix ".." cfg.offerPath)
+          && !(lib.hasPrefix "/nix/store" cfg.offerPath)
+          && !(lib.hasPrefix "/run/secrets" cfg.offerPath);
+        message = "services.aspen-compute-agent.offerPath must be a traversal-free absolute file path outside /nix/store and /run/secrets (got ${cfg.offerPath})";
+      }
+      {
         assertion = builtins.elem "video" cfg.supplementaryGroups && builtins.elem "render" cfg.supplementaryGroups;
         message = "services.aspen-compute-agent.supplementaryGroups must include both 'video' and 'render' for accelerator discovery";
       }
@@ -372,7 +389,7 @@ in
 
     systemd.tmpfiles.rules = [
       "d ${cfg.stateDir} 0750 ${cfg.user} ${cfg.group} -"
-      "d /run/aspen-compute-agent 0750 ${cfg.user} ${cfg.group} -"
+      "d /run/molten 0755 ${cfg.user} ${cfg.group} -"
     ];
 
     systemd.services.aspen-compute-agent = {
@@ -384,6 +401,10 @@ in
       ];
       wants = [ "network-online.target" ];
       restartTriggers = [ computeAgentConfigFile ];
+      environment = {
+        KILN_COMPUTE_OFFER_PATH = cfg.offerPath;
+        ASPEN_COMPUTE_OFFER_PATH = cfg.offerPath;
+      };
       unitConfig = {
         ConditionFileIsExecutable = "${cfg.package}/bin/${cfg.binaryName}";
       };
@@ -395,21 +416,22 @@ in
         Delegate = true;
         StateDirectory = "aspen-compute-agent";
         StateDirectoryMode = "0750";
-        RuntimeDirectory = "aspen-compute-agent";
-        RuntimeDirectoryMode = "0750";
+        RuntimeDirectory = "molten";
+        RuntimeDirectoryMode = "0755";
         WorkingDirectory = cfg.stateDir;
         ExecStart = lib.concatStringsSep " " [
           "${cfg.package}/bin/${cfg.binaryName}"
           "serve"
           "--config /etc/aspen-fabric/compute-agent.json"
           "--state-dir ${lib.escapeShellArg cfg.stateDir}"
-          "--publish-interval-secs ${toString cfg.publishIntervalSeconds}"
+          "--offer-path ${lib.escapeShellArg cfg.offerPath}"
+          "--interval-secs ${toString cfg.publishIntervalSeconds}"
         ];
         Restart = "on-failure";
         RestartSec = 5;
         TimeoutStopSec = 30;
         KillSignal = "SIGTERM";
-        UMask = "0027";
+        UMask = "0022";
         MemoryMax = cfg.memoryMax;
         TasksMax = cfg.tasksMax;
         # Hardening profile preserving cgroup v2 Delegate=true and GPU/accelerator device nodes.
@@ -422,9 +444,10 @@ in
         ProtectKernelModules = true;
         ProtectControlGroups = false;
         InaccessiblePaths = [ "/run/secrets" ];
-        ReadWritePaths = [
+        ReadWritePaths = lib.unique [
           cfg.stateDir
-          "/run/aspen-compute-agent"
+          "/run/molten"
+          offerDir
         ];
         RestrictSUIDSGID = true;
         LockPersonality = true;

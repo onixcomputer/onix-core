@@ -47,6 +47,24 @@ fun onix =>
         |> std.contract.blame
     )
   in
+  let OfferPath =
+    std.contract.custom (fun label value =>
+      if is_valid_state_dir value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid offer_path '%{std.to_string value}': must be a non-root, non-store, traversal-free absolute file path without trailing '/' or /run/secrets"
+        |> std.contract.blame
+    )
+  in
+  let parent_dir = fun path =>
+    let parts = std.string.split "/" path in
+    let n = std.array.length parts in
+    if n <= 2 then
+      "/"
+    else
+      std.string.join "/" (std.array.slice 0 (n - 1) parts)
+  in
   let StandaloneComputeAgentBin =
     std.contract.custom (fun label value =>
       if is_valid_compute_agent_bin value then
@@ -109,6 +127,10 @@ fun onix =>
     else if !(is_valid_state_dir cfg.state_dir) then
       'Error {
         message = "aspen-compute-agent state_dir must be a non-root, non-store, traversal-free absolute path without /run/secrets",
+      }
+    else if !(is_valid_state_dir cfg.offer_path) then
+      'Error {
+        message = "aspen-compute-agent offer_path must be a non-root, non-store, traversal-free absolute file path without /run/secrets",
       }
     else if cfg.publish_interval_seconds < 1 || cfg.publish_interval_seconds > 60 then
       'Error {
@@ -206,6 +228,11 @@ fun onix =>
           | StateDirPath
           | default
           = "/var/lib/aspen-compute-agent",
+        offer_path
+          | doc "Runtime JSON path where live host compute offers are published for Kiln metrics ingestion (KILN_COMPUTE_OFFER_PATH)."
+          | OfferPath
+          | default
+          = "/run/molten/compute-offer.v1.json",
         publish_interval_seconds
           | doc "Compute capacity offer publish cadence in seconds (1..=60, default 2)."
           | onix.PositiveInteger
@@ -328,6 +355,7 @@ fun onix =>
             host = args.machine_name,
             role = cfg.role,
             state_dir = cfg.state_dir,
+            offer_path = cfg.offer_path,
             publish_interval_seconds = cfg.publish_interval_seconds,
             cgroup_v2 = {
               delegated = true,
@@ -360,6 +388,13 @@ fun onix =>
           else
             {}
         in
+        let offer_dir = parent_dir cfg.offer_path in
+        let rw_paths =
+          if offer_dir == "/run/molten" || offer_dir == cfg.state_dir || offer_dir == "/" then
+            [cfg.state_dir, "/run/molten"]
+          else
+            [cfg.state_dir, "/run/molten", offer_dir]
+        in
         let firewall_cfg =
           if std.record.has_field "lan_interface" cfg then
             {
@@ -388,11 +423,13 @@ fun onix =>
             groups."%{cfg.group}" = {},
             tmpfiles = [
               "d %{cfg.state_dir} 0750 %{cfg.user} %{cfg.group} -",
-              "d /run/aspen-compute-agent 0750 %{cfg.user} %{cfg.group} -",
+              "d /run/molten 0755 %{cfg.user} %{cfg.group} -",
             ],
             environment = {
               ASPEN_COMPUTE_AGENT_CONFIG = "/etc/aspen-fabric/compute-agent.json",
               ASPEN_COMPUTE_AGENT_STATE_DIR = cfg.state_dir,
+              ASPEN_COMPUTE_OFFER_PATH = cfg.offer_path,
+              KILN_COMPUTE_OFFER_PATH = cfg.offer_path,
             },
             files = {
               "aspen-fabric/compute-agent.json" = {
@@ -416,9 +453,13 @@ fun onix =>
                     Group = cfg.group,
                     SupplementaryGroups = cfg.supplementary_groups,
                     Delegate = "yes",
-                    RuntimeDirectory = "aspen-compute-agent",
-                    RuntimeDirectoryMode = "0750",
+                    RuntimeDirectory = "molten",
+                    RuntimeDirectoryMode = "0755",
                     WorkingDirectory = cfg.state_dir,
+                    Environment = [
+                      "KILN_COMPUTE_OFFER_PATH=%{cfg.offer_path}",
+                      "ASPEN_COMPUTE_OFFER_PATH=%{cfg.offer_path}",
+                    ],
                     ExecStart = std.string.join " " [
                       exec_bin,
                       "serve",
@@ -426,14 +467,16 @@ fun onix =>
                       "/etc/aspen-fabric/compute-agent.json",
                       "--state-dir",
                       fleet.shell_arg cfg.state_dir,
-                      "--publish-interval-secs",
+                      "--offer-path",
+                      fleet.shell_arg cfg.offer_path,
+                      "--interval-secs",
                       std.to_string cfg.publish_interval_seconds,
                     ],
                     Restart = "on-failure",
                     RestartSec = "5s",
                     TimeoutStopSec = "30s",
                     KillSignal = "SIGTERM",
-                    UMask = "0027",
+                    UMask = "0022",
                     MemoryMax = cfg.memory_max,
                     TasksMax = std.to_string cfg.tasks_max,
                     NoNewPrivileges = "yes",
@@ -445,7 +488,7 @@ fun onix =>
                     ProtectKernelModules = "yes",
                     ProtectControlGroups = "no",
                     InaccessiblePaths = ["/run/secrets"],
-                    ReadWritePaths = [cfg.state_dir, "/run/aspen-compute-agent"],
+                    ReadWritePaths = rw_paths,
                     ReadOnlyPaths = ["/etc/aspen-fabric/compute-agent.json"],
                     RestrictSUIDSGID = "yes",
                     LockPersonality = "yes",
@@ -466,6 +509,7 @@ fun onix =>
         group = "aspen-compute-agent",
         supplementary_groups = ["video", "render"],
         state_dir = "/var/lib/aspen-compute-agent",
+        offer_path = "/run/molten/compute-offer.v1.json",
         publish_interval_seconds = 2,
         iroh_port = 9432,
         dataspace_port = "onix.mesh.compute.offers.v1",
@@ -557,15 +601,19 @@ fun onix =>
       [
         cfg_doc.schema == "aspen.compute-agent.config.v1",
         cfg_doc.host == "aspen1",
+        cfg_doc.offer_path == "/run/molten/compute-offer.v1.json",
         cfg_doc.publish_interval_seconds == 2,
         cfg_doc.cgroup_v2.delegated == true,
         cfg_doc.hardware.memory_gib == 128,
         std.array.length cfg_doc.hardware.accelerators == 1,
         svc.Delegate == "yes",
         svc.SupplementaryGroups == ["video", "render"],
+        svc.RuntimeDirectory == "molten",
+        svc.RuntimeDirectoryMode == "0755",
         svc.ProtectControlGroups == "no",
         svc.PrivateDevices == "no",
-        std.string.contains "--publish-interval-secs 2" svc.ExecStart,
+        std.string.contains "--offer-path /run/molten/compute-offer.v1.json" svc.ExecStart,
+        std.string.contains "--interval-secs 2" svc.ExecStart,
         sample.units."aspen-compute-agent.service".wanted_by == ["multi-user.target"],
         sample.firewall.allowed_tcp_ports == [],
         sample.firewall.allowed_udp_ports == [],
@@ -589,6 +637,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_cfg & { state_dir | force = "/nix/store/bad" }) "aspen1")
           "non-store",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_cfg & { offer_path | force = "/run/secrets/offer.json" }) "aspen1")
+          "without /run/secrets",
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_cfg & { publish_interval_seconds | force = 0 }) "aspen1")
           "between 1 and 60",

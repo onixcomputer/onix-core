@@ -1,6 +1,6 @@
 # Terminal-agnostic Rex-to-Niri bridge:
 #   rex-niri / rex-attach  local + remote Rex session attachments in Niri tiles
-#   rex-fleet-tunnels      persistent SSH tunnels into $XDG_RUNTIME_DIR/rex-fleet
+#   rex-fleet-tunnels      opt-in legacy SSH tunnels (retired by default under onix-mesh Dataspace continuity)
 #   rex-niri-daemon        desktop prompts (rex.ui.*), URL open, and OSC 7501 alerts
 {
   config,
@@ -40,12 +40,36 @@ let
     else
       18080
   );
-  kilnUrl = "http://100.110.43.11:8095";
-  portMeshBaseUrl =
-    if isBrittonDesktop then
-      "https://britton-desktop.bison-tailor.ts.net:7444"
+  meshContinuityPort = toString (
+    if osConfig != null then (osConfig.services.onix-mesh.continuityHttpPort or 18090) else 18090
+  );
+  meshContinuityMode =
+    if osConfig != null then
+      (osConfig.services.onix-mesh.continuityMode or "dataspace")
     else
-      "https://aspen3-1.bison-tailor.ts.net:7444";
+      "dataspace";
+  meshDataspacePort =
+    if osConfig != null then
+      (osConfig.services.onix-mesh.dataspacePort or "onix.mesh.continuity.dataspace.v1")
+    else
+      "onix.mesh.continuity.dataspace.v1";
+  meshContinuityUrl = "http://127.0.0.1:${meshContinuityPort}";
+  meshPeersCsv =
+    if osConfig != null && (osConfig.services.onix-mesh.peers or [ ]) != [ ] then
+      lib.concatStringsSep "," (map (peer: peer.iroh_url) osConfig.services.onix-mesh.peers)
+    else
+      "";
+  legacySshTunnelsEnabled =
+    config.onix.rexNiri.legacySshTunnels.enable
+    || (
+      osConfig != null
+      && (
+        (osConfig.services.onix-mesh.legacySshTunnels.enable or false)
+        || (osConfig.onix.rex.legacySshTunnels.enable or false)
+      )
+    );
+  kilnUrl = "http://100.110.43.11:8095";
+  portMeshBaseUrl = meshContinuityUrl;
 
   rexAwayNotify = pkgs.writeShellApplication {
     name = "rex-away-notify";
@@ -931,19 +955,32 @@ let
   daemonServicePath = "PATH=${daemonBinPath}:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin";
 in
 {
-  options.onix.rexNiri.packages = lib.mkOption {
-    type = lib.types.attrsOf lib.types.package;
-    internal = true;
-    readOnly = true;
-    default = {
-      rex-niri = rexNiri;
-      rex-quick-toggle = rexQuickToggle;
-      rex-fleet-preview = rexFleetPreview;
-      rex-pixel-app = rexPixelApp;
-      rex-pixel-camera = rexPixelCamera;
-      rex-drop = rexDrop;
+  options.onix.rexNiri = {
+    legacySshTunnels.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Opt-in compatibility flag re-enabling the legacy `rex-fleet-tunnels`
+        SSH tunnel supervisor user unit. Defaults to `false` under `onix-mesh`
+        Aspen Dataspace continuity (`http://127.0.0.1:18090`,
+        `ONIX_MESH_CONTINUITY_MODE=dataspace`).
+      '';
     };
-    description = "Rex-to-Niri bridge package, shared with Noctalia plugin and cockpit wiring.";
+
+    packages = lib.mkOption {
+      type = lib.types.attrsOf lib.types.package;
+      internal = true;
+      readOnly = true;
+      default = {
+        rex-niri = rexNiri;
+        rex-quick-toggle = rexQuickToggle;
+        rex-fleet-preview = rexFleetPreview;
+        rex-pixel-app = rexPixelApp;
+        rex-pixel-camera = rexPixelCamera;
+        rex-drop = rexDrop;
+      };
+      description = "Rex-to-Niri bridge package, shared with Noctalia plugin and cockpit wiring.";
+    };
   };
 
   config = {
@@ -965,16 +1002,23 @@ in
       REX_NIRI_TERMINAL = config.apps.terminal.command;
       REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
       REX_NIRI_PORT_MESH_PORT = portMeshPort;
-      REX_NIRI_IROH_GROUP = "bots.liquid";
-    }
-    // lib.optionalAttrs (isAspen3 || isBrittonDesktop) {
       REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+      REX_NIRI_IROH_GROUP = "bots.liquid";
+      ONIX_MESH_CONFIG = "/etc/aspen-fabric/onix-mesh.json";
+      ONIX_MESH_CONTINUITY_MODE = meshContinuityMode;
+      ONIX_MESH_DATASPACE_PORT = meshDataspacePort;
+      ONIX_MESH_CONTINUITY_URL = meshContinuityUrl;
+      REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshTunnelsEnabled then "1" else "0";
+    }
+    // lib.optionalAttrs (meshPeersCsv != "") {
+      ONIX_MESH_PEERS = meshPeersCsv;
     };
 
     systemd.user.services = {
-      rex-fleet-tunnels = {
+      # Retired by default in favor of `services.onix-mesh` Aspen Dataspace continuity.
+      rex-fleet-tunnels = lib.mkIf legacySshTunnelsEnabled {
         Unit = {
-          Description = "Rex fleet persistent SSH tunnel supervisor";
+          Description = "Opt-in legacy Rex fleet persistent SSH tunnel supervisor";
           After = [
             "network-online.target"
             "rex.service"
@@ -983,7 +1027,11 @@ in
         Service = {
           Type = "simple";
           ExecStart = "${lib.getExe' rexNiri "rex-niri"} tunnels";
-          Environment = [ servicePath ];
+          Environment = [
+            servicePath
+            "ONIX_MESH_CONTINUITY_MODE=legacy-ssh"
+            "REX_NIRI_LEGACY_SSH_TUNNELS=1"
+          ];
           Restart = "on-failure";
           RestartSec = 5;
         };
@@ -998,8 +1046,8 @@ in
           After = [
             "graphical-session.target"
             "rex.service"
-            "rex-fleet-tunnels.service"
-          ];
+          ]
+          ++ lib.optional legacySshTunnelsEnabled "rex-fleet-tunnels.service";
           PartOf = [ "graphical-session.target" ];
         };
         Service = {
@@ -1010,11 +1058,17 @@ in
             "REX_NIRI_TERMINAL=${config.apps.terminal.command}"
             "REX_NIRI_ALLOW_REMOTE_OPEN=${trustedRemoteOpenHosts}"
             "REX_NIRI_PORT_MESH_PORT=${portMeshPort}"
+            "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"
             "REX_NIRI_IROH_GROUP=bots.liquid"
             "REX_NIRI_KILN_URL=${kilnUrl}"
+            "ONIX_MESH_CONFIG=/etc/aspen-fabric/onix-mesh.json"
+            "ONIX_MESH_CONTINUITY_MODE=${meshContinuityMode}"
+            "ONIX_MESH_DATASPACE_PORT=${meshDataspacePort}"
+            "ONIX_MESH_CONTINUITY_URL=${meshContinuityUrl}"
+            "REX_NIRI_LEGACY_SSH_TUNNELS=${if legacySshTunnelsEnabled then "1" else "0"}"
           ]
+          ++ lib.optional (meshPeersCsv != "") "ONIX_MESH_PEERS=${meshPeersCsv}"
           ++ lib.optionals isAspen3 [
-            "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"
             "REX_NIRI_AWAY_NOTIFY_CMD=${lib.getExe rexAwayNotify}"
           ];
           Restart = "on-failure";

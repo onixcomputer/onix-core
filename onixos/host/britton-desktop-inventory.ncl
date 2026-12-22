@@ -430,6 +430,111 @@ fun onix =>
       },
     },
 
+    aspen-compute-agent = {
+      service = "aspen-compute-agent",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          role = "control-plane-compute",
+          memory_gib = 60,
+          capabilities = ["p150", "tt-metalium", "fast-build", "raft-voter", "x86_64-linux"],
+          accelerators = [
+            {
+              id = "tt-p150-0",
+              kind = "tenstorrent-blackhole-p150",
+              runtime = "tt-metalium",
+              device = "/dev/tenstorrent/0",
+              vram_gib = 32,
+              unified_memory = false,
+            },
+            {
+              id = "tt-p150-1",
+              kind = "tenstorrent-blackhole-p150",
+              runtime = "tt-metalium",
+              device = "/dev/tenstorrent/1",
+              vram_gib = 32,
+              unified_memory = false,
+            },
+            {
+              id = "amd-igpu-0",
+              kind = "amd-igpu",
+              runtime = "vulkan",
+              device = "/dev/dri/renderD128",
+              vram_gib = 2,
+              unified_memory = true,
+            },
+          ],
+          lan_ipv4 = "192.168.1.252",
+          lan_interface = "enp13s0",
+          self_endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+          peers = [
+            {
+              host = "aspen1",
+              lan_ipv4 = "192.168.1.239",
+              endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+              iroh_port = 9432,
+            },
+            {
+              host = "aspen2",
+              lan_ipv4 = "192.168.1.130",
+              endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+              iroh_port = 9432,
+            },
+            {
+              host = "aspen3",
+              lan_ipv4 = "192.168.1.132",
+              endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
+              iroh_port = 9432,
+            },
+            {
+              host = "britton-mac-pro",
+              lan_ipv4 = "192.168.1.52",
+              endpoint_id = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+              iroh_port = 9432,
+            },
+          ],
+        },
+      },
+    },
+
+    aspen-vcs = {
+      service = "aspen-vcs",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          lan_ipv4 = "192.168.1.252",
+          lan_interface = "enp13s0",
+          self_endpoint_id = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5",
+          peers = [
+            {
+              host = "aspen1",
+              lan_ipv4 = "192.168.1.239",
+              endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+              iroh_port = 9435,
+            },
+            {
+              host = "aspen2",
+              lan_ipv4 = "192.168.1.130",
+              endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+              iroh_port = 9435,
+            },
+            {
+              host = "aspen3",
+              lan_ipv4 = "192.168.1.132",
+              endpoint_id = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b",
+              iroh_port = 9435,
+            },
+            {
+              host = "britton-mac-pro",
+              lan_ipv4 = "192.168.1.52",
+              endpoint_id = "3045fa126eced690307e2d86013c8af9315784fb3e7e6d1d0ff9c4cae898ad47",
+              iroh_port = 9435,
+            },
+          ],
+        },
+      },
+    },
+
     tern-remote = {
       service = "tern-remote",
       roles.host = {

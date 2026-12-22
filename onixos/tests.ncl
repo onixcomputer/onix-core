@@ -14,8 +14,10 @@ fun onix =>
     antigravity-cli = (import "services/antigravity-cli.ncl") onix,
     apple-silicon-vendorfw = (import "services/apple-silicon-vendorfw.ncl") onix,
     arxiv-corpus = (import "services/arxiv-corpus.ncl") onix,
+    aspen-compute-agent = (import "services/aspen-compute-agent.ncl") onix,
     aspen-direct-stream = (import "services/aspen-direct-stream.ncl") onix,
     aspen-vault = (import "services/aspen-vault.ncl") onix,
+    aspen-vcs = (import "services/aspen-vcs.ncl") onix,
     aspen3-hardware = (import "services/aspen3-hardware.ncl") onix,
     audio-pipewire = (import "services/audio-pipewire.ncl") onix,
     berkeley-mono-font = (import "services/berkeley-mono-font.ncl") onix,
@@ -99,8 +101,10 @@ fun onix =>
   let tested_services = [
     service_catalog.apple-silicon-vendorfw,
     service_catalog.arxiv-corpus,
+    service_catalog.aspen-compute-agent,
     service_catalog.aspen-direct-stream,
     service_catalog.aspen-vault,
+    service_catalog.aspen-vcs,
     service_catalog.aspen3-hardware,
     service_catalog.audio-pipewire,
     service_catalog.berkeley-mono-font,
@@ -4203,6 +4207,48 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  # L6E: 5-host OnixOS inventory wiring for aspen-compute-agent (/run/molten/compute-offer.v1.json) and aspen-vcs
+  let aspen_liquid_compute_wiring_tests =
+    let five_hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory, iface = "enp191s0" },
+      { name = "aspen2", inv = host_inventory, iface = "enp191s0" },
+      { name = "aspen3", inv = aspen3_host_inventory, iface = "eth0" },
+      { name = "britton-desktop", inv = britton_desktop_host_inventory, iface = "enp13s0" },
+      { name = "britton-mac-pro", inv = britton_mac_pro_host_inventory, iface = "end0" },
+    ]
+    in
+    let all_five_hosts_wired =
+      five_hosts
+      |> std.array.all (fun h =>
+        let ca = (eval_inventory_instance h.name h.inv "aspen-compute-agent" "host").host | onix.host.HostOutput in
+        let vcs = (eval_inventory_instance h.name h.inv "aspen-vcs" "host").host | onix.host.HostOutput in
+        let ca_svc = ca.units."aspen-compute-agent.service".sections.Service in
+        let vcs_svc = vcs.units."aspen-vcs-gateway.service".sections.Service in
+        let ca_doc = std.deserialize 'Json ca.files."aspen-fabric/compute-agent.json".text in
+        let vcs_doc = std.deserialize 'Json vcs.files."aspen-fabric/vcs-gateway.json".text in
+        ca_doc.host == h.name
+        && ca_doc.offer_path == "/run/molten/compute-offer.v1.json"
+        && std.array.length ca_doc.dataspace.peers == 4
+        && ca_svc.Delegate == "yes"
+        && ca_svc.RuntimeDirectory == "molten"
+        && ca_svc.RuntimeDirectoryMode == "0755"
+        && std.string.contains "--offer-path /run/molten/compute-offer.v1.json" ca_svc.ExecStart
+        && std.string.contains "--interval-secs 2" ca_svc.ExecStart
+        && ca.firewall.allowed_udp_ports == []
+        && (std.record.get h.iface ca.firewall.interfaces).allowed_udp_ports == [9432]
+        && vcs_doc.host == h.name
+        && vcs_doc.listen_address == "127.0.0.1:9434"
+        && std.array.length vcs_doc.iroh.peers == 4
+        && std.string.contains "--listen 127.0.0.1:9434" vcs_svc.ExecStart
+        && vcs.firewall.allowed_udp_ports == []
+        && (std.record.get h.iface vcs.firewall.interfaces).allowed_udp_ports == [9435]
+      )
+    in
+    [
+      all_five_hosts_wired,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -4232,6 +4278,7 @@ fun onix =>
     britton_mac_pro_catalog_lock = britton_mac_pro_catalog_lock_tests,
     britton_mac_pro_aurora_four_layer_contract = britton_mac_pro_aurora_four_layer_contract_tests,
     five_host_fleet_parity = five_host_fleet_parity_tests,
+    aspen_liquid_compute_wiring = aspen_liquid_compute_wiring_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = aspen2_host_instance_names,

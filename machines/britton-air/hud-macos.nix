@@ -42,8 +42,25 @@ let
     ];
   };
   trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,cproof-brittonr";
-  portMeshPort = "18080";
-  portMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:7444";
+  onixMeshContinuityPort = "18090";
+  onixMeshIrohPort = 9436;
+  onixMeshDataspacePort = "onix.mesh.continuity.dataspace.v1";
+  onixMeshContinuityUrl = "http://127.0.0.1:${onixMeshContinuityPort}";
+  onixMeshPeerIrohUrls = lib.mapAttrsToList (
+    peerHost: addr:
+    "iroh://${kiln.irohEndpointIds.${peerHost}}@${addr}:${toString onixMeshIrohPort}"
+  ) kiln.lanAddresses;
+  onixMeshPeersCsv = lib.concatStringsSep "," onixMeshPeerIrohUrls;
+  legacySshTunnelsEnabled =
+    config.onix.airHud.legacySshTunnels.enable
+    || (config.onix.rex.legacySshBridge.enable or false);
+  onixMeshContinuityMode = if legacySshTunnelsEnabled then "legacy-ssh" else "dataspace";
+  portMeshPort = onixMeshContinuityPort;
+  portMeshBaseUrl =
+    if (config.onix.rex.legacyPortMeshBaseUrl or null) != null then
+      config.onix.rex.legacyPortMeshBaseUrl
+    else
+      onixMeshContinuityUrl;
   # Speaches on britton-desktop was removed in 680b84c3; match the Linux fleet's
   # OpenAI-compatible Whisper STT backend on aspen3's Lemonade server.
   speachesUrl = "http://aspen3-1.bison-tailor.ts.net:13305";
@@ -203,21 +220,34 @@ let
     };
 in
 {
-  options.onix.airHud.packages = lib.mkOption {
-    type = lib.types.attrsOf lib.types.package;
-    internal = true;
-    readOnly = true;
-    default = {
-      inherit
-        fleet-cockpit-macos
-        onix-deck-macos
-        onix-deck-pending-macos
-        onix-flow-macos
-        onix-jump-macos
-        ;
-      rex-niri = rexNiri;
+  options.onix.airHud = {
+    legacySshTunnels.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Opt-in compatibility flag re-enabling the legacy `rex-fleet-tunnels`
+        SSH tunnel LaunchAgent on macOS. Defaults to `false` under `onix-mesh`
+        Aspen Dataspace continuity (`http://127.0.0.1:18090`,
+        `ONIX_MESH_CONTINUITY_MODE=dataspace`).
+      '';
     };
-    description = "HUD helper packages, shared with the OmniWM key bindings.";
+
+    packages = lib.mkOption {
+      type = lib.types.attrsOf lib.types.package;
+      internal = true;
+      readOnly = true;
+      default = {
+        inherit
+          fleet-cockpit-macos
+          onix-deck-macos
+          onix-deck-pending-macos
+          onix-flow-macos
+          onix-jump-macos
+          ;
+        rex-niri = rexNiri;
+      };
+      description = "HUD helper packages, shared with the OmniWM key bindings.";
+    };
   };
 
   config = {
@@ -258,10 +288,16 @@ in
         REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
         REX_NIRI_PORT_MESH_PORT = portMeshPort;
         REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+        ONIX_MESH_CONTINUITY_MODE = onixMeshContinuityMode;
+        ONIX_MESH_DATASPACE_PORT = onixMeshDataspacePort;
+        ONIX_MESH_CONTINUITY_URL = onixMeshContinuityUrl;
+        ONIX_MESH_PEERS = onixMeshPeersCsv;
+        REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshTunnelsEnabled then "1" else "0";
       };
 
+      # Retired by default in favor of `onix-mesh` Aspen Dataspace continuity.
       launchd.agents.rex-fleet-tunnels = {
-        enable = true;
+        enable = legacySshTunnelsEnabled;
         config = {
           ProgramArguments = [
             (lib.getExe' rexNiri "rex-niri")
@@ -274,6 +310,8 @@ in
           EnvironmentVariables = {
             HOME = userHome;
             PATH = daemonPath;
+            ONIX_MESH_CONTINUITY_MODE = "legacy-ssh";
+            REX_NIRI_LEGACY_SSH_TUNNELS = "1";
           };
           StandardOutPath = "${userHome}/Library/Logs/rex-fleet-tunnels.log";
           StandardErrorPath = "${userHome}/Library/Logs/rex-fleet-tunnels.err.log";
@@ -298,6 +336,11 @@ in
             REX_NIRI_ALLOW_REMOTE_OPEN = trustedRemoteOpenHosts;
             REX_NIRI_PORT_MESH_PORT = portMeshPort;
             REX_NIRI_PORT_MESH_BASE_URL = portMeshBaseUrl;
+            ONIX_MESH_CONTINUITY_MODE = onixMeshContinuityMode;
+            ONIX_MESH_DATASPACE_PORT = onixMeshDataspacePort;
+            ONIX_MESH_CONTINUITY_URL = onixMeshContinuityUrl;
+            ONIX_MESH_PEERS = onixMeshPeersCsv;
+            REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshTunnelsEnabled then "1" else "0";
             REX_NIRI_KILN_URL = kiln.serverUrl;
             REX_NIRI_SPEACHES_URL = speachesUrl;
             REX_NIRI_SPEACHES_MODEL = speachesModel;
