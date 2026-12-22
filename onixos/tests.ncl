@@ -4087,7 +4087,7 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'Aarch64Linux,
-      std.array.length pkg_entries == 106,
+      std.array.length pkg_entries == 107,
       std.array.length macpro_pkg_index_names == 103,
       all_entries_valid,
       index_parity_ok,
