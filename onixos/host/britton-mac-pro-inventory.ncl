@@ -328,6 +328,12 @@ fun onix =>
             britton-mac-pro = "joiner",
           },
           credentials_mode = 'socket,
+          fallback_join_tokens = [
+            {
+              name = "invite-britton-desktop-local",
+              path = "/var/lib/mac-pro-mesh-llm/invite-britton-desktop",
+            },
+          ],
           endpoint_url = "http://127.0.0.1:13305/v1",
           research_mode = "disabled",
           proxy_activation_model = "Qwen3-0.6B-Q4_K_M",

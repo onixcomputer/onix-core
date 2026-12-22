@@ -196,6 +196,11 @@ fun onix =>
           | credentials.NonStoreSecretPath
           | default
           = "/run/onix-creds/socket",
+        fallback_join_tokens
+          | doc "Optional operator-staged local invite token files loaded via systemd LoadCredential as fallback when socket credentials are unavailable."
+          | Array { name | onix.NonEmptyString, path | credentials.NonStoreSecretPath }
+          | default
+          = [],
         residency_mode
           | doc "Dynamic on-demand model residency mode for this node's accelerators."
           | std.enum.TagOrString
@@ -367,18 +372,37 @@ fun onix =>
         "json",
       ]
       in
-      let join_file_args =
-        credential_names
-        |> std.array.map (fun name => "--join-file \"$CREDENTIALS_DIRECTORY\"/%{shell_arg name}")
+      let fallback_credential_names =
+        if is_joiner then
+          cfg.fallback_join_tokens |> std.array.map (fun t => t.name)
+        else
+          []
       in
+      let all_credential_names = credential_names @ fallback_credential_names in
       let start_script =
-        std.string.join
-          "\n"
-          [
-            "export LD_LIBRARY_PATH=\"$MESH_LLM_GCC_LIB/lib\"",
-            "unset MESH_LLM_GCC_LIB",
-            std.string.join " " (["exec mesh-llm", shell_args launch_args] @ join_file_args),
-          ]
+        if all_credential_names == [] then
+          std.string.join
+            "\n"
+            [
+              "export LD_LIBRARY_PATH=\"$MESH_LLM_GCC_LIB/lib\"",
+              "unset MESH_LLM_GCC_LIB",
+              "exec mesh-llm %{shell_args launch_args}",
+            ]
+        else
+          std.string.join
+            "\n"
+            [
+              "export LD_LIBRARY_PATH=\"$MESH_LLM_GCC_LIB/lib\"",
+              "unset MESH_LLM_GCC_LIB",
+              "join_args=()",
+              "for cred in %{shell_args all_credential_names}; do",
+              "  f=\"$CREDENTIALS_DIRECTORY/$cred\"",
+              "  if [ -s \"$f\" ]; then",
+              "    join_args+=(--join-file \"$f\")",
+              "  fi",
+              "done",
+              "exec mesh-llm %{shell_args launch_args} \"${join_args[@]}\"",
+            ]
       in
 
       let watchdog_api = m%"
@@ -533,9 +557,17 @@ fun onix =>
           )
       in
       let host_load_credentials =
-        join_peers
-        |> std.array.map (fun peer =>
-          (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket (credential peer) "/run/artifacts/%{invites_artifact}/%{peer}").directive
+        (
+          join_peers
+          |> std.array.map (fun peer =>
+            (credentials.bind_credential cfg.credentials_mode cfg.credentials_socket (credential peer) "/run/artifacts/%{invites_artifact}/%{peer}").directive
+          )
+        )
+        @ (
+          if is_joiner then
+            cfg.fallback_join_tokens |> std.array.map (fun t => "%{t.name}:%{t.path}")
+          else
+            []
         )
       in
       let host_unit_ordering =
