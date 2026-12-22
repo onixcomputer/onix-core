@@ -421,7 +421,7 @@ fun onix =>
             packages = host_packages,
             users."%{cfg.user}" = {
               group = cfg.group,
-              groups = cfg.supplementary_groups,
+              extra_groups = cfg.supplementary_groups,
               home = cfg.state_dir,
               description = "Aspen Liquid Compute offer publisher and reservation actuator",
             },
