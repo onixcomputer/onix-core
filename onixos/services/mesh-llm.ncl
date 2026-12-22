@@ -777,8 +777,8 @@ fun onix =>
         endpoint_url = null,
         mesh_bind_address = "192.168.1.130",
         research_mode = "provider",
-        research_arxiv_address = "192.168.1.130:7998",
-        research_laya_address = "192.168.1.130:7999",
+        research_arxiv_address = "127.0.0.1:7998",
+        research_laya_address = "127.0.0.1:7999",
         research_backend_units = ["arxiv-corpus-arxiv-aspen2.service", "laya-laya-aspen2.service"],
       }
       in
@@ -854,7 +854,7 @@ fun onix =>
         std.string.contains "'Welcome to SOPS! Edit this file as you please!'" invites.generator_script,
         std.string.contains "> \"$out/britton-desktop\"" invites.generator_script,
         joiner.nixos.environment.etc."%{svc}/config.toml".text == "version = 1\n\n[[plugin]]\nname = \"research\"\ncommand = \"onix-mesh-research\"\nargs = [\"/etc/mesh-llm-mesh-llm-private-inference/research.json\"]\n",
-        joiner.nixos.environment.etc."%{svc}/research.json".text == "{\"arxiv\":\"192.168.1.130:7998\",\"laya\":\"192.168.1.130:7999\",\"mode\":\"provider\"}",
+        joiner.nixos.environment.etc."%{svc}/research.json".text == "{\"arxiv\":\"127.0.0.1:7998\",\"laya\":\"127.0.0.1:7999\",\"mode\":\"provider\"}",
         std.array.length unit.restartTriggers == 2,
         joiner.nixos.users.users.mesh-llm.home == "/var/lib/%{svc}",
         joiner.nixos.systemd.tmpfiles.rules == ["Z /var/lib/%{svc} - mesh-llm mesh-llm -"],

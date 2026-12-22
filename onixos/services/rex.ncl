@@ -455,6 +455,24 @@ fun onix =>
           )
         ).output.host
       in
+      let legacy_fallback_sample =
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "rex",
+              role_name = 'host,
+              instance_name = "rex",
+              machine_name = "aspen3",
+              settings = defaults & { legacy_tailscale_serve | force = true },
+              packages = {
+                coreutils = "/nix/store/coreutils-pkg",
+                nushell = "/nix/store/nushell-pkg",
+                rex = "/nix/store/rex-pkg",
+              },
+            }
+          )
+        ).output.host
+      in
       [
         # Aspen-native default: zero Tailscale packages, units, listeners, or *.ts.net seeds
         !(std.array.elem "tailscale" interface.packages),
@@ -495,6 +513,7 @@ fun onix =>
         std.string.contains "--https=7443" legacy_sample.files."rex/tailscale-serve.nu".text,
         legacy_sample.units."rex-tailscale-serve.service".wanted_by == ["multi-user.target"],
         std.string.contains "https://britton-desktop.bison-tailor.ts.net:7443" legacy_sample.files."rex/hosts-seed.nu".text,
+        std.string.contains "/run/current-system/sw/bin/tailscale" legacy_fallback_sample.files."rex/tailscale-serve.nu".text,
         legacy_sample.environment.ONIX_MESH_CONTINUITY_MODE == "legacy-ssh",
         legacy_sample.environment.REX_NIRI_LEGACY_SSH_TUNNELS == "1",
       ]

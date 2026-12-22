@@ -623,7 +623,11 @@ in
                 }
                 {
                   alert = "CoreFleetServiceInactive";
-                  expr = ''systemd_unit_state{name=~"kiln-fleet\\.service|kiln-web-service\\.service|molten\\.service|rex-tailscale-serve\\.service",state="active"} != 1'';
+                  expr =
+                    if config.onix.rex.legacyTailscaleServe.enable then
+                      ''systemd_unit_state{name=~"kiln-fleet\\.service|kiln-web-service\\.service|molten\\.service|onix-mesh-continuity\\.service|rex-tailscale-serve\\.service",state="active"} != 1''
+                    else
+                      ''systemd_unit_state{name=~"kiln-fleet\\.service|kiln-web-service\\.service|molten\\.service|onix-mesh-continuity\\.service",state="active"} != 1'';
                   for = "2m";
                   labels.severity = "critical";
                   annotations = {

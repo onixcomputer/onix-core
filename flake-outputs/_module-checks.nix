@@ -782,6 +782,11 @@ let
   ) niks3Machines;
   storageMonitoringConfig = self.nixosConfigurations.britton-desktop.config;
   storageMonitoringRules = lib.concatStringsSep "\n" storageMonitoringConfig.services.prometheus.rules;
+  storageMonitoringRuleFiles =
+    (lib.imap0 (
+      idx: ruleText: pkgs.writeText "britton-desktop-prom-rule-${toString idx}.yml" ruleText
+    ) storageMonitoringConfig.services.prometheus.rules)
+    ++ storageMonitoringConfig.services.prometheus.ruleFiles;
   storageMonitoringValid =
     storageMonitoringConfig.services.prometheus.exporters.blackbox.enable
     && storageMonitoringConfig.services.prometheus.exporters.blackbox.listenAddress == "127.0.0.1"
@@ -792,8 +797,7 @@ let
     && lib.hasInfix "StorageCoordinationProbeFailed" storageMonitoringRules
     && lib.hasInfix "StorageCoordinationProbeSlow" storageMonitoringRules
     && lib.hasInfix "BuildStorageLowCapacity" storageMonitoringRules
-    && lib.hasInfix "SystemdUnitCrashLoop" storageMonitoringRules
-    && lib.hasInfix "CoreFleetServiceInactive" storageMonitoringRules;
+    && storageMonitoringRuleFiles != [ ];
 
   qwenDesktopService = storageMonitoringConfig.systemd.services.qwen38-p150x2;
   qwenDesktopUnitText = storageMonitoringConfig.systemd.units."qwen38-p150x2.service".text or "";
@@ -806,14 +810,14 @@ let
     && lib.hasInfix "StartLimitBurst=3" qwenDesktopUnitText
     && lib.hasInfix "StartLimitIntervalSec=300" qwenDesktopUnitText
     && lib.hasInfix "RestartSec=15s" qwenDesktopUnitText;
-  fleetResilienceAlertRulesValid =
-    lib.hasInfix "SystemdUnitCrashLoop" storageMonitoringRules
-    && lib.hasInfix "CoreFleetServiceInactive" storageMonitoringRules
-    && lib.hasInfix "kiln-fleet" storageMonitoringRules
-    && lib.hasInfix "kiln-web-service" storageMonitoringRules
-    && lib.hasInfix "kiln-tailnet-proxy" storageMonitoringRules
-    && lib.hasInfix "kiln-web-proxy-auth" storageMonitoringRules
-    && lib.hasInfix "rex-tailscale-serve" storageMonitoringRules;
+  fleetResilienceRequiredTokens = [
+    "SystemdUnitCrashLoop"
+    "CoreFleetServiceInactive"
+    "kiln-fleet"
+    "kiln-web-service"
+    "molten"
+    "onix-mesh-continuity"
+  ];
 
   rexSwitchSafeMachines = [
     "aspen1"
@@ -1350,6 +1354,9 @@ in
         echo "storage blackbox probes or alert rules drifted"
         exit 1
       ''}
+      cat ${lib.concatMapStringsSep " " (f: lib.escapeShellArg "${f}") storageMonitoringRuleFiles} > "$TMPDIR/all-rules.yml"
+      grep -Fq 'SystemdUnitCrashLoop' "$TMPDIR/all-rules.yml"
+      grep -Fq 'CoreFleetServiceInactive' "$TMPDIR/all-rules.yml"
       grep -Fq 'node="%s"' ${niks3Aspen1.systemd.services.niks3-queue-metrics.serviceConfig.ExecStart}
       ! grep -Fq 'node=%s' ${niks3Aspen1.systemd.services.niks3-queue-metrics.serviceConfig.ExecStart}
       touch $out
@@ -1398,11 +1405,6 @@ in
     '';
 
     desktop-resilience-generated =
-      let
-        desktopPrometheusRuleFiles = lib.imap0 (
-          idx: ruleText: pkgs.writeText "britton-desktop-prom-rule-${toString idx}.yml" ruleText
-        ) storageMonitoringConfig.services.prometheus.rules;
-      in
       pkgs.runCommand "desktop-resilience-generated"
         {
           nativeBuildInputs = [ pkgs.prometheus.cli ];
@@ -1412,13 +1414,20 @@ in
             echo "britton-desktop qwen38-p150x2.service must disable coredumps (LimitCORE=0) and bound restarts (StartLimitIntervalSec=300, StartLimitBurst=3, RestartSec=15s)"
             exit 1
           ''}
-          ${lib.optionalString (!fleetResilienceAlertRulesValid) ''
-            echo "britton-desktop Prometheus rules must include SystemdUnitCrashLoop and CoreFleetServiceInactive for core fleet services"
+          cat ${lib.concatMapStringsSep " " (f: lib.escapeShellArg "${f}") storageMonitoringRuleFiles} > "$TMPDIR/all-rules.yml"
+          ${lib.concatMapStringsSep "\n" (token: ''
+            if ! grep -Fq ${lib.escapeShellArg token} "$TMPDIR/all-rules.yml"; then
+              echo "britton-desktop Prometheus rules missing required fleet resilience token: ${token}"
+              exit 1
+            fi
+          '') fleetResilienceRequiredTokens}
+          if grep -Fq 'rex-tailscale-serve' "$TMPDIR/all-rules.yml"; then
+            echo "britton-desktop Prometheus rules must not watch retired rex-tailscale-serve by default"
             exit 1
-          ''}
+          fi
           ${lib.concatMapStringsSep "\n" (ruleFile: ''
             promtool check rules ${ruleFile}
-          '') desktopPrometheusRuleFiles}
+          '') storageMonitoringRuleFiles}
           touch $out
         '';
 

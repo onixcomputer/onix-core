@@ -141,7 +141,7 @@ let
       export ONIX_JUMP_KITTY_APP="''${ONIX_JUMP_KITTY_APP:-${pkgs.kitty}/Applications/kitty.app}"
       export ONIX_FLEET_HERDR="''${ONIX_FLEET_HERDR:-${pairs fleetHerdr}}"
       export KILN_FLEET_SERVER="''${KILN_FLEET_SERVER:-${kilnUrl}}"
-      export KILN_CONSOLE_URL="''${KILN_CONSOLE_URL:-${kiln.consoleUrl}}"
+      export KILN_CONSOLE_URL="''${KILN_CONSOLE_URL:-${kilnUrl}}"
     ''
     + builtins.readFile ./hud/onix-jump-macos.sh;
   };
