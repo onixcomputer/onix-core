@@ -35,14 +35,12 @@ let
     host = peerHost;
     lan_address = addr;
     iroh_port = cfg.irohPort;
-    continuity_http_port = cfg.continuityHttpPort;
-    continuity_url = "http://${addr}:${toString cfg.continuityHttpPort}";
     dataspace_port = cfg.dataspacePort;
     iroh_endpoint_id = fleet.irohEndpointIds.${peerHost};
     iroh_url = "iroh://${fleet.irohEndpointIds.${peerHost}}@${addr}:${toString cfg.irohPort}";
   }) (lib.filterAttrs (peerHost: _: peerHost != hostName) fleet.lanAddresses);
 
-  peerContinuityUrls = map (peer: peer.continuity_url) cfg.peers;
+  peerIrohUrls = map (peer: peer.iroh_url) cfg.peers;
 
   meshConfigFile = json.generate "onix-mesh-config.json" {
     schema = "onix.mesh.continuity.v1";
@@ -189,7 +187,7 @@ in
       ONIX_MESH_CONTINUITY_MODE = cfg.continuityMode;
       ONIX_MESH_DATASPACE_PORT = cfg.dataspacePort;
       ONIX_MESH_CONTINUITY_URL = localContinuityUrl;
-      ONIX_MESH_PEERS = lib.concatStringsSep "," peerContinuityUrls;
+      ONIX_MESH_PEERS = lib.concatStringsSep "," peerIrohUrls;
       REX_NIRI_PORT_MESH_BASE_URL = lib.mkDefault localContinuityUrl;
       REX_NIRI_LEGACY_SSH_TUNNELS = if cfg.legacySshTunnels.enable then "1" else "0";
     };
@@ -220,7 +218,7 @@ in
         ONIX_MESH_CONTINUITY_MODE = cfg.continuityMode;
         ONIX_MESH_DATASPACE_PORT = cfg.dataspacePort;
         ONIX_MESH_CONTINUITY_URL = localContinuityUrl;
-        ONIX_MESH_PEERS = lib.concatStringsSep "," peerContinuityUrls;
+        ONIX_MESH_PEERS = lib.concatStringsSep "," peerIrohUrls;
         REX_NIRI_PORT_MESH_PORT = toString cfg.continuityHttpPort;
         REX_NIRI_IROH_GROUP = "bots.liquid";
         REX_NIRI_LEGACY_SSH_TUNNELS = if cfg.legacySshTunnels.enable then "1" else "0";

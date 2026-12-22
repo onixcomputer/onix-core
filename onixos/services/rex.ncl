@@ -146,18 +146,10 @@ fun onix =>
         |> std.array.filter (fun peer => peer.host != args.machine_name)
         |> std.array.map (fun peer =>
           let iroh_p = if std.record.has_field "iroh_port" peer then peer.iroh_port else cfg.iroh_port in
-          let http_p =
-            if std.record.has_field "continuity_http_port" peer then
-              peer.continuity_http_port
-            else
-              cfg.continuity_http_port
-          in
           {
             host = peer.host,
             lan_address = peer.lan_ipv4,
             iroh_port = iroh_p,
-            continuity_http_port = http_p,
-            continuity_url = "http://%{peer.lan_ipv4}:%{std.to_string http_p}",
             dataspace_port = cfg.dataspace_port,
             iroh_endpoint_id = peer.endpoint_id,
             iroh_url = "iroh://%{peer.endpoint_id}@%{peer.lan_ipv4}:%{std.to_string iroh_p}",
@@ -181,7 +173,7 @@ fun onix =>
       in
       let peer_urls_csv =
         remote_mesh_peers
-        |> std.array.map (fun peer => peer.continuity_url)
+        |> std.array.map (fun peer => peer.iroh_url)
         |> std.string.join ","
       in
       let onix_mesh_json =
@@ -211,7 +203,7 @@ fun onix =>
           for _ in 1..30 {
             let st = (do { ^"%{p.tailscale}/bin/tailscale" status --peers=false --json } | complete)
             if $st.exit_code == 0 {
-              let parsed = (try { $st.stdout | from json } catch { {} })
+              let parsed = (try { $st.stdout | from json --strict } catch { {} })
               if (($parsed.BackendState? | default "") == "Running") {
                 ^"%{p.tailscale}/bin/tailscale" serve --bg --https=%{port_str} $"unix:/run/user/($uid)/rex/tailnet.sock"
                 exit 0
@@ -239,15 +231,15 @@ fun onix =>
             print -e "rex-hosts-seed: rex hosts list did not succeed within 10s"
             exit 1
           }
-          let parsed = (try { $hosts_json | from json } catch { { hosts: [] } })
+          let parsed = (try { $hosts_json | from json --strict } catch { { hosts: [] } })
           let current_hosts = (
             ($parsed.hosts? | default [])
             | each {|entry| if ($entry.host? != null) { $entry.host } else { $entry } }
           )
-          let desired = (%{fleet.nu_quote peer_hosts_json} | from json)
+          let desired = (%{fleet.nu_quote peer_hosts_json} | from json --strict)
           for row in ($desired | transpose label endpoint) {
-            let target_label = ($row.label | str downcase)
-            let matching = ($current_hosts | where {|h| (($h.label? | default "" | str downcase) == $target_label) })
+            let target_label = ($row.label | str lowercase)
+            let matching = ($current_hosts | where {|h| (($h.label? | default "" | str lowercase) == $target_label) })
             if ($matching | is-not-empty) {
               let existing_eps = ($matching | each {|h| ($h.endpoints? | default []) } | flatten)
               if not ($row.endpoint in $existing_eps) {
@@ -444,6 +436,10 @@ fun onix =>
         std.array.length mesh_doc.peers == 4,
         !(std.array.any (fun peer => peer.host == "aspen1") mesh_doc.peers),
         sample.environment.ONIX_MESH_CONTINUITY_MODE == "dataspace",
+        sample.environment.ONIX_MESH_CONTINUITY_URL == "http://127.0.0.1:18090",
+        std.string.contains "iroh://" sample.environment.ONIX_MESH_PEERS,
+        std.string.contains ":9436" sample.environment.ONIX_MESH_PEERS,
+        !(std.string.contains ":18090" sample.environment.ONIX_MESH_PEERS),
         sample.environment.REX_NIRI_LEGACY_SSH_TUNNELS == "0",
         !(std.string.contains ":7444" sample.environment.REX_NIRI_PORT_MESH_BASE_URL),
         legacy_sample.environment.ONIX_MESH_CONTINUITY_MODE == "legacy-ssh",

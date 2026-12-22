@@ -48,7 +48,7 @@ let
       for _ in 1..30 {
         let st = (do { ^${tailscaleBin} status --peers=false --json } | complete)
         if $st.exit_code == 0 {
-          let parsed = (try { $st.stdout | from json } catch { {} })
+          let parsed = (try { $st.stdout | from json --strict } catch { {} })
           if (($parsed.BackendState? | default "") == "Running") {
             ^${tailscaleBin} serve --bg --https=${toString tailscaleServePort} $"unix:/run/user/($uid)/rex/tailnet.sock"
             ${lib.optionalString portMeshServeEnabled ''
@@ -85,16 +85,16 @@ let
         exit 1
       }
 
-      let parsed = (try { $hosts_json | from json } catch { { hosts: [] } })
+      let parsed = (try { $hosts_json | from json --strict } catch { { hosts: [] } })
       let current_hosts = (
         ($parsed.hosts? | default [])
         | each {|entry| if ($entry.host? != null) { $entry.host } else { $entry } }
       )
-      let desired = (${builtins.toJSON peerEndpointsJson} | from json)
+      let desired = (${builtins.toJSON peerEndpointsJson} | from json --strict)
 
       for row in ($desired | transpose label endpoint) {
-        let target_label = ($row.label | str downcase)
-        let matching = ($current_hosts | where {|h| (($h.label? | default "" | str downcase) == $target_label) })
+        let target_label = ($row.label | str lowercase)
+        let matching = ($current_hosts | where {|h| (($h.label? | default "" | str lowercase) == $target_label) })
         if ($matching | is-not-empty) {
           let existing_eps = ($matching | each {|h| ($h.endpoints? | default []) } | flatten)
           if not ($row.endpoint in $existing_eps) {
@@ -155,7 +155,7 @@ let
     '';
   };
 
-  peerContinuityUrls = map (peer: peer.continuity_url) meshCfg.peers;
+  peerIrohUrls = map (peer: peer.iroh_url) meshCfg.peers;
 in
 {
   imports = [
@@ -242,7 +242,7 @@ in
               ONIX_MESH_CONTINUITY_MODE = meshCfg.continuityMode;
               ONIX_MESH_DATASPACE_PORT = meshCfg.dataspacePort;
               ONIX_MESH_CONTINUITY_URL = "http://127.0.0.1:${toString meshCfg.continuityHttpPort}";
-              ONIX_MESH_PEERS = lib.concatStringsSep "," peerContinuityUrls;
+              ONIX_MESH_PEERS = lib.concatStringsSep "," peerIrohUrls;
               REX_NIRI_LEGACY_SSH_TUNNELS = if meshCfg.legacySshTunnels.enable then "1" else "0";
             }
             // lib.optionalAttrs portMeshServeEnabled {
@@ -283,7 +283,7 @@ in
             REX_NIRI_PORT_MESH_BASE_URL = legacyPortMeshBaseUrl;
             ONIX_MESH_CONFIG = "/etc/aspen-fabric/onix-mesh.json";
             ONIX_MESH_CONTINUITY_MODE = meshCfg.continuityMode;
-            ONIX_MESH_PEERS = lib.concatStringsSep "," peerContinuityUrls;
+            ONIX_MESH_PEERS = lib.concatStringsSep "," peerIrohUrls;
             REX_NIRI_KILN_URL = "http://100.110.43.11:8095";
             REX_NIRI_SPEACHES_URL = "http://aspen3-1.bison-tailor.ts.net:13305";
             REX_NIRI_SPEACHES_MODEL = "Whisper-Large-v3-Turbo";

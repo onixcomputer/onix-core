@@ -121,6 +121,10 @@ fun onix =>
       'Error {
         message = "aspen-vcs lan_ipv4 must be an RFC1918 direct-LAN IPv4 address",
       }
+    else if has_self_lan && !has_lan_interface then
+      'Error {
+        message = "aspen-vcs lan_ipv4 requires lan_interface to scope the direct-LAN UDP firewall rule (global firewall openings are forbidden)",
+      }
     else if has_self_endpoint && !(fleet.is_lower_hex64 cfg.self_endpoint_id) then
       'Error {
         message = "aspen-vcs self_endpoint_id must be a 64-character lowercase hex Ed25519 key",
@@ -334,7 +338,7 @@ fun onix =>
           else
             {
               allowed_tcp_ports = [],
-              allowed_udp_ports = [cfg.iroh_port],
+              allowed_udp_ports = [],
             }
         in
         {
@@ -482,6 +486,27 @@ fun onix =>
           )
         ).output.host
       in
+      let loopback_only_cfg =
+        base_cfg
+        |> std.record.remove "lan_ipv4"
+        |> std.record.remove "lan_interface"
+      in
+      let loopback_only_sample =
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "aspen-vcs",
+              role_name = 'host,
+              instance_name = "aspen-vcs",
+              machine_name = "britton-desktop",
+              settings = loopback_only_cfg,
+              packages = {
+                molten = "/nix/store/molten-pkg",
+              },
+            }
+          )
+        ).output.host
+      in
       [
         cfg_doc.schema == "aspen.vcs-gateway.config.v1",
         cfg_doc.host == "britton-desktop",
@@ -497,9 +522,16 @@ fun onix =>
         svc.MemoryDenyWriteExecute == "yes",
         std.string.contains "--listen 127.0.0.1:9434" svc.ExecStart,
         sample.units."aspen-vcs-gateway.service".wanted_by == ["multi-user.target"],
+        sample.firewall.allowed_tcp_ports == [],
+        sample.firewall.allowed_udp_ports == [],
         sample.firewall.interfaces.enp13s0.allowed_udp_ports == [9435],
+        loopback_only_sample.firewall.allowed_tcp_ports == [],
+        loopback_only_sample.firewall.allowed_udp_ports == [],
         standalone_sample.packages == ["/nix/store/0123456789abcdefghijklmnopqrstuv-aspen-vcs-0.1.0"],
         std.string.contains standalone_bin standalone_sample.units."aspen-vcs-gateway.service".sections.Service.ExecStart,
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (std.record.remove "lan_interface" base_cfg) "britton-desktop")
+          "requires lan_interface",
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_cfg & { secret = "bad" }) "britton-desktop")
           "rejects inline secret fields",

@@ -23,17 +23,21 @@ let
   # Tailscale Serve on tailnet-only HTTPS :7443 instead.
   tailscaleServeLocalPort = 17443;
 
-  # Multi-peer `onix-mesh` Aspen Dataspace continuity endpoints across all 5
-  # fleet hosts (retiring the hardcoded `britton-desktop:7444` SPOF).
+  # Multi-peer `onix-mesh` Aspen Dataspace continuity over direct-LAN Iroh QUIC
+  # (:9436), retiring the hardcoded `britton-desktop:7444` SPOF. Local HTTP
+  # continuity stays strictly loopback (`http://127.0.0.1:18090`).
+  fleet = import ../kiln-fleet/lib.nix {
+    inherit lib;
+    inherit (inputs) self;
+  };
   onixMeshContinuityPort = 18090;
-  onixMeshPeerUrls = [
-    "http://192.168.1.252:${toString onixMeshContinuityPort}"
-    "http://192.168.1.239:${toString onixMeshContinuityPort}"
-    "http://192.168.1.130:${toString onixMeshContinuityPort}"
-    "http://192.168.1.132:${toString onixMeshContinuityPort}"
-    "http://192.168.1.52:${toString onixMeshContinuityPort}"
-  ];
-  onixMeshPeersCsv = lib.concatStringsSep "," onixMeshPeerUrls;
+  onixMeshIrohPort = 9436;
+  localContinuityUrl = "http://127.0.0.1:${toString onixMeshContinuityPort}";
+  onixMeshPeerIrohUrls = lib.mapAttrsToList (
+    peerHost: addr:
+    "iroh://${fleet.irohEndpointIds.${peerHost}}@${addr}:${toString onixMeshIrohPort}"
+  ) fleet.lanAddresses;
+  onixMeshPeersCsv = lib.concatStringsSep "," onixMeshPeerIrohUrls;
   legacySshBridgeEnabled = config.onix.rex.legacySshBridge.enable;
   legacyPortMeshBaseUrl = config.onix.rex.legacyPortMeshBaseUrl;
 
@@ -73,21 +77,19 @@ let
           exit 1
         }
         let in_rex = (($env.REX_SESSION? | default "" | is-not-empty) or ($env.REX_BLOCK? | default "" | is-not-empty))
-        let peer_first = (
-          ($env.ONIX_MESH_PEERS? | default "${onixMeshPeersCsv}")
-          | split row ","
-          | each {|s| $s | str trim }
-          | where {|s| $s | is-not-empty }
-          | first
-        )
-        let base_url = (
-          $env.ONIX_MESH_CONTINUITY_URL?
-          | default ($env.REX_NIRI_PORT_MESH_BASE_URL? | default $peer_first)
-          | str trim --right --char "/"
-        )
+        let env_continuity = ($env.ONIX_MESH_CONTINUITY_URL? | default "" | str trim)
+        let env_legacy = ($env.REX_NIRI_PORT_MESH_BASE_URL? | default "" | str trim)
+        let raw_base = if ($env_continuity | is-not-empty) {
+          $env_continuity
+        } else if ($env_legacy | is-not-empty) {
+          $env_legacy
+        } else {
+          "${localContinuityUrl}"
+        }
+        let base_url = ($raw_base | str trim --right --char "/")
         let raw_host = (
           $env.REX_OPEN_MESH_HOST?
-          | default (^/usr/bin/uname -n | str trim | str downcase)
+          | default (^/usr/bin/uname -n | str trim | str lowercase)
           | split row "."
           | first
         )
@@ -248,7 +250,7 @@ let
         for _ in 1..30 {
           let st = (do { ^$tailscale_bin status --peers=false --json } | complete)
           if $st.exit_code == 0 {
-            let parsed = (try { $st.stdout | from json } catch { {} })
+            let parsed = (try { $st.stdout | from json --strict } catch { {} })
             if (($parsed.BackendState? | default "") == "Running") {
               ^$tailscale_bin serve --bg --https=${toString tailscaleServePort} "http://127.0.0.1:${toString tailscaleServeLocalPort}"
               exit 0
@@ -283,16 +285,16 @@ let
         exit 1
       }
 
-      let parsed = (try { $hosts_json | from json } catch { { hosts: [] } })
+      let parsed = (try { $hosts_json | from json --strict } catch { { hosts: [] } })
       let current_hosts = (
         ($parsed.hosts? | default [])
         | each {|entry| if ($entry.host? != null) { $entry.host } else { $entry } }
       )
-      let desired = (${builtins.toJSON fleetEndpointsJson} | from json)
+      let desired = (${builtins.toJSON fleetEndpointsJson} | from json --strict)
 
       for row in ($desired | transpose label endpoint) {
-        let target_label = ($row.label | str downcase)
-        let matching = ($current_hosts | where {|h| (($h.label? | default "" | str downcase) == $target_label) })
+        let target_label = ($row.label | str lowercase)
+        let matching = ($current_hosts | where {|h| (($h.label? | default "" | str lowercase) == $target_label) })
         if ($matching | is-not-empty) {
           let existing_eps = ($matching | each {|h| ($h.endpoints? | default []) } | flatten)
           if not ($row.endpoint in $existing_eps) {
@@ -391,6 +393,7 @@ in
             REX_TERM = "xterm-256color";
             ONIX_MESH_CONTINUITY_MODE = "dataspace";
             ONIX_MESH_DATASPACE_PORT = "onix.mesh.continuity.dataspace.v1";
+            ONIX_MESH_CONTINUITY_URL = localContinuityUrl;
             ONIX_MESH_PEERS = onixMeshPeersCsv;
             REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshBridgeEnabled then "1" else "0";
             BROWSER = "rex-open-mesh";

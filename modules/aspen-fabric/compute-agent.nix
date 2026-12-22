@@ -90,7 +90,7 @@ let
     };
     aspen2 = {
       role = "rdma-inference-voter";
-      memoryGiB = 128;
+      memoryGiB = 64;
       capabilities = [
         "rocm"
         "vulkan"
@@ -107,38 +107,41 @@ let
           runtime = "rocm-vulkan";
           device = "/dev/dri/renderD128";
           kfd_device = "/dev/kfd";
-          vram_gib = 100;
+          vram_gib = 48;
           unified_memory = true;
         }
       ];
     };
     aspen3 = {
       role = "workstation-burst-compute";
-      memoryGiB = 64;
+      memoryGiB = 128;
       capabilities = [
-        "cuda"
-        "vulkan"
         "rocm"
+        "vulkan"
+        "cuda"
         "gpu"
+        "unified-memory"
         "workstation"
         "x86_64-linux"
       ];
       accelerators = [
         {
-          id = "nvidia-dgpu-0";
-          kind = "nvidia-vulkan-cuda";
-          runtime = "cuda-vulkan";
+          id = "amd-strix-halo-0";
+          kind = "amd-radeon-8060s";
+          runtime = "rocm-vulkan";
           device = "/dev/dri/renderD128";
-          vram_gib = 16;
-          unified_memory = false;
+          kfd_device = "/dev/kfd";
+          vram_gib = 100;
+          unified_memory = true;
         }
         {
-          id = "amd-igpu-0";
-          kind = "amd-igpu";
-          runtime = "rocm-vulkan";
-          device = "/dev/kfd";
-          vram_gib = 4;
-          unified_memory = true;
+          id = "nvidia-egpu-0";
+          kind = "nvidia-rtx-5080-usb4-egpu";
+          runtime = "cuda-vulkan";
+          device = "/dev/dri/renderD129";
+          vram_gib = 16;
+          unified_memory = false;
+          hotplug = true;
         }
       ];
     };
