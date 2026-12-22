@@ -68,7 +68,8 @@ let
         || (osConfig.onix.rex.legacySshTunnels.enable or false)
       )
     );
-  kilnUrl = "http://100.110.43.11:8095";
+  kilnUrl = if isBrittonDesktop then "http://127.0.0.1:8095" else "http://192.168.1.252:8095";
+  speachesUrl = if isAspen3 then "http://127.0.0.1:13305" else "http://192.168.1.132:13305";
   portMeshBaseUrl = meshContinuityUrl;
 
   rexAwayNotify = pkgs.writeShellApplication {
@@ -1061,6 +1062,7 @@ in
             "REX_NIRI_PORT_MESH_BASE_URL=${portMeshBaseUrl}"
             "REX_NIRI_IROH_GROUP=bots.liquid"
             "REX_NIRI_KILN_URL=${kilnUrl}"
+            "REX_NIRI_SPEACHES_URL=${speachesUrl}"
             "ONIX_MESH_CONFIG=/etc/aspen-fabric/onix-mesh.json"
             "ONIX_MESH_CONTINUITY_MODE=${meshContinuityMode}"
             "ONIX_MESH_DATASPACE_PORT=${meshDataspacePort}"

@@ -66,11 +66,29 @@ fun onix =>
     std.is_string v && std.string.is_match "^[a-z0-9][a-z0-9._-]{1,126}\\.v[0-9]+$" v
   in
   let FabricPortId = std.contract.from_predicate is_fabric_port_id in
+  let aspen_native_peer_hosts = {
+    aspen1 = "iroh://aspen1@192.168.1.239:9436",
+    aspen2 = "iroh://aspen2@192.168.1.130:9436",
+    aspen3 = "iroh://aspen3@192.168.1.132:9436",
+    britton-desktop = "iroh://britton-desktop@192.168.1.252:9436",
+    britton-mac-pro = "iroh://britton-mac-pro@192.168.1.52:9436",
+  }
+  in
+  let legacy_tailscale_peer_hosts_for = fun port_str => {
+    aspen1 = "https://aspen1.bison-tailor.ts.net:%{port_str}",
+    aspen2 = "https://aspen2-1.bison-tailor.ts.net:%{port_str}",
+    aspen3 = "https://aspen3-1.bison-tailor.ts.net:%{port_str}",
+    britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:%{port_str}",
+    britton-desktop = "https://britton-desktop.bison-tailor.ts.net:%{port_str}",
+    britton-mac-pro = "https://britton-mac-pro.bison-tailor.ts.net:%{port_str}",
+    instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net",
+  }
+  in
   ({
     interface = {
       manifest = {
         name = "onix-core/rex",
-        description = "Personal Rex terminal server with onix-mesh Aspen Dataspace continuity (retiring SSH tunnels and britton-desktop:7444 SPOF), pure-Nushell helpers, and host Tailscale Serve (:7443).",
+        description = "Personal Rex terminal server with Aspen-native onix-mesh Dataspace continuity over direct-LAN Iroh QUIC (:9436), pure-Nushell helpers, and opt-in legacy Tailscale Serve (:7443, disabled by default).",
         categories = ["terminal", "remote", "continuity", "onix-mesh"],
       },
       portability = {
@@ -83,9 +101,14 @@ fun onix =>
           },
         ],
       },
-      packages = ["coreutils", "nushell", "rex", "tailscale"],
+      packages = ["coreutils", "nushell", "rex"],
       roles.host = {
         user | String | default = "brittonr",
+        legacy_tailscale_serve
+          | doc "Opt-in legacy Tailscale Serve listener (--extra-listen tailnet-serve://..., rex-tailscale-serve.service, and *.bison-tailor.ts.net:7443 host seeds). Defaults to false (Aspen-native direct-LAN Iroh QUIC)."
+          | Bool
+          | default
+          = false,
         tailscale_serve_port | Number | default = 7443,
         continuity_mode
           | doc "Continuity transport mode ('dataspace default via onix-mesh, or 'legacy_ssh opt-in bridge)."
@@ -118,17 +141,10 @@ fun onix =>
           | default
           = default_mesh_peers,
         peer_hosts
+          | doc "Rex fleet peer host seeds (defaults to Aspen-native direct-LAN iroh:// endpoints; legacy *.bison-tailor.ts.net:7443 is used only when legacy_tailscale_serve = true)."
           | { _ : String }
           | default
-          = {
-            aspen1 = "https://aspen1.bison-tailor.ts.net:7443",
-            aspen2 = "https://aspen2-1.bison-tailor.ts.net:7443",
-            aspen3 = "https://aspen3-1.bison-tailor.ts.net:7443",
-            britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:7443",
-            britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
-            britton-mac-pro = "https://britton-mac-pro.bison-tailor.ts.net:7443",
-            instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net",
-          },
+          = aspen_native_peer_hosts,
       },
     },
 
@@ -195,17 +211,35 @@ fun onix =>
         }
         ++ "\n"
       in
-      let peer_hosts_json = std.serialize 'Json cfg.peer_hosts in
+      let effective_peer_hosts =
+        let base_peers =
+          if cfg.legacy_tailscale_serve && cfg.peer_hosts == aspen_native_peer_hosts then
+            legacy_tailscale_peer_hosts_for port_str
+          else
+            cfg.peer_hosts
+        in
+        base_peers
+        |> std.record.to_array
+        |> std.array.filter (fun kv => kv.field != args.machine_name)
+        |> std.record.from_array
+      in
+      let peer_hosts_json = std.serialize 'Json effective_peer_hosts in
+      let tailscale_bin =
+        if std.record.has_field "tailscale" p then
+          "%{p.tailscale}/bin/tailscale"
+        else
+          "/run/current-system/sw/bin/tailscale"
+      in
       let serve_script =
         m%"
           #!%{p.nushell}/bin/nu
           let uid = (^"%{p.coreutils}/bin/id" -u %{fleet.nu_quote cfg.user} | str trim)
           for _ in 1..30 {
-            let st = (do { ^"%{p.tailscale}/bin/tailscale" status --peers=false --json } | complete)
+            let st = (do { ^"%{tailscale_bin}" status --peers=false --json } | complete)
             if $st.exit_code == 0 {
               let parsed = (try { $st.stdout | from json --strict } catch { {} })
               if (($parsed.BackendState? | default "") == "Running") {
-                ^"%{p.tailscale}/bin/tailscale" serve --bg --https=%{port_str} $"unix:/run/user/($uid)/rex/tailnet.sock"
+                ^"%{tailscale_bin}" serve --bg --https=%{port_str} $"unix:/run/user/($uid)/rex/tailnet.sock"
                 exit 0
               }
             }
@@ -257,6 +291,59 @@ fun onix =>
           }
         "%
       in
+      let rex_exec_start =
+        if cfg.legacy_tailscale_serve then
+          "%{p.rex}/bin/rex server run --extra-listen tailnet-serve://%t/rex/tailnet.sock"
+        else
+          "%{p.rex}/bin/rex server run"
+      in
+      let host_files =
+        {
+          "aspen-fabric/onix-mesh.json" = {
+            text = onix_mesh_json,
+            mode = "0644",
+          },
+          "rex/hosts-seed.nu" = {
+            text = seed_script,
+            mode = "0755",
+          },
+        }
+        & (
+          if cfg.legacy_tailscale_serve then
+            {
+              "rex/tailscale-serve.nu" = {
+                text = serve_script,
+                mode = "0755",
+              },
+            }
+          else
+            {}
+        )
+      in
+      let host_units =
+        if cfg.legacy_tailscale_serve then
+          {
+            "rex-tailscale-serve.service" = {
+              sections = {
+                Unit = {
+                  Description = "Expose personal Rex server via host Tailscale Serve (:%{port_str})",
+                  After = ["tailscaled.service", "network-online.target"],
+                  Wants = ["tailscaled.service", "network-online.target"],
+                },
+                Service = {
+                  Type = "oneshot",
+                  RemainAfterExit = "yes",
+                  ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/rex/tailscale-serve.nu",
+                  Restart = "on-failure",
+                  RestartSec = "10s",
+                },
+              },
+              wanted_by = ["multi-user.target"],
+            },
+          }
+        else
+          {}
+      in
       {
         output.host = {
           packages = [p.rex, p.nushell],
@@ -269,37 +356,8 @@ fun onix =>
             REX_NIRI_PORT_MESH_BASE_URL = resolved_local_continuity_url,
             REX_NIRI_LEGACY_SSH_TUNNELS = legacy_ssh_flag,
           },
-          files = {
-            "aspen-fabric/onix-mesh.json" = {
-              text = onix_mesh_json,
-              mode = "0644",
-            },
-            "rex/tailscale-serve.nu" = {
-              text = serve_script,
-              mode = "0755",
-            },
-            "rex/hosts-seed.nu" = {
-              text = seed_script,
-              mode = "0755",
-            },
-          },
-          units."rex-tailscale-serve.service" = {
-            sections = {
-              Unit = {
-                Description = "Expose personal Rex server via host Tailscale Serve (:%{port_str})",
-                After = ["tailscaled.service", "network-online.target"],
-                Wants = ["tailscaled.service", "network-online.target"],
-              },
-              Service = {
-                Type = "oneshot",
-                RemainAfterExit = "yes",
-                ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/rex/tailscale-serve.nu",
-                Restart = "on-failure",
-                RestartSec = "10s",
-              },
-            },
-            wanted_by = ["multi-user.target"],
-          },
+          files = host_files,
+          units = host_units,
           user_units = {
             "rex.service" = {
               sections = {
@@ -322,7 +380,7 @@ fun onix =>
                     "REX_NIRI_PORT_MESH_BASE_URL=%{resolved_local_continuity_url}",
                     "REX_NIRI_LEGACY_SSH_TUNNELS=%{legacy_ssh_flag}",
                   ],
-                  ExecStart = "%{p.rex}/bin/rex server run --extra-listen tailnet-serve://%t/rex/tailnet.sock",
+                  ExecStart = rex_exec_start,
                   Restart = "on-failure",
                   RestartSec = "5s",
                   KillMode = "mixed",
@@ -352,6 +410,7 @@ fun onix =>
       },
 
     tests | not_exported =
+      let defaults = interface.roles.host in
       let sample =
         (
           impl (
@@ -360,26 +419,11 @@ fun onix =>
               role_name = 'host,
               instance_name = "rex",
               machine_name = "aspen1",
-              settings = {
-                user = "brittonr",
-                tailscale_serve_port = 7443,
-                continuity_mode = 'dataspace,
-                dataspace_port = "onix.mesh.continuity.dataspace.v1",
-                continuity_http_port = 18090,
-                iroh_port = 9436,
-                legacy_ssh_tunnels = false,
-                mesh_peers = default_mesh_peers,
-                peer_hosts = {
-                  aspen2 = "https://aspen2-1.bison-tailor.ts.net:7443",
-                  aspen3 = "https://aspen3-1.bison-tailor.ts.net:7443",
-                  britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
-                },
-              },
+              settings = defaults,
               packages = {
                 coreutils = "/nix/store/coreutils-pkg",
                 nushell = "/nix/store/nushell-pkg",
                 rex = "/nix/store/rex-pkg",
-                tailscale = "/nix/store/tailscale-pkg",
               },
             }
           )
@@ -394,19 +438,13 @@ fun onix =>
               role_name = 'host,
               instance_name = "rex",
               machine_name = "aspen3",
-              settings = {
-                user = "brittonr",
-                tailscale_serve_port = 7443,
-                continuity_mode = 'legacy_ssh,
-                dataspace_port = "onix.mesh.continuity.dataspace.v1",
-                continuity_http_port = 18090,
-                iroh_port = 9436,
-                legacy_ssh_tunnels = true,
-                mesh_peers = default_mesh_peers,
-                peer_hosts = {
-                  britton-desktop = "https://britton-desktop.bison-tailor.ts.net:7443",
+              settings =
+                defaults
+                & {
+                  legacy_tailscale_serve | force = true,
+                  continuity_mode | force = 'legacy_ssh,
+                  legacy_ssh_tunnels | force = true,
                 },
-              },
               packages = {
                 coreutils = "/nix/store/coreutils-pkg",
                 nushell = "/nix/store/nushell-pkg",
@@ -418,15 +456,24 @@ fun onix =>
         ).output.host
       in
       [
+        # Aspen-native default: zero Tailscale packages, units, listeners, or *.ts.net seeds
+        !(std.array.elem "tailscale" interface.packages),
+        defaults.legacy_tailscale_serve == false,
         sample.packages == ["/nix/store/rex-pkg", "/nix/store/nushell-pkg"],
-        std.string.contains "--extra-listen tailnet-serve://%t/rex/tailnet.sock" sample.user_units."rex.service".sections.Service.ExecStart,
+        sample.user_units."rex.service".sections.Service.ExecStart == "/nix/store/rex-pkg/bin/rex server run",
+        !(std.string.contains "tailnet-serve" sample.user_units."rex.service".sections.Service.ExecStart),
         sample.user_units."rex.service".sections.Unit.ConditionUser == "brittonr",
         sample.user_units."rex.service".wanted_by == ["default.target"],
         !(std.record.has_field "rex/tailscale-serve.sh" sample.files),
+        !(std.record.has_field "rex/tailscale-serve.nu" sample.files),
         !(std.record.has_field "rex/hosts-seed.sh" sample.files),
-        std.string.contains "--https=7443" sample.files."rex/tailscale-serve.nu".text,
-        std.string.contains "https://aspen3-1.bison-tailor.ts.net:7443" sample.files."rex/hosts-seed.nu".text,
-        sample.units."rex-tailscale-serve.service".wanted_by == ["multi-user.target"],
+        !(std.record.has_field "rex-tailscale-serve.service" sample.units),
+        std.string.contains "iroh://aspen3@192.168.1.132:9436" sample.files."rex/hosts-seed.nu".text,
+        std.string.contains "iroh://britton-desktop@192.168.1.252:9436" sample.files."rex/hosts-seed.nu".text,
+        std.string.contains "iroh://aspen2@192.168.1.130:9436" sample.files."rex/hosts-seed.nu".text,
+        std.string.contains "iroh://britton-mac-pro@192.168.1.52:9436" sample.files."rex/hosts-seed.nu".text,
+        !(std.string.contains "iroh://aspen1@" sample.files."rex/hosts-seed.nu".text),
+        !(std.string.contains "ts.net" sample.files."rex/hosts-seed.nu".text),
         sample.user_units."rex-hosts-seed.service".wanted_by == ["default.target"],
         mesh_doc.schema == "onix.mesh.continuity.v1",
         mesh_doc.mode == "dataspace",
@@ -440,8 +487,14 @@ fun onix =>
         std.string.contains "iroh://" sample.environment.ONIX_MESH_PEERS,
         std.string.contains ":9436" sample.environment.ONIX_MESH_PEERS,
         !(std.string.contains ":18090" sample.environment.ONIX_MESH_PEERS),
+        !(std.string.contains "ts.net" sample.environment.ONIX_MESH_PEERS),
         sample.environment.REX_NIRI_LEGACY_SSH_TUNNELS == "0",
         !(std.string.contains ":7444" sample.environment.REX_NIRI_PORT_MESH_BASE_URL),
+        # Opt-in legacy_tailscale_serve = true preserves Tailscale Serve + *.ts.net seeds
+        std.string.contains "--extra-listen tailnet-serve://%t/rex/tailnet.sock" legacy_sample.user_units."rex.service".sections.Service.ExecStart,
+        std.string.contains "--https=7443" legacy_sample.files."rex/tailscale-serve.nu".text,
+        legacy_sample.units."rex-tailscale-serve.service".wanted_by == ["multi-user.target"],
+        std.string.contains "https://britton-desktop.bison-tailor.ts.net:7443" legacy_sample.files."rex/hosts-seed.nu".text,
         legacy_sample.environment.ONIX_MESH_CONTINUITY_MODE == "legacy-ssh",
         legacy_sample.environment.REX_NIRI_LEGACY_SSH_TUNNELS == "1",
       ]

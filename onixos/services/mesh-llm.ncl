@@ -775,10 +775,10 @@ fun onix =>
         mode = "joiner",
         mesh_nodes = nodes,
         endpoint_url = null,
-        mesh_bind_address = "100.82.25.30",
+        mesh_bind_address = "192.168.1.130",
         research_mode = "provider",
-        research_arxiv_address = "100.82.25.30:7998",
-        research_laya_address = "100.82.25.30:7999",
+        research_arxiv_address = "192.168.1.130:7998",
+        research_laya_address = "192.168.1.130:7999",
         research_backend_units = ["arxiv-corpus-arxiv-aspen2.service", "laya-laya-aspen2.service"],
       }
       in
@@ -833,9 +833,11 @@ fun onix =>
         unit.path == ["mesh-llm-pkg", "mesh-research-pkg"],
         unit.environment.MESH_LLM_GCC_LIB == "gcc-lib-pkg",
         std.string.contains "export LD_LIBRARY_PATH=\"$MESH_LLM_GCC_LIB/lib\"" unit.script,
-        std.string.contains "exec mesh-llm --config /etc/mesh-llm-mesh-llm-private-inference/config.toml --model Qwen3-0.6B-Q4_K_M --ctx-size 512 --headless --mesh-discovery-mode mdns --bind-ip 100.82.25.30 --bind-port 47916 --port 9337 --console 3131 --mesh-name onix-private-inference --name aspen2 --log-format json" unit.script,
-        # Clan join order: joiners first (sorted), the seed last.
-        std.string.contains "--join-file \"$CREDENTIALS_DIRECTORY\"/invite-aspen3 --join-file \"$CREDENTIALS_DIRECTORY\"/invite-britton-desktop --join-file \"$CREDENTIALS_DIRECTORY\"/invite-aspen1" unit.script,
+        std.string.contains "exec mesh-llm --config /etc/mesh-llm-mesh-llm-private-inference/config.toml --model Qwen3-0.6B-Q4_K_M --ctx-size 512 --headless --mesh-discovery-mode mdns --bind-ip 192.168.1.130 --bind-port 47916 --port 9337 --console 3131 --mesh-name onix-private-inference --name aspen2 --log-format json" unit.script,
+        # Clan join order: joiners first (sorted), the seed last; skip empty socket creds.
+        std.string.contains "for cred in invite-aspen3 invite-britton-desktop invite-aspen1; do" unit.script,
+        std.string.contains "join_args+=(--join-file \"$f\")" unit.script,
+        std.string.contains "\"${join_args[@]}\"" unit.script,
         # Wirings are emitted in reverse join order; OnixOS merges them
         # last-first, so LoadCredential lists the invites in join order.
         (joiner.artifact_wiring |> std.array.map (fun w => w.value)) == ["invite-aspen1:__PATH__", "invite-britton-desktop:__PATH__", "invite-aspen3:__PATH__"],
@@ -852,7 +854,7 @@ fun onix =>
         std.string.contains "'Welcome to SOPS! Edit this file as you please!'" invites.generator_script,
         std.string.contains "> \"$out/britton-desktop\"" invites.generator_script,
         joiner.nixos.environment.etc."%{svc}/config.toml".text == "version = 1\n\n[[plugin]]\nname = \"research\"\ncommand = \"onix-mesh-research\"\nargs = [\"/etc/mesh-llm-mesh-llm-private-inference/research.json\"]\n",
-        joiner.nixos.environment.etc."%{svc}/research.json".text == "{\"arxiv\":\"100.82.25.30:7998\",\"laya\":\"100.82.25.30:7999\",\"mode\":\"provider\"}",
+        joiner.nixos.environment.etc."%{svc}/research.json".text == "{\"arxiv\":\"192.168.1.130:7998\",\"laya\":\"192.168.1.130:7999\",\"mode\":\"provider\"}",
         std.array.length unit.restartTriggers == 2,
         joiner.nixos.users.users.mesh-llm.home == "/var/lib/%{svc}",
         joiner.nixos.systemd.tmpfiles.rules == ["Z /var/lib/%{svc} - mesh-llm mesh-llm -"],

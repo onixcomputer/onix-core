@@ -12,21 +12,32 @@ let
   tailscaleBin = lib.getExe config.services.tailscale.package;
   rexBin = lib.getExe rex;
   tailscaleEnabled = config.services.tailscale.enable or false;
+  legacyTailscaleServeEnabled = config.onix.rex.legacyTailscaleServe.enable;
   hasBrittonr = config.users.users ? brittonr;
-  tailscaleServeEnabled = tailscaleEnabled && hasBrittonr;
+  tailscaleServeEnabled = legacyTailscaleServeEnabled && tailscaleEnabled && hasBrittonr;
   tailscaleServePort = 7443;
   isBrittonDesktop = config.networking.hostName == "britton-desktop";
+  isAspen3 = config.networking.hostName == "aspen3";
   meshCfg = config.services.onix-mesh;
   portMeshServeEnabled = config.onix.rex.portMeshServe.enable;
   portMeshServePort = 7444;
   portMeshLocalPort = config.onix.rex.portMeshServe.localPort;
+  kilnUrl = if isBrittonDesktop then "http://127.0.0.1:8095" else "http://192.168.1.252:8095";
+  speachesUrl = if isAspen3 then "http://127.0.0.1:13305" else "http://192.168.1.132:13305";
   legacyPortMeshBaseUrl =
     if isBrittonDesktop then
       "https://britton-desktop.bison-tailor.ts.net:${toString portMeshServePort}"
     else
       "https://${config.networking.hostName}.bison-tailor.ts.net:${toString portMeshServePort}";
 
-  fleetEndpoints = {
+  aspenNativeFleetEndpoints = {
+    britton-desktop = "iroh://britton-desktop@192.168.1.252:9436";
+    aspen1 = "iroh://aspen1@192.168.1.239:9436";
+    aspen2 = "iroh://aspen2@192.168.1.130:9436";
+    aspen3 = "iroh://aspen3@192.168.1.132:9436";
+    britton-mac-pro = "iroh://britton-mac-pro@192.168.1.52:9436";
+  };
+  legacyTailscaleFleetEndpoints = {
     britton-desktop = "https://britton-desktop.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen3 = "https://aspen3-1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen1 = "https://aspen1.bison-tailor.ts.net:${toString tailscaleServePort}";
@@ -35,6 +46,11 @@ let
     britton-air = "https://brittonrs-macbook-air.bison-tailor.ts.net:${toString tailscaleServePort}";
     instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net";
   };
+  fleetEndpoints =
+    if legacyTailscaleServeEnabled then
+      legacyTailscaleFleetEndpoints
+    else
+      aspenNativeFleetEndpoints;
   peerFleetEndpoints = lib.filterAttrs (host: _: host != config.networking.hostName) fleetEndpoints;
   peerEndpointsJson = builtins.toJSON peerFleetEndpoints;
 
@@ -187,6 +203,19 @@ in
       };
     };
 
+    legacyTailscaleServe = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Opt-in legacy Tailscale Serve listener (`--extra-listen tailnet-serve://...`,
+          `rex-tailscale-serve.service`, and `*.bison-tailor.ts.net:7443` host seeds).
+          Defaults to `false`: Rex and `onix-mesh` run Aspen-native over direct-LAN
+          Iroh QUIC (:9436) with zero default Tailscale dependency.
+        '';
+      };
+    };
+
     legacySshTunnels = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -250,7 +279,7 @@ in
             };
           serviceConfig = {
             Type = "notify";
-            ExecStart = "${lib.getExe rex} server run --config ${./init.lua}${lib.optionalString tailscaleEnabled " --extra-listen tailnet-serve://%t/rex/tailnet.sock"}";
+            ExecStart = "${lib.getExe rex} server run --config ${./init.lua}${lib.optionalString (legacyTailscaleServeEnabled && tailscaleEnabled) " --extra-listen tailnet-serve://%t/rex/tailnet.sock"}";
             Restart = "on-failure";
             RestartSec = "5s";
             KillMode = "mixed";
@@ -284,8 +313,8 @@ in
             ONIX_MESH_CONFIG = "/etc/aspen-fabric/onix-mesh.json";
             ONIX_MESH_CONTINUITY_MODE = meshCfg.continuityMode;
             ONIX_MESH_PEERS = lib.concatStringsSep "," peerIrohUrls;
-            REX_NIRI_KILN_URL = "http://100.110.43.11:8095";
-            REX_NIRI_SPEACHES_URL = "http://aspen3-1.bison-tailor.ts.net:13305";
+            REX_NIRI_KILN_URL = kilnUrl;
+            REX_NIRI_SPEACHES_URL = speachesUrl;
             REX_NIRI_SPEACHES_MODEL = "Whisper-Large-v3-Turbo";
             REX_NIRI_ALLOW_REMOTE_OPEN = "aspen3,aspen1,aspen2,britton-mac-pro,britton-air,cproof-brittonr";
             REX_NIRI_IROH_GROUP = "bots.liquid";
@@ -299,7 +328,7 @@ in
           };
         };
 
-        rex-hosts-seed = lib.mkIf tailscaleServeEnabled {
+        rex-hosts-seed = lib.mkIf hasBrittonr {
           description = "Seed personal NixOS Rex fleet hosts into rex hosts";
           after = [
             "rex.service"

@@ -61,9 +61,11 @@ let
       config.onix.rex.legacyPortMeshBaseUrl
     else
       onixMeshContinuityUrl;
+  # Aspen-native direct-LAN endpoints (zero Tailscale dependency).
+  kilnUrl = "http://${kiln.coordinatorLanAddress}:${toString kiln.port}";
   # Speaches on britton-desktop was removed in 680b84c3; match the Linux fleet's
   # OpenAI-compatible Whisper STT backend on aspen3's Lemonade server.
-  speachesUrl = "http://aspen3-1.bison-tailor.ts.net:13305";
+  speachesUrl = "http://192.168.1.132:13305";
   speachesModel = "Whisper-Large-v3-Turbo";
   idleDisownThresholdSeconds = 90;
   userHome = "/Users/brittonr";
@@ -114,7 +116,7 @@ let
       onix-deck-pending-macos
     ];
     text = ''
-      export KILN_FLEET_SERVER="''${KILN_FLEET_SERVER:-${kiln.serverUrl}}"
+      export KILN_FLEET_SERVER="''${KILN_FLEET_SERVER:-${kilnUrl}}"
     ''
     + builtins.readFile ./hud/fleet-cockpit-macos.sh;
   };
@@ -138,7 +140,7 @@ let
     text = ''
       export ONIX_JUMP_KITTY_APP="''${ONIX_JUMP_KITTY_APP:-${pkgs.kitty}/Applications/kitty.app}"
       export ONIX_FLEET_HERDR="''${ONIX_FLEET_HERDR:-${pairs fleetHerdr}}"
-      export KILN_FLEET_SERVER="''${KILN_FLEET_SERVER:-${kiln.serverUrl}}"
+      export KILN_FLEET_SERVER="''${KILN_FLEET_SERVER:-${kilnUrl}}"
       export KILN_CONSOLE_URL="''${KILN_CONSOLE_URL:-${kiln.consoleUrl}}"
     ''
     + builtins.readFile ./hud/onix-jump-macos.sh;
@@ -341,7 +343,7 @@ in
             ONIX_MESH_CONTINUITY_URL = onixMeshContinuityUrl;
             ONIX_MESH_PEERS = onixMeshPeersCsv;
             REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshTunnelsEnabled then "1" else "0";
-            REX_NIRI_KILN_URL = kiln.serverUrl;
+            REX_NIRI_KILN_URL = kilnUrl;
             REX_NIRI_SPEACHES_URL = speachesUrl;
             REX_NIRI_SPEACHES_MODEL = speachesModel;
           };

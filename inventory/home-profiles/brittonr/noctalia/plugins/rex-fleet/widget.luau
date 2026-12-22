@@ -77,8 +77,8 @@ local maxBarPills = 2
 local maxBarPillLabelLen = 12
 local maxTooltipSessions = 14
 local daemonCacheMaxAgeMs = 15000
-local defaultPortMeshUrl = "http://127.0.0.1:18080/"
-local tailnetPortMeshUrl = "https://aspen3-1.bison-tailor.ts.net:7444/"
+local defaultPortMeshUrl = "http://127.0.0.1:18090/"
+local aspenPortMeshUrl = "http://127.0.0.1:18090/"
 local desktopPourTarget = "britton-desktop"
 
 -- Deterministic OP-XY Canario Spaces per-host accent fallback palette (matches niri.nix & Pixel rex-android).
@@ -399,7 +399,7 @@ local function resolvePortMeshUrls(r: StatusReport?): (string, string)
             for _, p in sess.ports do
               local origin = portMeshOrigin(p.mesh_url)
               if origin then
-                local alt = if origin == defaultPortMeshUrl then tailnetPortMeshUrl else defaultPortMeshUrl
+                local alt = if origin == defaultPortMeshUrl then aspenPortMeshUrl else defaultPortMeshUrl
                 return origin, alt
               end
             end
@@ -408,7 +408,7 @@ local function resolvePortMeshUrls(r: StatusReport?): (string, string)
       end
     end
   end
-  return defaultPortMeshUrl, tailnetPortMeshUrl
+  return defaultPortMeshUrl, aspenPortMeshUrl
 end
 
 local function portMeshSummary(r: StatusReport): string?
@@ -1028,7 +1028,7 @@ local function onOpenPortMeshPrimary()
 end
 
 local function onOpenCockpit()
-  openUrl(tailnetPortMeshUrl)
+  openUrl(aspenPortMeshUrl)
 end
 
 local function onQuickPourOrOpen()

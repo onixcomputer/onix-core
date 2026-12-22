@@ -38,6 +38,7 @@ let
     "iroh://${fleet.irohEndpointIds.${peerHost}}@${addr}:${toString onixMeshIrohPort}"
   ) fleet.lanAddresses;
   onixMeshPeersCsv = lib.concatStringsSep "," onixMeshPeerIrohUrls;
+  legacyTailscaleServeEnabled = config.onix.rex.legacyTailscaleServe.enable;
   legacySshBridgeEnabled = config.onix.rex.legacySshBridge.enable;
   legacyPortMeshBaseUrl = config.onix.rex.legacyPortMeshBaseUrl;
 
@@ -127,8 +128,8 @@ let
   };
 
   # Use Rex's registry for the CLI, native client, and both OmniWM palettes.
-  # Prefer direct HTTPS/onix-mesh endpoints across all 5 fleet hosts; SSH
-  # session bridges remain strictly opt-in via `onix.rex.legacySshBridge.enable`.
+  # Prefer Aspen-native direct-LAN Iroh QUIC endpoints across all 5 fleet hosts;
+  # legacy Tailscale Serve and SSH session bridges remain strictly opt-in.
   machines = inputs.self.lib.machines;
   sshHostKeys = import ../../lib/ssh-host-keys.nix { inherit lib; };
   sparks = lib.filterAttrs (name: _: machines.hasTag name "kindling-spark") machines.definitions;
@@ -136,7 +137,7 @@ let
     name: m:
     lib.hasSuffix "-linux" m.system
     && machines.hasTag name "tailnet-brittonr"
-    && !(httpsPeers ? ${name})
+    && !(primaryPeers ? ${name})
     && !(sessionPeers ? ${name})
   ) machines.definitions;
   sshPeers = directPeers // sparks;
@@ -196,7 +197,14 @@ let
       };
     };
 
-  httpsPeers = {
+  aspenNativePeers = {
+    britton-desktop = "iroh://britton-desktop@192.168.1.252:9436";
+    aspen1 = "iroh://aspen1@192.168.1.239:9436";
+    aspen2 = "iroh://aspen2@192.168.1.130:9436";
+    aspen3 = "iroh://aspen3@192.168.1.132:9436";
+    britton-mac-pro = "iroh://britton-mac-pro@192.168.1.52:9436";
+  };
+  legacyTailscalePeers = {
     britton-desktop = "https://britton-desktop.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen1 = "https://aspen1.bison-tailor.ts.net:${toString tailscaleServePort}";
     aspen2 = "https://aspen2-1.bison-tailor.ts.net:${toString tailscaleServePort}";
@@ -204,8 +212,10 @@ let
     britton-mac-pro = "https://britton-mac-pro.bison-tailor.ts.net:${toString tailscaleServePort}";
     instantfill-vm = "https://instantfill-vm.bison-tailor.ts.net";
   };
+  primaryPeers =
+    if legacyTailscaleServeEnabled then legacyTailscalePeers else aspenNativePeers;
   fleetEndpoints =
-    httpsPeers
+    primaryPeers
     // lib.optionalAttrs legacySshBridgeEnabled (
       lib.mapAttrs (name: _: "ssh://${username}@${name}") directPeers
       // lib.mapAttrs (name: _: "unix://${socketPath name}") sessionPeers
@@ -315,6 +325,17 @@ let
 in
 {
   options.onix.rex = {
+    legacyTailscaleServe.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Opt-in legacy Tailscale Serve LaunchAgent (`org.nixos.rex-tailscale-serve`),
+        loopback HTTP extra-listener (`127.0.0.1:17443`), and `*.bison-tailor.ts.net:7443`
+        host seeds on macOS. Defaults to `false`: Rex and `onix-mesh` run Aspen-native
+        over direct-LAN Iroh QUIC (:9436) with zero default Tailscale dependency.
+      '';
+    };
+
     legacySshBridge.enable = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -370,76 +391,83 @@ in
 
     # Run Rex in the user's Aqua launchd domain (instead of a system LaunchDaemon
     # with UserName) so boot does not race /nix mount (EX_CONFIG 78) and Rex
-    # sessions can reach macOS GUI/Keychain/OmniWM/Tailscale user services.
-    launchd.user.agents = lib.mapAttrs' sessionAgent sessionPeers // {
-      rex.serviceConfig = {
-        Label = "org.nixos.rex";
-        ProgramArguments = waitAndExec (
-          lib.concatStringsSep " " [
-            (lib.escapeShellArg (lib.getExe rex))
-            "server"
-            "run"
-            "--config"
-            (lib.escapeShellArg "${./init.lua}")
-            "--extra-listen"
-            (lib.escapeShellArg "http://127.0.0.1:${toString tailscaleServeLocalPort}")
-            "--allow-anonymous"
-          ]
-        );
-        EnvironmentVariables =
-          {
+    # sessions can reach macOS GUI/Keychain/OmniWM user services.
+    launchd.user.agents =
+      lib.mapAttrs' sessionAgent sessionPeers
+      // lib.optionalAttrs legacyTailscaleServeEnabled {
+        rex-tailscale-serve.serviceConfig = {
+          Label = "org.nixos.rex-tailscale-serve";
+          ProgramArguments = waitAndExec (lib.escapeShellArg "${rexTailscaleServe}/bin/rex-tailscale-serve-macos");
+          EnvironmentVariables = {
             HOME = home;
             PATH = rexPath;
-            REX_TERM = "xterm-256color";
-            ONIX_MESH_CONTINUITY_MODE = "dataspace";
-            ONIX_MESH_DATASPACE_PORT = "onix.mesh.continuity.dataspace.v1";
-            ONIX_MESH_CONTINUITY_URL = localContinuityUrl;
-            ONIX_MESH_PEERS = onixMeshPeersCsv;
-            REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshBridgeEnabled then "1" else "0";
-            BROWSER = "rex-open-mesh";
-          }
-          // lib.optionalAttrs (legacyPortMeshBaseUrl != null) {
-            REX_NIRI_PORT_MESH_BASE_URL = legacyPortMeshBaseUrl;
+            TERM = "dumb";
+            SHLVL = "1";
           };
-        WorkingDirectory = home;
-        RunAtLoad = true;
-        KeepAlive = true;
-        ThrottleInterval = 5;
-        StandardOutPath = "${home}/Library/Logs/rex.log";
-        StandardErrorPath = "${home}/Library/Logs/rex.err.log";
-      };
-
-      rex-tailscale-serve.serviceConfig = {
-        Label = "org.nixos.rex-tailscale-serve";
-        ProgramArguments = waitAndExec (lib.escapeShellArg "${rexTailscaleServe}/bin/rex-tailscale-serve-macos");
-        EnvironmentVariables = {
-          HOME = home;
-          PATH = rexPath;
-          TERM = "dumb";
-          SHLVL = "1";
+          WorkingDirectory = home;
+          RunAtLoad = true;
+          KeepAlive.SuccessfulExit = false;
+          ThrottleInterval = 30;
+          StandardOutPath = "${home}/Library/Logs/rex-tailscale-serve.log";
+          StandardErrorPath = "${home}/Library/Logs/rex-tailscale-serve.err.log";
         };
-        WorkingDirectory = home;
-        RunAtLoad = true;
-        KeepAlive.SuccessfulExit = false;
-        ThrottleInterval = 30;
-        StandardOutPath = "${home}/Library/Logs/rex-tailscale-serve.log";
-        StandardErrorPath = "${home}/Library/Logs/rex-tailscale-serve.err.log";
-      };
-
-      rex-hosts-seed.serviceConfig = {
-        Label = "org.nixos.rex-hosts-seed";
-        ProgramArguments = waitAndExec (lib.escapeShellArg "${rexHostsSeed}/bin/rex-hosts-seed-macos");
-        EnvironmentVariables = {
-          HOME = home;
-          PATH = rexPath;
+      }
+      // {
+        rex.serviceConfig = {
+          Label = "org.nixos.rex";
+          ProgramArguments = waitAndExec (
+            lib.concatStringsSep " " (
+              [
+                (lib.escapeShellArg (lib.getExe rex))
+                "server"
+                "run"
+                "--config"
+                (lib.escapeShellArg "${./init.lua}")
+              ]
+              ++ lib.optionals legacyTailscaleServeEnabled [
+                "--extra-listen"
+                (lib.escapeShellArg "http://127.0.0.1:${toString tailscaleServeLocalPort}")
+                "--allow-anonymous"
+              ]
+            )
+          );
+          EnvironmentVariables =
+            {
+              HOME = home;
+              PATH = rexPath;
+              REX_TERM = "xterm-256color";
+              ONIX_MESH_CONTINUITY_MODE = "dataspace";
+              ONIX_MESH_DATASPACE_PORT = "onix.mesh.continuity.dataspace.v1";
+              ONIX_MESH_CONTINUITY_URL = localContinuityUrl;
+              ONIX_MESH_PEERS = onixMeshPeersCsv;
+              REX_NIRI_LEGACY_SSH_TUNNELS = if legacySshBridgeEnabled then "1" else "0";
+              BROWSER = "rex-open-mesh";
+            }
+            // lib.optionalAttrs (legacyPortMeshBaseUrl != null) {
+              REX_NIRI_PORT_MESH_BASE_URL = legacyPortMeshBaseUrl;
+            };
+          WorkingDirectory = home;
+          RunAtLoad = true;
+          KeepAlive = true;
+          ThrottleInterval = 5;
+          StandardOutPath = "${home}/Library/Logs/rex.log";
+          StandardErrorPath = "${home}/Library/Logs/rex.err.log";
         };
-        WorkingDirectory = home;
-        RunAtLoad = true;
-        KeepAlive.SuccessfulExit = false;
-        ThrottleInterval = 30;
-        StandardOutPath = "${home}/Library/Logs/rex-hosts-seed.log";
-        StandardErrorPath = "${home}/Library/Logs/rex-hosts-seed.err.log";
+
+        rex-hosts-seed.serviceConfig = {
+          Label = "org.nixos.rex-hosts-seed";
+          ProgramArguments = waitAndExec (lib.escapeShellArg "${rexHostsSeed}/bin/rex-hosts-seed-macos");
+          EnvironmentVariables = {
+            HOME = home;
+            PATH = rexPath;
+          };
+          WorkingDirectory = home;
+          RunAtLoad = true;
+          KeepAlive.SuccessfulExit = false;
+          ThrottleInterval = 30;
+          StandardOutPath = "${home}/Library/Logs/rex-hosts-seed.log";
+          StandardErrorPath = "${home}/Library/Logs/rex-hosts-seed.err.log";
+        };
       };
-    };
   };
 }

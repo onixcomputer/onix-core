@@ -128,12 +128,20 @@ let
     == map (peer: "invite-${peer}") (expectedInvitePeers node);
   joinsInvitesInOrder =
     node:
-    lib.hasInfix (lib.concatMapStringsSep " " (peer: "--join-file %d/invite-${peer}") (
-      expectedInvitePeers node
-    )) node.command
-    &&
-      lib.length (lib.splitString "--join-file" node.command) - 1
-      == lib.length (expectedInvitePeers node);
+    let
+      peers = expectedInvitePeers node;
+      inlineJoin =
+        lib.hasInfix (lib.concatMapStringsSep " " (peer: "--join-file %d/invite-${peer}") peers)
+          node.command
+        && lib.length (lib.splitString "--join-file" node.command) - 1 == lib.length peers;
+      loopJoin =
+        lib.hasInfix (
+          "for cred in " + lib.concatMapStringsSep " " (peer: "invite-${peer}") peers + "; do"
+        ) node.command
+        && lib.hasInfix ''join_args+=(--join-file "$f")'' node.command
+        && lib.hasInfix ''"''${join_args[@]}"'' node.command;
+    in
+    inlineJoin || loopJoin;
   # The invite files a node deploys: from Clan's shared generator, or in the
   # OnixOS build from the same shared artifact, deployed as sops secrets
   # <generator>/<node> from onixos/secrets/shared.
