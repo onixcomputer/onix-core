@@ -314,6 +314,18 @@ fun onix =>
       },
     },
 
+    noble-qwen3-serve = {
+      service = "noble-qwen3-serve",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          bind_addr = "127.0.0.1:13306",
+          model_id = "noble/qwen3-4b-4bit",
+          max_seq = 1024,
+        },
+      },
+    },
+
     mesh-llm-private-inference = {
       service = "mesh-llm",
       roles.default = {
@@ -335,6 +347,9 @@ fun onix =>
             },
           ],
           endpoint_url = "http://127.0.0.1:13305/v1",
+          extra_endpoints = {
+            "noble-qwen3" = "http://127.0.0.1:13306/v1",
+          },
           research_mode = "disabled",
           proxy_activation_model = "Qwen3-0.6B-Q4_K_M",
           proxy_activation_context_size = 512,

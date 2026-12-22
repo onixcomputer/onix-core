@@ -1,0 +1,145 @@
+# Native OnixOS service module for `onix-noble-qwen3-serve` — 100% Noble-compiled,
+# Lean-4.35-admitted `.npkg` v3 + `NFAT` v3 SPIR-V 1.5 Qwen3-4B-4bit Borealis server
+# (zero Python, zero MLX, zero llama.cpp) on Apple M2 Ultra (`britton-mac-pro`).
+fun onix =>
+  let host_impl = fun args =>
+    let cfg = args.settings in
+    let p = args.package_paths in
+    let pkg_bin = "%{p."onix-noble-qwen3-serve"}/bin/onix-noble-qwen3-serve" in
+    {
+      output.host = {
+        packages = [p."onix-noble-qwen3-serve"],
+        units."noble-qwen3-serve.service" = {
+          sections = {
+            Unit = {
+              Description = "Noble .npkg v3 + NFAT v3 Lean-4.35-admitted Qwen3-4B-4bit Borealis server",
+              After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
+              Before = ["mesh-llm-mesh-llm-private-inference.service"],
+            },
+            Service = {
+              Type = "simple",
+              User = cfg.user,
+              Group = cfg.group,
+              SupplementaryGroups = ["render"],
+              WorkingDirectory = cfg.state_dir,
+              CPUAffinity = cfg.cpu_affinity,
+              Environment = [
+                "VK_DRIVER_FILES=%{cfg.vulkan_icd_file}",
+                "DRIRC_CONFIGDIR=%{cfg.drirc_dir}",
+                "LD_LIBRARY_PATH=%{cfg.vulkan_loader_lib}",
+              ],
+              ExecStart = "%{pkg_bin} --bundle-dir %{cfg.bundle_dir} --model-dir %{cfg.model_dir} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq}",
+              Restart = "on-failure",
+              RestartSec = "5s",
+              TimeoutStartSec = "180s",
+              TimeoutStopSec = "30s",
+              NoNewPrivileges = "true",
+              PrivateDevices = "false",
+              DevicePolicy = "closed",
+              DeviceAllow = [
+                "%{cfg.gpu_render_node} rw",
+                "%{cfg.gpu_render_by_path} rw",
+              ],
+              PrivateTmp = "true",
+              ProtectSystem = "strict",
+              ProtectHome = "true",
+              ProtectClock = "true",
+              ProtectHostname = "true",
+              ProtectKernelLogs = "true",
+              ProtectKernelModules = "true",
+              ProtectKernelTunables = "true",
+              ProtectControlGroups = "true",
+              RemoveIPC = "true",
+              RestrictAddressFamilies = ["AF_INET", "AF_UNIX"],
+              RestrictNamespaces = "true",
+              RestrictRealtime = "true",
+              RestrictSUIDSGID = "true",
+              CapabilityBoundingSet = "",
+              LockPersonality = "true",
+              SystemCallArchitectures = "native",
+              UMask = "0027",
+            },
+          },
+          wanted_by = ["multi-user.target"],
+        },
+      },
+    }
+  in
+  ({
+    interface = {
+      manifest = {
+        name = "onix-core/noble-qwen3-serve",
+        description = "100% Noble .npkg v3 + NFAT v3 Lean-4.35-admitted Qwen3-4B-4bit Borealis inference server.",
+        categories = ["AI/ML", "Inference", "apple-silicon", "noble-lang"],
+      },
+      portability = {
+        status = 'platform_specific,
+        platform_leaves = [
+          {
+            namespace = "host",
+            targets = ["onixos"],
+            rationale = "Apple M2 Ultra Borealis Vulkan + AMX v2 Noble PCC inference service.",
+          },
+        ],
+      },
+      packages = ["onix-noble-qwen3-serve"],
+      roles.host = {
+        user | onix.UnixName | default = "mlx-serve",
+        group | onix.UnixName | default = "mlx-serve",
+        state_dir | String | default = "/var/lib/noble-qwen3-serve",
+        bundle_dir | String | default = "/var/lib/noble-qwen3-serve/bundle",
+        model_dir | String | default = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
+        bind_addr | String | default = "127.0.0.1:13306",
+        model_id | String | default = "noble/qwen3-4b-4bit",
+        max_seq | Number | default = 1024,
+        cpu_affinity | String | default = "4-11 16-23",
+        gpu_render_node | String | default = "/dev/dri/renderD128",
+        gpu_render_by_path | String | default = "/dev/dri/by-path/platform-406400000.gpu-render",
+        vulkan_icd_file | String | default = "/nix/store/2kf2dg0gaaff8w22grikb8w49zdmsk3a-vulkan-aurora-borealis-icd-27.0.0-devel-d3ab9bb2a0/share/vulkan/icd.d/aurora_borealis_icd.aarch64.json",
+        drirc_dir | String | default = "/nix/store/2kf2dg0gaaff8w22grikb8w49zdmsk3a-vulkan-aurora-borealis-icd-27.0.0-devel-d3ab9bb2a0/share/drirc.d",
+        vulkan_loader_lib | String | default = "/nix/store/d9nn1xfbk0fvrmk5qbf0n4jq8s4x2f5c-vulkan-loader-1.4.363.0/lib",
+      },
+    },
+    roles.host = host_impl,
+    tests =
+      let mock_pkgs = {
+        "onix-noble-qwen3-serve" = "/nix/store/00000000000000000000000000000000-onix-noble-qwen3-serve",
+      }
+      in
+      let out =
+        (
+          host_impl (
+            onix.testing.mock_args {
+              service = "noble-qwen3-serve",
+              role_name = 'host,
+              instance_name = "noble-qwen3-serve",
+              machine_name = "britton-mac-pro",
+              settings = {
+                user = "mlx-serve",
+                group = "mlx-serve",
+                state_dir = "/var/lib/noble-qwen3-serve",
+                bundle_dir = "/var/lib/noble-qwen3-serve/bundle",
+                model_dir = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
+                bind_addr = "127.0.0.1:13306",
+                model_id = "noble/qwen3-4b-4bit",
+                max_seq = 1024,
+                cpu_affinity = "4-11 16-23",
+                gpu_render_node = "/dev/dri/renderD128",
+                gpu_render_by_path = "/dev/dri/by-path/platform-406400000.gpu-render",
+                vulkan_icd_file = "/nix/store/2kf2dg0gaaff8w22grikb8w49zdmsk3a-vulkan-aurora-borealis-icd-27.0.0-devel-d3ab9bb2a0/share/vulkan/icd.d/aurora_borealis_icd.aarch64.json",
+                drirc_dir = "/nix/store/2kf2dg0gaaff8w22grikb8w49zdmsk3a-vulkan-aurora-borealis-icd-27.0.0-devel-d3ab9bb2a0/share/drirc.d",
+                vulkan_loader_lib = "/nix/store/d9nn1xfbk0fvrmk5qbf0n4jq8s4x2f5c-vulkan-loader-1.4.363.0/lib",
+              },
+              packages = mock_pkgs,
+            }
+          )
+        ).output
+      in
+      let svc = out.host.units."noble-qwen3-serve.service".sections.Service in
+      [
+        svc.User == "mlx-serve",
+        svc.DevicePolicy == "closed",
+        std.string.contains "--model-id noble/qwen3-4b-4bit" svc.ExecStart,
+      ]
+      |> std.test.assert_all,
+  }) | onix.ServiceModule
