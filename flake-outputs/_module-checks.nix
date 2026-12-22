@@ -1399,7 +1399,10 @@ in
         exit 1
       ''}
       ${lib.concatMapStringsSep "\n" (execStart: ''
-        grep -Fq 'exec rex-niri resurrect local --resume-programs' ${execStart}
+        grep -Fq '/bin/nu' ${execStart}
+        grep -Fq 'let rex_niri_bin = "' ${execStart}
+        grep -Fq '/bin/rex-niri"' ${execStart}
+        grep -Fq '^$rex_niri_bin resurrect local --resume-programs' ${execStart}
       '') rexAutoResurrectExecStarts}
       touch $out
     '';

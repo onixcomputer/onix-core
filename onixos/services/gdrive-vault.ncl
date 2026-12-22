@@ -650,11 +650,17 @@ fun onix =>
               ^%{p.coreutils}/bin/cp -- $secret $conf
               ^%{p.coreutils}/bin/chmod 0600 $conf
               let base_args = %{nu_string_list rclone_base_args}
-              let res = (^%{p.rclone}/bin/rclone --config $conf ...$base_args ...$args | complete)
+              # Stream stdin/stdout directly (never buffer via Nushell complete):
+              # Restic talks to `rclone serve restic --stdio` over bidirectional
+              # HTTP/2 on stdio, so buffering stdout until exit deadlocks requests.
+              let rc = (try {
+                ^%{p.rclone}/bin/rclone --config $conf ...$base_args ...$args
+                0
+              } catch {
+                if $env.LAST_EXIT_CODE != 0 { $env.LAST_EXIT_CODE } else { 1 }
+              })
               ^%{p.coreutils}/bin/rm -rf -- $scratch
-              if ($res.stdout | is-not-empty) { print -n $res.stdout }
-              if ($res.stderr | is-not-empty) { print -e -n $res.stderr }
-              if $res.exit_code != 0 { exit $res.exit_code }
+              if $rc != 0 { exit $rc }
             }
           "%
         in
@@ -1042,6 +1048,11 @@ fun onix =>
         std.record.has_field "gdrive-backup-personal.service" aspen1.units,
         std.record.has_field "gdrive-backup-personal.timer" aspen1.units,
         std.string.contains "--bwlimit" aspen1.files."gdrive-vault/rclone-restic-gdrive-backup-personal.nu".text,
+        # Regression: rclone-restic wrapper MUST stream stdio directly (never `| complete`),
+        # otherwise Restic's `rclone serve restic --stdio` HTTP/2 stream deadlocks until timeout.
+        !(std.string.contains "| complete" aspen1.files."gdrive-vault/rclone-restic-gdrive-backup-primary.nu".text),
+        !(std.string.contains "| complete" aspen1.files."gdrive-vault/rclone-restic-gdrive-backup-personal.nu".text),
+        std.string.contains "^/nix/store/00000000000000000000000000000000-rclone/bin/rclone --config $conf ...$base_args ...$args" aspen1.files."gdrive-vault/rclone-restic-gdrive-backup-primary.nu".text,
         std.record.has_field "rclone-gdrive-vault" aspen1.wrappers,
         std.record.has_field "restic-gdrive-backup-primary" aspen1.wrappers,
 

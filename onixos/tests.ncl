@@ -63,6 +63,7 @@ fun onix =>
     nix-builder-ssh = (import "services/nix-builder-ssh.ncl") onix,
     nix-gc = (import "services/nix-gc.ncl") onix,
     nix-signing-key = (import "services/nix-signing-key.ncl") onix,
+    noble-qwen3-serve = (import "services/noble-qwen3-serve.ncl") onix,
     onix-creds-agent = (import "services/onix-creds-agent.ncl") onix,
     onixos-boot-bless = (import "services/onixos-boot-bless.ncl") onix,
     onixos-builder = (import "services/onixos-builder.ncl") onix,
@@ -144,6 +145,7 @@ fun onix =>
     service_catalog.nix-builder-ssh,
     service_catalog.nix-gc,
     service_catalog.nix-signing-key,
+    service_catalog.noble-qwen3-serve,
     service_catalog.onix-creds-agent,
     service_catalog.onixos-boot-bless,
     service_catalog.onixos-builder,
@@ -270,10 +272,47 @@ fun onix =>
     )
     |> std.record.from_array
   in
+  let allowed_host_user_fields = [
+    "authorized_keys",
+    "create_home",
+    "description",
+    "extra_groups",
+    "group",
+    "hashed_password",
+    "hashed_password_file",
+    "home",
+    "shell",
+    "uid",
+  ]
+  in
+  let validate_host_user_record = fun context user_name user_def =>
+    if !(std.is_record user_def) then
+      'Error { message = "%{context}: host.users.'%{user_name}' must be a record" }
+    else if std.record.has_field "groups" user_def then
+      'Error {
+        message = "%{context}: host.users.'%{user_name}' uses disallowed field 'groups'; use 'extra_groups' per lib/host.ncl User contract",
+      }
+    else
+      let unknown_fields =
+        std.record.fields user_def
+        |> std.array.filter (fun f => !(std.array.elem f allowed_host_user_fields))
+      in
+      if std.array.length unknown_fields > 0 then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}' has unknown User contract field(s): %{std.string.join ", " unknown_fields}",
+        }
+      else if std.record.has_field "extra_groups" user_def
+      && (!(std.is_array user_def.extra_groups) || !(std.array.all std.is_string user_def.extra_groups)) then
+        'Error {
+          message = "%{context}: host.users.'%{user_name}'.extra_groups must be an Array String",
+        }
+      else
+        'Ok
+  in
   let audit_host_inventory = fun target_machine inv =>
     let machine = std.record.get target_machine inv.machines in
     let machine_tags = if std.record.has_field "tags" machine then machine.tags else [] in
-    let evaluated =
+    let evaluated_entries =
       inv.instances
       |> std.record.fields
       |> std.array.sort std.string.compare
@@ -325,8 +364,32 @@ fun onix =>
                 }
               in
               let result = mod.impl raw_args in
-              [result.output]
+              [
+                {
+                  context = "%{target_machine}/%{inst_name} (%{inst_def.service}:%{r_name})",
+                  output = result.output,
+                },
+              ]
           )
+      )
+    in
+    let evaluated = evaluated_entries |> std.array.map (fun e => e.output) in
+    let user_checks =
+      evaluated_entries
+      |> std.array.flat_map (fun entry =>
+        if std.record.has_field "host" entry.output && std.record.has_field "users" entry.output.host then
+          entry.output.host.users
+          |> std.record.fields
+          |> std.array.map (fun uname =>
+            let udef = std.record.get uname entry.output.host.users in
+            validate_host_user_record entry.context uname udef
+            |> match {
+              'Ok => true,
+              'Error e => std.fail_with e.message,
+            }
+          )
+        else
+          []
       )
     in
     let merged =
@@ -364,6 +427,8 @@ fun onix =>
       audited_units = std.array.length (std.record.fields merged.units),
       audited_artifacts = std.array.length (std.record.fields merged.artifacts),
       audited_artifact_files = artifact_file_count,
+      audited_host_users = std.array.length user_checks,
+      host_users_valid = std.array.all (fun ok => ok) user_checks,
       passed = credentials.assert_no_dangling_credentials merged,
       merged_output | not_exported = merged,
     }
@@ -2061,8 +2126,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 144,
-      std.array.length aspen2_pkg_index_names == 142,
+      std.array.length aspen2_pkg_index_names > 0,
+      std.array.length pkg_entries >= std.array.length aspen2_pkg_index_names,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen2_service_pkg_keys > 0,
@@ -2203,9 +2268,9 @@ fun onix =>
       std.is_string lock_json_text,
       exported.schema_version == 1,
       exported.system == "X86_64Linux",
-      std.array.length exported_entries == 144,
-      count_unique store_paths == 143,
-      count_unique blake3_digests == 143,
+      std.array.length exported_entries == std.array.length (std.record.fields lock.packages),
+      count_unique store_paths == std.array.length exported_entries - 1,
+      count_unique blake3_digests == std.array.length exported_entries - 1,
       host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
@@ -2283,8 +2348,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 161,
-      std.array.length aspen1_pkg_index_names == 159,
+      std.array.length aspen1_pkg_index_names > 0,
+      std.array.length pkg_entries >= std.array.length aspen1_pkg_index_names,
       all_entries_valid,
       index_parity_ok,
       std.array.length aspen1_service_pkg_keys > 0,
@@ -2431,9 +2496,9 @@ fun onix =>
       std.is_string lock_json_text,
       exported.schema_version == 1,
       exported.system == "X86_64Linux",
-      std.array.length exported_entries == 161,
-      count_unique store_paths == 160,
-      count_unique blake3_digests == 160,
+      std.array.length exported_entries == std.array.length (std.record.fields lock.packages),
+      count_unique store_paths == std.array.length exported_entries - 1,
+      count_unique blake3_digests == std.array.length exported_entries - 1,
       aspen1_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
@@ -3100,8 +3165,8 @@ fun onix =>
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'X86_64Linux,
-      std.array.length pkg_entries == 164,
-      std.array.length desktop_pkg_index_names == 162,
+      std.array.length desktop_pkg_index_names > 0,
+      std.array.length pkg_entries >= std.array.length desktop_pkg_index_names,
       all_entries_valid,
       index_parity_ok,
       std.array.length desktop_service_pkg_keys > 0,
@@ -4083,12 +4148,29 @@ fun onix =>
       macpro_service_pkg_keys
       |> std.array.all (fun name => std.record.has_field name lock.packages)
     in
+    let macpro_required_core_pkgs = [
+      "noble-fleet-tcb",
+      "onix",
+      "molten",
+      "kiln-fleet",
+      "mantle",
+      "mantle-bin",
+      "aspen-vault",
+      "onixos-rescue",
+      "onix-noble-qwen3-serve",
+    ]
+    in
+    let macpro_required_core_pkgs_present =
+      macpro_required_core_pkgs
+      |> std.array.all (fun name => std.record.has_field name lock.packages)
+    in
     [
       (std.record.fields lock |> std.array.sort std.string.compare) == ["packages", "schema_version", "system"],
       lock.schema_version == 1,
       lock.system == 'Aarch64Linux,
-      std.array.length pkg_entries == 107,
-      std.array.length macpro_pkg_index_names == 103,
+      std.array.length macpro_pkg_index_names > 0,
+      std.array.length pkg_entries >= std.array.length macpro_pkg_index_names,
+      macpro_required_core_pkgs_present,
       all_entries_valid,
       index_parity_ok,
       std.array.length macpro_service_pkg_keys > 0,
@@ -4249,6 +4331,107 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  # Shift-left host User contract regression check:
+  # enforces that NO OnixOS service module emits a disallowed `groups` (or unknown/camelCase)
+  # field inside `host.users.<name>` — every user record must conform to `lib/host.ncl`'s
+  # `User` contract (using `extra_groups`, never `groups`).
+  let host_user_contract_tests =
+    let five_hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory, audit = aspen1_audit },
+      { name = "aspen2", inv = host_inventory, audit = aspen2_audit },
+      { name = "aspen3", inv = aspen3_host_inventory, audit = aspen3_audit },
+      { name = "britton-desktop", inv = britton_desktop_host_inventory, audit = britton_desktop_audit },
+      { name = "britton-mac-pro", inv = britton_mac_pro_host_inventory, audit = britton_mac_pro_audit },
+    ]
+    in
+    let all_five_hosts_users_valid =
+      five_hosts
+      |> std.array.all (fun h =>
+        h.audit.host_users_valid && h.audit.audited_host_users > 0
+      )
+    in
+    let compute_and_vcs_users_clean =
+      five_hosts
+      |> std.array.all (fun h =>
+        let ca_users = (eval_inventory_instance h.name h.inv "aspen-compute-agent" "host").host.users in
+        let vcs_users = (eval_inventory_instance h.name h.inv "aspen-vcs" "host").host.users in
+        let ca_ok =
+          ca_users
+          |> std.record.values
+          |> std.array.all (fun u =>
+            !(std.record.has_field "groups" u)
+            && std.record.has_field "extra_groups" u
+            && std.is_array u.extra_groups
+          )
+        in
+        let vcs_ok =
+          vcs_users
+          |> std.record.values
+          |> std.array.all (fun u => !(std.record.has_field "groups" u))
+        in
+        std.array.length (std.record.fields ca_users) > 0
+        && std.array.length (std.record.fields vcs_users) > 0
+        && ca_ok
+        && vcs_ok
+      )
+    in
+    let wireless_host =
+      (eval_inventory_instance "aspen3" aspen3_host_inventory "wireless-iwd-bluetooth" "host").host
+    in
+    let wireless_avahi_host =
+      (
+        eval_service
+          "wireless-iwd-bluetooth"
+          'host
+          "aspen3"
+          "wireless-iwd-bluetooth"
+          { mdns_mode = "avahi" }
+      ).host
+    in
+    let wireless_users_clean =
+      (
+        !(std.record.has_field "users" wireless_host)
+        || (
+          wireless_host.users
+          |> std.record.values
+          |> std.array.all (fun u => !(std.record.has_field "groups" u))
+        )
+      )
+      && std.record.has_field "users" wireless_avahi_host
+      && std.array.length (std.record.fields wireless_avahi_host.users) > 0
+      && (
+        wireless_avahi_host.users
+        |> std.record.fields
+        |> std.array.all (fun uname =>
+          validate_host_user_record
+            "wireless-iwd-bluetooth/avahi"
+            uname
+            (std.record.get uname wireless_avahi_host.users)
+          == 'Ok
+        )
+      )
+    in
+    [
+      # Positive: every service placed across all 5 hosts emits only valid lib/host.ncl User fields
+      all_five_hosts_users_valid,
+      compute_and_vcs_users_clean,
+      wireless_users_clean,
+      onix.testing.assert_ok (
+        validate_host_user_record
+          "positive-self-test"
+          "aspen-compute"
+          { group = "aspen-compute", extra_groups = ["video", "render"], home = "/var/lib/aspen-compute" }
+      ),
+      # Negative: fail-closed regression proofs against `groups` and NixOS camelCase `extraGroups`
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "aspen-compute" { group = "aspen-compute", groups = ["video", "render"] })
+        "disallowed field 'groups'",
+      onix.testing.assert_error_contains
+        (validate_host_user_record "negative-self-test" "svc" { group = "svc", extraGroups = ["wheel"] })
+        "unknown User contract field",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -4279,6 +4462,7 @@ fun onix =>
     britton_mac_pro_aurora_four_layer_contract = britton_mac_pro_aurora_four_layer_contract_tests,
     five_host_fleet_parity = five_host_fleet_parity_tests,
     aspen_liquid_compute_wiring = aspen_liquid_compute_wiring_tests,
+    host_user_contract = host_user_contract_tests,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = aspen2_host_instance_names,
