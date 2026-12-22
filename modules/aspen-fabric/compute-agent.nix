@@ -357,10 +357,12 @@ in
         assertion =
           lib.hasPrefix "/" cfg.offerPath
           && !(lib.hasSuffix "/" cfg.offerPath)
+          && !(lib.hasInfix "//" cfg.offerPath)
           && !(lib.hasInfix ".." cfg.offerPath)
           && !(lib.hasPrefix "/nix/store" cfg.offerPath)
-          && !(lib.hasPrefix "/run/secrets" cfg.offerPath);
-        message = "services.aspen-compute-agent.offerPath must be a traversal-free absolute file path outside /nix/store and /run/secrets (got ${cfg.offerPath})";
+          && !(lib.hasPrefix "/run/secrets" cfg.offerPath)
+          && offerDir != "/";
+        message = "services.aspen-compute-agent.offerPath must be a normalized, traversal-free absolute file path under a non-root directory outside /nix/store and /run/secrets (got ${cfg.offerPath})";
       }
       {
         assertion = builtins.elem "video" cfg.supplementaryGroups && builtins.elem "render" cfg.supplementaryGroups;
@@ -444,11 +446,13 @@ in
         ProtectKernelModules = true;
         ProtectControlGroups = false;
         InaccessiblePaths = [ "/run/secrets" ];
-        ReadWritePaths = lib.unique [
-          cfg.stateDir
-          "/run/molten"
-          offerDir
-        ];
+        ReadWritePaths = lib.unique (
+          [
+            cfg.stateDir
+            "/run/molten"
+          ]
+          ++ lib.optional (offerDir != "/") offerDir
+        );
         RestrictSUIDSGID = true;
         LockPersonality = true;
         RestrictRealtime = true;

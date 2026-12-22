@@ -47,16 +47,6 @@ fun onix =>
         |> std.contract.blame
     )
   in
-  let OfferPath =
-    std.contract.custom (fun label value =>
-      if is_valid_state_dir value then
-        'Ok value
-      else
-        label
-        |> std.contract.label.with_message "invalid offer_path '%{std.to_string value}': must be a non-root, non-store, traversal-free absolute file path without trailing '/' or /run/secrets"
-        |> std.contract.blame
-    )
-  in
   let parent_dir = fun path =>
     let parts = std.string.split "/" path in
     let n = std.array.length parts in
@@ -64,6 +54,21 @@ fun onix =>
       "/"
     else
       std.string.join "/" (std.array.slice 0 (n - 1) parts)
+  in
+  let is_valid_offer_path = fun v =>
+    is_valid_state_dir v
+    && !(std.string.contains "//" v)
+    && parent_dir v != "/"
+  in
+  let OfferPath =
+    std.contract.custom (fun label value =>
+      if is_valid_offer_path value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid offer_path '%{std.to_string value}': must be a normalized, non-root-parent, non-store, traversal-free absolute file path without '//', trailing '/', or /run/secrets"
+        |> std.contract.blame
+    )
   in
   let StandaloneComputeAgentBin =
     std.contract.custom (fun label value =>
@@ -128,9 +133,9 @@ fun onix =>
       'Error {
         message = "aspen-compute-agent state_dir must be a non-root, non-store, traversal-free absolute path without /run/secrets",
       }
-    else if !(is_valid_state_dir cfg.offer_path) then
+    else if !(is_valid_offer_path cfg.offer_path) then
       'Error {
-        message = "aspen-compute-agent offer_path must be a non-root, non-store, traversal-free absolute file path without /run/secrets",
+        message = "aspen-compute-agent offer_path must be a normalized, non-root-parent, non-store, traversal-free absolute file path without '//' or /run/secrets",
       }
     else if cfg.publish_interval_seconds < 1 || cfg.publish_interval_seconds > 60 then
       'Error {
@@ -639,7 +644,13 @@ fun onix =>
           "non-store",
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_cfg & { offer_path | force = "/run/secrets/offer.json" }) "aspen1")
-          "without /run/secrets",
+          "without '//' or /run/secrets",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_cfg & { offer_path | force = "/compute-offer.v1.json" }) "aspen1")
+          "non-root-parent",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_cfg & { offer_path | force = "///compute-offer.v1.json" }) "aspen1")
+          "non-root-parent",
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_cfg & { publish_interval_seconds | force = 0 }) "aspen1")
           "between 1 and 60",
