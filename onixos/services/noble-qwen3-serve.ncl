@@ -100,7 +100,7 @@ fun onix =>
         vulkan_loader_lib | String | default = "/nix/store/d9nn1xfbk0fvrmk5qbf0n4jq8s4x2f5c-vulkan-loader-1.4.363.0/lib",
       },
     },
-    impl.host = host_impl,
+    impl = host_impl,
     tests =
       let mock_pkgs = {
         "onix-noble-qwen3-serve" = "/nix/store/00000000000000000000000000000000-onix-noble-qwen3-serve",
