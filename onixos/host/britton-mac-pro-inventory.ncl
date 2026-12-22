@@ -364,7 +364,7 @@ fun onix =>
           endpoint_url = "http://127.0.0.1:13305/v1",
           extra_endpoints = {
             "noble-qwen3" = "http://127.0.0.1:13306/v1",
-            "noble-qwen3-coder-30b" = "http://127.0.0.1:13307/v1",
+            "noble-30b" = "http://127.0.0.1:13307/v1",
           },
           research_mode = "disabled",
           proxy_activation_model = "Qwen3-0.6B-Q4_K_M",
