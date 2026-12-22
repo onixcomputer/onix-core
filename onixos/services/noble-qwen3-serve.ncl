@@ -13,7 +13,7 @@ fun onix =>
         units."%{unit_name}" = {
           sections = {
             Unit = {
-              Description = "Noble .npkg v3 + 35-shader NFAT v3 Lean-4.35-admitted Borealis server (%{cfg.model_id})",
+              Description = "Noble .npkg v3 + 43-shader NFAT v3 Lean-4.35-admitted Borealis server (%{cfg.model_id})",
               After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
               Before = ["mesh-llm-mesh-llm-private-inference.service"],
             },
@@ -30,8 +30,11 @@ fun onix =>
                 "LD_LIBRARY_PATH=%{cfg.vulkan_loader_lib}",
                 "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
               ],
-              ReadWritePaths = ["%{cfg.state_dir}/mesa-cache"],
-              ExecStart = "%{pkg_bin} --bundle-dir %{cfg.bundle_dir} --model-dir %{cfg.model_dir} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant}",
+              ReadWritePaths = [
+                "%{cfg.state_dir}/mesa-cache",
+                "%{cfg.state_dir}/kv-cache",
+              ],
+              ExecStart = "%{pkg_bin} --bundle-dir %{cfg.bundle_dir} --model-dir %{cfg.model_dir} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
               Restart = "on-failure",
               RestartSec = "5s",
               TimeoutStartSec = "180s",
