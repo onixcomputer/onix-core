@@ -1320,7 +1320,8 @@ EOF
 ensure_grub_dropin_hook_content() {
   local src_cfg="$1"
   local dst_cfg="$2"
-  local hook_marker="# onixos-dropin-hook-v1"
+  local hook_marker="# onixos-dropin-hook-v2"
+  local legacy_marker="# onixos-dropin-hook-v1"
   if [ -f "$src_cfg" ]; then
     cp "$src_cfg" "$dst_cfg"
   else
@@ -1331,10 +1332,20 @@ set timeout=5
 EOF
   fi
   if ! grep -qF "$hook_marker" "$dst_cfg"; then
+    if grep -qF "$legacy_marker" "$dst_cfg"; then
+      local tmp_upgrade="${dst_cfg}.upgrade"
+      awk '
+        /^# onixos-dropin-hook-v1$/ { skip = 1; next }
+        skip && /^done$/ { skip = 0; next }
+        !skip { print }
+      ' "$dst_cfg" >"$tmp_upgrade"
+      mv "$tmp_upgrade" "$dst_cfg"
+    fi
     cat >>"$dst_cfg" <<'EOF'
 
-# onixos-dropin-hook-v1
-for _onixos_cfg in /boot/grub/onixos.d/*.cfg /grub/onixos.d/*.cfg; do
+# onixos-dropin-hook-v2
+insmod regexp
+for _onixos_cfg in "$prefix"/onixos.d/*.cfg /boot/grub/onixos.d/*.cfg /grub/onixos.d/*.cfg; do
   if [ -f "${_onixos_cfg}" ]; then
     source "${_onixos_cfg}"
   fi
