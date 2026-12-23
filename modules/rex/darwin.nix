@@ -113,10 +113,10 @@ let
   # own the server; the app connects to the same personal socket.
   rexApp = pkgs.stdenvNoCC.mkDerivation {
     pname = "rex-app";
-    version = "1.0.0-2275";
+    version = "1.0.1-2429";
     src = pkgs.fetchurl {
-      url = "https://dl.superlogical.com/public/rex-app/stable/Rex-1.0.0-2275.dmg";
-      hash = "sha256-bDkZ7sG1zKglqY/LvMSTadlmOuCRzz7IHbShTUCkbb0=";
+      url = "https://blob.superlogical.com/public/rex-app/stable-arm64/Rex-1.0.1-2429.dmg";
+      hash = "sha256-zCOLq3KDt1aTfTryuWD2H9iUtKw2wg2bWF46DMDAfwU=";
     };
     nativeBuildInputs = [ pkgs.undmg ];
     sourceRoot = ".";
@@ -334,6 +334,123 @@ let
           }
         } else {
           ^${rexBin} --autostart=false --timeout 5s hosts add $row.label $row.endpoint
+        }
+      }
+
+      # Seed Rex.app's saved remote host directory (`RexSync.servers` in
+      # `com.superlogical.rex`) with matching canonical UUIDs from `rex hosts`
+      # so Rex.app connects to the fleet without duplicating local host entries.
+      let rc = (do { ^/usr/bin/defaults read com.superlogical.rex rex.client.remoteControl } | complete)
+      if $rc.exit_code != 0 {
+        ^/usr/bin/defaults write com.superlogical.rex rex.client.remoteControl -bool true
+      }
+
+      let refreshed = (do { ^${rexBin} --autostart=false --timeout 5s hosts list --json } | complete)
+      if $refreshed.exit_code == 0 and ($refreshed.stdout | str trim | is-not-empty) {
+        let refreshed_parsed = (try { $refreshed.stdout | from json --strict } catch { { hosts: [] } })
+        let refreshed_hosts = (
+          ($refreshed_parsed.hosts? | default [])
+          | each {|entry| if ($entry.host? != null) { $entry.host } else { $entry } }
+        )
+
+        let defaults_xml = (do { ^/usr/bin/defaults export com.superlogical.rex - } | complete)
+        let existing_doc = (
+          if $defaults_xml.exit_code == 0 {
+            let ext = (do { $defaults_xml.stdout | ^/usr/bin/plutil -extract "RexSync\\.servers" raw -o - - } | complete)
+            if $ext.exit_code == 0 and ($ext.stdout | str trim | is-not-empty) {
+              try {
+                $ext.stdout | str trim | decode base64 | decode utf-8 | from json --strict
+              } catch {
+                { formatVersion: 1, records: [] }
+              }
+            } else {
+              { formatVersion: 1, records: [] }
+            }
+          } else {
+            { formatVersion: 1, records: [] }
+          }
+        )
+
+        if (($existing_doc.formatVersion? | default 1) == 1) {
+          let before_records = ($existing_doc.records? | default [])
+          mut next_records = $before_records
+
+          for row in ($desired | transpose label endpoint) {
+            let target_label = ($row.label | str lowercase)
+            let app_endpoint = (
+              if ($row.endpoint | str starts-with "ssh://") {
+                $row.endpoint | str replace --regex '^((?:ssh://)[^/]+)/.*$' '$1'
+              } else {
+                $row.endpoint
+              }
+            )
+            let host_entry = ($refreshed_hosts | where {|h| (($h.label? | default "" | str lowercase) == $target_label) } | get 0?)
+            if $host_entry == null {
+              continue
+            }
+            let raw_id = ($host_entry.id? | default "")
+            let uuid = ($raw_id | str replace --regex '^host:' "" | str upcase)
+            if ($uuid | is-empty) {
+              continue
+            }
+
+            let icon = match $target_label {
+              "britton-desktop" => "desktopcomputer"
+              "britton-mac-pro" => "macstudio"
+              "britton-fw" | "cproof-brittonr" => "macbook"
+              "instantfill-vm" => "cloud"
+              _ => "server.rack"
+            }
+
+            let existing_idx = (
+              $next_records
+              | enumerate
+              | where {|it|
+                  (($it.item.name? | default "" | str lowercase) == $target_label) or (($it.item.id? | default "" | str upcase) == $uuid)
+                }
+              | get index
+              | get 0?
+            )
+
+            if $existing_idx != null {
+              let rec = ($next_records | get $existing_idx)
+              let cur_locs = ($rec.locators? | default [])
+              let clean_locs = (
+                $cur_locs
+                | where {|ep|
+                    ($ep | is-not-empty)
+                    and (not ($ep | str starts-with "iroh://"))
+                    and (not ($drop_legacy_unix and ($ep | str starts-with $socket_prefix)))
+                  }
+              )
+              let new_locs = (
+                if ($app_endpoint in $clean_locs) {
+                  $clean_locs
+                } else {
+                  ([$app_endpoint] | append $clean_locs)
+                }
+              )
+              mut updated = ($rec | upsert name $row.label | upsert locators $new_locs)
+              let pref = ($updated.preferredURL? | default "")
+              if ($pref | is-not-empty) and (($pref | str starts-with "iroh://") or ($drop_legacy_unix and ($pref | str starts-with $socket_prefix))) {
+                $updated = ($updated | reject preferredURL)
+              }
+              $next_records = ($next_records | update $existing_idx $updated)
+            } else {
+              $next_records = ($next_records | append {
+                id: $uuid
+                name: $row.label
+                icon: $icon
+                locators: [$app_endpoint]
+              })
+            }
+          }
+
+          let next_doc = { formatVersion: 1, records: $next_records }
+          if (($next_doc | to json --raw) != ($existing_doc | to json --raw)) {
+            let hex = ($next_doc | to json --raw | encode utf-8 | encode hex)
+            ^/usr/bin/defaults write com.superlogical.rex RexSync.servers -data $hex
+          }
         }
       }
     '';
