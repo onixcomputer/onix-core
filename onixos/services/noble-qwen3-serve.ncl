@@ -13,7 +13,7 @@ fun onix =>
         units."%{unit_name}" = {
           sections = {
             Unit = {
-              Description = "Noble .npkg v3 + 53-shader NFAT v3 Lean-4.35-admitted Borealis server (%{cfg.model_id})",
+              Description = "Noble .npkg v3 + 53-shader SPIR-V + 29-shader Apple Metal 3.1 NFAT v3 Lean-4.35-admitted server (%{cfg.model_id})",
               After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
               Before = ["mesh-llm-mesh-llm-private-inference.service"],
             },
