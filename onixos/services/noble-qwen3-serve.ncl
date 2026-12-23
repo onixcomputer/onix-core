@@ -13,7 +13,7 @@ fun onix =>
         units."%{unit_name}" = {
           sections = {
             Unit = {
-              Description = "Noble .npkg v3 + 53-shader SPIR-V + 29-shader Apple Metal 3.1 NFAT v3 Lean-4.35-admitted server (%{cfg.model_id})",
+              Description = "Noble .npkg v3 + Native Noble Store + 53x3=159 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
               After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
               Before = ["mesh-llm-mesh-llm-private-inference.service"],
             },
@@ -34,7 +34,7 @@ fun onix =>
                 "%{cfg.state_dir}/mesa-cache",
                 "%{cfg.state_dir}/kv-cache",
               ],
-              ExecStart = "%{pkg_bin} --bundle-dir %{cfg.bundle_dir} --model-dir %{cfg.model_dir} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
+              ExecStart = "%{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} --model-dir %{cfg.model_dir} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
               Restart = "on-failure",
               RestartSec = "5s",
               TimeoutStartSec = "180s",
@@ -93,6 +93,7 @@ fun onix =>
         user | onix.UnixName | default = "mlx-serve",
         group | onix.UnixName | default = "mlx-serve",
         state_dir | String | default = "/var/lib/noble-qwen3-serve",
+        noble_store_dir | String | default = "/var/lib/noble-store",
         bundle_dir | String | default = "/var/lib/noble-qwen3-serve/bundle",
         model_dir | String | default = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
         bind_addr | String | default = "127.0.0.1:13306",
@@ -125,6 +126,7 @@ fun onix =>
                 user = "mlx-serve",
                 group = "mlx-serve",
                 state_dir = "/var/lib/noble-qwen3-serve",
+                noble_store_dir = "/var/lib/noble-store",
                 bundle_dir = "/var/lib/noble-qwen3-serve/bundle",
                 model_dir = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
                 bind_addr = "127.0.0.1:13306",
