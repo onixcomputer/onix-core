@@ -78,12 +78,12 @@ let
           exit 1
         }
         let in_rex = (($env.REX_SESSION? | default "" | is-not-empty) or ($env.REX_BLOCK? | default "" | is-not-empty))
+        let env_port_mesh = ($env.REX_NIRI_PORT_MESH_BASE_URL? | default "" | str trim)
         let env_continuity = ($env.ONIX_MESH_CONTINUITY_URL? | default "" | str trim)
-        let env_legacy = ($env.REX_NIRI_PORT_MESH_BASE_URL? | default "" | str trim)
-        let raw_base = if ($env_continuity | is-not-empty) {
+        let raw_base = if ($env_port_mesh | is-not-empty) {
+          $env_port_mesh
+        } else if ($env_continuity | is-not-empty) {
           $env_continuity
-        } else if ($env_legacy | is-not-empty) {
-          $env_legacy
         } else {
           "${localContinuityUrl}"
         }
@@ -218,12 +218,21 @@ let
     if legacyTailscaleServeEnabled then legacyTailscalePeers else aspenNativePeers;
   fleetEndpoints =
     primaryPeers
-    // lib.optionalAttrs legacySshBridgeEnabled (
+    // lib.optionalAttrs legacyTailscaleServeEnabled (
       lib.mapAttrs (name: _: "ssh://${username}@${name}") directPeers
-      // lib.mapAttrs (name: _: "unix://${socketPath name}") sessionPeers
+      // lib.mapAttrs (
+        name: _:
+        if legacySshBridgeEnabled && (sessionPeers ? ${name}) then
+          "unix://${socketPath name}"
+        else
+          "ssh://${username}@${name}"
+      ) sparks
       // {
         cproof-brittonr = "ssh://brittonr@cproof-brittonr/Users/brittonr/Library/Application%20Support/rex/server.sock";
       }
+    )
+    // lib.optionalAttrs legacySshBridgeEnabled (
+      lib.mapAttrs (name: _: "unix://${socketPath name}") sessionPeers
     );
   fleetEndpointsJson = builtins.toJSON fleetEndpoints;
 
@@ -304,15 +313,20 @@ let
       )
       let desired = (${builtins.toJSON fleetEndpointsJson} | from json --strict)
 
+      let drop_legacy_unix = ${if legacySshBridgeEnabled then "false" else "true"}
+      let socket_prefix = ${builtins.toJSON "unix://${socketDir}/"}
       for row in ($desired | transpose label endpoint) {
         let target_label = ($row.label | str lowercase)
         let matching = ($current_hosts | where {|h| (($h.label? | default "" | str lowercase) == $target_label) })
         if ($matching | is-not-empty) {
           let existing_eps = ($matching | each {|h| ($h.endpoints? | default []) } | flatten)
-          if not ($row.endpoint in $existing_eps) {
+          let has_stale = ($existing_eps | any {|ep|
+            ($ep | str starts-with "iroh://") or ($drop_legacy_unix and ($ep | str starts-with $socket_prefix))
+          })
+          if (not ($row.endpoint in $existing_eps)) or $has_stale {
             mut args = [--endpoint $row.endpoint]
             for ep in $existing_eps {
-              if ($ep | is-not-empty) and ($ep != $row.endpoint) {
+              if ($ep | is-not-empty) and ($ep != $row.endpoint) and (not ($ep | str starts-with "iroh://")) and (not ($drop_legacy_unix and ($ep | str starts-with $socket_prefix))) {
                 $args = ($args | append [--endpoint $ep])
               }
             }
@@ -329,12 +343,12 @@ in
   options.onix.rex = {
     legacyTailscaleServe.enable = lib.mkOption {
       type = lib.types.bool;
-      default = false;
+      default = true;
       description = ''
-        Opt-in legacy Tailscale Serve LaunchAgent (`org.nixos.rex-tailscale-serve`),
+        Expose macOS Rex over host Tailscale Serve (`org.nixos.rex-tailscale-serve`),
         loopback HTTP extra-listener (`127.0.0.1:17443`), and `*.bison-tailor.ts.net:7443`
-        host seeds on macOS. Defaults to `false`: Rex and `onix-mesh` run Aspen-native
-        over direct-LAN Iroh QUIC (:9436) with zero default Tailscale dependency.
+        plus Tailnet/ProxyJump `ssh://` fleet host seeds. Defaults to `true` so roaming
+        macOS laptops stay connected to the entire fleet off-LAN.
       '';
     };
 

@@ -114,6 +114,13 @@ in
     username = "britton-air";
   };
 
+  # Roaming macOS laptop: keep Tailscale Serve (:7443), Tailnet fleet seeds
+  # (all Linux/macOS hosts + sparks via ProxyJump), and Port Mesh (:7444) active.
+  onix.rex = {
+    legacyTailscaleServe.enable = true;
+    legacyPortMeshBaseUrl = "https://britton-desktop.bison-tailor.ts.net:7444";
+  };
+
   # Fast macOS Rust dev/test builds: unpacked split-debuginfo skips slow
   # dsymutil bundling on every link, and line-tables-only shrinks artifacts.
   environment.variables = {

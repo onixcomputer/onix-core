@@ -41,7 +41,7 @@ let
       rex
     ];
   };
-  trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,cproof-brittonr";
+  trustedRemoteOpenHosts = "aspen3,britton-desktop,aspen1,aspen2,britton-mac-pro,cproof-brittonr";
   onixMeshContinuityPort = "18090";
   onixMeshIrohPort = 9436;
   onixMeshDataspacePort = "onix.mesh.continuity.dataspace.v1";
@@ -61,11 +61,21 @@ let
       config.onix.rex.legacyPortMeshBaseUrl
     else
       onixMeshContinuityUrl;
-  # Aspen-native direct-LAN endpoints (zero Tailscale dependency).
-  kilnUrl = "http://${kiln.coordinatorLanAddress}:${toString kiln.port}";
+  # Use Tailnet endpoints when roaming Tailscale Serve is enabled so the laptop
+  # works off the Aspen LAN; fall back to direct-LAN RFC1918 only when disabled.
+  useTailnetEndpoints = config.onix.rex.legacyTailscaleServe.enable or true;
+  kilnUrl =
+    if useTailnetEndpoints then
+      kiln.serverUrl
+    else
+      "http://${kiln.coordinatorLanAddress}:${toString kiln.port}";
   # Speaches on britton-desktop was removed in 680b84c3; match the Linux fleet's
   # OpenAI-compatible Whisper STT backend on aspen3's Lemonade server.
-  speachesUrl = "http://192.168.1.132:13305";
+  speachesUrl =
+    if useTailnetEndpoints then
+      "http://aspen3-1.bison-tailor.ts.net:13305"
+    else
+      "http://192.168.1.132:13305";
   speachesModel = "Whisper-Large-v3-Turbo";
   idleDisownThresholdSeconds = 90;
   userHome = "/Users/brittonr";
