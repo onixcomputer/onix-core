@@ -504,11 +504,11 @@
       outputs = ["out"],
     },
     onix-noble-qwen3-serve = {
-      store_path = "/nix/store/maxssl6xz6y4jxidcjhf6wyb8cy5wlwm-onix-noble-qwen3-serve",
-      blake3 = "086bc050e6922284eb523f4a9d34fcd9fdd24feb65bb66af35978ed91fbba327",
+      store_path = "/nix/store/vvm6np5y37ji9gc8gzjagl1vcr7irnh8-onix-noble-qwen3-serve",
+      blake3 = "8e86d8d1d794486689e09b0fd3e19f09f3bcc923246493752e7613acb289ee06",
       system = 'Aarch64Linux,
-      source_rev = "onix-darwin/22ae36d",
-      nar_hash = "sha256-7OzGlzS2cxRG1FhVpCMcXj85U9t+IeayihSlhjx3VBU=",
+      source_rev = "onix-darwin/3527a75",
+      nar_hash = "sha256-QIXRZw6prH5UESnBSuYA1ZX3FdeIt4C9/Fz9/Kj6rCA=",
       outputs = ["out"],
     },
     mantle = {

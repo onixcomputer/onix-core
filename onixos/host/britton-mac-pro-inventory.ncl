@@ -341,6 +341,20 @@ fun onix =>
       },
     },
 
+    noble-deepseek-v2-serve = {
+      service = "noble-qwen3-serve",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          model_dir = "/var/lib/noble-qwen3-serve/models/deepseek-coder-v2-lite-4bit",
+          bind_addr = "127.0.0.1:13308",
+          model_id = "noble/deepseek-coder-v2-lite-4bit",
+          max_seq = 4096,
+          kv_quant = "q4",
+        },
+      },
+    },
+
     mesh-llm-private-inference = {
       service = "mesh-llm",
       roles.default = {
@@ -365,6 +379,7 @@ fun onix =>
           extra_endpoints = {
             "noble-qwen3" = "http://127.0.0.1:13306/v1",
             "noble-30b" = "http://127.0.0.1:13307/v1",
+            "noble-ds" = "http://127.0.0.1:13308/v1",
           },
           research_mode = "disabled",
           proxy_activation_model = "Qwen3-0.6B-Q4_K_M",
