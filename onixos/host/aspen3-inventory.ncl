@@ -200,7 +200,7 @@ fun onix =>
           },
           kernel_version = "6.18.60",
           firmware = 'amd,
-          console = ["ttyS0,115200", "tty0"],
+          console = ["tty0"],
           kernel_params = [
             "zswap.enabled=1",
             "amd_pstate=active",
@@ -844,6 +844,16 @@ fun onix =>
               vault_port = 8444,
             },
           ],
+        },
+      },
+    },
+
+    roaming-lan-bind = {
+      service = "roaming-lan-bind",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          lan_ipv4 = "192.168.1.132",
         },
       },
     },
