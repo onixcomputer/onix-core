@@ -92,6 +92,7 @@ in
     ../../inventory/tags/common/herdr-iroh.nix
     ../../modules/swarm-news/client.nix
     ../../modules/rex/darwin.nix
+    ../../modules/tern/darwin.nix
 
     # nix-index + comma
     inputs.nix-index-database.darwinModules.nix-index
