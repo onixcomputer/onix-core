@@ -6926,9 +6926,21 @@ mod tests {
         let send = |req: String| async move {
             let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             s.write_all(req.as_bytes()).await.unwrap();
+            let _ = s.shutdown().await;
             let mut out = String::new();
-            s.read_to_string(&mut out).await.unwrap();
-            out
+            match s.read_to_string(&mut out).await {
+                Ok(_) => out,
+                // On macOS/BSD, closing a server socket after an early 403 rejection
+                // while unread POST body bytes remain in the kernel recv buffer can
+                // emit ECONNRESET right after delivering the full HTTP response.
+                Err(err)
+                    if err.kind() == std::io::ErrorKind::ConnectionReset
+                        && !out.is_empty() =>
+                {
+                    out
+                }
+                Err(err) => panic!("read_to_string failed: {err:?}"),
+            }
         };
 
         // 1. Missing X-Rex-Cockpit -> 403
@@ -7227,9 +7239,21 @@ mod tests {
         let send = |req: String| async move {
             let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             s.write_all(req.as_bytes()).await.unwrap();
+            let _ = s.shutdown().await;
             let mut out = String::new();
-            s.read_to_string(&mut out).await.unwrap();
-            out
+            match s.read_to_string(&mut out).await {
+                Ok(_) => out,
+                // On macOS/BSD, closing a server socket after an early 403 rejection
+                // while unread POST body bytes remain in the kernel recv buffer can
+                // emit ECONNRESET right after delivering the full HTTP response.
+                Err(err)
+                    if err.kind() == std::io::ErrorKind::ConnectionReset
+                        && !out.is_empty() =>
+                {
+                    out
+                }
+                Err(err) => panic!("read_to_string failed: {err:?}"),
+            }
         };
 
         // 1. GET /api/theme returns default state when state file does not exist yet
@@ -7994,9 +8018,21 @@ mod tests {
         let send = |req: String| async move {
             let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             s.write_all(req.as_bytes()).await.unwrap();
+            let _ = s.shutdown().await;
             let mut out = String::new();
-            s.read_to_string(&mut out).await.unwrap();
-            out
+            match s.read_to_string(&mut out).await {
+                Ok(_) => out,
+                // On macOS/BSD, closing a server socket after an early 403 rejection
+                // while unread POST body bytes remain in the kernel recv buffer can
+                // emit ECONNRESET right after delivering the full HTTP response.
+                Err(err)
+                    if err.kind() == std::io::ErrorKind::ConnectionReset
+                        && !out.is_empty() =>
+                {
+                    out
+                }
+                Err(err) => panic!("read_to_string failed: {err:?}"),
+            }
         };
 
         // 1. POST /api/action/disown-all with X-Rex-Client: rex-bridge (no Origin) succeeds.
