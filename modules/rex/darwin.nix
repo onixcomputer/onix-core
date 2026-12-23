@@ -389,7 +389,7 @@ let
               continue
             }
             let raw_id = ($host_entry.id? | default "")
-            let uuid = ($raw_id | str replace --regex '^host:' "" | str upcase)
+            let uuid = ($raw_id | str replace --regex '^host:' "" | str uppercase)
             if ($uuid | is-empty) {
               continue
             }
@@ -406,7 +406,7 @@ let
               $next_records
               | enumerate
               | where {|it|
-                  (($it.item.name? | default "" | str lowercase) == $target_label) or (($it.item.id? | default "" | str upcase) == $uuid)
+                  (($it.item.name? | default "" | str lowercase) == $target_label) or (($it.item.id? | default "" | str uppercase) == $uuid)
                 }
               | get index
               | get 0?
@@ -417,11 +417,7 @@ let
               let cur_locs = ($rec.locators? | default [])
               let clean_locs = (
                 $cur_locs
-                | where {|ep|
-                    ($ep | is-not-empty)
-                    and (not ($ep | str starts-with "iroh://"))
-                    and (not ($drop_legacy_unix and ($ep | str starts-with $socket_prefix)))
-                  }
+                | where {|ep| ($ep | is-not-empty) and (not ($ep | str starts-with "iroh://")) and (not ($drop_legacy_unix and ($ep | str starts-with $socket_prefix))) }
               )
               let new_locs = (
                 if ($app_endpoint in $clean_locs) {
