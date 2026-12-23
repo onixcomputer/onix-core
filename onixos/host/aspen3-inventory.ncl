@@ -404,7 +404,15 @@ fun onix =>
 
     rex = {
       service = "rex",
-      roles.host.machines = ["aspen3"],
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          legacy_tailscale_serve = true,
+          port_mesh_serve = true,
+          port_mesh_local_port = 18080,
+          port_mesh_base_url = "https://aspen3-1.bison-tailor.ts.net:7444",
+        },
+      },
     },
 
     iroh-fleet = {

@@ -197,12 +197,14 @@ let
       };
     };
 
+  # Direct-LAN SSH endpoints when Tailscale Serve is disabled
+  # (upstream `rex` 1.0.1 does not support `iroh://` server endpoints).
   aspenNativePeers = {
-    britton-desktop = "iroh://britton-desktop@192.168.1.252:9436";
-    aspen1 = "iroh://aspen1@192.168.1.239:9436";
-    aspen2 = "iroh://aspen2@192.168.1.130:9436";
-    aspen3 = "iroh://aspen3@192.168.1.132:9436";
-    britton-mac-pro = "iroh://britton-mac-pro@192.168.1.52:9436";
+    britton-desktop = "ssh://${username}@192.168.1.252";
+    aspen1 = "ssh://${username}@192.168.1.239";
+    aspen2 = "ssh://${username}@192.168.1.130";
+    aspen3 = "ssh://${username}@192.168.1.132";
+    britton-mac-pro = "ssh://${username}@192.168.1.52";
   };
   legacyTailscalePeers = {
     britton-desktop = "https://britton-desktop.bison-tailor.ts.net:${toString tailscaleServePort}";

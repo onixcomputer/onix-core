@@ -4373,8 +4373,32 @@ fun onix =>
         && (std.record.get h.iface vcs.firewall.interfaces).allowed_udp_ports == [9435]
       )
     in
+    let all_five_hosts_rex_wired =
+      five_hosts
+      |> std.array.all (fun h =>
+        let rx = (eval_inventory_instance h.name h.inv "rex" "host").host | onix.host.HostOutput in
+        let rx_svc = rx.user_units."rex.service".sections.Service in
+        std.string.contains "--config /etc/rex/init.lua" rx_svc.ExecStart
+        && std.string.contains "--extra-listen tailnet-serve://%t/rex/tailnet.sock" rx_svc.ExecStart
+        && rx_svc."X-RestartIfChanged" == "false"
+        && rx_svc."X-StopIfChanged" == "false"
+        && std.record.has_field "rex/init.lua" rx.files
+        && std.record.has_field "rex/auto-resurrect.nu" rx.files
+        && std.record.has_field "rex-tailscale-serve.service" rx.units
+        && std.record.has_field "rex-auto-resurrect.service" rx.user_units
+        && !(std.string.contains "iroh://aspen" rx.files."rex/hosts-seed.nu".text)
+      )
+    in
+    let aspen3_rex = (eval_inventory_instance "aspen3" aspen3_host_inventory "rex" "host").host | onix.host.HostOutput in
+    let aspen3_rex_port_mesh_ok =
+      aspen3_rex.environment.REX_NIRI_PORT_MESH_BASE_URL == "https://aspen3-1.bison-tailor.ts.net:7444"
+      && std.string.contains "--https=7444" aspen3_rex.files."rex/tailscale-serve.nu".text
+      && std.string.contains "http://127.0.0.1:18080" aspen3_rex.files."rex/tailscale-serve.nu".text
+    in
     [
       all_five_hosts_wired,
+      all_five_hosts_rex_wired,
+      aspen3_rex_port_mesh_ok,
     ]
     |> std.test.assert_all
   in
