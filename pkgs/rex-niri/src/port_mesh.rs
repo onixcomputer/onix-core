@@ -6273,9 +6273,33 @@ mod tests {
         tokio::spawn(async move {
             while let Ok((mut sock, _)) = upstream.accept().await {
                 tokio::spawn(async move {
-                    let mut buf = [0u8; 4096];
-                    let n = sock.read(&mut buf).await.unwrap_or(0);
-                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let mut raw = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    loop {
+                        let n = sock.read(&mut tmp).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&tmp[..n]);
+                        let s = String::from_utf8_lossy(&raw);
+                        if let Some((hdrs, rest)) = s.split_once("\r\n\r\n") {
+                            let content_len = hdrs
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        v.trim().parse::<usize>().ok()
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .unwrap_or(0);
+                            if rest.len() >= content_len {
+                                break;
+                            }
+                        }
+                    }
+                    let req = String::from_utf8_lossy(&raw);
                     let first_line = req.lines().next().unwrap_or("");
                     let has_expected_host = req.lines().any(|l| {
                         l.eq_ignore_ascii_case(&format!("host: 127.0.0.1:{upstream_port}"))
@@ -7024,9 +7048,33 @@ mod tests {
         tokio::spawn(async move {
             while let Ok((mut sock, _)) = upstream.accept().await {
                 tokio::spawn(async move {
-                    let mut buf = [0u8; 4096];
-                    let n = sock.read(&mut buf).await.unwrap_or(0);
-                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let mut raw = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    loop {
+                        let n = sock.read(&mut tmp).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&tmp[..n]);
+                        let s = String::from_utf8_lossy(&raw);
+                        if let Some((hdrs, rest)) = s.split_once("\r\n\r\n") {
+                            let content_len = hdrs
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        v.trim().parse::<usize>().ok()
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .unwrap_or(0);
+                            if rest.len() >= content_len {
+                                break;
+                            }
+                        }
+                    }
+                    let req = String::from_utf8_lossy(&raw);
                     let first_line = req.lines().next().unwrap_or("");
                     let saw_accept_encoding = req
                         .lines()
