@@ -216,16 +216,14 @@ def load-and-validate-config []: nothing -> record {
 
 def build-offer [cfg: record]: nothing -> record {
   let runtime_arch = (sys host | get name | default "Linux")
-  let kernel_arch = (
-    let builtin_arch = ($nu.os-info.arch | default "" | str trim)
-    if ($builtin_arch | is-not-empty) {
-      $builtin_arch
-    } else if ("/run/current-system/sw/bin/uname" | path exists) {
-      try { ^/run/current-system/sw/bin/uname -m | str trim } catch { "unknown" }
-    } else {
-      try { ^uname -m | str trim } catch { "unknown" }
-    }
-  )
+  let builtin_arch = ($nu.os-info.arch | default "" | str trim)
+  let kernel_arch = if ($builtin_arch | is-not-empty) {
+    $builtin_arch
+  } else if ("/run/current-system/sw/bin/uname" | path exists) {
+    try { ^/run/current-system/sw/bin/uname -m | str trim } catch { "unknown" }
+  } else {
+    try { ^uname -m | str trim } catch { "unknown" }
+  }
   let expected_arch = (expected-uname-machine $cfg.arch)
   let arch_matches = ($kernel_arch == $expected_arch)
 

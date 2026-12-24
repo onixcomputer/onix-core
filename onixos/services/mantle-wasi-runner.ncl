@@ -213,6 +213,7 @@ def run-sandboxed-wasm [
   let max_mem_bytes = (($policy.max_memory_mib | into int) * 1048576)
   mut wt_args = [
     "run"
+    "-C" "cache=n"
     "-W" $"fuel=($policy.max_fuel | into string)"
     "-W" $"max-memory-size=($max_mem_bytes)"
     "-S" (if ($policy.allow_network? | default false) { "inherit-network=y" } else { "inherit-network=n" })
