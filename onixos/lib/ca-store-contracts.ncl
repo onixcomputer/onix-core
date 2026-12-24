@@ -21,6 +21,18 @@ let fleet = import "fleet-contracts.ncl" in
 
 let _canonical_store_prefix : String = "/mantle/store" in
 let _canonical_state_dir : String = "/var/lib/kiln-mantle/state" in
+let _exec_mantle_wrapper_path : String = "/etc/mantle-ca/exec-mantle.nu" in
+let _mount_ns_isolating_directives : Array String = [
+  "InaccessiblePaths",
+  "ProtectHome",
+  "ProtectSystem",
+  "PrivateTmp",
+  "PrivateMounts",
+  "ReadWritePaths",
+  "ReadOnlyPaths",
+  "BindPaths",
+]
+in
 let _min_hyperstore_quorum : Number = 2 in
 let _min_peer_timeout_ms : Number = 100 in
 let _max_peer_timeout_ms : Number = 2500 in
@@ -463,6 +475,146 @@ let _assert_no_split_mantle_state_dirs = fun target =>
   }
 in
 
+let _extract_lazy_store_service = fun target =>
+  if !(std.is_record target) then
+    'Error { message = "HostVisibleFuseMount violation: expected Service section, unit, or host output record" }
+  else if std.record.has_field "host" target && std.is_record target.host then
+    if std.record.has_field "units" target.host
+    && std.is_record target.host.units
+    && std.record.has_field "mantle-lazy-store.service" target.host.units then
+      let u = target.host.units."mantle-lazy-store.service" in
+      if std.is_record u && std.record.has_field "sections" u && std.is_record u.sections && std.record.has_field "Service" u.sections && std.is_record u.sections.Service then
+        'Ok u.sections.Service
+      else
+        'Error { message = "HostVisibleFuseMount violation: mantle-lazy-store.service is missing sections.Service" }
+    else
+      'Error { message = "HostVisibleFuseMount violation: host output is missing units.\"mantle-lazy-store.service\"" }
+  else if std.record.has_field "units" target && std.is_record target.units then
+    if std.record.has_field "mantle-lazy-store.service" target.units then
+      let u = target.units."mantle-lazy-store.service" in
+      if std.is_record u && std.record.has_field "sections" u && std.is_record u.sections && std.record.has_field "Service" u.sections && std.is_record u.sections.Service then
+        'Ok u.sections.Service
+      else
+        'Error { message = "HostVisibleFuseMount violation: mantle-lazy-store.service is missing sections.Service" }
+    else
+      'Error { message = "HostVisibleFuseMount violation: host record is missing units.\"mantle-lazy-store.service\"" }
+  else if std.record.has_field "sections" target && std.is_record target.sections then
+    if std.record.has_field "Service" target.sections && std.is_record target.sections.Service then
+      'Ok target.sections.Service
+    else
+      'Error { message = "HostVisibleFuseMount violation: unit record is missing sections.Service" }
+  else
+    'Ok target
+in
+
+let _validate_host_visible_fuse_mount = fun target =>
+  _extract_lazy_store_service target
+  |> match {
+    'Error e => 'Error e,
+    'Ok svc =>
+      if !(std.record.has_field "MountFlags" svc) || !(std.is_string svc.MountFlags) || svc.MountFlags != "shared" then
+        'Error {
+          message = "HostVisibleFuseMount violation: mantle-lazy-store.service [Service] must set MountFlags = \"shared\" so FUSE3 mounts propagate to host /proc/mounts (got %{if std.record.has_field "MountFlags" svc then "'%{std.to_string svc.MountFlags}'" else "missing"})",
+        }
+      else
+        let forbidden_present =
+          _mount_ns_isolating_directives
+          |> std.array.filter (fun directive => std.record.has_field directive svc)
+        in
+        if std.array.length forbidden_present > 0 then
+          'Error {
+            message = "HostVisibleFuseMount violation: mantle-lazy-store.service [Service] must not set mount-namespace-isolating directive(s): %{std.string.join ", " forbidden_present}",
+          }
+        else
+          'Ok,
+  }
+in
+
+let _is_host_visible_fuse_mount = fun target =>
+  _validate_host_visible_fuse_mount target == 'Ok
+in
+
+let _assert_host_visible_fuse_mount = fun target =>
+  _validate_host_visible_fuse_mount target
+  |> match {
+    'Ok => true,
+    'Error e => std.fail_with e.message,
+  }
+in
+
+let _unwrap_host = fun out =>
+  if std.is_record out && std.record.has_field "host" out && std.is_record out.host then
+    out.host
+  else
+    out
+in
+
+let _validate_mantle_store_exec_preference = fun target =>
+  if !(std.is_record target) then
+    'Error { message = "MantleStoreExecPreference violation: expected record { ca_host, mf_host }" }
+  else
+    let ca_raw =
+      if std.record.has_field "ca_host" target then
+        target.ca_host
+      else if std.record.has_field "ca_out" target then
+        target.ca_out
+      else
+        null
+    in
+    let mf_raw =
+      if std.record.has_field "mf_host" target then
+        target.mf_host
+      else if std.record.has_field "mf_out" target then
+        target.mf_out
+      else
+        null
+    in
+    let ca_host = _unwrap_host ca_raw in
+    let mf_host = _unwrap_host mf_raw in
+    if !(std.is_record ca_host) || !(std.record.has_field "files" ca_host) || !(std.is_record ca_host.files) then
+      'Error { message = "MantleStoreExecPreference violation: mantle-ca-plane host output missing files record" }
+    else if !(std.record.has_field "mantle-ca/exec-mantle.nu" ca_host.files) then
+      'Error { message = "MantleStoreExecPreference violation: mantle-ca-plane must emit %{_exec_mantle_wrapper_path} (files.\"mantle-ca/exec-mantle.nu\")" }
+    else
+      let exec_file = ca_host.files."mantle-ca/exec-mantle.nu" in
+      if !(std.is_record exec_file)
+      || !(std.record.has_field "mode" exec_file)
+      || exec_file.mode != "0755"
+      || !(std.record.has_field "text" exec_file)
+      || !(std.is_string exec_file.text)
+      || !(std.string.contains "/mantle/store/" exec_file.text)
+      || !(std.string.contains "exec " exec_file.text) then
+        'Error { message = "MantleStoreExecPreference violation: %{_exec_mantle_wrapper_path} must be mode 0755 pure Nushell that execs from /mantle/store/" }
+      else if !(std.is_record mf_host) || !(std.record.has_field "units" mf_host) || !(std.is_record mf_host.units) then
+        'Error { message = "MantleStoreExecPreference violation: mantle-fleet host output missing units record" }
+      else if !(std.record.has_field "mantle-cas-http.service" mf_host.units)
+      || !(std.is_string mf_host.units."mantle-cas-http.service".sections.Service.ExecStart)
+      || !(std.string.contains _exec_mantle_wrapper_path mf_host.units."mantle-cas-http.service".sections.Service.ExecStart) then
+        'Error {
+          message = "MantleStoreExecPreference violation: mantle-cas-http.service ExecStart must invoke %{_exec_mantle_wrapper_path} to prefer /mantle/store execution",
+        }
+      else if !(std.record.has_field "mantle-rust-cache.service" mf_host.units)
+      || !(std.is_string mf_host.units."mantle-rust-cache.service".sections.Service.ExecStart)
+      || !(std.string.contains _exec_mantle_wrapper_path mf_host.units."mantle-rust-cache.service".sections.Service.ExecStart) then
+        'Error {
+          message = "MantleStoreExecPreference violation: mantle-rust-cache.service ExecStart must invoke %{_exec_mantle_wrapper_path} to prefer /mantle/store execution",
+        }
+      else
+        'Ok
+in
+
+let _is_mantle_store_exec_preference = fun target =>
+  _validate_mantle_store_exec_preference target == 'Ok
+in
+
+let _assert_mantle_store_exec_preference = fun target =>
+  _validate_mantle_store_exec_preference target
+  |> match {
+    'Ok => true,
+    'Error e => std.fail_with e.message,
+  }
+in
+
 let _validate_legacy_silo_budget = fun host_name active_legacy =>
   if !(std.is_string host_name) || !(std.record.has_field host_name _legacy_silo_budgets) then
     'Error {
@@ -594,6 +746,26 @@ in
 let _NoSplitMantleStateDirs =
   std.contract.custom (fun label value =>
     _validate_no_split_mantle_state_dirs value
+    |> match {
+      'Ok => 'Ok value,
+      'Error e => label |> std.contract.label.with_message e.message |> std.contract.blame,
+    }
+  )
+in
+
+let _HostVisibleFuseMount =
+  std.contract.custom (fun label value =>
+    _validate_host_visible_fuse_mount value
+    |> match {
+      'Ok => 'Ok value,
+      'Error e => label |> std.contract.label.with_message e.message |> std.contract.blame,
+    }
+  )
+in
+
+let _MantleStoreExecPreference =
+  std.contract.custom (fun label value =>
+    _validate_mantle_store_exec_preference value
     |> match {
       'Ok => 'Ok value,
       'Error e => label |> std.contract.label.with_message e.message |> std.contract.blame,
@@ -734,13 +906,16 @@ let _assert_host_ca_plane_converged = fun host_name inv eval_fn =>
   let _lazy_roots_manifest_ok = ca_manifest.lazy_store_roots | _SeededLazyStoreRoots in
   let _model_assets_ok = ca_manifest.ca_model_assets | _CaModelAssets in
   let _no_split_ok = [mf_out, ca_out] | _NoSplitMantleStateDirs in
+  let _fuse_mount_ok = ca_out | _HostVisibleFuseMount in
+  let _exec_pref_target = { ca_host = ca_out.host, mf_host = mf_out.host } in
+  let _exec_pref_ok = _exec_pref_target | _MantleStoreExecPreference in
   let active_legacy = _active_legacy_silos_for_host host_name inv in
   let _legacy_budget_ok = active_legacy | _LegacySiloBudget host_name in
 
   let checks = [
     _check_machine,
     _check_required_instances,
-    # Item 1: /mantle/store prefix + FUSE3 lazy-store unit + seeded lazy-store-roots.json
+    # Item 1: /mantle/store prefix + FUSE3 lazy-store unit + host-visible MountFlags=shared + seeded lazy-store-roots.json + /mantle/store exec preference
     _assert_true host_name "mantle-fleet exports /mantle/store prefix" (
       mf_host.environment.KILN_MANTLE_STORE_PREFIX == _canonical_store_prefix
     ),
@@ -754,6 +929,18 @@ let _assert_host_ca_plane_converged = fun host_name inv eval_fn =>
       && std.array.elem "mantle-cas-http.service" lazy_unit.After
       && std.string.contains "lazy-mount" lazy_script
       && std.string.contains "/etc/mantle-ca/lazy-store-roots.json" lazy_script
+    ),
+    _assert_true host_name "mantle-lazy-store.service enforces host-visible FUSE3 mount (MountFlags=shared, zero mount-namespace isolation)" (
+      _assert_host_visible_fuse_mount ca_out
+    ),
+    _assert_true host_name "mantle-ca-plane emits /etc/mantle-ca/exec-mantle.nu and mantle-cas-http/mantle-rust-cache prefer /mantle/store execution" (
+      _assert_mantle_store_exec_preference _exec_pref_target
+    ),
+    _assert_true host_name "/var/lib/kiln-mantle/state tmpfiles entry uses 0755 (not 0750) across mantle-fleet and mantle-ca-plane" (
+      (mf_host.tmpfiles |> std.array.any (fun l => std.string.is_match "^d /var/lib/kiln-mantle/state 0755 " l))
+      && !(mf_host.tmpfiles |> std.array.any (fun l => std.string.is_match "^d /var/lib/kiln-mantle/state 0750 " l))
+      && (ca_host.tmpfiles |> std.array.any (fun l => std.string.is_match "^d /var/lib/kiln-mantle/state 0755 " l))
+      && !(ca_host.tmpfiles |> std.array.any (fun l => std.string.is_match "^d /var/lib/kiln-mantle/state 0750 " l))
     ),
     # Item 2: Unified /var/lib/kiln-mantle/state + zero legacy split state dirs + dedicated /mantle/store rust-cache-index + bounded peer timeout + Hyperstore env
     _assert_true host_name "zero split Mantle state directories across mantle-fleet and mantle-ca-plane" (
@@ -842,8 +1029,12 @@ let _assert_host_ca_plane_converged = fun host_name inv eval_fn =>
                   std.seq _lazy_roots_manifest_ok (
                     std.seq _model_assets_ok (
                       std.seq _no_split_ok (
-                        std.seq _legacy_budget_ok (
-                          std.array.all (fun ok => ok) checks
+                        std.seq _fuse_mount_ok (
+                          std.seq _exec_pref_ok (
+                            std.seq _legacy_budget_ok (
+                              std.array.all (fun ok => ok) checks
+                            )
+                          )
                         )
                       )
                     )
@@ -862,6 +1053,8 @@ in
   # Canonical constants
   canonical_store_prefix = _canonical_store_prefix,
   canonical_state_dir = _canonical_state_dir,
+  exec_mantle_wrapper_path = _exec_mantle_wrapper_path,
+  mount_ns_isolating_directives = _mount_ns_isolating_directives,
   canonical_replicated_roots = _canonical_replicated_roots,
   forbidden_split_state_dirs = _forbidden_split_state_dirs,
   min_hyperstore_quorum = _min_hyperstore_quorum,
@@ -902,6 +1095,12 @@ in
   is_no_split_mantle_state_dirs = _is_no_split_mantle_state_dirs,
   validate_no_split_mantle_state_dirs = _validate_no_split_mantle_state_dirs,
   assert_no_split_mantle_state_dirs = _assert_no_split_mantle_state_dirs,
+  is_host_visible_fuse_mount = _is_host_visible_fuse_mount,
+  validate_host_visible_fuse_mount = _validate_host_visible_fuse_mount,
+  assert_host_visible_fuse_mount = _assert_host_visible_fuse_mount,
+  is_mantle_store_exec_preference = _is_mantle_store_exec_preference,
+  validate_mantle_store_exec_preference = _validate_mantle_store_exec_preference,
+  assert_mantle_store_exec_preference = _assert_mantle_store_exec_preference,
   validate_legacy_silo_budget = _validate_legacy_silo_budget,
 
   # Compile-time Nickel contracts
@@ -916,6 +1115,8 @@ in
   CaModelAsset = _CaModelAsset,
   CaModelAssets = _CaModelAssets,
   NoSplitMantleStateDirs = _NoSplitMantleStateDirs,
+  HostVisibleFuseMount = _HostVisibleFuseMount,
+  MantleStoreExecPreference = _MantleStoreExecPreference,
   LegacySiloBudget = _LegacySiloBudget,
 
   # Inventory inspection & fleet convergence assertion

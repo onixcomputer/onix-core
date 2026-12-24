@@ -4899,7 +4899,7 @@ fun onix =>
       aspen2_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       aspen2_ca_manifest.layer6_zero_clan_vars == true,
       std.array.elem "d /mantle/store 0755 root root -" aspen2_ca_host.tmpfiles,
-      std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" aspen2_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/state 0755 brittonr brittonr -" aspen2_ca_host.tmpfiles,
       ca_contracts.assert_no_split_mantle_state_dirs aspen2_ca_out,
       aspen2_ucan_policy.require_ed25519 == true,
       aspen2_ucan_policy.forbid_clan_vars == true,
@@ -4919,7 +4919,7 @@ fun onix =>
       aspen3_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       aspen3_ca_manifest.layer6_zero_clan_vars == true,
       std.array.elem "d /mantle/store 0755 root root -" aspen3_ca_host.tmpfiles,
-      std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" aspen3_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/state 0755 brittonr brittonr -" aspen3_ca_host.tmpfiles,
       ca_contracts.assert_no_split_mantle_state_dirs aspen3_ca_out,
       aspen3_ucan_policy.require_ed25519 == true,
       aspen3_ucan_policy.forbid_clan_vars == true,
@@ -4938,7 +4938,7 @@ fun onix =>
       macpro_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       macpro_ca_manifest.layer6_zero_clan_vars == true,
       std.array.elem "d /mantle/store 0755 root root -" macpro_ca_host.tmpfiles,
-      std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" macpro_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/state 0755 brittonr brittonr -" macpro_ca_host.tmpfiles,
       ca_contracts.assert_no_split_mantle_state_dirs macpro_ca_out,
       macpro_ucan_policy.require_ed25519 == true,
       macpro_ucan_policy.forbid_clan_vars == true,
@@ -5064,6 +5064,21 @@ fun onix =>
       },
     }
     in
+    let mk_lazy_unit_output = fun svc_section => {
+      host.units."mantle-lazy-store.service".sections.Service = svc_section,
+    }
+    in
+    let valid_exec_pair = {
+      ca_host.files."mantle-ca/exec-mantle.nu" = {
+        mode = "0755",
+        text = "#!/run/current-system/sw/bin/nu\nexec /mantle/store/x/bin/mantle\n",
+      },
+      mf_host.units = {
+        "mantle-cas-http.service".sections.Service.ExecStart = "/nix/store/0000-nu/bin/nu --no-config-file /etc/mantle-ca/exec-mantle.nu /nix/store/0000-mantle/bin/mantle rust-cache cas-serve",
+        "mantle-rust-cache.service".sections.Service.ExecStart = "/nix/store/0000-nu/bin/nu --no-config-file /etc/mantle-ca/exec-mantle.nu /nix/store/0000-mantle/bin/mantle rust-cache serve",
+      },
+    }
+    in
     [
       # All 5 fleet hosts satisfy ALL distributed CA store plane invariants & zero split state dirs at compile time
       all_five_converged,
@@ -5136,6 +5151,8 @@ fun onix =>
       onix.testing.assert_ok (ca_contracts.validate_hyperstore_quorum_count 3),
       onix.testing.assert_ok (ca_contracts.validate_legacy_silo_budget "britton-mac-pro" []),
       onix.testing.assert_ok (ca_contracts.validate_legacy_silo_budget "aspen2" aspen2_legacy),
+      onix.testing.assert_ok (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared" })),
+      onix.testing.assert_ok (ca_contracts.validate_mantle_store_exec_preference valid_exec_pair),
 
       # Compile-time contract fail-closed negative checks
       onix.testing.assert_error_contains (ca_contracts.validate_mantle_store_prefix "/nix/store") "MantleStorePrefix",
@@ -5172,6 +5189,43 @@ fun onix =>
       onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "aspen2" ["borgbackup", "docker", "grafana", "loki", "music-assistant", "prometheus", "syncthing"]) "disallowed legacy stateful service",
       onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "aspen3" ["borgbackup", "docker", "prometheus", "radicle-node", "syncthing", "grafana"]) "disallowed legacy stateful service",
       onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "britton-desktop" ["borgbackup", "docker", "grafana", "loki", "prometheus", "radicle-node", "syncthing", "music-assistant"]) "disallowed legacy stateful service",
+      # (f) HostVisibleFuseMount rejects missing/non-shared MountFlags and every mount-namespace-isolating directive
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple" })) "MountFlags = \"shared\"",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "slave" })) "MountFlags = \"shared\"",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", ProtectHome = "true" })) "ProtectHome",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", InaccessiblePaths = ["/run/secrets"] })) "InaccessiblePaths",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", ProtectSystem = "strict" })) "ProtectSystem",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", PrivateTmp = "true" })) "PrivateTmp",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", PrivateMounts = "true" })) "PrivateMounts",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", ReadWritePaths = ["/mantle/lazy-store"] })) "ReadWritePaths",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", ReadOnlyPaths = ["/etc"] })) "ReadOnlyPaths",
+      onix.testing.assert_error_contains (ca_contracts.validate_host_visible_fuse_mount (mk_lazy_unit_output { Type = "simple", MountFlags = "shared", BindPaths = ["/mantle/store"] })) "BindPaths",
+      # (g) MantleStoreExecPreference rejects missing exec-mantle.nu or daemons bypassing /etc/mantle-ca/exec-mantle.nu
+      onix.testing.assert_error_contains
+        (ca_contracts.validate_mantle_store_exec_preference { ca_host.files = {}, mf_host = valid_exec_pair.mf_host })
+        "/etc/mantle-ca/exec-mantle.nu",
+      onix.testing.assert_error_contains
+        (
+          ca_contracts.validate_mantle_store_exec_preference {
+            ca_host = valid_exec_pair.ca_host,
+            mf_host.units = {
+              "mantle-cas-http.service".sections.Service.ExecStart = "/nix/store/0000-mantle/bin/mantle rust-cache cas-serve",
+              "mantle-rust-cache.service".sections.Service.ExecStart = valid_exec_pair.mf_host.units."mantle-rust-cache.service".sections.Service.ExecStart,
+            },
+          }
+        )
+        "mantle-cas-http.service",
+      onix.testing.assert_error_contains
+        (
+          ca_contracts.validate_mantle_store_exec_preference {
+            ca_host = valid_exec_pair.ca_host,
+            mf_host.units = {
+              "mantle-cas-http.service".sections.Service.ExecStart = valid_exec_pair.mf_host.units."mantle-cas-http.service".sections.Service.ExecStart,
+              "mantle-rust-cache.service".sections.Service.ExecStart = "/nix/store/0000-mantle/bin/mantle rust-cache serve",
+            },
+          }
+        )
+        "mantle-rust-cache.service",
     ]
     |> std.test.assert_all
   in

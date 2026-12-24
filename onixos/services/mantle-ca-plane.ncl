@@ -423,6 +423,7 @@ fun onix =>
       let sync_script_path = "/etc/mantle-ca/run-ca-sync.nu" in
       let mint_script_path = "/etc/mantle-ca/mint-ucan-token.nu" in
       let lazy_script_path = "/etc/mantle-ca/launch-lazy-store.nu" in
+      let exec_mantle_script_path = "/etc/mantle-ca/exec-mantle.nu" in
       let lazy_roots_etc_path = "/etc/mantle-ca/lazy-store-roots.json" in
       let timeout_str = std.to_string cfg.timeout_start_sec in
       let quorum_str = std.to_string cfg.hyperstore_quorum in
@@ -449,6 +450,7 @@ fun onix =>
           lazy_mount_dir = cfg.lazy_mount_dir,
           lazy_store_roots = cfg.lazy_store_roots,
           lazy_store_roots_file = lazy_roots_etc_path,
+          exec_mantle_script = exec_mantle_script_path,
           ucan_key_dir = cfg.ucan_key_dir,
           ucan_token_file = cfg.ucan_token_file,
           hyperstore_quorum = cfg.hyperstore_quorum,
@@ -774,6 +776,26 @@ fun onix =>
 
             ^$mantle_bin ...$args
             exit $env.LAST_EXIT_CODE
+          }
+        "%%
+      in
+      let exec_mantle_nu =
+        m%%"
+          #!%%{cfg.nu_bin}
+          # Pure-Nushell /mantle/store preferred binary launcher.
+          # Managed by OnixOS module onix-core/mantle-ca-plane.
+          # Resolves /mantle/store/<store-basename>/bin/mantle when relocated, falling
+          # back to the provided fallback binary path, and replaces itself via Nushell
+          # built-in `exec` so /proc/<pid>/cmdline shows the target mantle binary directly.
+
+          def --wrapped main [fallback: string, ...rest: string] {
+            let store_base = ($fallback | path dirname | path dirname | path basename)
+            let relocated = $"/mantle/store/($store_base)/bin/mantle"
+            if ($store_base | is-not-empty) and (not ($store_base | str contains "..")) and ($relocated | path exists) {
+              exec $relocated ...$rest
+            } else {
+              exec $fallback ...$rest
+            }
           }
         "%%
       in
@@ -1396,8 +1418,19 @@ fun onix =>
             }
 
             # 5f. Layer 10: Index any present ca_model_assets into model-assets-root + Merkle receipt.
+            # Uses lightweight mtime+size stamp (/var/lib/kiln-mantle/roots/model-assets-stamp.json)
+            # and --hardlink-cas-dir /var/lib/kiln-mantle/cas so unchanged multi-GB assets skip in <10ms.
             let sync_dir_available = (probe-subcommand $mantle_bin ["ca-store", "sync-dir"])
             let put_large_available = (probe-subcommand $mantle_bin ["ca-store", "put-large"])
+            let model_stamp_path = ($roots_dir | path join "model-assets-stamp.json")
+            let prev_model_stamp = if ($model_stamp_path | path exists) {
+              try { open --raw $model_stamp_path | from json } catch { {} }
+            } else {
+              {}
+            }
+            let prev_stamp_assets = ($prev_model_stamp | get -o assets | default {})
+            mut next_stamp_assets = {}
+            mut model_stamp_dirty = false
             mut model_asset_entries = []
             if ($ca_model_assets | is-not-empty) {
               for asset in $ca_model_assets {
@@ -1406,32 +1439,65 @@ fun onix =>
                 let cbytes = ($asset | get -o chunk_bytes | default 4194304 | into int)
                 let rname = ($asset | get -o root_name | default "model-assets-root" | into string)
                 if ($spath | path exists) {
-                  let stype = (try { $spath | path type } catch { "unknown" })
-                  let stats = if $stype == "dir" {
-                    let children = (try { ls -a $spath } catch { [] })
-                    let fcount = ($children | where type == "file" | length)
-                    let tbytes = (try { $children | where type == "file" | get size | each { |s| $s | into int } | math sum } catch { 0 })
-                    { file_count: $fcount, total_bytes: $tbytes }
-                  } else if $stype == "file" {
-                    let fsz = (try { ls -l $spath | get 0.size | into int } catch { 0 })
-                    { file_count: 1, total_bytes: $fsz }
-                  } else {
-                    { file_count: 0, total_bytes: 0 }
-                  }
-                  mut asset_cas_digest = null
-                  mut asset_sync_mode = "manifest-indexed"
-                  if $cas_health.healthy and ($stats.total_bytes > 0) and ($stats.total_bytes <= 67108864) {
-                    if ($stype == "dir") and $sync_dir_available {
-                      let sres = (^$mantle_bin ca-store sync-dir $spath --cas-url $cas_url --json | complete)
-                      if $sres.exit_code == 0 {
-                        let sp = (try { $sres.stdout | from json } catch { null })
-                        if $sp != null {
-                          $asset_cas_digest = (normalize-hex64 ($sp | get -o manifest_digest | default ($sp | get -o digest | default null)))
-                          $asset_sync_mode = "ca-store-sync-dir"
+                  let resolved_path = (try { $spath | path expand } catch { $spath })
+                  let stype = (try { $resolved_path | path type } catch { "unknown" })
+                  let file_sigs = if $stype == "dir" {
+                    let children = (try { ls -a $resolved_path } catch { [] })
+                    $children
+                    | where { |e| ($e.type == "file") or (($e.type == "symlink") and ((try { $e.name | path expand | path type } catch { "" }) == "file")) }
+                    | each { |e|
+                        let target = if $e.type == "symlink" { try { $e.name | path expand } catch { $e.name } } else { $e.name }
+                        let meta = (try { ls -l $target | get 0 } catch { null })
+                        let fsz = if $meta != null { try { $meta.size | into int } catch { 0 } } else { 0 }
+                        let fmtime = if $meta != null { try { $meta.modified | into int } catch { 0 } } else { 0 }
+                        {
+                          path: $target
+                          name: ($e.name | path basename)
+                          size: $fsz
+                          mtime: $fmtime
                         }
                       }
-                    } else if ($stype == "file") and $put_large_available {
-                      let pres = (^$mantle_bin ca-store put-large $spath --cas-url $cas_url --chunk-bytes ($cbytes | into string) --json | complete)
+                    | sort-by name
+                  } else if $stype == "file" {
+                    let meta = (try { ls -l $resolved_path | get 0 } catch { null })
+                    let fsz = if $meta != null { try { $meta.size | into int } catch { 0 } } else { 0 }
+                    let fmtime = if $meta != null { try { $meta.modified | into int } catch { 0 } } else { 0 }
+                    [
+                      {
+                        path: $resolved_path
+                        name: ($resolved_path | path basename)
+                        size: $fsz
+                        mtime: $fmtime
+                      }
+                    ]
+                  } else {
+                    []
+                  }
+                  let fcount = ($file_sigs | length)
+                  let tbytes = if $fcount > 0 { try { $file_sigs | get size | math sum } catch { 0 } } else { 0 }
+                  let stats = { file_count: $fcount, total_bytes: $tbytes }
+                  let fingerprint = ($file_sigs | select name size mtime | to json --raw)
+                  let prev_entry = ($prev_stamp_assets | get -o $aname | default null)
+                  let prev_digest = if $prev_entry != null {
+                    normalize-hex64 ($prev_entry | get -o cas_digest | default null)
+                  } else {
+                    null
+                  }
+                  let stamp_hit = (
+                    ($prev_entry != null)
+                    and (($prev_entry | get -o fingerprint | default "") == $fingerprint)
+                    and ($prev_digest != null)
+                  )
+                  mut asset_cas_digest = null
+                  mut asset_sync_mode = "manifest-indexed"
+                  mut next_file_digests = {}
+                  if $stamp_hit {
+                    $asset_cas_digest = $prev_digest
+                    $asset_sync_mode = "stamp-cached"
+                    $next_stamp_assets = ($next_stamp_assets | upsert $aname $prev_entry)
+                  } else if $cas_health.healthy and ($stats.total_bytes > 0) {
+                    if ($stype == "file") and $put_large_available {
+                      let pres = (^$mantle_bin ca-store put-large $resolved_path --cas-url $cas_url --chunk-bytes ($cbytes | into string) --hardlink-cas-dir $cas_dir --json | complete)
                       if $pres.exit_code == 0 {
                         let pp = (try { $pres.stdout | from json } catch { null })
                         if $pp != null {
@@ -1439,6 +1505,79 @@ fun onix =>
                           $asset_sync_mode = "ca-store-put-large"
                         }
                       }
+                    } else if ($stype == "dir") and ($stats.total_bytes <= 67108864) and $sync_dir_available {
+                      let sres = (^$mantle_bin ca-store sync-dir $resolved_path --cas-url $cas_url --json | complete)
+                      if $sres.exit_code == 0 {
+                        let sp = (try { $sres.stdout | from json } catch { null })
+                        if $sp != null {
+                          $asset_cas_digest = (normalize-hex64 ($sp | get -o manifest_digest | default ($sp | get -o digest | default null)))
+                          $asset_sync_mode = "ca-store-sync-dir"
+                        }
+                      }
+                    } else if ($stype == "dir") and $put_large_available and ($file_sigs | is-not-empty) {
+                      let prev_fdigests = if $prev_entry != null {
+                        $prev_entry | get -o file_digests | default {}
+                      } else {
+                        {}
+                      }
+                      mut indexed_files = []
+                      mut all_ok = true
+                      for fsig in $file_sigs {
+                        let pf = ($prev_fdigests | get -o $fsig.name | default null)
+                        let pf_hex = if $pf != null { normalize-hex64 ($pf | get -o cas_digest | default null) } else { null }
+                        let pf_hit = (
+                          ($pf != null)
+                          and (($pf | get -o size | default (-1)) == $fsig.size)
+                          and (($pf | get -o mtime | default (-1)) == $fsig.mtime)
+                          and ($pf_hex != null)
+                        )
+                        if $pf_hit {
+                          $next_file_digests = ($next_file_digests | upsert $fsig.name $pf)
+                          $indexed_files = ($indexed_files | append { name: $fsig.name, size: $fsig.size, cas_digest: $pf_hex })
+                        } else {
+                          let pres = (^$mantle_bin ca-store put-large $fsig.path --cas-url $cas_url --chunk-bytes ($cbytes | into string) --hardlink-cas-dir $cas_dir --json | complete)
+                          let pp = if $pres.exit_code == 0 { try { $pres.stdout | from json } catch { null } } else { null }
+                          let fhex = if $pp != null {
+                            normalize-hex64 ($pp | get -o manifest_digest | default ($pp | get -o file_blake3 | default null))
+                          } else {
+                            null
+                          }
+                          if $fhex != null {
+                            $next_file_digests = ($next_file_digests | upsert $fsig.name {
+                              size: $fsig.size
+                              mtime: $fsig.mtime
+                              cas_digest: $fhex
+                            })
+                            $indexed_files = ($indexed_files | append { name: $fsig.name, size: $fsig.size, cas_digest: $fhex })
+                          } else {
+                            $all_ok = false
+                          }
+                        }
+                      }
+                      if $all_ok and ($indexed_files | is-not-empty) {
+                        if ($indexed_files | length) == 1 {
+                          $asset_cas_digest = ($indexed_files | get 0.cas_digest)
+                        } else {
+                          let dir_digest = (compute-snapshot-digest ($indexed_files | to json --raw))
+                          $asset_cas_digest = (normalize-hex64 ($dir_digest.blake3 | default ($dir_digest.digest | str replace -r '^sha256:' '')))
+                        }
+                        $asset_sync_mode = "ca-store-put-large-dir"
+                      }
+                    }
+                    if $asset_cas_digest != null {
+                      $next_stamp_assets = ($next_stamp_assets | upsert $aname {
+                        name: $aname
+                        source_path: $spath
+                        entry_type: $stype
+                        file_count: $stats.file_count
+                        total_bytes: $stats.total_bytes
+                        fingerprint: $fingerprint
+                        cas_digest: $asset_cas_digest
+                        sync_mode: $asset_sync_mode
+                        file_digests: $next_file_digests
+                        indexed_at_utc: ($now_ts | format date "%Y-%m-%dT%H:%M:%SZ")
+                      })
+                      $model_stamp_dirty = true
                     }
                   }
                   $model_asset_entries = ($model_asset_entries | append {
@@ -1468,6 +1607,15 @@ fun onix =>
                   })
                 }
               }
+            }
+            if $model_stamp_dirty {
+              let stamp_doc = {
+                schema: "mantle.model-assets-stamp.v1"
+                host_name: $host_name
+                cas_dir: $cas_dir
+                assets: $next_stamp_assets
+              }
+              write-atomic-json $model_stamp_path (($stamp_doc | to json --indent 2) + "\n")
             }
             let model_assets_root = if ($model_asset_entries | is-not-empty) and $root_available and $tree_available and $cas_health.healthy {
               let model_snap_dir = ($roots_dir | path join "model-assets-snapshot")
@@ -1599,7 +1747,7 @@ fun onix =>
         "d %{cfg.mantle_store_dir} 0755 root root -",
         "d %{cfg.lazy_mount_dir} 0755 %{cfg.user} %{cfg.group} -",
         "d %{cfg.state_root} 0755 %{cfg.user} %{cfg.group} -",
-        "d %{dir_state} 0750 %{cfg.user} %{cfg.group} -",
+        "d %{dir_state} 0755 %{cfg.user} %{cfg.group} -",
         "d %{cfg.ucan_key_dir} 0700 %{cfg.user} %{cfg.group} -",
         "d %{ucan_token_dir} 0700 %{cfg.user} %{cfg.group} -",
         "d %{dir_trees} 0755 %{cfg.user} %{cfg.group} -",
@@ -1635,6 +1783,10 @@ fun onix =>
             },
             "mantle-ca/launch-lazy-store.nu" = {
               text = launch_lazy_store_nu,
+              mode = "0755",
+            },
+            "mantle-ca/exec-mantle.nu" = {
+              text = exec_mantle_nu,
               mode = "0755",
             },
           },
@@ -1726,8 +1878,7 @@ fun onix =>
                   RestartSec = "10",
                   TimeoutStopSec = "30",
                   KillSignal = "SIGTERM",
-                  ProtectHome = "true",
-                  InaccessiblePaths = ["/run/secrets"],
+                  MountFlags = "shared",
                 },
               },
               wanted_by = ["multi-user.target"],
@@ -1860,6 +2011,7 @@ fun onix =>
       let sync_script = primary.files."mantle-ca/run-ca-sync.nu".text in
       let mint_script = primary.files."mantle-ca/mint-ucan-token.nu".text in
       let lazy_script = primary.files."mantle-ca/launch-lazy-store.nu".text in
+      let exec_mantle_script = primary.files."mantle-ca/exec-mantle.nu".text in
       let mint_unit = primary.units."mantle-ca-ucan-mint.service".sections.Unit in
       let mint_svc = primary.units."mantle-ca-ucan-mint.service".sections.Service in
       let mint_timer = primary.units."mantle-ca-ucan-mint.timer".sections.Timer in
@@ -1959,6 +2111,8 @@ fun onix =>
         std.string.contains "app_state_root" sync_script,
         std.string.contains "model-assets-root" sync_script,
         std.string.contains "model_assets_root" sync_script,
+        std.string.contains "model-assets-stamp.json" sync_script,
+        std.string.contains "--hardlink-cas-dir" sync_script,
         std.string.contains "replicated_roots_status" sync_script,
         std.string.contains "ucan_enforced" sync_script,
         std.string.contains "unified_state_dir" sync_script,
@@ -1986,7 +2140,15 @@ fun onix =>
         mint_timer.Unit == "mantle-ca-ucan-mint.service",
         primary.units."mantle-ca-ucan-mint.timer".wanted_by == ["timers.target"],
 
-        # Safe FUSE3 lazy store unit (ConditionPathExists=/dev/fuse, declarative seeding + live discovery)
+        # Pure-Nushell /mantle/store preferred binary launcher (/etc/mantle-ca/exec-mantle.nu)
+        primary.files."mantle-ca/exec-mantle.nu".mode == "0755",
+        std.string.contains "#!/run/current-system/sw/bin/nu" exec_mantle_script,
+        std.string.contains "def --wrapped main [fallback: string, ...rest: string]" exec_mantle_script,
+        std.string.contains "/mantle/store/($store_base)/bin/mantle" exec_mantle_script,
+        std.string.contains "exec $relocated ...$rest" exec_mantle_script,
+        std.string.contains "exec $fallback ...$rest" exec_mantle_script,
+
+        # Safe host-visible FUSE3 lazy store unit (ConditionPathExists=/dev/fuse, MountFlags=shared, zero mount-namespace isolation)
         primary.files."mantle-ca/launch-lazy-store.nu".mode == "0755",
         std.string.contains "lazy-mount" lazy_script,
         std.string.contains "/dev/fuse" lazy_script,
@@ -1995,6 +2157,10 @@ fun onix =>
         lazy_unit.ConditionPathExists == "/dev/fuse",
         std.array.elem "mantle-cas-http.service" lazy_unit.After,
         std.array.elem "MANTLE_CAS_PEER_TIMEOUT_MS=1500" lazy_svc.Environment,
+        lazy_svc.MountFlags == "shared",
+        !(std.record.has_field "ProtectHome" lazy_svc),
+        !(std.record.has_field "InaccessiblePaths" lazy_svc),
+        ca_contracts.assert_host_visible_fuse_mount primary_out,
         lazy_svc.ExecStart == "/run/current-system/sw/bin/nu --no-config-file /etc/mantle-ca/launch-lazy-store.nu",
         primary.units."mantle-lazy-store.service".wanted_by == ["multi-user.target"],
 
@@ -2035,7 +2201,7 @@ fun onix =>
         std.array.elem "d /var/lib/kiln-mantle 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/ucan 0700 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /run/mantle-ca 0700 brittonr brittonr -" primary.tmpfiles,
-        std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" primary.tmpfiles,
+        std.array.elem "d /var/lib/kiln-mantle/state 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/trees 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/hyperstore 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/receipts 0755 brittonr brittonr -" primary.tmpfiles,

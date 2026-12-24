@@ -552,6 +552,7 @@ fun onix =>
       let remote_builders_file = "/etc/kiln/mantle-remote-builders.json" in
       let rustc_wrapper_script_path = "/etc/kiln/mantle-rustc-wrapper.nu" in
       let ensure_ucan_key_script_path = "/etc/kiln/ensure-ucan-key.nu" in
+      let exec_mantle_script_path = "/etc/mantle-ca/exec-mantle.nu" in
       let cas_peers_json =
         std.serialize 'Json {
           schema = "kiln.mantle-cas-peers.v1",
@@ -963,7 +964,7 @@ fun onix =>
                   Group = cfg.group,
                   Environment = cas_env,
                   ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{ensure_ucan_key_script_path}",
-                  ExecStart = "%{p."mantle-bin"}/bin/mantle rust-cache cas-serve --bind %{cfg.cas_bind_address}:%{port_str} --store %{cas_dir} --iroh-bind %{cfg.cas_iroh_bind_address}:%{iroh_port_str} --iroh-secret-key %{cas_dir}/iroh-secret.key --peers %{cas_peers_file} --host %{host_name}",
+                  ExecStart = "%{p.nushell}/bin/nu --no-config-file %{exec_mantle_script_path} %{p."mantle-bin"}/bin/mantle rust-cache cas-serve --bind %{cfg.cas_bind_address}:%{port_str} --store %{cas_dir} --iroh-bind %{cfg.cas_iroh_bind_address}:%{iroh_port_str} --iroh-secret-key %{cas_dir}/iroh-secret.key --peers %{cas_peers_file} --host %{host_name}",
                   Restart = "on-failure",
                   RestartSec = "5",
                   TimeoutStopSec = "30",
@@ -999,7 +1000,7 @@ fun onix =>
             "d %{store_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{cas_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{bundles_dir} 0755 %{cfg.user} %{cfg.group} -",
-            "d %{state_dir} 0750 %{cfg.user} %{cfg.group} -",
+            "d %{state_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{rust_cache_index_dir} 0750 %{cfg.user} %{cfg.group} -",
             "d %{ucan_dir} 0700 %{cfg.user} %{cfg.group} -",
             "d %{hyperstore_dir} 0755 %{cfg.user} %{cfg.group} -",
@@ -1075,7 +1076,7 @@ fun onix =>
                       "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
                       "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
                     ],
-                    ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{rust_cache_index_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
+                    ExecStart = "%{p.nushell}/bin/nu --no-config-file %{exec_mantle_script_path} %{p."mantle-bin"}/bin/mantle --state-dir %{rust_cache_index_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
                     Restart = "on-failure",
                     RestartSec = "5",
                     TimeoutStopSec = "30",
@@ -1291,6 +1292,7 @@ fun onix =>
         disabled_policy.shared_trust_policy == null,
         disabled_policy.publication.enabled == false,
         std.string.contains "/nix/store/00000000000000000000000000000000-bubblewrap/bin/bwrap" sample.files."kiln/mantle-rust-cache-policy.json".text,
+        std.string.contains "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/mantle-ca/exec-mantle.nu /nix/store/00000000000000000000000000000000-mantle-bin/bin/mantle rust-cache cas-serve" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
         std.string.contains "--bind 127.0.0.1:7780 --store /var/lib/kiln-mantle/cas --iroh-bind 192.168.1.130:7781" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
         sample.units."mantle-cas-http.service".wanted_by == ["multi-user.target"],
         # UCAN enforcement, ExecStartPre keygen, and unified CA-plane environment files
@@ -1318,8 +1320,10 @@ fun onix =>
         std.string.contains "$env.CRUNCH_STATE_DIR = \"/var/lib/kiln-mantle/state\"" sample.files."mantle-ca/hyperstore-env.nu".text,
         std.string.contains "$env.MANTLE_CAS_PEER_TIMEOUT_MS = \"1500\"" sample.files."mantle-ca/hyperstore-env.nu".text,
         ca_contracts.assert_no_split_mantle_state_dirs sample,
-        std.string.contains "--state-dir /var/lib/kiln-mantle/rust-cache-index" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
+        std.string.contains "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/mantle-ca/exec-mantle.nu /nix/store/00000000000000000000000000000000-mantle-bin/bin/mantle --state-dir /var/lib/kiln-mantle/rust-cache-index" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
         std.array.elem "/var/lib/kiln-mantle/state" sample.units."mantle-rust-cache.service".sections.Service.ReadWritePaths,
+        std.array.elem "d /var/lib/kiln-mantle/state 0755 brittonr brittonr -" sample.tmpfiles,
+        !(std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" sample.tmpfiles),
         std.array.elem "d /var/lib/kiln-mantle/ucan 0700 brittonr brittonr -" sample.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/hyperstore/onix-lowering 0755 brittonr brittonr -" sample.tmpfiles,
         onix.testing.assert_error_contains
