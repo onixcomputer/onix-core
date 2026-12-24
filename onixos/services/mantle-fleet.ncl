@@ -1089,7 +1089,7 @@ fun onix =>
                     ReadWritePaths = [
                       store_dir,
                       state_dir,
-                      rust_cache_index_dir,
+                      "-%{rust_cache_index_dir}",
                       rust_cache_receipts_dir,
                       work_dir,
                       runtime_dir,
