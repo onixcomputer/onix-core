@@ -62,7 +62,20 @@ def --wrapped main [fallback: string, ...rest: string] {
 "%
     in
     let model_flag = if cfg.use_noble_model then "--noble-model %{cfg.model_id}" else "--model-dir %{cfg.model_dir}" in
-    let draft_flag = if cfg.draft_model_dir != "" then " --draft-model-dir %{cfg.draft_model_dir}" else "" in
+    let draft_flag =
+      if cfg.noble_draft_model != "" then
+        " --noble-draft-model %{cfg.noble_draft_model}"
+      else if cfg.draft_model_dir != "" then
+        " --draft-model-dir %{cfg.draft_model_dir}"
+      else
+        ""
+    in
+    let spec_k_env =
+      if cfg.spec_draft_k > 0 then
+        ["NOBLE_SPEC_DRAFT_K=%{std.to_string cfg.spec_draft_k}"]
+      else
+        []
+    in
     let unit_section =
       if cfg.require_mantle_store_exec then
         {
@@ -79,21 +92,24 @@ def --wrapped main [fallback: string, ...rest: string] {
         }
     in
     let service_env =
-      if cfg.require_mantle_store_exec then
-        [
-          "VK_LOADER_LAYERS_DISABLE=~all~",
-          "NODEVICE_SELECT=1",
-          "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
-        ]
-      else
-        [
-          "VK_DRIVER_FILES=%{cfg.vulkan_icd_file}",
-          "DRIRC_CONFIGDIR=%{cfg.drirc_dir}",
-          "LD_LIBRARY_PATH=%{cfg.vulkan_loader_lib}",
-          "VK_LOADER_LAYERS_DISABLE=~all~",
-          "NODEVICE_SELECT=1",
-          "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
-        ]
+      (
+        if cfg.require_mantle_store_exec then
+          [
+            "VK_LOADER_LAYERS_DISABLE=~all~",
+            "NODEVICE_SELECT=1",
+            "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
+          ]
+        else
+          [
+            "VK_DRIVER_FILES=%{cfg.vulkan_icd_file}",
+            "DRIRC_CONFIGDIR=%{cfg.drirc_dir}",
+            "LD_LIBRARY_PATH=%{cfg.vulkan_loader_lib}",
+            "VK_LOADER_LAYERS_DISABLE=~all~",
+            "NODEVICE_SELECT=1",
+            "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
+          ]
+      )
+      @ spec_k_env
     in
     let exec_start =
       if cfg.require_mantle_store_exec then
@@ -187,7 +203,9 @@ def --wrapped main [fallback: string, ...rest: string] {
         use_noble_model | Bool | default = true,
         require_mantle_store_exec | Bool | default = true,
         model_dir | String | default = "",
+        noble_draft_model | String | default = "",
         draft_model_dir | String | default = "",
+        spec_draft_k | Number | default = 0,
         bind_addr | String | default = "127.0.0.1:13306",
         model_id | String | default = "noble/qwen3-4b-4bit",
         max_seq | Number | default = 4096,
@@ -224,7 +242,9 @@ def --wrapped main [fallback: string, ...rest: string] {
                 use_noble_model = true,
                 require_mantle_store_exec = true,
                 model_dir = "",
+                noble_draft_model = "",
                 draft_model_dir = "",
+                spec_draft_k = 0,
                 bind_addr = "127.0.0.1:13306",
                 model_id = "noble/qwen3-4b-4bit",
                 max_seq = 4096,
