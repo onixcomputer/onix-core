@@ -765,6 +765,7 @@ fun onix =>
               "--store" $effective_store_dir
               "store" "lazy-mount"
               "--mountpoint" $lazy_mount_dir
+              "--trusted-public-key" "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
             ]
             for sub in $selected_subs {
               $args = ($args | append ["--substituter" $sub])

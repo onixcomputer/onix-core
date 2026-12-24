@@ -755,10 +755,10 @@ let _assert_host_ca_plane_converged = fun host_name inv eval_fn =>
       && std.string.contains "lazy-mount" lazy_script
       && std.string.contains "/etc/mantle-ca/lazy-store-roots.json" lazy_script
     ),
-    # Item 2: Unified /var/lib/kiln-mantle/state + zero split state dirs + bounded peer timeout + Hyperstore env
+    # Item 2: Unified /var/lib/kiln-mantle/state + zero legacy split state dirs + dedicated /mantle/store rust-cache-index + bounded peer timeout + Hyperstore env
     _assert_true host_name "zero split Mantle state directories across mantle-fleet and mantle-ca-plane" (
       _assert_no_split_mantle_state_dirs [mf_out, ca_out]
-      && std.string.contains "--state-dir /var/lib/kiln-mantle/state" rust_cache_svc.ExecStart
+      && std.string.contains "--state-dir /var/lib/kiln-mantle/rust-cache-index" rust_cache_svc.ExecStart
     ),
     _assert_true host_name "mantle-fleet unifies state dir and bounded peer timeout in environment & 50-mantle-ca-plane.conf" (
       mf_host.environment.ONIX_MANTLE_STATE_DIR == _canonical_state_dir

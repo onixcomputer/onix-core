@@ -532,6 +532,7 @@ fun onix =>
       let cas_dir = "%{cfg.state_root}/cas" in
       let bundles_dir = "%{cfg.state_root}/bundles" in
       let state_dir | ca_contracts.UnifiedMantleStateDir = "%{cfg.state_root}/state" in
+      let rust_cache_index_dir = "%{cfg.state_root}/rust-cache-index" in
       let ucan_dir = "%{cfg.state_root}/ucan" in
       let hyperstore_dir = "%{cfg.state_root}/hyperstore" in
       let onix_lowering_cache_dir = "%{hyperstore_dir}/onix-lowering" in
@@ -999,6 +1000,7 @@ fun onix =>
             "d %{cas_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{bundles_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{state_dir} 0750 %{cfg.user} %{cfg.group} -",
+            "d %{rust_cache_index_dir} 0750 %{cfg.user} %{cfg.group} -",
             "d %{ucan_dir} 0700 %{cfg.user} %{cfg.group} -",
             "d %{hyperstore_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{onix_lowering_cache_dir} 0755 %{cfg.user} %{cfg.group} -",
@@ -1073,7 +1075,7 @@ fun onix =>
                       "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
                       "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
                     ],
-                    ExecStart = "%{p."mantle-bin"}/bin/mantle --store-prefix /nix/store --state-dir %{state_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
+                    ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{rust_cache_index_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
                     Restart = "on-failure",
                     RestartSec = "5",
                     TimeoutStopSec = "30",
@@ -1087,6 +1089,7 @@ fun onix =>
                     ReadWritePaths = [
                       store_dir,
                       state_dir,
+                      rust_cache_index_dir,
                       rust_cache_receipts_dir,
                       work_dir,
                       runtime_dir,
@@ -1315,7 +1318,7 @@ fun onix =>
         std.string.contains "$env.CRUNCH_STATE_DIR = \"/var/lib/kiln-mantle/state\"" sample.files."mantle-ca/hyperstore-env.nu".text,
         std.string.contains "$env.MANTLE_CAS_PEER_TIMEOUT_MS = \"1500\"" sample.files."mantle-ca/hyperstore-env.nu".text,
         ca_contracts.assert_no_split_mantle_state_dirs sample,
-        std.string.contains "--state-dir /var/lib/kiln-mantle/state" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
+        std.string.contains "--state-dir /var/lib/kiln-mantle/rust-cache-index" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
         std.array.elem "/var/lib/kiln-mantle/state" sample.units."mantle-rust-cache.service".sections.Service.ReadWritePaths,
         std.array.elem "d /var/lib/kiln-mantle/ucan 0700 brittonr brittonr -" sample.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/hyperstore/onix-lowering 0755 brittonr brittonr -" sample.tmpfiles,
