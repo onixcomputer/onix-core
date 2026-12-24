@@ -199,9 +199,23 @@ fun onix =>
         settings = {
           host_name = "aspen2",
           host_role = "primary",
+          peer_timeout_ms = 1500,
           sync_interval = "5min",
           randomized_delay_sec = "10s",
-          ca_backed_state_dirs = ["/etc/prometheus", "/etc/grafana"],
+          ca_backed_state_dirs = [
+            "/etc/prometheus",
+            "/etc/grafana",
+            "/var/lib/hermes-a2a-worker",
+            "/var/lib/mantle-ratchet",
+          ],
+          ca_model_assets = [
+            {
+              name = "qwen38-flash-next",
+              source_path = "/var/lib/llamacpp-server-qwen38-flash-next-aspen2/models",
+              chunk_bytes = 4194304,
+              root_name = "model-assets-root",
+            },
+          ],
         },
       },
     },

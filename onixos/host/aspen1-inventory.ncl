@@ -245,6 +245,7 @@ fun onix =>
           cas_iroh_interface = "enp191s0",
           cas_port = 7780,
           cas_iroh_port = 7781,
+          peer_timeout_ms = 1500,
           ucan_enforce = true,
         },
       },
@@ -281,6 +282,7 @@ fun onix =>
         settings = {
           host_name = "aspen1",
           host_role = "failover",
+          peer_timeout_ms = 1500,
           aspen_vault_url = "http://192.168.1.239:8443",
           sync_interval = "5min",
           randomized_delay_sec = "45s",

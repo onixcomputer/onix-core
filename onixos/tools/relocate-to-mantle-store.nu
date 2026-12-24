@@ -448,11 +448,13 @@ def write-atomic-json [dest: string, content: string]: nothing -> nothing {
 def main [
   ...store_paths: string                                                      # Input /nix/store/<32-hash>-<name> store paths to relocate
   --dest-store: string = "/mantle/store"                                      # Destination Mantle store root directory
-  --state-dir: string = "/var/lib/kiln-mantle/mantle-store-state"             # Mantle store state directory used with --adopt
+  --state-dir: string = "/var/lib/kiln-mantle/state"                          # Unified Mantle store state directory used with --adopt
   --patchelf: string                                                          # Explicit path to patchelf binary
   --readelf: string                                                           # Explicit path to readelf binary
   --mantle-bin: string                                                        # Explicit path to mantle binary (used with --adopt)
   --manifest-out: string = "/var/lib/kiln-mantle/mantle-store-manifest.json"  # Atomic JSON manifest output path
+  --lazy-roots-out: string = "/var/lib/kiln-mantle/lazy-store-roots.json"     # Atomic lazy-store roots JSON output path
+  --substituter: string = "http://127.0.0.1:7780"                             # Local Aspen CAS substituter URL for lazy-store-roots.json
   --adopt                                                                     # Run `mantle store adopt` on each relocated store entry
   --json                                                                      # Emit structured JSON manifest to stdout
 ]: nothing -> nothing {
@@ -463,6 +465,7 @@ def main [
   let dest_store_norm = (normalize-abs-path $dest_store "--dest-store")
   let state_dir_norm = (normalize-abs-path $state_dir "--state-dir")
   let manifest_out_norm = (normalize-abs-path $manifest_out "--manifest-out")
+  let lazy_roots_out_norm = (normalize-abs-path $lazy_roots_out "--lazy-roots-out")
   let dest_prefix = $"($dest_store_norm)/"
 
   let patchelf_bin = (find-tool "patchelf" ($patchelf | default "") ["/mantle/store/*-patchelf-*/bin/patchelf", "/nix/store/*-patchelf-*/bin/patchelf"])
@@ -572,9 +575,35 @@ def main [
     error make { msg: $"fail-closed: ($total_remaining) /nix/store/ ELF reference(s) remain after relocation" }
   }
 
+  let relocated_paths = ($entries | get relocated)
+  let existing_lazy_paths = if ($lazy_roots_out_norm | path exists) {
+    let prev = (try { open --raw $lazy_roots_out_norm | from json } catch { null })
+    if $prev != null {
+      $prev
+      | get -o store_paths
+      | default []
+      | each { |p| $p | into string | str trim }
+      | where { |p| ($p | str starts-with $dest_prefix) and ($p | path exists) }
+    } else {
+      []
+    }
+  } else {
+    []
+  }
+  let merged_lazy_paths = ($existing_lazy_paths | append $relocated_paths | uniq | sort)
+  let lazy_roots_doc = {
+    schema: "mantle.lazy-store-roots.v1"
+    store_paths: $merged_lazy_paths
+    substituters: [$substituter]
+  }
+  let lazy_roots_json = (($lazy_roots_doc | to json --indent 2) + "\n")
+  write-atomic-json $lazy_roots_out_norm $lazy_roots_json
+
   let manifest = {
     schema: "onixos.mantle-store-relocation.v1"
     dest_store: $dest_store_norm
+    state_dir: $state_dir_norm
+    lazy_roots_out: $lazy_roots_out_norm
     relocated_count: ($entries | length)
     zero_nix_elf_verified: $zero_verified
     entries: $entries
@@ -588,5 +617,6 @@ def main [
   } else {
     print $"Relocated ($manifest.relocated_count) store entries into ($dest_store_norm) \(zero_nix_elf_verified=true\)"
     print $"Manifest written atomically to ($manifest_out_norm)"
+    print $"Lazy-store roots written atomically to ($lazy_roots_out_norm)"
   }
 }

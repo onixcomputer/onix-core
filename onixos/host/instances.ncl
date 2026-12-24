@@ -212,6 +212,7 @@ in
         cas_iroh_interface = "enp191s0",
         cas_port = 7780,
         cas_iroh_port = 7781,
+        peer_timeout_ms = 1500,
         ucan_enforce = true,
       },
     },

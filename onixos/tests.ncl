@@ -4899,7 +4899,8 @@ fun onix =>
       aspen2_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       aspen2_ca_manifest.layer6_zero_clan_vars == true,
       std.array.elem "d /mantle/store 0755 root root -" aspen2_ca_host.tmpfiles,
-      std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" aspen2_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" aspen2_ca_host.tmpfiles,
+      ca_contracts.assert_no_split_mantle_state_dirs aspen2_ca_out,
       aspen2_ucan_policy.require_ed25519 == true,
       aspen2_ucan_policy.forbid_clan_vars == true,
       aspen2_ucan_policy.max_ttl_secs == 3600,
@@ -4918,7 +4919,8 @@ fun onix =>
       aspen3_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       aspen3_ca_manifest.layer6_zero_clan_vars == true,
       std.array.elem "d /mantle/store 0755 root root -" aspen3_ca_host.tmpfiles,
-      std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" aspen3_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" aspen3_ca_host.tmpfiles,
+      ca_contracts.assert_no_split_mantle_state_dirs aspen3_ca_out,
       aspen3_ucan_policy.require_ed25519 == true,
       aspen3_ucan_policy.forbid_clan_vars == true,
       aspen3_ca_timer.OnBootSec == "45s",
@@ -4936,7 +4938,8 @@ fun onix =>
       macpro_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       macpro_ca_manifest.layer6_zero_clan_vars == true,
       std.array.elem "d /mantle/store 0755 root root -" macpro_ca_host.tmpfiles,
-      std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" macpro_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" macpro_ca_host.tmpfiles,
+      ca_contracts.assert_no_split_mantle_state_dirs macpro_ca_out,
       macpro_ucan_policy.require_ed25519 == true,
       macpro_ucan_policy.forbid_clan_vars == true,
       macpro_ucan_policy.max_ttl_secs == 3600,
@@ -4980,6 +4983,15 @@ fun onix =>
           (fun inst role => eval_inventory_instance h.name h.inv inst role)
       )
     in
+    let all_five_no_split_state_dirs =
+      five_hosts
+      |> std.array.all (fun h =>
+        ca_contracts.assert_no_split_mantle_state_dirs [
+          eval_inventory_instance h.name h.inv "mantle-fleet" "host",
+          eval_inventory_instance h.name h.inv "mantle-ca-plane" "host",
+        ]
+      )
+    in
     let aspen1_legacy = ca_contracts.active_legacy_silos_for_host "aspen1" aspen1_host_inventory in
     let aspen2_legacy = ca_contracts.active_legacy_silos_for_host "aspen2" host_inventory in
     let aspen3_legacy = ca_contracts.active_legacy_silos_for_host "aspen3" aspen3_host_inventory in
@@ -4990,14 +5002,72 @@ fun onix =>
         'Json
         ((eval_inventory_instance "aspen2" host_inventory "mantle-ca-plane" "host").host | onix.host.HostOutput).files."mantle-ca/ca-plane.json".text
     in
+    let macpro_ca_manifest =
+      std.deserialize
+        'Json
+        ((eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "mantle-ca-plane" "host").host | onix.host.HostOutput).files."mantle-ca/ca-plane.json".text
+    in
     let desktop_ca_manifest =
       std.deserialize
         'Json
         ((eval_inventory_instance "britton-desktop" britton_desktop_host_inventory "mantle-ca-plane" "host").host | onix.host.HostOutput).files."mantle-ca/ca-plane.json".text
     in
+    let split_rust_cache_output = {
+      host = {
+        units."mantle-rust-cache.service".sections.Service = {
+          ExecStart = "/run/current-system/sw/bin/mantle --state-dir /var/lib/kiln-mantle/rust-cache-state rust-cache serve",
+        },
+        tmpfiles = [],
+      },
+    }
+    in
+    let split_mantle_store_state_output = {
+      host = {
+        units = {},
+        tmpfiles = ["d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -"],
+      },
+    }
+    in
+    let split_eval_daemon_output = {
+      host = {
+        units."mantle-eval.service".sections.Service = {
+          ReadWritePaths = ["/var/lib/kiln-mantle/eval-daemon-state"],
+        },
+        tmpfiles = [],
+      },
+    }
+    in
+    let split_mantle_nix_output = {
+      host = {
+        units."legacy.service".sections.Service = {
+          Environment = ["STATE=/var/lib/mantle-nix"],
+        },
+        tmpfiles = [],
+      },
+    }
+    in
+    let split_root_onix_output = {
+      host = {
+        units."legacy.service".sections.Service = {
+          Environment = ["ONIX_MANTLE_STATE_DIR=/root/.local/state/onix"],
+        },
+        tmpfiles = [],
+      },
+    }
+    in
+    let split_crunch_output = {
+      host = {
+        units."legacy.service".sections.Service = {
+          Environment = ["CRUNCH_STATE_DIR=/home/brittonr/.local/state/crunch"],
+        },
+        tmpfiles = [],
+      },
+    }
+    in
     [
-      # All 5 fleet hosts satisfy ALL 8 distributed CA store plane invariants at compile time
+      # All 5 fleet hosts satisfy ALL distributed CA store plane invariants & zero split state dirs at compile time
       all_five_converged,
+      all_five_no_split_state_dirs,
 
       # Exact zero-headroom per-host legacy silo budgets locked across all 5 fleet hosts
       aspen1_legacy == ["borgbackup", "docker", "radicle-node"],
@@ -5011,13 +5081,56 @@ fun onix =>
       std.array.length macpro_legacy == 0,
       std.array.length desktop_legacy == ca_contracts.legacy_silo_budgets.britton-desktop.max,
 
-      # Item 7: aspen2 and britton-desktop snapshot legacy app config dirs into app-state-root
-      aspen2_ca_manifest.ca_backed_state_dirs == ["/etc/prometheus", "/etc/grafana"],
-      desktop_ca_manifest.ca_backed_state_dirs == ["/etc/prometheus", "/etc/grafana"],
+      # Item 7 & Layer 10: expanded ca_backed_state_dirs and declarative ca_model_assets across fleet hosts
+      aspen2_ca_manifest.ca_backed_state_dirs == ["/etc/prometheus", "/etc/grafana", "/var/lib/hermes-a2a-worker", "/var/lib/mantle-ratchet"],
+      macpro_ca_manifest.ca_backed_state_dirs == ["/var/lib/mantle-ratchet", "/var/lib/mac-pro-bench/results"],
+      desktop_ca_manifest.ca_backed_state_dirs == ["/etc/prometheus", "/etc/grafana", "/var/lib/kiln-fleet", "/var/lib/swarm-news-site"],
+      aspen2_ca_manifest.ca_model_assets == [
+        {
+          name = "qwen38-flash-next",
+          source_path = "/var/lib/llamacpp-server-qwen38-flash-next-aspen2/models",
+          chunk_bytes = 4194304,
+          root_name = "model-assets-root",
+        },
+      ],
+      macpro_ca_manifest.ca_model_assets == [
+        {
+          name = "mlx-review-current",
+          source_path = "/var/lib/mlx-review/current",
+          chunk_bytes = 4194304,
+          root_name = "model-assets-root",
+        },
+        {
+          name = "mac-pro-bench-fixtures",
+          source_path = "/var/lib/mac-pro-bench/fixtures",
+          chunk_bytes = 4194304,
+          root_name = "model-assets-root",
+        },
+      ],
+      desktop_ca_manifest.ca_model_assets == [
+        {
+          name = "supra-router",
+          source_path = "/var/lib/llamacpp-server-supra-router",
+          chunk_bytes = 4194304,
+          root_name = "model-assets-root",
+        },
+      ],
 
       # Compile-time contract positive checks
+      std.array.length ca_contracts.canonical_replicated_roots == 7,
       onix.testing.assert_ok (ca_contracts.validate_mantle_store_prefix "/mantle/store"),
       onix.testing.assert_ok (ca_contracts.validate_unified_mantle_state_dir "/var/lib/kiln-mantle/state"),
+      onix.testing.assert_ok (ca_contracts.validate_bounded_peer_timeout_ms 100),
+      onix.testing.assert_ok (ca_contracts.validate_bounded_peer_timeout_ms 1500),
+      onix.testing.assert_ok (ca_contracts.validate_bounded_peer_timeout_ms 2500),
+      onix.testing.assert_ok (
+        ca_contracts.validate_seeded_lazy_store_roots {
+          store_paths = ["/mantle/store/mantle-current"],
+          substituters = ["http://127.0.0.1:7780", "http://192.168.1.130:7780"],
+        }
+      ),
+      onix.testing.assert_ok (ca_contracts.validate_ca_model_assets aspen2_ca_manifest.ca_model_assets),
+      onix.testing.assert_ok (ca_contracts.validate_ca_model_assets macpro_ca_manifest.ca_model_assets),
       onix.testing.assert_ok (ca_contracts.validate_canonical_replicated_roots ca_contracts.canonical_replicated_roots),
       onix.testing.assert_ok (ca_contracts.validate_hyperstore_quorum_count 2),
       onix.testing.assert_ok (ca_contracts.validate_hyperstore_quorum_count 3),
@@ -5028,7 +5141,31 @@ fun onix =>
       onix.testing.assert_error_contains (ca_contracts.validate_mantle_store_prefix "/nix/store") "MantleStorePrefix",
       onix.testing.assert_error_contains (ca_contracts.validate_unified_mantle_state_dir "/root/.local/state/onix") "UnifiedMantleStateDir",
       onix.testing.assert_error_contains (ca_contracts.validate_unified_mantle_state_dir "/home/brittonr/.local/state/crunch") "UnifiedMantleStateDir",
-      onix.testing.assert_error_contains (ca_contracts.validate_canonical_replicated_roots ["receipt-chain-head", "lattice-store-root"]) "missing required control-plane root",
+      # (a) Any split state dir fails compile time
+      onix.testing.assert_error_contains (ca_contracts.validate_no_split_mantle_state_dirs split_rust_cache_output) "rust-cache-state",
+      onix.testing.assert_error_contains (ca_contracts.validate_no_split_mantle_state_dirs split_mantle_store_state_output) "mantle-store-state",
+      onix.testing.assert_error_contains (ca_contracts.validate_no_split_mantle_state_dirs split_eval_daemon_output) "eval-daemon-state",
+      onix.testing.assert_error_contains (ca_contracts.validate_no_split_mantle_state_dirs split_mantle_nix_output) "/var/lib/mantle-nix",
+      onix.testing.assert_error_contains (ca_contracts.validate_no_split_mantle_state_dirs split_root_onix_output) "/root/.local/state/onix",
+      onix.testing.assert_error_contains (ca_contracts.validate_no_split_mantle_state_dirs split_crunch_output) "/.local/state/crunch",
+      # (b) BoundedPeerTimeoutMs rejects 5000ms and <100ms
+      onix.testing.assert_error_contains (ca_contracts.validate_bounded_peer_timeout_ms 5000) "BoundedPeerTimeoutMs",
+      onix.testing.assert_error_contains (ca_contracts.validate_bounded_peer_timeout_ms 50) "BoundedPeerTimeoutMs",
+      # (c) SeededLazyStoreRoots rejects empty store_paths, empty substituters, bad paths, and public/CGNAT substituters
+      onix.testing.assert_error_contains (ca_contracts.validate_seeded_lazy_store_roots { store_paths = [], substituters = ["http://127.0.0.1:7780"] }) "store_paths must be non-empty",
+      onix.testing.assert_error_contains (ca_contracts.validate_seeded_lazy_store_roots { store_paths = ["/mantle/store/mantle-current"], substituters = [] }) "substituters must be non-empty",
+      onix.testing.assert_error_contains (ca_contracts.validate_seeded_lazy_store_roots { store_paths = ["/tmp/bad"], substituters = ["http://127.0.0.1:7780"] }) "SeededLazyStoreRoots",
+      onix.testing.assert_error_contains (ca_contracts.validate_seeded_lazy_store_roots { store_paths = ["/mantle/store/a/../b"], substituters = ["http://127.0.0.1:7780"] }) "SeededLazyStoreRoots",
+      onix.testing.assert_error_contains (ca_contracts.validate_seeded_lazy_store_roots { store_paths = ["/mantle/store/mantle-current"], substituters = ["http://100.82.25.30:7780"] }) "RFC1918",
+      # (d) CanonicalReplicatedRoots rejects missing app-state-root or model-assets-root
+      onix.testing.assert_error_contains (ca_contracts.validate_canonical_replicated_roots ["receipt-chain-head", "lattice-store-root", "pathinfo-root", "tree-main-kiln", "tree-main-onix-core"]) "app-state-root",
+      onix.testing.assert_error_contains (ca_contracts.validate_canonical_replicated_roots ["receipt-chain-head", "lattice-store-root", "pathinfo-root", "tree-main-kiln", "tree-main-onix-core", "app-state-root"]) "model-assets-root",
+      onix.testing.assert_error_contains (ca_contracts.validate_canonical_replicated_roots ["receipt-chain-head", "lattice-store-root", "pathinfo-root", "tree-main-kiln", "tree-main-onix-core", "model-assets-root"]) "app-state-root",
+      # (e) CaModelAssets rejects invalid root_name, forbidden path, out-of-range chunk_bytes, and duplicate names
+      onix.testing.assert_error_contains (ca_contracts.validate_ca_model_assets [{ name = "m1", source_path = "/nix/store/aaaa-model", chunk_bytes = 4194304, root_name = "model-assets-root" }]) "CaModelAsset",
+      onix.testing.assert_error_contains (ca_contracts.validate_ca_model_assets [{ name = "m1", source_path = "/run/secrets/model", chunk_bytes = 4194304, root_name = "model-assets-root" }]) "CaModelAsset",
+      onix.testing.assert_error_contains (ca_contracts.validate_ca_model_assets [{ name = "m1", source_path = "/var/lib/models", chunk_bytes = 1024, root_name = "model-assets-root" }]) "chunk_bytes",
+      onix.testing.assert_error_contains (ca_contracts.validate_ca_model_assets [{ name = "m1", source_path = "/var/lib/models", chunk_bytes = 4194304, root_name = "app-state-root" }]) "model-assets-root",
       onix.testing.assert_error_contains (ca_contracts.validate_hyperstore_quorum_count 1) "HyperstoreQuorumCount",
       onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "britton-mac-pro" ["docker"]) "disallowed legacy stateful service",
       onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "aspen1" ["borgbackup", "docker", "radicle-node", "prometheus"]) "disallowed legacy stateful service",

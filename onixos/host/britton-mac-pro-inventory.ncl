@@ -486,6 +486,7 @@ fun onix =>
           cas_iroh_interface = "end0",
           cas_port = 7780,
           cas_iroh_port = 7781,
+          peer_timeout_ms = 1500,
           ucan_enforce = true,
         },
       },
@@ -522,9 +523,28 @@ fun onix =>
         settings = {
           host_name = "britton-mac-pro",
           host_role = "failover",
+          peer_timeout_ms = 1500,
           aspen_vault_url = "http://127.0.0.1:8443",
           sync_interval = "5min",
           randomized_delay_sec = "60s",
+          ca_backed_state_dirs = [
+            "/var/lib/mantle-ratchet",
+            "/var/lib/mac-pro-bench/results",
+          ],
+          ca_model_assets = [
+            {
+              name = "mlx-review-current",
+              source_path = "/var/lib/mlx-review/current",
+              chunk_bytes = 4194304,
+              root_name = "model-assets-root",
+            },
+            {
+              name = "mac-pro-bench-fixtures",
+              source_path = "/var/lib/mac-pro-bench/fixtures",
+              chunk_bytes = 4194304,
+              root_name = "model-assets-root",
+            },
+          ],
         },
       },
     },

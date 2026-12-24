@@ -126,6 +126,7 @@ fun onix =>
     let has_rustc_wrapper_bin = std.record.has_field "rustc_wrapper_bin" cfg in
     let has_state_root = std.record.has_field "state_root" cfg in
     let has_ucan_verifying_key_file = std.record.has_field "ucan_verifying_key_file" cfg in
+    let has_peer_timeout_ms = std.record.has_field "peer_timeout_ms" cfg in
     if !(is_private_bind_address cfg.cas_bind_address) then
       'Error {
         message = "mantle-fleet: cas_bind_address must be 127.0.0.1 or strict RFC1918 LAN IPv4 (CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden; got '%{cfg.cas_bind_address}')",
@@ -133,6 +134,10 @@ fun onix =>
     else if has_state_root && !(ca_contracts.is_unified_mantle_state_dir "%{cfg.state_root}/state") then
       'Error {
         message = "mantle-fleet: state_root/state must equal '/var/lib/kiln-mantle/state' (unified CA plane state dir; got '%{cfg.state_root}/state')",
+      }
+    else if has_peer_timeout_ms && !(ca_contracts.is_bounded_peer_timeout_ms cfg.peer_timeout_ms) then
+      'Error {
+        message = "mantle-fleet: peer_timeout_ms must be an integer in 100..=2500 (BoundedPeerTimeoutMs; got '%{std.to_string cfg.peer_timeout_ms}')",
       }
     else if has_ucan_verifying_key_file && !(ca_contracts.is_safe_ucan_path cfg.ucan_verifying_key_file) then
       'Error {
@@ -327,6 +332,11 @@ fun onix =>
           | onix.Port
           | default
           = 7781,
+        peer_timeout_ms
+          | doc "Bounded peer connect/read-through timeout in milliseconds (100..=2500) preventing 10s offline-peer stalls."
+          | ca_contracts.BoundedPeerTimeoutMs
+          | default
+          = 1500,
         max_concurrency
           | doc "Maximum concurrent rustc invocations served by mantle-rust-cache."
           | onix.PositiveInteger
@@ -516,6 +526,7 @@ fun onix =>
       in
       let port_str = std.to_string cfg.cas_port in
       let iroh_port_str = std.to_string cfg.cas_iroh_port in
+      let peer_timeout_ms_str = std.to_string cfg.peer_timeout_ms in
       let host_name = args.machine_name in
       let store_dir = "%{cfg.state_root}/store" in
       let cas_dir = "%{cfg.state_root}/cas" in
@@ -525,7 +536,6 @@ fun onix =>
       let hyperstore_dir = "%{cfg.state_root}/hyperstore" in
       let onix_lowering_cache_dir = "%{hyperstore_dir}/onix-lowering" in
       let ucan_token_file = "/run/mantle-ca/cas-put.ucan" in
-      let rust_cache_state_dir = "%{cfg.state_root}/rust-cache-state" in
       let rust_cache_receipts_dir = "%{cfg.state_root}/rust-cache-receipts" in
       let work_dir = "%{cfg.state_root}/work" in
       let kiln_ship_runtime_dir = "/run/kiln-ship" in
@@ -727,6 +737,7 @@ fun onix =>
           ONIX_LOWERING_CACHE_DIR = onix_lowering_cache_dir,
           VERUS_Z3_HYPERSTORE_DOMAIN = "verus-z3",
           MANTLE_CAS_UCAN_TOKEN_FILE = ucan_token_file,
+          MANTLE_CAS_PEER_TIMEOUT_MS = peer_timeout_ms_str,
           KILN_MANTLE_BUILDERS_FILE = builders_file,
           KILN_MANTLE_CAS_PEERS_FILE = cas_peers_file,
           MANTLE_CAS_PEERS = cas_peers_file,
@@ -760,6 +771,7 @@ fun onix =>
           ONIX_LOWERING_CACHE_DIR=%{onix_lowering_cache_dir}
           VERUS_Z3_HYPERSTORE_DOMAIN=verus-z3
           MANTLE_CAS_UCAN_TOKEN_FILE=%{ucan_token_file}
+          MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}
         "%
       in
       let hyperstore_env_nu =
@@ -775,6 +787,7 @@ fun onix =>
             $env.ONIX_LOWERING_CACHE_DIR = "%{onix_lowering_cache_dir}"
             $env.VERUS_Z3_HYPERSTORE_DOMAIN = "verus-z3"
             $env.MANTLE_CAS_UCAN_TOKEN_FILE = "%{ucan_token_file}"
+            $env.MANTLE_CAS_PEER_TIMEOUT_MS = "%{peer_timeout_ms_str}"
           }
         "%
       in
@@ -923,6 +936,7 @@ fun onix =>
           "KILN_MANTLE_STATE=%{state_dir}",
           "CRUNCH_STATE_DIR=%{state_dir}",
           "MANTLE_CAS_PEERS=%{cas_peers_file}",
+          "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
           "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
         ]
         @ (
@@ -988,7 +1002,6 @@ fun onix =>
             "d %{ucan_dir} 0700 %{cfg.user} %{cfg.group} -",
             "d %{hyperstore_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{onix_lowering_cache_dir} 0755 %{cfg.user} %{cfg.group} -",
-            "d %{rust_cache_state_dir} 0750 %{cfg.user} %{cfg.group} -",
             "d %{rust_cache_receipts_dir} 0750 %{cfg.user} %{cfg.group} -",
             "d %{work_dir} 0750 %{cfg.user} %{cfg.group} -",
             "d %{runtime_dir} 0700 %{cfg.user} %{cfg.group} -",
@@ -1057,9 +1070,10 @@ fun onix =>
                       "ONIX_MANTLE_STATE_DIR=%{state_dir}",
                       "KILN_MANTLE_STATE=%{state_dir}",
                       "MANTLE_CAS_PEERS=%{cas_peers_file}",
+                      "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
                       "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
                     ],
-                    ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{rust_cache_state_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
+                    ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{state_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
                     Restart = "on-failure",
                     RestartSec = "5",
                     TimeoutStopSec = "30",
@@ -1072,7 +1086,7 @@ fun onix =>
                     ProtectSystem = "strict",
                     ReadWritePaths = [
                       store_dir,
-                      rust_cache_state_dir,
+                      state_dir,
                       rust_cache_receipts_dir,
                       work_dir,
                       runtime_dir,
@@ -1160,6 +1174,7 @@ fun onix =>
         && sample.wrappers.fusermount3.source == "/nix/store/00000000000000000000000000000000-fuse3/bin/fusermount3",
         sample.environment.ONIX_MANTLE_STATE_DIR == "/var/lib/kiln-mantle/state",
         sample.environment.KILN_MANTLE_STATE == "/var/lib/kiln-mantle/state",
+        sample.environment.MANTLE_CAS_PEER_TIMEOUT_MS == "1500",
         sample.environment.MANTLE_CAS_PEERS == "/etc/kiln/mantle-cas-peers.json",
         sample.environment.KILN_MANTLE_STORE_PREFIX == "/mantle/store",
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
@@ -1279,6 +1294,7 @@ fun onix =>
         sample.units."mantle-cas-http.service".sections.Service.ExecStartPre == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/kiln/ensure-ucan-key.nu",
         std.array.elem "MANTLE_CAS_UCAN_VERIFYING_KEY_FILE=/var/lib/kiln-mantle/ucan/ucan-verifying.pub" sample.units."mantle-cas-http.service".sections.Service.Environment,
         std.array.elem "CRUNCH_STATE_DIR=/var/lib/kiln-mantle/state" sample.units."mantle-cas-http.service".sections.Service.Environment,
+        std.array.elem "MANTLE_CAS_PEER_TIMEOUT_MS=1500" sample.units."mantle-cas-http.service".sections.Service.Environment,
         !(std.array.elem "MANTLE_CAS_UCAN_VERIFYING_KEY_FILE=/var/lib/kiln-mantle/ucan/ucan-verifying.pub" ucan_off.units."mantle-cas-http.service".sections.Service.Environment),
         sample.files."kiln/ensure-ucan-key.nu".mode == "0755",
         std.string.contains "ucan --help" sample.files."kiln/ensure-ucan-key.nu".text,
@@ -1293,11 +1309,22 @@ fun onix =>
         std.string.contains "ONIX_LOWERING_CACHE_DIR=/var/lib/kiln-mantle/hyperstore/onix-lowering" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
         std.string.contains "VERUS_Z3_HYPERSTORE_DOMAIN=verus-z3" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
         std.string.contains "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "MANTLE_CAS_PEER_TIMEOUT_MS=1500" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
         sample.files."mantle-ca/hyperstore-env.nu".mode == "0644",
         std.string.contains "$env.MANTLE_HYPERSTORE_QUORUM = \"2\"" sample.files."mantle-ca/hyperstore-env.nu".text,
         std.string.contains "$env.CRUNCH_STATE_DIR = \"/var/lib/kiln-mantle/state\"" sample.files."mantle-ca/hyperstore-env.nu".text,
+        std.string.contains "$env.MANTLE_CAS_PEER_TIMEOUT_MS = \"1500\"" sample.files."mantle-ca/hyperstore-env.nu".text,
+        ca_contracts.assert_no_split_mantle_state_dirs sample,
+        std.string.contains "--state-dir /var/lib/kiln-mantle/state" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
+        std.array.elem "/var/lib/kiln-mantle/state" sample.units."mantle-rust-cache.service".sections.Service.ReadWritePaths,
         std.array.elem "d /var/lib/kiln-mantle/ucan 0700 brittonr brittonr -" sample.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/hyperstore/onix-lowering 0755 brittonr brittonr -" sample.tmpfiles,
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { peer_timeout_ms | force = 5000 }))
+          "BoundedPeerTimeoutMs",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { peer_timeout_ms | force = 50 }))
+          "BoundedPeerTimeoutMs",
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_valid_cfg & { ucan_verifying_key_file | force = "/nix/store/aaaa-ucan/ucan-verifying.pub" }))
           "ucan_verifying_key_file",

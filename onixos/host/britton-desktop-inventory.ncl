@@ -305,6 +305,7 @@ fun onix =>
           cas_iroh_interface = "enp13s0",
           cas_port = 7780,
           cas_iroh_port = 7781,
+          peer_timeout_ms = 1500,
           ucan_enforce = true,
         },
       },
@@ -341,10 +342,24 @@ fun onix =>
         settings = {
           host_name = "britton-desktop",
           host_role = "failover",
+          peer_timeout_ms = 1500,
           aspen_vault_url = "http://127.0.0.1:8443",
           sync_interval = "5min",
           randomized_delay_sec = "75s",
-          ca_backed_state_dirs = ["/etc/prometheus", "/etc/grafana"],
+          ca_backed_state_dirs = [
+            "/etc/prometheus",
+            "/etc/grafana",
+            "/var/lib/kiln-fleet",
+            "/var/lib/swarm-news-site",
+          ],
+          ca_model_assets = [
+            {
+              name = "supra-router",
+              source_path = "/var/lib/llamacpp-server-supra-router",
+              chunk_bytes = 4194304,
+              root_name = "model-assets-root",
+            },
+          ],
         },
       },
     },
