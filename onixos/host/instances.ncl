@@ -153,6 +153,21 @@ in
     roles.host.machines = ["aspen2"],
   },
 
+  binfmt-origin-bpf = {
+    service = "binfmt-origin-bpf",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        bpf_object_path = "/var/lib/mantle-binfmt/mantle_origin.bpf.o",
+        bpf_pin_path = "/sys/fs/bpf/mantle_origin",
+        loader_bin = "/var/lib/mantle-binfmt/mantle-origin-load",
+        handler_name = "mantle_origin",
+        entry_name = "mantle-origin",
+        require_bpf = false,
+      },
+    },
+  },
+
   vllm-cluster-network = {
     service = "vllm-cluster-network",
     roles.host.machines = ["aspen2"],

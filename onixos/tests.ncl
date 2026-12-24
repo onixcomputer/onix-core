@@ -22,6 +22,7 @@ fun onix =>
     aspen3-hardware = (import "services/aspen3-hardware.ncl") onix,
     audio-pipewire = (import "services/audio-pipewire.ncl") onix,
     berkeley-mono-font = (import "services/berkeley-mono-font.ncl") onix,
+    binfmt-origin-bpf = (import "services/binfmt-origin-bpf.ncl") onix,
     borgbackup = (import "services/borgbackup.ncl") onix,
     britton-desktop-storage = (import "services/britton-desktop-storage.ncl") onix,
     cloud-hypervisor-host = (import "services/cloud-hypervisor-host.ncl") onix,
@@ -113,6 +114,7 @@ fun onix =>
     service_catalog.aspen3-hardware,
     service_catalog.audio-pipewire,
     service_catalog.berkeley-mono-font,
+    service_catalog.binfmt-origin-bpf,
     service_catalog.borgbackup,
     service_catalog.britton-desktop-storage,
     service_catalog.cloud-hypervisor-host,
@@ -5229,8 +5231,58 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let binfmt_origin_bpf_wiring_tests =
+    let inst = host_inventory.instances."binfmt-origin-bpf" in
+    let aspen2_pkgs = (import "host/aspen2-packages.json").packages in
+    let rendered =
+      (
+        service_catalog.binfmt-origin-bpf.impl (
+          onix.testing.mock_args {
+            service = "binfmt-origin-bpf",
+            role_name = 'host,
+            instance_name = "binfmt-origin-bpf",
+            machine_name = "aspen2",
+            settings =
+              {
+                bpf_object_path | default = "/var/lib/mantle-binfmt/mantle_origin.bpf.o",
+                bpf_pin_path | default = "/sys/fs/bpf/mantle_origin",
+                loader_bin | default = "/var/lib/mantle-binfmt/mantle-origin-load",
+                bpftool_bin | default = "",
+                handler_name | default = "mantle_origin",
+                entry_name | default = "mantle-origin",
+                binfmt_flags | default = "",
+                require_bpf | default = false,
+              }
+              & inst.roles.host.settings,
+            packages = {
+              nushell = aspen2_pkgs.nushell,
+              "util-linux-bin" = aspen2_pkgs."util-linux-bin",
+            },
+          }
+        )
+      ).output
+    in
+    let unit = rendered.host.units."binfmt-origin-bpf.service" in
+    let act = rendered.host.files."mantle-binfmt/activate-binfmt-origin-bpf.nu" in
+    [
+      std.array.elem "binfmt-origin-bpf" aspen2_host_instance_names,
+      inst.service == "binfmt-origin-bpf",
+      std.array.elem "aspen2" inst.roles.host.machines,
+      inst.roles.host.settings.handler_name == "mantle_origin",
+      inst.roles.host.settings.entry_name == "mantle-origin",
+      inst.roles.host.settings.require_bpf == false,
+      unit.sections.Service.Type == "oneshot",
+      unit.sections.Service.RemainAfterExit == "yes",
+      std.string.contains "/etc/mantle-binfmt/activate-binfmt-origin-bpf.nu" unit.sections.Service.ExecStart,
+      act.mode == "0755",
+      std.string.contains "/proc/sys/fs/binfmt_misc/register" act.text,
+      std.string.contains "bpf_binprm_set_interp" act.text,
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
+    binfmt_origin_bpf_wiring = binfmt_origin_bpf_wiring_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
