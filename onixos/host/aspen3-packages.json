@@ -118,7 +118,7 @@
     "linux-firmware": "/nix/store/gazv1aykmk2ailmryxggzd4zf8bin3ly-linux-firmware-20261019",
     "linux-pam": "/nix/store/18ykcs87zl2zxgdvjnl3zdzqcp7r2m44-linux-pam-1.7.2",
     "logrotate": "/nix/store/zbpb9a4q54ry7xpls4drz5bnlmvfmsa6-logrotate-3.22.0",
-    "mantle-bin": "/nix/store/63ihc2d5cl19sg3rpdr9rxnkxx8fh6l2-mantle-9c142f6f5-x86_64",
+    "mantle-bin": "/nix/store/f0cnzqcy03bsdsxz0qgc5gxk2yp8bpc8-mantle-c86890085-x86_64",
     "microcode-amd": "/nix/store/8zilih1lhzg011h2v6107654d3rrfbk1-amd-ucode-20261019",
     "modemmanager": "/nix/store/075zriaylnmkak4afcwg82lhzwli0x6g-modemmanager-1.24.2",
     "mold": "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
