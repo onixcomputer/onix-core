@@ -201,6 +201,7 @@ fun onix =>
           host_role = "primary",
           sync_interval = "5min",
           randomized_delay_sec = "10s",
+          ca_backed_state_dirs = ["/etc/prometheus", "/etc/grafana"],
         },
       },
     },

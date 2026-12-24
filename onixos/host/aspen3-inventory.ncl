@@ -482,6 +482,7 @@ fun onix =>
           cas_iroh_interface = "eth0",
           cas_port = 7780,
           cas_iroh_port = 7781,
+          ucan_enforce = true,
         },
       },
     },

@@ -11,6 +11,7 @@
 # zero Bash/POSIX shell scripts.
 fun onix =>
   let disk_headroom = import "../lib/disk-headroom.ncl" in
+  let ca_contracts = import "../lib/ca-store-contracts.ncl" in
   let is_valid_unix_name = fun v =>
     std.is_string v
     && std.string.length v > 0
@@ -117,6 +118,10 @@ fun onix =>
       'Error { message = "mantle-ratchet-scheduler: git_root must be a safe absolute path outside /nix/store" }
     else if !(is_outside_nix_store cfg.lattice_bin) then
       'Error { message = "mantle-ratchet-scheduler: lattice_bin must be a safe absolute path outside /nix/store" }
+    else if !(std.is_array cfg.ca_tree_roots) || std.array.length cfg.ca_tree_roots == 0 || !(std.array.all ca_contracts.is_valid_root_name cfg.ca_tree_roots) then
+      'Error { message = "mantle-ratchet-scheduler: ca_tree_roots must be a non-empty array of valid CA root names" }
+    else if !(ca_contracts.is_safe_ucan_path cfg.ucan_token_file) then
+      'Error { message = "mantle-ratchet-scheduler: ucan_token_file must be a safe non-root absolute path outside /nix/store and /run/secrets without '..'" }
     else if !(disk_headroom.is_positive_int cfg.timeout_start_sec) || cfg.timeout_start_sec > 86400 then
       'Error { message = "mantle-ratchet-scheduler: timeout_start_sec must be a positive integer in 1..=86400" }
     else
@@ -208,6 +213,16 @@ fun onix =>
             | NonStorePath
             | default
             = "/run/current-system/sw/bin/lattice",
+          ca_tree_roots
+            | doc "Ordered CA tree root names resolved from Aspen CAS via 'mantle root get' + 'mantle tree materialize' before git_root fallback."
+            | Array onix.NonEmptyString
+            | default
+            = ["tree-main-kiln", "tree-main-onix-core"],
+          ucan_token_file
+            | doc "Runtime path to the attenuated Ed25519 UCAN bearer token file exported as MANTLE_CAS_UCAN_TOKEN_FILE."
+            | ca_contracts.SafeUcanPath
+            | default
+            = "/run/mantle-ca/cas-put.ucan",
           timeout_start_sec
             | doc "Bounded systemd TimeoutStartSec in seconds (1..=86400)."
             | onix.PositiveInteger
@@ -235,6 +250,8 @@ fun onix =>
       let nu_bin_path = "%{p.nushell}/bin/nu" in
       let timeout_str = std.to_string cfg.timeout_start_sec in
       let user_cache_dir = "/home/%{cfg.user}/.cache" in
+      let ca_tree_roots_json = std.serialize 'Json cfg.ca_tree_roots in
+      let ca_tree_roots_csv = std.string.join "," cfg.ca_tree_roots in
       let lattice_config_ncl =
         m%"
           # Operator-owned Lattice configuration managed by onix-core/mantle-ratchet-scheduler.
@@ -344,6 +361,77 @@ fun onix =>
             mv -f $tmp $dest
           }
 
+          def normalize-hex64 [v: any]: nothing -> any {
+            if $v == null {
+              return null
+            }
+            let raw = ($v | into string | str trim)
+            let stripped = ($raw | str replace -r '^(tree://|blake3:|b3:)' '')
+            if (($stripped | str length) == 64) and ($stripped =~ '^[0-9a-f]{64}$') {
+              $stripped
+            } else {
+              null
+            }
+          }
+
+          def resolve-ca-tree-root [
+            mantle_bin: string
+            root_name: string
+            cas_url: string
+            peers_file: string
+            trees_dir: string
+          ]: nothing -> record {
+            let get_res = (^$mantle_bin root get --name $root_name --cas-url $cas_url --json | complete)
+            let get_parsed = if $get_res.exit_code == 0 {
+              try { $get_res.stdout | from json } catch { null }
+            } else {
+              null
+            }
+            let root_hex = if $get_parsed != null {
+              normalize-hex64 ($get_parsed | get -o root_blake3 | default ($get_parsed | get -o root | default ($get_parsed | get -o digest | default null)))
+            } else {
+              null
+            }
+            if $root_hex == null {
+              return {
+                root_name: $root_name
+                resolved: false
+                root_blake3: null
+                tree_uri: null
+                materialized_dir: null
+                stderr: ($get_res.stderr | str trim)
+              }
+            }
+            let tree_uri = $"tree://($root_hex)"
+            let dest_dir = ($trees_dir | path join $root_hex)
+            mkdir $trees_dir
+            if ($dest_dir | path exists) and ((try { $dest_dir | path type } catch { "" }) == "dir") {
+              return {
+                root_name: $root_name
+                resolved: true
+                root_blake3: $root_hex
+                tree_uri: $tree_uri
+                materialized_dir: $dest_dir
+                cached: true
+                stderr: ""
+              }
+            }
+            mut mat_args = ["tree" "materialize" $tree_uri $dest_dir "--cas-url" $cas_url "--json"]
+            if ($peers_file | path exists) {
+              $mat_args = ($mat_args | append ["--peers-file" $peers_file])
+            }
+            let mat_res = (^$mantle_bin ...$mat_args | complete)
+            {
+              root_name: $root_name
+              resolved: (($mat_res.exit_code == 0) and ($dest_dir | path exists))
+              root_blake3: $root_hex
+              tree_uri: $tree_uri
+              materialized_dir: (if ($mat_res.exit_code == 0) and ($dest_dir | path exists) { $dest_dir } else { null })
+              cached: false
+              stderr: ($mat_res.stderr | str trim)
+            }
+          }
+
           def main []: nothing -> nothing {
             let t0 = (date now)
             let state_dir = ($env.MANTLE_RATCHET_STATE_DIR? | default %%{disk_headroom.nu_quote cfg.state_dir})
@@ -364,10 +452,64 @@ fun onix =>
             let peers_file = ($env.MANTLE_CAS_PEERS? | default %%{disk_headroom.nu_quote cfg.peers_file})
             let kiln_url = ($env.MANTLE_RATCHET_KILN_URL? | default %%{disk_headroom.nu_quote cfg.kiln_url})
             let publish_cas_dir = ($env.MANTLE_RATCHET_PUBLISH_CAS_DIR? | default %%{disk_headroom.nu_quote cfg.publish_cas_dir})
+            let ucan_token_file = ($env.MANTLE_CAS_UCAN_TOKEN_FILE? | default %%{disk_headroom.nu_quote cfg.ucan_token_file})
+            $env.MANTLE_CAS_UCAN_TOKEN_FILE = $ucan_token_file
+            let ca_tree_roots_raw = ($env.MANTLE_RATCHET_CA_TREE_ROOTS_JSON? | default %%{disk_headroom.nu_quote ca_tree_roots_json})
+            let ca_tree_roots = (try { $ca_tree_roots_raw | from json } catch { ["tree-main-kiln", "tree-main-onix-core"] })
+            let trees_dir = ($env.MANTLE_RATCHET_TREES_DIR? | default "/var/lib/kiln-mantle/trees")
+            let ca_cas_url = ($env.MANTLE_RATCHET_CAS_URL? | default "http://127.0.0.1:7780")
+            let mantle_bin_cfg = ($env.MANTLE_RATCHET_MANTLE_BIN? | default "/run/current-system/sw/bin/mantle")
+            let mantle_bin = if ($mantle_bin_cfg | path exists) {
+              $mantle_bin_cfg
+            } else {
+              which mantle | get -o 0.path | default $mantle_bin_cfg
+            }
+            let mantle_bin_present = if ($mantle_bin | str trim | is-empty) {
+              false
+            } else if ($mantle_bin | str starts-with "/") {
+              $mantle_bin | path exists
+            } else {
+              which $mantle_bin | is-not-empty
+            }
 
             # 1. Ensure durable Lattice data and receipt directories exist.
             mkdir $lattice_data_dir
             mkdir $receipts_dir
+
+            # 1a. Resolve CA tree roots from Aspen CAS FIRST (tree-main-kiln, tree-main-onix-core),
+            #     falling back to git_root only if tree-main-kiln is not yet published.
+            let ca_cas_health_url = $"($ca_cas_url | str trim --right --char '/')/v1/cas/health"
+            let ca_cas_healthy = (try {
+              let _ = (http get --max-time 3sec $ca_cas_health_url)
+              true
+            } catch {
+              false
+            })
+            let mantle_tree_supported = if $mantle_bin_present {
+              let p_root = (try { ^$mantle_bin root get --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+              let p_tree = (try { ^$mantle_bin tree materialize --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+              ($p_root.exit_code == 0) and ($p_tree.exit_code == 0)
+            } else {
+              false
+            }
+            mut resolved_ca_trees = {}
+            if $ca_cas_healthy and $mantle_tree_supported {
+              for rname in $ca_tree_roots {
+                let rn = ($rname | into string)
+                let res = (resolve-ca-tree-root $mantle_bin $rn $ca_cas_url $peers_file $trees_dir)
+                $resolved_ca_trees = ($resolved_ca_trees | upsert $rn $res)
+              }
+            }
+            let kiln_tree_res = ($resolved_ca_trees | get -o "tree-main-kiln" | default null)
+            let kiln_ca_dir = if ($kiln_tree_res != null) and ($kiln_tree_res.resolved == true) and ($kiln_tree_res.materialized_dir != null) {
+              $kiln_tree_res.materialized_dir
+            } else {
+              null
+            }
+            let use_ca_tree = (($kiln_ca_dir != null) and ((($kiln_ca_dir | path join "workflows") | path exists)))
+            let source_mode = if $use_ca_tree { "ca-tree" } else { "git-fallback" }
+            let kiln_tree_uri = if $use_ca_tree { $kiln_tree_res.tree_uri } else { null }
+            let kiln_source_dir = if $use_ca_tree { $kiln_ca_dir } else { ($git_root | path join "OnixResearch/kiln") }
 
             # 1b. Optional Kiln claim-fencing coordinator health probe (fail-open to local tick).
             let kiln_probe = if ($kiln_url | str trim | is-empty) {
@@ -388,7 +530,7 @@ fun onix =>
             }
 
             # 2. Import any present workflows/mantle-*.ncl into the host Lattice store.
-            let workflows_dir = ($git_root | path join "OnixResearch/kiln/workflows")
+            let workflows_dir = ($kiln_source_dir | path join "workflows")
             mut imported_workflows = []
             if $lattice_available and ($workflows_dir | path exists) and (($workflows_dir | path type) == "dir") {
               let wf_files = (try { glob $"($workflows_dir)/mantle-*.ncl" | sort } catch { [] })
@@ -428,7 +570,7 @@ fun onix =>
               []
             }
 
-            let ratchet_script = ($git_root | path join "OnixResearch/kiln/scripts/octet_vein_aspen_ratchet.nu")
+            let ratchet_script = ($kiln_source_dir | path join "scripts/octet_vein_aspen_ratchet.nu")
             let ratchet_probe = if ($ratchet_script | path exists) and (($ratchet_script | path type) == "file") {
               let r_res = (^$nu_bin --no-config-file $ratchet_script --json | complete)
               let r_json = (try { $r_res.stdout | from json } catch { null })
@@ -471,6 +613,11 @@ fun onix =>
               publish_cas_dir: $publish_cas_dir
               kiln_url: $kiln_url
               kiln_fencing: $kiln_probe
+              source_mode: $source_mode
+              kiln_tree_uri: $kiln_tree_uri
+              ca_tree_roots: $ca_tree_roots
+              resolved_ca_trees: $resolved_ca_trees
+              ucan_token_file: $ucan_token_file
               workflows_dir: $workflows_dir
               workflows_imported_count: ($imported_workflows | length)
               workflows_imported: $imported_workflows
@@ -508,24 +655,8 @@ fun onix =>
             write-atomic-json $archived_path $receipt_json
 
             # 5b. Publish atomic scheduler receipt into the distributed CA Merkle receipt chain when supported and CAS is healthy.
-            let mantle_bin_cfg = ($env.MANTLE_RATCHET_MANTLE_BIN? | default "/run/current-system/sw/bin/mantle")
-            let mantle_bin = if ($mantle_bin_cfg | path exists) {
-              $mantle_bin_cfg
-            } else {
-              which mantle | get -o 0.path | default $mantle_bin_cfg
-            }
-            let ca_cas_url = ($env.MANTLE_RATCHET_CAS_URL? | default "http://127.0.0.1:7780")
             let ca_chain_file = ($env.MANTLE_RATCHET_CA_CHAIN_FILE? | default "/var/lib/kiln-mantle/receipts/chain.json")
-            let ca_cas_health_url = $"($ca_cas_url | str trim --right --char '/')/v1/cas/health"
-            let ca_cas_healthy = (try {
-              let _ = (http get --max-time 3sec $ca_cas_health_url)
-              true
-            } catch {
-              false
-            })
-            let mantle_receipt_supported = if ($mantle_bin | str trim | is-empty) {
-              false
-            } else if (if ($mantle_bin | str starts-with "/") { $mantle_bin | path exists } else { which $mantle_bin | is-not-empty }) {
+            let mantle_receipt_supported = if $mantle_bin_present {
               let probe = (try { ^$mantle_bin receipt append --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
               $probe.exit_code == 0
             } else {
@@ -576,6 +707,8 @@ fun onix =>
               epoch_secs: $epoch_secs
               elapsed_ms: $elapsed_ms
               ok: $tick_ok
+              source_mode: $source_mode
+              kiln_tree_uri: $kiln_tree_uri
               receipt_path: $latest_path
               receipt_digest_algorithm: $digest_info.algorithm
               receipt_blake3: $digest_info.blake3
@@ -609,6 +742,7 @@ fun onix =>
           "-%{cfg.state_dir}",
           "-%{cfg.publish_cas_dir}",
           "-/var/lib/kiln-mantle/receipts",
+          "-/var/lib/kiln-mantle/trees",
           "-%{user_cache_dir}",
         ]
       in
@@ -651,6 +785,9 @@ fun onix =>
                   Environment = [
                     "ONIX_GIT_ROOT=%{cfg.git_root}",
                     "MANTLE_CAS_PEERS=%{cfg.peers_file}",
+                    "MANTLE_CAS_UCAN_TOKEN_FILE=%{cfg.ucan_token_file}",
+                    "MANTLE_RATCHET_CA_TREE_ROOTS=%{ca_tree_roots_csv}",
+                    "MANTLE_RATCHET_CA_TREE_ROOTS_JSON=%{ca_tree_roots_json}",
                     "MANTLE_RATCHET_HOST_ROLE=%{cfg.host_role}",
                     "MANTLE_RATCHET_KILN_URL=%{cfg.kiln_url}",
                     "MANTLE_RATCHET_LATTICE_BIN=%{cfg.lattice_bin}",
@@ -758,6 +895,14 @@ fun onix =>
         std.string.contains "/var/lib/kiln-mantle/receipts/chain.json" tick_script,
         std.string.contains "http://127.0.0.1:7780" tick_script,
         std.string.contains "ca_receipt_digest" tick_script,
+        std.string.contains "tree-main-kiln" tick_script,
+        std.string.contains "tree-main-onix-core" tick_script,
+        std.string.contains "root get --name" tick_script,
+        std.string.contains "tree materialize" tick_script,
+        std.string.contains "source_mode" tick_script,
+        std.string.contains "ca-tree" tick_script,
+        std.string.contains "kiln_tree_uri" tick_script,
+        std.string.contains "MANTLE_CAS_UCAN_TOKEN_FILE" tick_script,
         std.string.contains "mantle.ratchet-scheduler-status.v1" tick_script,
         std.string.contains "skip 50" tick_script,
 
@@ -775,12 +920,15 @@ fun onix =>
         primary_svc.ExecStart == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/mantle-ratchet/run-scheduler-tick.nu",
         std.array.elem "ONIX_GIT_ROOT=/home/brittonr/git" primary_svc.Environment,
         std.array.elem "MANTLE_CAS_PEERS=/etc/kiln/mantle-cas-peers.json" primary_svc.Environment,
+        std.array.elem "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" primary_svc.Environment,
+        std.array.elem "MANTLE_RATCHET_CA_TREE_ROOTS=tree-main-kiln,tree-main-onix-core" primary_svc.Environment,
         std.array.elem "MANTLE_RATCHET_HOST_ROLE=primary" primary_svc.Environment,
         std.array.elem "MANTLE_RATCHET_LATTICE_BIN=/run/current-system/sw/bin/lattice" primary_svc.Environment,
         std.array.elem "PATH=/run/current-system/sw/bin:/usr/bin:/bin" primary_svc.Environment,
         std.array.elem "-/var/lib/mantle-ratchet" primary_svc.ReadWritePaths,
         std.array.elem "-/var/lib/kiln-mantle/cas" primary_svc.ReadWritePaths,
         std.array.elem "-/var/lib/kiln-mantle/receipts" primary_svc.ReadWritePaths,
+        std.array.elem "-/var/lib/kiln-mantle/trees" primary_svc.ReadWritePaths,
         std.array.elem "-/home/brittonr/.cache" primary_svc.ReadWritePaths,
         primary_svc.ReadWritePaths |> std.array.all (fun p => std.string.is_match "^-" p),
         primary_timer.OnBootSec == "2min",
@@ -847,6 +995,12 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { timeout_start_sec | force = 0 }))
           "timeout_start_sec must be a positive integer",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { ca_tree_roots | force = [] }))
+          "ca_tree_roots must be a non-empty array",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { ucan_token_file | force = "/run/secrets/cas-put.ucan" }))
+          "ucan_token_file",
       ]
       |> std.test.assert_all,
   }

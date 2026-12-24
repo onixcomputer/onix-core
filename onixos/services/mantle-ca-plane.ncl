@@ -12,6 +12,7 @@
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
   let disk_headroom = import "../lib/disk-headroom.ncl" in
+  let ca_contracts = import "../lib/ca-store-contracts.ncl" in
   let is_valid_unix_name = fun v =>
     std.is_string v
     && std.string.length v > 0
@@ -41,10 +42,14 @@ fun onix =>
     && !(v == "/run" || std.string.is_match "^/run/" v)
   in
   let is_valid_mantle_store_dir = fun v =>
+    ca_contracts.is_mantle_store_prefix v
+  in
+  let is_valid_backed_state_dir = fun v =>
     disk_headroom.is_safe_absolute_path v
-    && std.string.is_match "^/mantle/[^/].*$" v
-    && !(std.string.contains ".." v)
+    && disk_headroom.parent_dir v != "/"
     && !(credentials.is_forbidden_secret_path v)
+    && !(v == "/nix/store" || std.string.is_match "^/nix/store/" v)
+    && !(std.string.contains ".." v)
   in
   let is_valid_http_url = fun v =>
     if !(std.is_string v) || !(std.string.is_match "^https?://[A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$" v) then
@@ -111,13 +116,14 @@ fun onix =>
         |> std.contract.blame
     )
   in
-  let MantleStoreDir =
+  let MantleStoreDir = ca_contracts.MantleStorePrefix in
+  let SafeBackedStateDir =
     std.contract.custom (fun label value =>
-      if is_valid_mantle_store_dir value then
+      if is_valid_backed_state_dir value then
         'Ok value
       else
         label
-        |> std.contract.label.with_message "invalid mantle_store_dir '%{std.to_string value}': must be a non-empty absolute path starting with '/mantle/' without '..'"
+        |> std.contract.label.with_message "invalid ca_backed_state_dirs entry '%{std.to_string value}': must be a safe non-root absolute path outside /nix/store and /run/secrets without '..'"
         |> std.contract.blame
     )
   in
@@ -183,7 +189,21 @@ fun onix =>
     else if !(is_valid_state_root cfg.state_root) then
       'Error { message = "mantle-ca-plane: state_root must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, /run, and /run/secrets without '..'" }
     else if !(is_valid_mantle_store_dir cfg.mantle_store_dir) then
-      'Error { message = "mantle-ca-plane: mantle_store_dir must be a non-empty absolute path starting with '/mantle/' without '..'" }
+      'Error { message = "mantle-ca-plane: mantle_store_dir must be a non-empty absolute path starting with '/mantle/' and equal '/mantle/store'" }
+    else if !(ca_contracts.is_unified_mantle_state_dir cfg.unified_state_dir) then
+      'Error { message = "mantle-ca-plane: unified_state_dir must equal '/var/lib/kiln-mantle/state' (rejects legacy /root/.local/state/onix or ~/.local/state/crunch)" }
+    else if !(ca_contracts.is_safe_lazy_mount_dir cfg.lazy_mount_dir) then
+      'Error { message = "mantle-ca-plane: lazy_mount_dir must be a safe absolute path under /mantle/ distinct from /mantle/store without '..'" }
+    else if !(ca_contracts.is_safe_ucan_path cfg.ucan_key_dir) then
+      'Error { message = "mantle-ca-plane: ucan_key_dir must be a safe non-root absolute path outside /nix/store and /run/secrets without '..'" }
+    else if !(ca_contracts.is_safe_ucan_path cfg.ucan_token_file) then
+      'Error { message = "mantle-ca-plane: ucan_token_file must be a safe non-root absolute path outside /nix/store and /run/secrets without '..'" }
+    else if !(ca_contracts.is_hyperstore_quorum_count cfg.hyperstore_quorum) then
+      'Error { message = "mantle-ca-plane: hyperstore_quorum must be an integer >= 2" }
+    else if !(ca_contracts.is_canonical_replicated_roots cfg.replicated_roots) then
+      'Error { message = "mantle-ca-plane: replicated_roots must contain all 5 canonical control-plane roots (receipt-chain-head, lattice-store-root, pathinfo-root, tree-main-kiln, tree-main-onix-core)" }
+    else if !(std.is_array cfg.ca_backed_state_dirs) || !(std.array.all is_valid_backed_state_dir cfg.ca_backed_state_dirs) then
+      'Error { message = "mantle-ca-plane: ca_backed_state_dirs entries must be safe non-root absolute paths outside /nix/store and /run/secrets without '..'" }
     else if !(is_valid_http_url cfg.cas_url) then
       'Error { message = "mantle-ca-plane: cas_url must be a valid single-line http(s):// URL (rejecting 0.0.0.0, CGNAT, and '..')" }
     else if !(is_valid_peers_file cfg.peers_file) then
@@ -259,10 +279,51 @@ fun onix =>
             | default
             = "/var/lib/kiln-mantle",
           mantle_store_dir
-            | doc "Declarative content-addressed Mantle store directory (non-empty absolute path starting with '/mantle/' without '..')."
+            | doc "Declarative content-addressed Mantle store directory (locked to /mantle/store via MantleStorePrefix)."
             | MantleStoreDir
             | default
             = "/mantle/store",
+          unified_state_dir
+            | doc "Unified Mantle host state directory locked to /var/lib/kiln-mantle/state via UnifiedMantleStateDir."
+            | ca_contracts.UnifiedMantleStateDir
+            | default
+            = "/var/lib/kiln-mantle/state",
+          lazy_mount_dir
+            | doc "FUSE3 lazy Mantle store mountpoint under /mantle/ (distinct from /mantle/store, rejects '..')."
+            | ca_contracts.LazyMountDir
+            | default
+            = "/mantle/lazy-store",
+          ucan_key_dir
+            | doc "Directory holding Ed25519 UCAN signing and verifying keys (0700)."
+            | ca_contracts.SafeUcanPath
+            | default
+            = "/var/lib/kiln-mantle/ucan",
+          ucan_token_file
+            | doc "Runtime path where the attenuated 3600s cas:put UCAN bearer token is minted atomically (mode 0600)."
+            | ca_contracts.SafeUcanPath
+            | default
+            = "/run/mantle-ca/cas-put.ucan",
+          hyperstore_quorum
+            | doc "Minimum Hyperstore peer verification quorum count (locked >= 2 via HyperstoreQuorumCount)."
+            | ca_contracts.HyperstoreQuorumCount
+            | default
+            = 2,
+          replicated_roots
+            | doc "Canonical control-plane CA roots replicated across the fleet (must include all 5 canonical roots)."
+            | ca_contracts.CanonicalReplicatedRoots
+            | default
+            = [
+              "receipt-chain-head",
+              "lattice-store-root",
+              "pathinfo-root",
+              "tree-main-kiln",
+              "tree-main-onix-core",
+            ],
+          ca_backed_state_dirs
+            | doc "Optional legacy app state/config directories snapshotted into app-state-root + Merkle receipt (Item 7)."
+            | Array SafeBackedStateDir
+            | default
+            = [],
           cas_url
             | doc "Local Aspen CAS loopback HTTP URL (default http://127.0.0.1:7780)."
             | HttpUrl
@@ -326,22 +387,34 @@ fun onix =>
           'Error e => std.fail_with e.message,
         }
       in
-      let dir_state = "%{cfg.state_root}/state" in
+      let dir_state | ca_contracts.UnifiedMantleStateDir = cfg.unified_state_dir in
       let dir_mantle_store_state = "%{cfg.state_root}/mantle-store-state" in
       let dir_trees = "%{cfg.state_root}/trees" in
       let dir_hyperstore = "%{cfg.state_root}/hyperstore" in
       let dir_receipts = "%{cfg.state_root}/receipts" in
       let dir_roots = "%{cfg.state_root}/roots" in
+      let ucan_token_dir = disk_headroom.parent_dir cfg.ucan_token_file in
       let sync_script_path = "/etc/mantle-ca/run-ca-sync.nu" in
+      let mint_script_path = "/etc/mantle-ca/mint-ucan-token.nu" in
+      let lazy_script_path = "/etc/mantle-ca/launch-lazy-store.nu" in
       let timeout_str = std.to_string cfg.timeout_start_sec in
+      let quorum_str = std.to_string cfg.hyperstore_quorum in
+      let backed_dirs_json = std.serialize 'Json cfg.ca_backed_state_dirs in
       let ca_plane_json =
         std.serialize 'Json {
           schema = "mantle.ca-plane-manifest.v1",
           host_name = cfg.host_name,
           host_role = cfg.host_role,
           state_root = cfg.state_root,
+          unified_state_dir = dir_state,
           store_prefix = cfg.mantle_store_dir,
           mantle_store_dir = cfg.mantle_store_dir,
+          lazy_mount_dir = cfg.lazy_mount_dir,
+          ucan_key_dir = cfg.ucan_key_dir,
+          ucan_token_file = cfg.ucan_token_file,
+          hyperstore_quorum = cfg.hyperstore_quorum,
+          replicated_roots = cfg.replicated_roots,
+          ca_backed_state_dirs = cfg.ca_backed_state_dirs,
           cas_url = cfg.cas_url,
           peers_file = cfg.peers_file,
           aspen_vault_url = cfg.aspen_vault_url,
@@ -351,15 +424,20 @@ fun onix =>
           nu_bin = cfg.nu_bin,
           layer1_store_overlay = {
             store_prefix = cfg.mantle_store_dir,
+            lazy_mount_dir = cfg.lazy_mount_dir,
             state_dir = dir_state,
             cas_url = cfg.cas_url,
             peers_file = cfg.peers_file,
           },
           layer2_tree_cache_dir = dir_trees,
           layer3_hyperstore_dir = dir_hyperstore,
+          layer3_hyperstore_quorum = cfg.hyperstore_quorum,
           layer4_receipts_dir = dir_receipts,
           layer5_roots_dir = dir_roots,
+          layer5_replicated_roots = cfg.replicated_roots,
           layer6_creds_socket = cfg.creds_socket,
+          layer6_ucan_key_dir = cfg.ucan_key_dir,
+          layer6_ucan_token_file = cfg.ucan_token_file,
           layer6_zero_clan_vars = true,
           ucan_policy_file = "/etc/mantle-ca/ucan-policy.json",
         }
@@ -390,6 +468,152 @@ fun onix =>
           ],
         }
         ++ "\n"
+      in
+      let mint_ucan_token_nu =
+        m%%"
+          #!%%{cfg.nu_bin}
+          # Pure-Nushell Ed25519 UCAN token minter for Distributed CA Store writes.
+          # Managed by OnixOS module onix-core/mantle-ca-plane.
+          # Runs under systemd UMask=0077 so minted tokens have mode 0600 atomically.
+
+          def main []: nothing -> nothing {
+            let host_name = ($env.MANTLE_CA_HOST_NAME? | default %%{disk_headroom.nu_quote cfg.host_name})
+            let ucan_key_dir = ($env.MANTLE_CA_UCAN_KEY_DIR? | default %%{disk_headroom.nu_quote cfg.ucan_key_dir})
+            let ucan_token_file = ($env.MANTLE_CAS_UCAN_TOKEN_FILE? | default %%{disk_headroom.nu_quote cfg.ucan_token_file})
+            let mantle_bin_cfg = ($env.MANTLE_CA_MANTLE_BIN? | default %%{disk_headroom.nu_quote cfg.mantle_bin})
+            let mantle_bin = if ($mantle_bin_cfg | path exists) {
+              $mantle_bin_cfg
+            } else {
+              which mantle | get -o 0.path | default $mantle_bin_cfg
+            }
+
+            mkdir $ucan_key_dir
+            let token_dir = ($ucan_token_file | path dirname)
+            mkdir $token_dir
+
+            let probe = (try { ^$mantle_bin ucan --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+            if $probe.exit_code != 0 {
+              print -e "mantle-ca-ucan-mint: mantle binary does not support 'mantle ucan'; skipping transitional mint"
+              return
+            }
+
+            let signing_key = ($ucan_key_dir | path join "ucan-signing.key")
+            if not ($signing_key | path exists) {
+              let gen = (^$mantle_bin ucan keygen --out-dir $ucan_key_dir --json | complete)
+              if $gen.exit_code != 0 {
+                print -e $"mantle-ca-ucan-mint: mantle ucan keygen failed: ($gen.stderr | str trim)"
+                exit $gen.exit_code
+              }
+            }
+
+            let mint_res = (
+              ^$mantle_bin ucan mint
+                --signing-key $signing_key
+                --audience $host_name
+                --cap cas:put
+                --cap cas:promote
+                --cap root:set
+                --cap receipt:append
+                --resource /v1/cas/
+                --ttl-secs 3600
+                --json
+              | complete
+            )
+            if $mint_res.exit_code != 0 {
+              print -e $"mantle-ca-ucan-mint: mantle ucan mint failed: ($mint_res.stderr | str trim)"
+              exit $mint_res.exit_code
+            }
+
+            let parsed = (try { $mint_res.stdout | from json } catch { null })
+            let token = if $parsed != null {
+              $parsed | get -o token | default ""
+            } else {
+              $mint_res.stdout | str trim
+            }
+            if ($token | str trim | is-empty) {
+              print -e "mantle-ca-ucan-mint: minted UCAN token output was empty"
+              exit 1
+            }
+
+            let base = ($ucan_token_file | path basename)
+            let tmp = ($token_dir | path join $".($base).(random uuid).tmp")
+            $"($token | str trim)\n" | save -f $tmp
+            mv -f $tmp $ucan_token_file
+          }
+        "%%
+      in
+      let launch_lazy_store_nu =
+        m%%"
+          #!%%{cfg.nu_bin}
+          # Pure-Nushell safe FUSE3 lazy Mantle store launcher.
+          # Managed by OnixOS module onix-core/mantle-ca-plane.
+          # Exits cleanly (0) if /dev/fuse, lazy-mount support, or seeded substituter roots
+          # are not yet present so boot never crash-loops.
+
+          def main []: nothing -> nothing {
+            let state_root = ($env.MANTLE_CA_STATE_ROOT? | default %%{disk_headroom.nu_quote cfg.state_root})
+            let unified_state_dir = ($env.MANTLE_CA_UNIFIED_STATE_DIR? | default %%{disk_headroom.nu_quote dir_state})
+            let mantle_store_dir = ($env.MANTLE_CA_STORE_DIR? | default %%{disk_headroom.nu_quote cfg.mantle_store_dir})
+            let lazy_mount_dir = ($env.MANTLE_CA_LAZY_MOUNT_DIR? | default %%{disk_headroom.nu_quote cfg.lazy_mount_dir})
+            let mantle_bin_cfg = ($env.MANTLE_CA_MANTLE_BIN? | default %%{disk_headroom.nu_quote cfg.mantle_bin})
+            let mantle_bin = if ($mantle_bin_cfg | path exists) {
+              $mantle_bin_cfg
+            } else {
+              which mantle | get -o 0.path | default $mantle_bin_cfg
+            }
+
+            if not ("/dev/fuse" | path exists) {
+              print "mantle-lazy-store: /dev/fuse unavailable; exiting cleanly"
+              return
+            }
+
+            let probe = (try { ^$mantle_bin store lazy-mount --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+            if $probe.exit_code != 0 {
+              print "mantle-lazy-store: mantle store lazy-mount unavailable on current binary; exiting cleanly"
+              return
+            }
+
+            mkdir $lazy_mount_dir
+
+            # Discover seeded lazy-store roots from declarative JSON list if present.
+            let roots_manifest = ($state_root | path join "lazy-store-roots.json")
+            mut root_paths = []
+            mut substituters = []
+            if ($roots_manifest | path exists) {
+              let doc = (try { open --raw $roots_manifest | from json } catch { null })
+              if $doc != null {
+                $root_paths = ($doc | get -o store_paths | default [])
+                $substituters = ($doc | get -o substituters | default [])
+              }
+            }
+
+            let valid_roots = (
+              $root_paths
+              | where { |p|
+                  let s = ($p | into string | str trim)
+                  ($s | str starts-with $"($mantle_store_dir)/") or ($s | str starts-with "/nix/store/")
+                }
+            )
+            if ($valid_roots | is-empty) {
+              print $"mantle-lazy-store: no substituter root paths seeded in ($roots_manifest); exiting cleanly"
+              return
+            }
+
+            mut args = [
+              "--state-dir" $unified_state_dir
+              "--store-prefix" $mantle_store_dir
+              "store" "lazy-mount"
+              "--mountpoint" $lazy_mount_dir
+            ]
+            for sub in $substituters {
+              $args = ($args | append ["--substituter" ($sub | into string)])
+            }
+            $args = ($args | append $valid_roots)
+
+            ^$mantle_bin ...$args
+            exit $env.LAST_EXIT_CODE
+          }
+        "%%
       in
       let run_ca_sync_nu =
         m%%"
@@ -444,12 +668,113 @@ fun onix =>
             $res.exit_code == 0
           }
 
-          def is-hex64 [v: any]: nothing -> bool {
+          def normalize-hex64 [v: any]: nothing -> any {
             if $v == null {
-              return false
+              return null
             }
-            let s = ($v | into string | str trim)
-            ($s | str length) == 64 and ($s =~ '^[0-9a-f]{64}$')
+            let raw = ($v | into string | str trim)
+            let stripped = ($raw | str replace -r '^(tree://|blake3:|b3:)' '')
+            if (($stripped | str length) == 64) and ($stripped =~ '^[0-9a-f]{64}$') {
+              $stripped
+            } else {
+              null
+            }
+          }
+
+          def is-hex64 [v: any]: nothing -> bool {
+            (normalize-hex64 $v) != null
+          }
+
+          def snapshot-dir-to-cas [mantle_bin: string, target_dir: string, cas_url: string]: nothing -> record {
+            if not ($target_dir | path exists) {
+              return { ok: false, root_blake3: null, uri: null, stderr: $"path missing: ($target_dir)" }
+            }
+            let res = (^$mantle_bin tree snapshot $target_dir --push --cas-url $cas_url --json | complete)
+            let parsed = if $res.exit_code == 0 {
+              try { $res.stdout | from json } catch { null }
+            } else {
+              null
+            }
+            let hex = if $parsed != null {
+              normalize-hex64 ($parsed | get -o tree_root | default ($parsed | get -o root | default ($parsed | get -o uri | default null)))
+            } else {
+              null
+            }
+            {
+              ok: (($res.exit_code == 0) and ($hex != null))
+              root_blake3: $hex
+              uri: (if $hex != null { $"tree://($hex)" } else { null })
+              report: $parsed
+              stderr: ($res.stderr | str trim)
+            }
+          }
+
+          def set-and-sync-root [
+            mantle_bin: string
+            root_name: string
+            root_hex: any
+            host_name: string
+            cas_url: string
+            peers_file: string
+          ]: nothing -> record {
+            let hex = (normalize-hex64 $root_hex)
+            if $hex == null {
+              return {
+                root_name: $root_name
+                root_blake3: null
+                set_ok: false
+                sync_ok: false
+                stderr: "no 64-hex digest available"
+              }
+            }
+            let set_res = (^$mantle_bin root set --name $root_name --root $hex --host $host_name --cas-url $cas_url --json | complete)
+            let sync_res = if ($peers_file | path exists) {
+              ^$mantle_bin root sync --name $root_name --cas-url $cas_url --peers-file $peers_file --json | complete
+            } else {
+              ^$mantle_bin root sync --name $root_name --cas-url $cas_url --json | complete
+            }
+            {
+              root_name: $root_name
+              root_blake3: $hex
+              set_exit_code: $set_res.exit_code
+              set_ok: ($set_res.exit_code == 0)
+              set_stderr: ($set_res.stderr | str trim)
+              sync_exit_code: $sync_res.exit_code
+              sync_ok: ($sync_res.exit_code == 0)
+              sync_stderr: ($sync_res.stderr | str trim)
+            }
+          }
+
+          def sync-existing-root [
+            mantle_bin: string
+            root_name: string
+            cas_url: string
+            peers_file: string
+          ]: nothing -> record {
+            let sync_res = if ($peers_file | path exists) {
+              ^$mantle_bin root sync --name $root_name --cas-url $cas_url --peers-file $peers_file --json | complete
+            } else {
+              ^$mantle_bin root sync --name $root_name --cas-url $cas_url --json | complete
+            }
+            let get_res = (^$mantle_bin root get --name $root_name --cas-url $cas_url --json | complete)
+            let parsed = if $get_res.exit_code == 0 {
+              try { $get_res.stdout | from json } catch { null }
+            } else {
+              null
+            }
+            let hex = if $parsed != null {
+              normalize-hex64 ($parsed | get -o root_blake3 | default ($parsed | get -o root | default ($parsed | get -o digest | default null)))
+            } else {
+              null
+            }
+            {
+              root_name: $root_name
+              root_blake3: $hex
+              present: ($hex != null)
+              sync_exit_code: $sync_res.exit_code
+              sync_ok: ($sync_res.exit_code == 0)
+              sync_stderr: ($sync_res.stderr | str trim)
+            }
           }
 
           def main []: nothing -> nothing {
@@ -457,11 +782,18 @@ fun onix =>
             let host_name = ($env.MANTLE_CA_HOST_NAME? | default %%{disk_headroom.nu_quote cfg.host_name})
             let host_role = ($env.MANTLE_CA_HOST_ROLE? | default %%{disk_headroom.nu_quote cfg.host_role})
             let state_root = ($env.MANTLE_CA_STATE_ROOT? | default %%{disk_headroom.nu_quote cfg.state_root})
+            let unified_state_dir = ($env.MANTLE_CA_UNIFIED_STATE_DIR? | default %%{disk_headroom.nu_quote dir_state})
             let mantle_store_dir = ($env.MANTLE_CA_STORE_DIR? | default %%{disk_headroom.nu_quote cfg.mantle_store_dir})
             let cas_url = ($env.MANTLE_CA_CAS_URL? | default %%{disk_headroom.nu_quote cfg.cas_url})
             let peers_file = ($env.MANTLE_CA_PEERS_FILE? | default %%{disk_headroom.nu_quote cfg.peers_file})
             let creds_socket = ($env.MANTLE_CA_CREDS_SOCKET? | default %%{disk_headroom.nu_quote cfg.creds_socket})
             let aspen_vault_url = ($env.MANTLE_CA_ASPEN_VAULT_URL? | default %%{disk_headroom.nu_quote cfg.aspen_vault_url})
+            let ucan_key_dir = ($env.MANTLE_CA_UCAN_KEY_DIR? | default %%{disk_headroom.nu_quote cfg.ucan_key_dir})
+            let ucan_token_file = ($env.MANTLE_CAS_UCAN_TOKEN_FILE? | default %%{disk_headroom.nu_quote cfg.ucan_token_file})
+            let hyperstore_quorum = ($env.MANTLE_CA_HYPERSTORE_QUORUM? | default %%{disk_headroom.nu_quote quorum_str} | into int)
+            let backed_dirs_raw = ($env.MANTLE_CA_BACKED_STATE_DIRS_JSON? | default %%{disk_headroom.nu_quote backed_dirs_json})
+            let backed_state_dirs = (try { $backed_dirs_raw | from json } catch { [] })
+            let nu_bin = ($env.MANTLE_CA_NU_BIN? | default %%{disk_headroom.nu_quote cfg.nu_bin})
             let mantle_bin_cfg = ($env.MANTLE_CA_MANTLE_BIN? | default %%{disk_headroom.nu_quote cfg.mantle_bin})
             let mantle_bin = if ($mantle_bin_cfg | path exists) {
               $mantle_bin_cfg
@@ -469,7 +801,15 @@ fun onix =>
               which mantle | get -o 0.path | default $mantle_bin_cfg
             }
 
-            let state_dir = ($state_root | path join "state")
+            # Ensure UCAN bearer token exists and export MANTLE_CAS_UCAN_TOKEN_FILE for all CAS writes.
+            if (not ($ucan_token_file | path exists)) and ("%%{mint_script_path}" | path exists) {
+              let _mint = (try { ^$nu_bin --no-config-file "%%{mint_script_path}" | complete } catch { null })
+            }
+            $env.MANTLE_CAS_UCAN_TOKEN_FILE = $ucan_token_file
+            let ucan_verifying_pub = ($ucan_key_dir | path join "ucan-verifying.pub")
+            let ucan_enforced = (($ucan_verifying_pub | path exists) and ($ucan_token_file | path exists))
+
+            let state_dir = $unified_state_dir
             let trees_dir = ($state_root | path join "trees")
             let hyperstore_dir = ($state_root | path join "hyperstore")
             let receipts_dir = ($state_root | path join "receipts")
@@ -521,6 +861,10 @@ fun onix =>
               socket_path: $creds_socket
               exists: $creds_socket_exists
               is_socket: $creds_socket_is_socket
+              ucan_token_file: $ucan_token_file
+              ucan_token_present: ($ucan_token_file | path exists)
+              ucan_verifying_key_present: ($ucan_verifying_pub | path exists)
+              ucan_enforced: $ucan_enforced
               zero_clan_vars: true
             }
 
@@ -561,6 +905,7 @@ fun onix =>
               }
               {
                 available: true
+                quorum: $hyperstore_quorum
                 exit_code: $res.exit_code
                 ok: ($res.exit_code == 0)
                 report: $parsed
@@ -569,6 +914,7 @@ fun onix =>
             } else {
               {
                 available: false
+                quorum: $hyperstore_quorum
                 exit_code: null
                 ok: false
                 report: null
@@ -584,6 +930,9 @@ fun onix =>
               host_role: $host_role
               timestamp_utc: ($now_ts | format date "%Y-%m-%dT%H:%M:%SZ")
               state_root: $state_root
+              unified_state_dir: $unified_state_dir
+              ucan_enforced: $ucan_enforced
+              hyperstore_quorum: $hyperstore_quorum
               dirs_ready: $dirs_ready
               cas_healthy: $cas_health.healthy
               aspen_vault_healthy: $vault_health.healthy
@@ -608,7 +957,7 @@ fun onix =>
                 null
               }
               let head_candidate = if $parsed != null {
-                $parsed | get -o node_digest | default ($parsed | get -o head_digest | default ($parsed | get -o digest | default null))
+                normalize-hex64 ($parsed | get -o node_digest | default ($parsed | get -o head_digest | default ($parsed | get -o digest | default null)))
               } else {
                 null
               }
@@ -635,11 +984,12 @@ fun onix =>
               }
             }
 
-            # 5. Layer 5: Advance & sync replicated 32-byte `receipt-chain-head` CA root.
+            # 5. Layer 5: Advance & replicate ALL 5 canonical control-plane CA roots:
+            #    receipt-chain-head, lattice-store-root, pathinfo-root, tree-main-kiln, tree-main-onix-core.
             let chain_existing_head = if ($chain_file | path exists) {
               try {
                 let c = (open $chain_file)
-                $c | get -o head_digest | default ($c | get -o node_digest | default null)
+                normalize-hex64 ($c | get -o head_digest | default ($c | get -o node_digest | default null))
               } catch { null }
             } else {
               null
@@ -655,36 +1005,22 @@ fun onix =>
             }
 
             let root_available = ((probe-subcommand $mantle_bin ["root", "set"]) and (probe-subcommand $mantle_bin ["root", "sync"]))
+            let tree_available = (probe-subcommand $mantle_bin ["tree", "snapshot"])
+
+            # 5a. receipt-chain-head
             let layer5_roots = if $root_available and $cas_health.healthy and (is-hex64 $resolved_head) {
-              let set_res = (^$mantle_bin root set --name receipt-chain-head --root $resolved_head --host $host_name --cas-url $cas_url --json | complete)
-              let set_parsed = if $set_res.exit_code == 0 {
-                try { $set_res.stdout | from json } catch { null }
-              } else {
-                null
-              }
-              let sync_res = if ($peers_file | path exists) {
-                ^$mantle_bin root sync --name receipt-chain-head --cas-url $cas_url --peers-file $peers_file --json | complete
-              } else {
-                ^$mantle_bin root sync --name receipt-chain-head --cas-url $cas_url --json | complete
-              }
-              let sync_parsed = if $sync_res.exit_code == 0 {
-                try { $sync_res.stdout | from json } catch { null }
-              } else {
-                null
-              }
+              let r_res = (set-and-sync-root $mantle_bin "receipt-chain-head" $resolved_head $host_name $cas_url $peers_file)
               {
                 available: true
                 attempted: true
                 root_name: "receipt-chain-head"
                 root_blake3: $resolved_head
-                set_exit_code: $set_res.exit_code
-                set_ok: ($set_res.exit_code == 0)
-                set_report: $set_parsed
-                set_stderr: ($set_res.stderr | str trim)
-                sync_exit_code: $sync_res.exit_code
-                sync_ok: ($sync_res.exit_code == 0)
-                sync_report: $sync_parsed
-                sync_stderr: ($sync_res.stderr | str trim)
+                set_exit_code: $r_res.set_exit_code
+                set_ok: $r_res.set_ok
+                set_stderr: $r_res.set_stderr
+                sync_exit_code: $r_res.sync_exit_code
+                sync_ok: $r_res.sync_ok
+                sync_stderr: $r_res.sync_stderr
               }
             } else {
               {
@@ -694,16 +1030,27 @@ fun onix =>
                 root_blake3: $resolved_head
                 set_exit_code: null
                 set_ok: false
-                set_report: null
                 set_stderr: (if not $root_available { "mantle root subcommand unavailable on current mantle binary" } else if not $cas_health.healthy { "local Aspen CAS unhealthy" } else { "no 64-hex receipt-chain-head digest available" })
                 sync_exit_code: null
                 sync_ok: false
-                sync_report: null
                 sync_stderr: ""
               }
             }
 
-            # 6. Probe declarative `/mantle/store` + manifest status and atomically write `%{state_root}/receipts/ca-plane-status.json` with BLAKE3 digest.
+            # 5b. lattice-store-root (from /var/lib/mantle-ratchet/lattice-data)
+            let lattice_data_dir = "/var/lib/mantle-ratchet/lattice-data"
+            let lattice_root_status = if $root_available and $tree_available and $cas_health.healthy and ($lattice_data_dir | path exists) {
+              let snap = (snapshot-dir-to-cas $mantle_bin $lattice_data_dir $cas_url)
+              if $snap.ok {
+                set-and-sync-root $mantle_bin "lattice-store-root" $snap.root_blake3 $host_name $cas_url $peers_file
+              } else {
+                { root_name: "lattice-store-root", root_blake3: null, set_ok: false, sync_ok: false, stderr: $snap.stderr }
+              }
+            } else {
+              { root_name: "lattice-store-root", root_blake3: null, set_ok: false, sync_ok: false, stderr: "lattice-data absent or CAS/subcommands unavailable" }
+            }
+
+            # 5c. pathinfo-root (from mantle-store-manifest.json + unified state summary)
             let mantle_store_present = (
               ($mantle_store_dir | path exists)
               and ((try { $mantle_store_dir | path type } catch { "" }) == "dir")
@@ -733,6 +1080,118 @@ fun onix =>
               zero_nix_elf_verified: $mantle_store_zero_nix_elf_verified
             }
 
+            let pathinfo_snap_dir = ($roots_dir | path join "pathinfo-snapshot")
+            mkdir $pathinfo_snap_dir
+            let pathinfo_summary = {
+              schema: "mantle.pathinfo-root-summary.v1"
+              host_name: $host_name
+              unified_state_dir: $unified_state_dir
+              mantle_store: $mantle_store_status
+              manifest: $mantle_store_manifest_doc
+            }
+            write-atomic-json ($pathinfo_snap_dir | path join "pathinfo-summary.json") (($pathinfo_summary | to json --indent 2) + "\n")
+            let pathinfo_root_status = if $root_available and $tree_available and $cas_health.healthy {
+              let snap = (snapshot-dir-to-cas $mantle_bin $pathinfo_snap_dir $cas_url)
+              if $snap.ok {
+                set-and-sync-root $mantle_bin "pathinfo-root" $snap.root_blake3 $host_name $cas_url $peers_file
+              } else {
+                { root_name: "pathinfo-root", root_blake3: null, set_ok: false, sync_ok: false, stderr: $snap.stderr }
+              }
+            } else {
+              { root_name: "pathinfo-root", root_blake3: null, set_ok: false, sync_ok: false, stderr: "CAS or subcommands unavailable" }
+            }
+
+            # 5d. Sync tree-main-kiln & tree-main-onix-core control-plane roots from peers
+            let tree_kiln_status = if $root_available and $cas_health.healthy {
+              sync-existing-root $mantle_bin "tree-main-kiln" $cas_url $peers_file
+            } else {
+              { root_name: "tree-main-kiln", root_blake3: null, present: false, sync_ok: false }
+            }
+            let tree_onix_core_status = if $root_available and $cas_health.healthy {
+              sync-existing-root $mantle_bin "tree-main-onix-core" $cas_url $peers_file
+            } else {
+              { root_name: "tree-main-onix-core", root_blake3: null, present: false, sync_ok: false }
+            }
+
+            let replicated_roots_status = {
+              "receipt-chain-head": $layer5_roots
+              "lattice-store-root": $lattice_root_status
+              "pathinfo-root": $pathinfo_root_status
+              "tree-main-kiln": $tree_kiln_status
+              "tree-main-onix-core": $tree_onix_core_status
+            }
+
+            # 5e. Item 7: Snapshot any existing ca_backed_state_dirs into app-state-root + Merkle receipt.
+            mut app_state_entries = []
+            if $tree_available and $cas_health.healthy and ($backed_state_dirs | is-not-empty) {
+              for bdir in $backed_state_dirs {
+                let d = ($bdir | into string)
+                if ($d | path exists) and ((try { $d | path type } catch { "" }) == "dir") {
+                  let snap = (snapshot-dir-to-cas $mantle_bin $d $cas_url)
+                  $app_state_entries = ($app_state_entries | append {
+                    path: $d
+                    present: true
+                    ok: $snap.ok
+                    tree_root: $snap.root_blake3
+                    uri: $snap.uri
+                    stderr: $snap.stderr
+                  })
+                } else {
+                  $app_state_entries = ($app_state_entries | append {
+                    path: $d
+                    present: false
+                    ok: false
+                    tree_root: null
+                    uri: null
+                    stderr: "directory absent on host"
+                  })
+                }
+              }
+            }
+            let app_state_root = if ($app_state_entries | is-not-empty) and $root_available and $tree_available and $cas_health.healthy {
+              let app_snap_dir = ($roots_dir | path join "app-state-snapshot")
+              mkdir $app_snap_dir
+              let app_manifest_file = ($app_snap_dir | path join "app-state-manifest.json")
+              let app_manifest = {
+                schema: "mantle.app-state-root.v1"
+                host_name: $host_name
+                directories: $app_state_entries
+              }
+              write-atomic-json $app_manifest_file (($app_manifest | to json --indent 2) + "\n")
+              let snap = (snapshot-dir-to-cas $mantle_bin $app_snap_dir $cas_url)
+              let root_res = if $snap.ok {
+                set-and-sync-root $mantle_bin "app-state-root" $snap.root_blake3 $host_name $cas_url $peers_file
+              } else {
+                { root_name: "app-state-root", root_blake3: null, set_ok: false, sync_ok: false, stderr: $snap.stderr }
+              }
+              let app_receipt_ok = if $receipt_available and $snap.ok {
+                let r = (^$mantle_bin receipt append --kind app-state --host $host_name --payload-file $app_manifest_file --chain-file $chain_file --cas-url $cas_url --json | complete)
+                $r.exit_code == 0
+              } else {
+                false
+              }
+              {
+                configured_dirs: $backed_state_dirs
+                root_name: "app-state-root"
+                root_blake3: $snap.root_blake3
+                uri: $snap.uri
+                entries: $app_state_entries
+                root_sync: $root_res
+                receipt_appended: $app_receipt_ok
+              }
+            } else {
+              {
+                configured_dirs: $backed_state_dirs
+                root_name: "app-state-root"
+                root_blake3: null
+                uri: null
+                entries: $app_state_entries
+                root_sync: null
+                receipt_appended: false
+              }
+            }
+
+            # 6. Atomically write `%{state_root}/receipts/ca-plane-status.json` with BLAKE3 digest.
             let finished = (date now)
             let epoch_secs = ($finished | format date "%s" | into int)
             let timestamp_utc = ($finished | format date "%Y-%m-%dT%H:%M:%SZ")
@@ -746,6 +1205,9 @@ fun onix =>
               epoch_secs: $epoch_secs
               elapsed_ms: $elapsed_ms
               state_root: $state_root
+              unified_state_dir: $unified_state_dir
+              ucan_enforced: $ucan_enforced
+              hyperstore_quorum: $hyperstore_quorum
               cas_url: $cas_url
               peers_file: $peers_file
               aspen_vault_url: $aspen_vault_url
@@ -770,6 +1232,8 @@ fun onix =>
               layer3_hyperstore: $layer3_hyperstore
               layer4_receipts: $layer4_receipt
               layer5_roots: $layer5_roots
+              replicated_roots_status: $replicated_roots_status
+              app_state_root: $app_state_root
               layer6_creds: $creds_probe
               zero_clan_vars: true
             }
@@ -788,9 +1252,12 @@ fun onix =>
       in
       let tmpfiles_list = [
         "d %{cfg.mantle_store_dir} 0755 root root -",
+        "d %{cfg.lazy_mount_dir} 0755 %{cfg.user} %{cfg.group} -",
         "d %{cfg.state_root} 0755 %{cfg.user} %{cfg.group} -",
         "d %{dir_mantle_store_state} 0755 %{cfg.user} %{cfg.group} -",
         "d %{dir_state} 0750 %{cfg.user} %{cfg.group} -",
+        "d %{cfg.ucan_key_dir} 0700 %{cfg.user} %{cfg.group} -",
+        "d %{ucan_token_dir} 0700 %{cfg.user} %{cfg.group} -",
         "d %{dir_trees} 0755 %{cfg.user} %{cfg.group} -",
         "d %{dir_hyperstore} 0755 %{cfg.user} %{cfg.group} -",
         "d %{dir_receipts} 0755 %{cfg.user} %{cfg.group} -",
@@ -814,8 +1281,104 @@ fun onix =>
               text = run_ca_sync_nu,
               mode = "0755",
             },
+            "mantle-ca/mint-ucan-token.nu" = {
+              text = mint_ucan_token_nu,
+              mode = "0755",
+            },
+            "mantle-ca/launch-lazy-store.nu" = {
+              text = launch_lazy_store_nu,
+              mode = "0755",
+            },
           },
           units = {
+            "mantle-ca-ucan-mint.service" = {
+              sections = {
+                Unit = {
+                  Description = "OnixOS Ed25519 UCAN token minter for Distributed CA Store writes",
+                  After = ["local-fs.target", "mantle-cas-http.service"],
+                  Before = ["mantle-ca-sync.service"],
+                  ConditionPathExists = "!/etc/initrd-release",
+                  StartLimitBurst = "5",
+                  StartLimitIntervalSec = "300",
+                },
+                Service = {
+                  Type = "oneshot",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  RuntimeDirectory = "mantle-ca",
+                  RuntimeDirectoryMode = "0700",
+                  Environment = [
+                    "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
+                    "MANTLE_CA_UCAN_KEY_DIR=%{cfg.ucan_key_dir}",
+                    "MANTLE_CAS_UCAN_TOKEN_FILE=%{cfg.ucan_token_file}",
+                    "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
+                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+                  ],
+                  ExecStart = "%{cfg.nu_bin} --no-config-file %{mint_script_path}",
+                  TimeoutStartSec = "60",
+                  UMask = "0077",
+                  PrivateTmp = "true",
+                  NoNewPrivileges = "true",
+                  ProtectSystem = "strict",
+                  ProtectHome = "true",
+                  ProtectKernelTunables = "true",
+                  ProtectKernelModules = "true",
+                  ProtectControlGroups = "true",
+                  RestrictSUIDSGID = "true",
+                  LockPersonality = "true",
+                  InaccessiblePaths = ["/run/secrets"],
+                  ReadWritePaths = [cfg.state_root, "-%{ucan_token_dir}"],
+                },
+              },
+            },
+            "mantle-ca-ucan-mint.timer" = {
+              sections = {
+                Unit = {
+                  Description = "OnixOS periodic Ed25519 UCAN token rotation timer (30min)",
+                  ConditionPathExists = "!/etc/initrd-release",
+                },
+                Timer = {
+                  OnBootSec = "15s",
+                  OnUnitActiveSec = "30min",
+                  Persistent = "true",
+                  Unit = "mantle-ca-ucan-mint.service",
+                },
+              },
+              wanted_by = ["timers.target"],
+            },
+            "mantle-lazy-store.service" = {
+              sections = {
+                Unit = {
+                  Description = "OnixOS FUSE3 lazy Mantle store mount (%{cfg.lazy_mount_dir})",
+                  After = ["local-fs.target", "mantle-cas-http.service"],
+                  Wants = ["mantle-cas-http.service"],
+                  ConditionPathExists = "/dev/fuse",
+                  StartLimitBurst = "3",
+                  StartLimitIntervalSec = "300",
+                },
+                Service = {
+                  Type = "simple",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  Environment = [
+                    "MANTLE_CA_STATE_ROOT=%{cfg.state_root}",
+                    "MANTLE_CA_UNIFIED_STATE_DIR=%{dir_state}",
+                    "MANTLE_CA_STORE_DIR=%{cfg.mantle_store_dir}",
+                    "MANTLE_CA_LAZY_MOUNT_DIR=%{cfg.lazy_mount_dir}",
+                    "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
+                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+                  ],
+                  ExecStart = "%{cfg.nu_bin} --no-config-file %{lazy_script_path}",
+                  Restart = "on-failure",
+                  RestartSec = "10",
+                  TimeoutStopSec = "30",
+                  KillSignal = "SIGTERM",
+                  ProtectHome = "true",
+                  InaccessiblePaths = ["/run/secrets"],
+                },
+              },
+              wanted_by = ["multi-user.target"],
+            },
             "mantle-ca-sync.service" = {
               sections = {
                 Unit = {
@@ -823,12 +1386,14 @@ fun onix =>
                   After = [
                     "network-online.target",
                     "mantle-cas-http.service",
+                    "mantle-ca-ucan-mint.service",
                     "aspen-vault.service",
                     "onix-creds-agent.socket",
                   ],
                   Wants = [
                     "network-online.target",
                     "mantle-cas-http.service",
+                    "mantle-ca-ucan-mint.service",
                     "aspen-vault.service",
                     "onix-creds-agent.socket",
                   ],
@@ -844,12 +1409,18 @@ fun onix =>
                     "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
                     "MANTLE_CA_HOST_ROLE=%{cfg.host_role}",
                     "MANTLE_CA_STATE_ROOT=%{cfg.state_root}",
+                    "MANTLE_CA_UNIFIED_STATE_DIR=%{dir_state}",
                     "MANTLE_CA_STORE_DIR=%{cfg.mantle_store_dir}",
                     "MANTLE_CA_CAS_URL=%{cfg.cas_url}",
                     "MANTLE_CA_PEERS_FILE=%{cfg.peers_file}",
                     "MANTLE_CA_CREDS_SOCKET=%{cfg.creds_socket}",
                     "MANTLE_CA_ASPEN_VAULT_URL=%{cfg.aspen_vault_url}",
+                    "MANTLE_CA_UCAN_KEY_DIR=%{cfg.ucan_key_dir}",
+                    "MANTLE_CAS_UCAN_TOKEN_FILE=%{cfg.ucan_token_file}",
+                    "MANTLE_CA_HYPERSTORE_QUORUM=%{quorum_str}",
+                    "MANTLE_CA_BACKED_STATE_DIRS_JSON=%{backed_dirs_json}",
                     "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
+                    "MANTLE_CA_NU_BIN=%{cfg.nu_bin}",
                     "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
                   ],
                   ExecStart = "%{cfg.nu_bin} --no-config-file %{sync_script_path}",
@@ -865,7 +1436,7 @@ fun onix =>
                   RestrictSUIDSGID = "true",
                   LockPersonality = "true",
                   InaccessiblePaths = ["/run/secrets"],
-                  ReadWritePaths = [cfg.state_root],
+                  ReadWritePaths = [cfg.state_root, "-%{ucan_token_dir}"],
                 },
               },
             },
@@ -931,6 +1502,13 @@ fun onix =>
       let failover_ca_plane = std.deserialize 'Json failover.files."mantle-ca/ca-plane.json".text in
       let ucan_policy = std.deserialize 'Json primary.files."mantle-ca/ucan-policy.json".text in
       let sync_script = primary.files."mantle-ca/run-ca-sync.nu".text in
+      let mint_script = primary.files."mantle-ca/mint-ucan-token.nu".text in
+      let lazy_script = primary.files."mantle-ca/launch-lazy-store.nu".text in
+      let mint_unit = primary.units."mantle-ca-ucan-mint.service".sections.Unit in
+      let mint_svc = primary.units."mantle-ca-ucan-mint.service".sections.Service in
+      let mint_timer = primary.units."mantle-ca-ucan-mint.timer".sections.Timer in
+      let lazy_unit = primary.units."mantle-lazy-store.service".sections.Unit in
+      let lazy_svc = primary.units."mantle-lazy-store.service".sections.Service in
       let plain_defaults = std.deserialize 'Json (std.serialize 'Json defaults) in
       let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
       [
@@ -951,6 +1529,19 @@ fun onix =>
         ca_plane.host_role == "primary",
         ca_plane.store_prefix == "/mantle/store",
         ca_plane.mantle_store_dir == "/mantle/store",
+        ca_plane.unified_state_dir == "/var/lib/kiln-mantle/state",
+        ca_plane.lazy_mount_dir == "/mantle/lazy-store",
+        ca_plane.ucan_key_dir == "/var/lib/kiln-mantle/ucan",
+        ca_plane.ucan_token_file == "/run/mantle-ca/cas-put.ucan",
+        ca_plane.hyperstore_quorum == 2,
+        ca_plane.replicated_roots == [
+          "receipt-chain-head",
+          "lattice-store-root",
+          "pathinfo-root",
+          "tree-main-kiln",
+          "tree-main-onix-core",
+        ],
+        ca_plane.ca_backed_state_dirs == [],
         ca_plane.cas_url == "http://127.0.0.1:7780",
         ca_plane.aspen_vault_url == "http://127.0.0.1:8443",
         ca_plane.peers_file == "/etc/kiln/mantle-cas-peers.json",
@@ -985,7 +1576,18 @@ fun onix =>
         std.string.contains "ca-store status" sync_script,
         std.string.contains "hyperstore stats" sync_script,
         std.string.contains "receipt append --kind sync" sync_script,
-        std.string.contains "root set --name receipt-chain-head" sync_script,
+        std.string.contains "root set --name" sync_script,
+        std.string.contains "receipt-chain-head" sync_script,
+        std.string.contains "lattice-store-root" sync_script,
+        std.string.contains "pathinfo-root" sync_script,
+        std.string.contains "tree-main-kiln" sync_script,
+        std.string.contains "tree-main-onix-core" sync_script,
+        std.string.contains "app-state-root" sync_script,
+        std.string.contains "app_state_root" sync_script,
+        std.string.contains "replicated_roots_status" sync_script,
+        std.string.contains "ucan_enforced" sync_script,
+        std.string.contains "unified_state_dir" sync_script,
+        std.string.contains "MANTLE_CAS_UCAN_TOKEN_FILE" sync_script,
         std.string.contains "root sync" sync_script,
         std.string.contains "ca-plane-status.json" sync_script,
         std.string.contains "mantle_store" sync_script,
@@ -993,8 +1595,33 @@ fun onix =>
         std.string.contains "zero_nix_elf_verified" sync_script,
         std.string.contains "b3sum" sync_script,
 
+        # Pure-Nushell UCAN token minter unit + timer (30min rotation, 3600s TTL, 0600 atomic write)
+        primary.files."mantle-ca/mint-ucan-token.nu".mode == "0755",
+        std.string.contains "ucan keygen --out-dir" mint_script,
+        std.string.contains "ucan mint" mint_script,
+        std.string.contains "--ttl-secs 3600" mint_script,
+        std.string.contains "--resource /v1/cas/" mint_script,
+        std.array.elem "mantle-cas-http.service" mint_unit.After,
+        mint_svc.UMask == "0077",
+        mint_svc.RuntimeDirectory == "mantle-ca",
+        mint_svc.RuntimeDirectoryMode == "0700",
+        mint_svc.ExecStart == "/run/current-system/sw/bin/nu --no-config-file /etc/mantle-ca/mint-ucan-token.nu",
+        mint_timer.OnUnitActiveSec == "30min",
+        mint_timer.Unit == "mantle-ca-ucan-mint.service",
+        primary.units."mantle-ca-ucan-mint.timer".wanted_by == ["timers.target"],
+
+        # Safe FUSE3 lazy store unit (ConditionPathExists=/dev/fuse, graceful exit when unseeded)
+        primary.files."mantle-ca/launch-lazy-store.nu".mode == "0755",
+        std.string.contains "lazy-mount" lazy_script,
+        std.string.contains "/dev/fuse" lazy_script,
+        lazy_unit.ConditionPathExists == "/dev/fuse",
+        std.array.elem "mantle-cas-http.service" lazy_unit.After,
+        lazy_svc.ExecStart == "/run/current-system/sw/bin/nu --no-config-file /etc/mantle-ca/launch-lazy-store.nu",
+        primary.units."mantle-lazy-store.service".wanted_by == ["multi-user.target"],
+
         # Hardened systemd service & staggered primary/failover timers
         std.array.elem "mantle-cas-http.service" primary_unit.After,
+        std.array.elem "mantle-ca-ucan-mint.service" primary_unit.After,
         std.array.elem "aspen-vault.service" primary_unit.After,
         std.array.elem "onix-creds-agent.socket" primary_unit.After,
         primary_svc.Type == "oneshot",
@@ -1004,9 +1631,11 @@ fun onix =>
         primary_svc.ProtectSystem == "strict",
         primary_svc.PrivateTmp == "true",
         primary_svc.InaccessiblePaths == ["/run/secrets"],
-        primary_svc.ReadWritePaths == ["/var/lib/kiln-mantle"],
+        std.array.elem "/var/lib/kiln-mantle" primary_svc.ReadWritePaths,
+        std.array.elem "-/run/mantle-ca" primary_svc.ReadWritePaths,
         primary_svc.ExecStart == "/run/current-system/sw/bin/nu --no-config-file /etc/mantle-ca/run-ca-sync.nu",
         std.array.elem "MANTLE_CA_HOST_ROLE=primary" primary_svc.Environment,
+        std.array.elem "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" primary_svc.Environment,
         primary_timer.OnBootSec == "45s",
         primary_timer.OnUnitActiveSec == "5min",
         primary_timer.RandomizedDelaySec == "10s",
@@ -1022,7 +1651,10 @@ fun onix =>
 
         # Tmpfiles provisioning /mantle/store, mantle-store-state, and all 5 unified CA directories under state_root
         std.array.elem "d /mantle/store 0755 root root -" primary.tmpfiles,
+        std.array.elem "d /mantle/lazy-store 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle 0755 brittonr brittonr -" primary.tmpfiles,
+        std.array.elem "d /var/lib/kiln-mantle/ucan 0700 brittonr brittonr -" primary.tmpfiles,
+        std.array.elem "d /run/mantle-ca 0700 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/trees 0755 brittonr brittonr -" primary.tmpfiles,
@@ -1103,6 +1735,30 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { nu_bin | force = "/run/current-system/sw/bin/nix" }))
           "nu_bin must be a safe non-store absolute executable path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { unified_state_dir | force = "/root/.local/state/onix" }))
+          "unified_state_dir must equal '/var/lib/kiln-mantle/state'",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lazy_mount_dir | force = "/nix/lazy-store" }))
+          "lazy_mount_dir",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lazy_mount_dir | force = "/mantle/store" }))
+          "lazy_mount_dir",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { ucan_key_dir | force = "/run/secrets/ucan" }))
+          "ucan_key_dir",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { ucan_token_file | force = "/nix/store/aaaa/cas-put.ucan" }))
+          "ucan_token_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { hyperstore_quorum | force = 1 }))
+          "hyperstore_quorum must be an integer >= 2",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { replicated_roots | force = ["receipt-chain-head"] }))
+          "replicated_roots must contain all 5 canonical control-plane roots",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { ca_backed_state_dirs | force = ["/run/secrets/bad"] }))
+          "ca_backed_state_dirs",
       ]
       |> std.test.assert_all,
   }

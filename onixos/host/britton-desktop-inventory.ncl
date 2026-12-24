@@ -305,6 +305,7 @@ fun onix =>
           cas_iroh_interface = "enp13s0",
           cas_port = 7780,
           cas_iroh_port = 7781,
+          ucan_enforce = true,
         },
       },
     },
@@ -317,6 +318,33 @@ fun onix =>
           user = "brittonr",
           group = "brittonr",
           enable_omnibin = false,
+        },
+      },
+    },
+
+    mantle-ratchet-scheduler = {
+      service = "mantle-ratchet-scheduler",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          host_role = "failover",
+          schedule_interval = "15min",
+          randomized_delay_sec = "150s",
+        },
+      },
+    },
+
+    mantle-ca-plane = {
+      service = "mantle-ca-plane",
+      roles.host = {
+        machines = ["britton-desktop"],
+        settings = {
+          host_name = "britton-desktop",
+          host_role = "failover",
+          aspen_vault_url = "http://127.0.0.1:8443",
+          sync_interval = "5min",
+          randomized_delay_sec = "75s",
+          ca_backed_state_dirs = ["/etc/prometheus", "/etc/grafana"],
         },
       },
     },

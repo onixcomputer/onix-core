@@ -245,6 +245,7 @@ fun onix =>
           cas_iroh_interface = "enp191s0",
           cas_port = 7780,
           cas_iroh_port = 7781,
+          ucan_enforce = true,
         },
       },
     },
@@ -257,6 +258,32 @@ fun onix =>
           user = "brittonr",
           group = "brittonr",
           enable_omnibin = false,
+        },
+      },
+    },
+
+    mantle-ratchet-scheduler = {
+      service = "mantle-ratchet-scheduler",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          host_role = "failover",
+          schedule_interval = "15min",
+          randomized_delay_sec = "90s",
+        },
+      },
+    },
+
+    mantle-ca-plane = {
+      service = "mantle-ca-plane",
+      roles.host = {
+        machines = ["aspen1"],
+        settings = {
+          host_name = "aspen1",
+          host_role = "failover",
+          aspen_vault_url = "http://192.168.1.239:8443",
+          sync_interval = "5min",
+          randomized_delay_sec = "45s",
         },
       },
     },

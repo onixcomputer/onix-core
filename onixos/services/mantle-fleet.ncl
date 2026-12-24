@@ -8,6 +8,7 @@
 # Parity target: modules/mantle-fleet/default.nix.
 fun onix =>
   let fleet = import "../lib/fleet-contracts.ncl" in
+  let ca_contracts = import "../lib/ca-store-contracts.ncl" in
   let is_direct_lan_ipv4 = fleet.is_direct_lan_ipv4 in
   let is_private_bind_address = fun address =>
     address == "127.0.0.1"
@@ -123,9 +124,19 @@ fun onix =>
     in
     let all_remote_systems = remote_builders |> std.array.flat_map (fun b => b.systems) in
     let has_rustc_wrapper_bin = std.record.has_field "rustc_wrapper_bin" cfg in
+    let has_state_root = std.record.has_field "state_root" cfg in
+    let has_ucan_verifying_key_file = std.record.has_field "ucan_verifying_key_file" cfg in
     if !(is_private_bind_address cfg.cas_bind_address) then
       'Error {
         message = "mantle-fleet: cas_bind_address must be 127.0.0.1 or strict RFC1918 LAN IPv4 (CGNAT 100.64.0.0/10 and 0.0.0.0 are forbidden; got '%{cfg.cas_bind_address}')",
+      }
+    else if has_state_root && !(ca_contracts.is_unified_mantle_state_dir "%{cfg.state_root}/state") then
+      'Error {
+        message = "mantle-fleet: state_root/state must equal '/var/lib/kiln-mantle/state' (unified CA plane state dir; got '%{cfg.state_root}/state')",
+      }
+    else if has_ucan_verifying_key_file && !(ca_contracts.is_safe_ucan_path cfg.ucan_verifying_key_file) then
+      'Error {
+        message = "mantle-fleet: ucan_verifying_key_file must be a safe non-root absolute path outside /nix/store and /run/secrets without '..'",
       }
     else if !(is_private_bind_address cfg.cas_iroh_bind_address) then
       'Error {
@@ -273,9 +284,19 @@ fun onix =>
           = "/var/lib/kiln-mantle",
         store_prefix
           | doc "Canonical Mantle store prefix (must stay /mantle/store for cross-host CAS equivalence)."
-          | std.contract.from_predicate (fun v => v == "/mantle/store")
+          | ca_contracts.MantleStorePrefix
           | default
           = "/mantle/store",
+        ucan_enforce
+          | doc "Require signed, capability-attenuated Ed25519 UCAN bearer tokens on mantle-cas-http.service write endpoints."
+          | Bool
+          | default
+          = true,
+        ucan_verifying_key_file
+          | doc "Path to the Ed25519 UCAN verifying public key file (outside /nix/store and /run/secrets, rejects '..')."
+          | ca_contracts.SafeUcanPath
+          | default
+          = "/var/lib/kiln-mantle/ucan/ucan-verifying.pub",
         cas_http_enable
           | doc "Enable the zero-Tailscale direct-LAN Iroh QUIC (:7781) + loopback HTTP (:7780) mantle-cas-http.service listener."
           | Bool
@@ -499,7 +520,11 @@ fun onix =>
       let store_dir = "%{cfg.state_root}/store" in
       let cas_dir = "%{cfg.state_root}/cas" in
       let bundles_dir = "%{cfg.state_root}/bundles" in
-      let state_dir = "%{cfg.state_root}/state" in
+      let state_dir | ca_contracts.UnifiedMantleStateDir = "%{cfg.state_root}/state" in
+      let ucan_dir = "%{cfg.state_root}/ucan" in
+      let hyperstore_dir = "%{cfg.state_root}/hyperstore" in
+      let onix_lowering_cache_dir = "%{hyperstore_dir}/onix-lowering" in
+      let ucan_token_file = "/run/mantle-ca/cas-put.ucan" in
       let rust_cache_state_dir = "%{cfg.state_root}/rust-cache-state" in
       let rust_cache_receipts_dir = "%{cfg.state_root}/rust-cache-receipts" in
       let work_dir = "%{cfg.state_root}/work" in
@@ -515,6 +540,7 @@ fun onix =>
       let action_result_trust_file = "/etc/kiln/mantle-action-result-trust.json" in
       let remote_builders_file = "/etc/kiln/mantle-remote-builders.json" in
       let rustc_wrapper_script_path = "/etc/kiln/mantle-rustc-wrapper.nu" in
+      let ensure_ucan_key_script_path = "/etc/kiln/ensure-ucan-key.nu" in
       let cas_peers_json =
         std.serialize 'Json {
           schema = "kiln.mantle-cas-peers.v1",
@@ -693,7 +719,14 @@ fun onix =>
           ONIX_MANTLE_STATE_DIR = state_dir,
           KILN_MANTLE_STORE = store_dir,
           KILN_MANTLE_STATE = state_dir,
+          CRUNCH_STATE_DIR = state_dir,
           KILN_MANTLE_STORE_PREFIX = cfg.store_prefix,
+          MANTLE_HYPERSTORE_CAS_URL = shared_endpoint,
+          MANTLE_HYPERSTORE_QUORUM = "2",
+          MANTLE_EVAL_CACHE_CAS_URL = shared_endpoint,
+          ONIX_LOWERING_CACHE_DIR = onix_lowering_cache_dir,
+          VERUS_Z3_HYPERSTORE_DOMAIN = "verus-z3",
+          MANTLE_CAS_UCAN_TOKEN_FILE = ucan_token_file,
           KILN_MANTLE_BUILDERS_FILE = builders_file,
           KILN_MANTLE_CAS_PEERS_FILE = cas_peers_file,
           MANTLE_CAS_PEERS = cas_peers_file,
@@ -714,6 +747,71 @@ fun onix =>
           else
             {}
         )
+      in
+      let systemd_ca_plane_env_conf =
+        m%"
+          # Managed by OnixOS module onix-core/mantle-fleet. Do not edit manually.
+          ONIX_MANTLE_STATE_DIR=%{state_dir}
+          KILN_MANTLE_STATE=%{state_dir}
+          CRUNCH_STATE_DIR=%{state_dir}
+          MANTLE_HYPERSTORE_CAS_URL=%{shared_endpoint}
+          MANTLE_HYPERSTORE_QUORUM=2
+          MANTLE_EVAL_CACHE_CAS_URL=%{shared_endpoint}
+          ONIX_LOWERING_CACHE_DIR=%{onix_lowering_cache_dir}
+          VERUS_Z3_HYPERSTORE_DOMAIN=verus-z3
+          MANTLE_CAS_UCAN_TOKEN_FILE=%{ucan_token_file}
+        "%
+      in
+      let hyperstore_env_nu =
+        m%"
+          # Managed by OnixOS module onix-core/mantle-fleet. Do not edit manually.
+          export-env {
+            $env.ONIX_MANTLE_STATE_DIR = "%{state_dir}"
+            $env.KILN_MANTLE_STATE = "%{state_dir}"
+            $env.CRUNCH_STATE_DIR = "%{state_dir}"
+            $env.MANTLE_HYPERSTORE_CAS_URL = "%{shared_endpoint}"
+            $env.MANTLE_HYPERSTORE_QUORUM = "2"
+            $env.MANTLE_EVAL_CACHE_CAS_URL = "%{shared_endpoint}"
+            $env.ONIX_LOWERING_CACHE_DIR = "%{onix_lowering_cache_dir}"
+            $env.VERUS_Z3_HYPERSTORE_DOMAIN = "verus-z3"
+            $env.MANTLE_CAS_UCAN_TOKEN_FILE = "%{ucan_token_file}"
+          }
+        "%
+      in
+      let ensure_ucan_key_nu =
+        m%"
+          #!%{p.nushell}/bin/nu
+          # Pure-Nushell UCAN keypair bootstrap for mantle-cas-http.service (ExecStartPre).
+          # Managed by OnixOS module onix-core/mantle-fleet.
+          # Runs under systemd UMask=0077 so newly created directories have mode 0700.
+          def main []: nothing -> nothing {
+            let ucan_dir = "%{ucan_dir}"
+            let verifying_key = "%{cfg.ucan_verifying_key_file}"
+            let mantle_bin = "%{p."mantle-bin"}/bin/mantle"
+
+            mkdir $ucan_dir
+            let key_parent = ($verifying_key | path dirname)
+            if not ($key_parent | path exists) {
+              mkdir $key_parent
+            }
+
+            if ($verifying_key | path exists) {
+              return
+            }
+
+            let probe = (try { ^$mantle_bin ucan --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+            if $probe.exit_code != 0 {
+              print -e "mantle-cas-http ExecStartPre: mantle binary does not yet support 'mantle ucan'; skipping transitional keygen"
+              return
+            }
+
+            let gen = (^$mantle_bin ucan keygen --out-dir $ucan_dir --json | complete)
+            if $gen.exit_code != 0 {
+              print -e $"mantle-cas-http ExecStartPre: mantle ucan keygen failed: ($gen.stderr | str trim)"
+              exit $gen.exit_code
+            }
+          }
+        "%
       in
       let fish_env_lines =
         env_vars
@@ -819,6 +917,21 @@ fun onix =>
           print "OK   kiln-ship-smoke cas-http + bundles ready"
         "%
       in
+      let cas_env =
+        [
+          "ONIX_MANTLE_STATE_DIR=%{state_dir}",
+          "KILN_MANTLE_STATE=%{state_dir}",
+          "CRUNCH_STATE_DIR=%{state_dir}",
+          "MANTLE_CAS_PEERS=%{cas_peers_file}",
+          "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+        ]
+        @ (
+          if cfg.ucan_enforce then
+            ["MANTLE_CAS_UCAN_VERIFYING_KEY_FILE=%{cfg.ucan_verifying_key_file}"]
+          else
+            []
+        )
+      in
       let cas_unit =
         if cfg.cas_http_enable then
           {
@@ -833,12 +946,8 @@ fun onix =>
                   Type = "simple",
                   User = cfg.user,
                   Group = cfg.group,
-                  Environment = [
-                    "ONIX_MANTLE_STATE_DIR=%{state_dir}",
-                    "KILN_MANTLE_STATE=%{state_dir}",
-                    "MANTLE_CAS_PEERS=%{cas_peers_file}",
-                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
-                  ],
+                  Environment = cas_env,
+                  ExecStartPre = "%{p.nushell}/bin/nu --no-config-file %{ensure_ucan_key_script_path}",
                   ExecStart = "%{p."mantle-bin"}/bin/mantle rust-cache cas-serve --bind %{cfg.cas_bind_address}:%{port_str} --store %{cas_dir} --iroh-bind %{cfg.cas_iroh_bind_address}:%{iroh_port_str} --iroh-secret-key %{cas_dir}/iroh-secret.key --peers %{cas_peers_file} --host %{host_name}",
                   Restart = "on-failure",
                   RestartSec = "5",
@@ -851,7 +960,7 @@ fun onix =>
                   LockPersonality = "true",
                   RestrictAddressFamilies = ["AF_INET", "AF_INET6"],
                   ProtectSystem = "strict",
-                  ReadWritePaths = [cas_dir],
+                  ReadWritePaths = [cfg.state_root, cas_dir, "-%{ucan_dir}"],
                 },
               },
               wanted_by = ["multi-user.target"],
@@ -876,6 +985,9 @@ fun onix =>
             "d %{cas_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{bundles_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{state_dir} 0750 %{cfg.user} %{cfg.group} -",
+            "d %{ucan_dir} 0700 %{cfg.user} %{cfg.group} -",
+            "d %{hyperstore_dir} 0755 %{cfg.user} %{cfg.group} -",
+            "d %{onix_lowering_cache_dir} 0755 %{cfg.user} %{cfg.group} -",
             "d %{rust_cache_state_dir} 0750 %{cfg.user} %{cfg.group} -",
             "d %{rust_cache_receipts_dir} 0750 %{cfg.user} %{cfg.group} -",
             "d %{work_dir} 0750 %{cfg.user} %{cfg.group} -",
@@ -890,9 +1002,21 @@ fun onix =>
               "kiln/mantle-rust-cache-policy.json".text = policy_json,
               "kiln/mantle-action-result-trust.json".text = action_result_trust_json,
               "kiln/mantle-remote-builders.json".text = remote_builders_json,
+              "kiln/ensure-ucan-key.nu" = {
+                text = ensure_ucan_key_nu,
+                mode = "0755",
+              },
               "kiln/kiln-ship-smoke.nu" = {
                 text = smoke_script,
                 mode = "0755",
+              },
+              "systemd/environment.d/50-mantle-ca-plane.conf" = {
+                text = systemd_ca_plane_env_conf,
+                mode = "0644",
+              },
+              "mantle-ca/hyperstore-env.nu" = {
+                text = hyperstore_env_nu,
+                mode = "0644",
               },
               "fish/conf.d/onixos-mantle-fleet.fish".text =
                 "# Fish does not read /etc/profile; export Mantle fleet environment variables.\n"
@@ -1000,6 +1124,7 @@ fun onix =>
       let loopback = run { cas_bind_address = "127.0.0.1" } in
       let disabled = run { cas_http_enable = false } in
       let no_wrapper = run { enable_rustc_wrapper = false } in
+      let ucan_off = run { ucan_enforce = false } in
       let sample_peers = std.deserialize 'Json sample.files."kiln/mantle-cas-peers.json".text in
       let sample_builders = std.deserialize 'Json sample.files."kiln/mantle-builders.json".text in
       let sample_policy = std.deserialize 'Json sample.files."kiln/mantle-rust-cache-policy.json".text in
@@ -1150,6 +1275,41 @@ fun onix =>
         std.string.contains "/nix/store/00000000000000000000000000000000-bubblewrap/bin/bwrap" sample.files."kiln/mantle-rust-cache-policy.json".text,
         std.string.contains "--bind 127.0.0.1:7780 --store /var/lib/kiln-mantle/cas --iroh-bind 192.168.1.130:7781" sample.units."mantle-cas-http.service".sections.Service.ExecStart,
         sample.units."mantle-cas-http.service".wanted_by == ["multi-user.target"],
+        # UCAN enforcement, ExecStartPre keygen, and unified CA-plane environment files
+        sample.units."mantle-cas-http.service".sections.Service.ExecStartPre == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/kiln/ensure-ucan-key.nu",
+        std.array.elem "MANTLE_CAS_UCAN_VERIFYING_KEY_FILE=/var/lib/kiln-mantle/ucan/ucan-verifying.pub" sample.units."mantle-cas-http.service".sections.Service.Environment,
+        std.array.elem "CRUNCH_STATE_DIR=/var/lib/kiln-mantle/state" sample.units."mantle-cas-http.service".sections.Service.Environment,
+        !(std.array.elem "MANTLE_CAS_UCAN_VERIFYING_KEY_FILE=/var/lib/kiln-mantle/ucan/ucan-verifying.pub" ucan_off.units."mantle-cas-http.service".sections.Service.Environment),
+        sample.files."kiln/ensure-ucan-key.nu".mode == "0755",
+        std.string.contains "ucan --help" sample.files."kiln/ensure-ucan-key.nu".text,
+        std.string.contains "ucan keygen --out-dir" sample.files."kiln/ensure-ucan-key.nu".text,
+        sample.files."systemd/environment.d/50-mantle-ca-plane.conf".mode == "0644",
+        std.string.contains "ONIX_MANTLE_STATE_DIR=/var/lib/kiln-mantle/state" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "KILN_MANTLE_STATE=/var/lib/kiln-mantle/state" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "CRUNCH_STATE_DIR=/var/lib/kiln-mantle/state" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "MANTLE_HYPERSTORE_CAS_URL=http://127.0.0.1:7780" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "MANTLE_HYPERSTORE_QUORUM=2" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "MANTLE_EVAL_CACHE_CAS_URL=http://127.0.0.1:7780" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "ONIX_LOWERING_CACHE_DIR=/var/lib/kiln-mantle/hyperstore/onix-lowering" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "VERUS_Z3_HYPERSTORE_DOMAIN=verus-z3" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        std.string.contains "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" sample.files."systemd/environment.d/50-mantle-ca-plane.conf".text,
+        sample.files."mantle-ca/hyperstore-env.nu".mode == "0644",
+        std.string.contains "$env.MANTLE_HYPERSTORE_QUORUM = \"2\"" sample.files."mantle-ca/hyperstore-env.nu".text,
+        std.string.contains "$env.CRUNCH_STATE_DIR = \"/var/lib/kiln-mantle/state\"" sample.files."mantle-ca/hyperstore-env.nu".text,
+        std.array.elem "d /var/lib/kiln-mantle/ucan 0700 brittonr brittonr -" sample.tmpfiles,
+        std.array.elem "d /var/lib/kiln-mantle/hyperstore/onix-lowering 0755 brittonr brittonr -" sample.tmpfiles,
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { ucan_verifying_key_file | force = "/nix/store/aaaa-ucan/ucan-verifying.pub" }))
+          "ucan_verifying_key_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { ucan_verifying_key_file | force = "/run/secrets/ucan-verifying.pub" }))
+          "ucan_verifying_key_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { ucan_verifying_key_file | force = "/var/lib/kiln-mantle/../etc/ucan.pub" }))
+          "ucan_verifying_key_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { state_root | force = "/root/.local/state/onix" }))
+          "/var/lib/kiln-mantle/state",
         std.string.contains "rust-cache serve --policy /run/current-system/etc/kiln/mantle-rust-cache-policy.json" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
         sample.units."mantle-rust-cache.service".sections.Unit.After == ["local-fs.target", "mantle-cas-http.service"],
         sample.units."mantle-rust-cache.service".sections.Unit.Wants == ["mantle-cas-http.service"],

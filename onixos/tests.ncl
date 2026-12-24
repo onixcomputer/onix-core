@@ -8,6 +8,7 @@
 fun onix =>
   let credentials = import "lib/credentials.ncl" in
   let ordered = import "lib/ordered.ncl" in
+  let ca_contracts = import "lib/ca-store-contracts.ncl" in
   let service_catalog = {
     amd-gpu-exporter = (import "services/amd-gpu-exporter.ncl") onix,
     amd-gpu-runtime = (import "services/amd-gpu-runtime.ncl") onix,
@@ -4807,11 +4808,14 @@ fun onix =>
       macpro_timer.OnUnitActiveSec == "15min",
       macpro_timer.RandomizedDelaySec == "120s",
       macpro_host.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
-      # Zero Clan vars on all 3 hosts and britton-desktop stays untouched
+      # Zero Clan vars across all 5 fleet hosts (including aspen1 and britton-desktop converged OnixOS target inventories)
       credentials.assert_zero_clan_vars aspen2_out,
       credentials.assert_zero_clan_vars aspen3_out,
       credentials.assert_zero_clan_vars macpro_out,
-      !(std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances),
+      std.record.has_field "mantle-ratchet-scheduler" aspen1_host_inventory.instances,
+      std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances,
+      credentials.assert_zero_clan_vars (eval_inventory_instance "aspen1" aspen1_host_inventory "mantle-ratchet-scheduler" "host"),
+      credentials.assert_zero_clan_vars (eval_inventory_instance "britton-desktop" britton_desktop_host_inventory "mantle-ratchet-scheduler" "host"),
     ]
     |> std.test.assert_all
   in
@@ -4950,9 +4954,87 @@ fun onix =>
       std.string.contains "ca_receipt_digest" aspen3_ratchet_script,
       std.string.contains "receipt append --kind ratchet" macpro_ratchet_script,
       std.string.contains "ca_receipt_digest" macpro_ratchet_script,
-      # britton-desktop inventory remains completely untouched
-      !(std.record.has_field "mantle-ca-plane" britton_desktop_host_inventory.instances),
-      !(std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances),
+      # All 5 fleet hosts wire mantle-ca-plane and mantle-ratchet-scheduler on their converged OnixOS target inventories
+      std.record.has_field "mantle-ca-plane" aspen1_host_inventory.instances,
+      std.record.has_field "mantle-ratchet-scheduler" aspen1_host_inventory.instances,
+      std.record.has_field "mantle-ca-plane" britton_desktop_host_inventory.instances,
+      std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances,
+    ]
+    |> std.test.assert_all
+  in
+  let fleet_all_8_ca_store_compile_time_ratchet_tests =
+    let five_hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory },
+      { name = "aspen2", inv = host_inventory },
+      { name = "aspen3", inv = aspen3_host_inventory },
+      { name = "britton-mac-pro", inv = britton_mac_pro_host_inventory },
+      { name = "britton-desktop", inv = britton_desktop_host_inventory },
+    ]
+    in
+    let all_five_converged =
+      five_hosts
+      |> std.array.all (fun h =>
+        ca_contracts.assert_host_ca_plane_converged
+          h.name
+          h.inv
+          (fun inst role => eval_inventory_instance h.name h.inv inst role)
+      )
+    in
+    let aspen1_legacy = ca_contracts.active_legacy_silos_for_host "aspen1" aspen1_host_inventory in
+    let aspen2_legacy = ca_contracts.active_legacy_silos_for_host "aspen2" host_inventory in
+    let aspen3_legacy = ca_contracts.active_legacy_silos_for_host "aspen3" aspen3_host_inventory in
+    let macpro_legacy = ca_contracts.active_legacy_silos_for_host "britton-mac-pro" britton_mac_pro_host_inventory in
+    let desktop_legacy = ca_contracts.active_legacy_silos_for_host "britton-desktop" britton_desktop_host_inventory in
+    let aspen2_ca_manifest =
+      std.deserialize
+        'Json
+        ((eval_inventory_instance "aspen2" host_inventory "mantle-ca-plane" "host").host | onix.host.HostOutput).files."mantle-ca/ca-plane.json".text
+    in
+    let desktop_ca_manifest =
+      std.deserialize
+        'Json
+        ((eval_inventory_instance "britton-desktop" britton_desktop_host_inventory "mantle-ca-plane" "host").host | onix.host.HostOutput).files."mantle-ca/ca-plane.json".text
+    in
+    [
+      # All 5 fleet hosts satisfy ALL 8 distributed CA store plane invariants at compile time
+      all_five_converged,
+
+      # Exact zero-headroom per-host legacy silo budgets locked across all 5 fleet hosts
+      aspen1_legacy == ["borgbackup", "docker", "radicle-node"],
+      aspen2_legacy == ["borgbackup", "docker", "grafana", "loki", "music-assistant", "prometheus"],
+      aspen3_legacy == ["borgbackup", "docker", "prometheus", "radicle-node", "syncthing"],
+      macpro_legacy == [],
+      desktop_legacy == ["borgbackup", "docker", "grafana", "loki", "prometheus", "radicle-node", "syncthing"],
+      std.array.length aspen1_legacy == ca_contracts.legacy_silo_budgets.aspen1.max,
+      std.array.length aspen2_legacy == ca_contracts.legacy_silo_budgets.aspen2.max,
+      std.array.length aspen3_legacy == ca_contracts.legacy_silo_budgets.aspen3.max,
+      std.array.length macpro_legacy == 0,
+      std.array.length desktop_legacy == ca_contracts.legacy_silo_budgets.britton-desktop.max,
+
+      # Item 7: aspen2 and britton-desktop snapshot legacy app config dirs into app-state-root
+      aspen2_ca_manifest.ca_backed_state_dirs == ["/etc/prometheus", "/etc/grafana"],
+      desktop_ca_manifest.ca_backed_state_dirs == ["/etc/prometheus", "/etc/grafana"],
+
+      # Compile-time contract positive checks
+      onix.testing.assert_ok (ca_contracts.validate_mantle_store_prefix "/mantle/store"),
+      onix.testing.assert_ok (ca_contracts.validate_unified_mantle_state_dir "/var/lib/kiln-mantle/state"),
+      onix.testing.assert_ok (ca_contracts.validate_canonical_replicated_roots ca_contracts.canonical_replicated_roots),
+      onix.testing.assert_ok (ca_contracts.validate_hyperstore_quorum_count 2),
+      onix.testing.assert_ok (ca_contracts.validate_hyperstore_quorum_count 3),
+      onix.testing.assert_ok (ca_contracts.validate_legacy_silo_budget "britton-mac-pro" []),
+      onix.testing.assert_ok (ca_contracts.validate_legacy_silo_budget "aspen2" aspen2_legacy),
+
+      # Compile-time contract fail-closed negative checks
+      onix.testing.assert_error_contains (ca_contracts.validate_mantle_store_prefix "/nix/store") "MantleStorePrefix",
+      onix.testing.assert_error_contains (ca_contracts.validate_unified_mantle_state_dir "/root/.local/state/onix") "UnifiedMantleStateDir",
+      onix.testing.assert_error_contains (ca_contracts.validate_unified_mantle_state_dir "/home/brittonr/.local/state/crunch") "UnifiedMantleStateDir",
+      onix.testing.assert_error_contains (ca_contracts.validate_canonical_replicated_roots ["receipt-chain-head", "lattice-store-root"]) "missing required control-plane root",
+      onix.testing.assert_error_contains (ca_contracts.validate_hyperstore_quorum_count 1) "HyperstoreQuorumCount",
+      onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "britton-mac-pro" ["docker"]) "disallowed legacy stateful service",
+      onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "aspen1" ["borgbackup", "docker", "radicle-node", "prometheus"]) "disallowed legacy stateful service",
+      onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "aspen2" ["borgbackup", "docker", "grafana", "loki", "music-assistant", "prometheus", "syncthing"]) "disallowed legacy stateful service",
+      onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "aspen3" ["borgbackup", "docker", "prometheus", "radicle-node", "syncthing", "grafana"]) "disallowed legacy stateful service",
+      onix.testing.assert_error_contains (ca_contracts.validate_legacy_silo_budget "britton-desktop" ["borgbackup", "docker", "grafana", "loki", "prometheus", "radicle-node", "syncthing", "music-assistant"]) "disallowed legacy stateful service",
     ]
     |> std.test.assert_all
   in
@@ -4967,6 +5049,7 @@ fun onix =>
     mantle_active_fleet_wiring = mantle_active_fleet_wiring_tests,
     mantle_ratchet_scheduler_wiring = mantle_ratchet_scheduler_wiring_tests,
     mantle_ca_plane_convergence = mantle_ca_plane_convergence_tests,
+    fleet_all_8_ca_store_compile_time_ratchet = fleet_all_8_ca_store_compile_time_ratchet_tests,
     boot_bless_grub_dir_parity = boot_bless_grub_dir_parity_tests,
     activation_safe_timeout_and_burst = activation_safe_timeout_and_burst_tests,
     raft_voter_topology_contract = raft_voter_topology_contract_tests,
