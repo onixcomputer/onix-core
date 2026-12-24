@@ -4549,6 +4549,196 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  # Nix-Elimination Monotonic Ratchets (#1 nixos_hosts, #2 nixpkgs_roots, #2A first-party source_rev, #6 /nix/store prefix).
+  # Ceilings are locked at exact observed baselines with ZERO headroom — they may only decrease.
+  let nix_elimination_ratchet_data =
+    let first_party_fleet_pkgs = [
+      "onix",
+      "molten",
+      "mantle-bin",
+      "kiln-fleet",
+      "noble-fleet-tcb",
+    ]
+    in
+    let starts_with = fun prefix s =>
+      let plen = std.string.length prefix in
+      std.is_string s
+      && std.string.length s >= plen
+      && std.string.substring 0 plen s == prefix
+    in
+    let fleet_ratchet_hosts = [
+      {
+        name = "aspen1",
+        live_os = 'onixos,
+        inv = aspen1_host_inventory,
+        lock = import "host/aspen1-catalog.lock.ncl",
+        max_nixpkgs_roots = 126,
+        max_nix_store_paths = 161,
+      },
+      {
+        name = "aspen2",
+        live_os = 'onixos,
+        inv = host_inventory,
+        lock = import "host/aspen2-catalog.lock.ncl",
+        max_nixpkgs_roots = 112,
+        max_nix_store_paths = 144,
+      },
+      {
+        name = "aspen3",
+        live_os = 'onixos,
+        inv = aspen3_host_inventory,
+        lock = import "host/aspen3-catalog.lock.ncl",
+        max_nixpkgs_roots = 144,
+        max_nix_store_paths = 177,
+      },
+      {
+        name = "britton-desktop",
+        live_os = 'nixos,
+        inv = britton_desktop_host_inventory,
+        lock = import "host/britton-desktop-catalog.lock.ncl",
+        max_nixpkgs_roots = 126,
+        max_nix_store_paths = 164,
+      },
+      {
+        name = "britton-mac-pro",
+        live_os = 'onixos,
+        inv = britton_mac_pro_host_inventory,
+        lock = import "host/britton-mac-pro-catalog.lock.ncl",
+        max_nixpkgs_roots = 83,
+        max_nix_store_paths = 107,
+      },
+    ]
+    in
+    let per_host_stats =
+      fleet_ratchet_hosts
+      |> std.array.map (fun h =>
+        let pkgs = std.record.values h.lock.packages in
+        let nixpkgs_root_count =
+          pkgs
+          |> std.array.filter (fun p => starts_with "nixpkgs/" p.source_rev)
+          |> std.array.length
+        in
+        let nix_store_path_count =
+          pkgs
+          |> std.array.filter (fun p => starts_with "/nix/store/" p.store_path)
+          |> std.array.length
+        in
+        let mantle_store_path_count =
+          pkgs
+          |> std.array.filter (fun p => starts_with "/mantle/store/" p.store_path)
+          |> std.array.length
+        in
+        let prefixes_valid =
+          pkgs
+          |> std.array.all (fun p =>
+            starts_with "/nix/store/" p.store_path || starts_with "/mantle/store/" p.store_path
+          )
+        in
+        let fp_zero_nixpkgs =
+          first_party_fleet_pkgs
+          |> std.array.all (fun pkg_name =>
+            std.record.has_field pkg_name h.lock.packages
+            && (
+              let entry = std.record.get pkg_name h.lock.packages in
+              std.string.length entry.source_rev > 0
+              && !(starts_with "nixpkgs/" entry.source_rev)
+            )
+          )
+        in
+        let machine_rec = std.record.get h.name h.inv.machines in
+        let inv_ready =
+          machine_rec.class == 'onixos && machine_rec.onixos.runtime == 'systemd_host
+        in
+        {
+          name = h.name,
+          live_os = if h.live_os == 'nixos then "nixos" else "onixos",
+          total_packages = std.array.length pkgs,
+          nixpkgs_roots = nixpkgs_root_count,
+          max_nixpkgs_roots = h.max_nixpkgs_roots,
+          nix_store_paths = nix_store_path_count,
+          max_nix_store_paths = h.max_nix_store_paths,
+          mantle_store_paths = mantle_store_path_count,
+          all_store_prefixes_valid = prefixes_valid,
+          first_party_zero_nixpkgs = fp_zero_nixpkgs,
+          onixos_inv_ready = inv_ready,
+          nixpkgs_ratchet_ok = nixpkgs_root_count <= h.max_nixpkgs_roots,
+          nix_store_ratchet_ok = nix_store_path_count <= h.max_nix_store_paths,
+        }
+      )
+    in
+    let nixos_names =
+      per_host_stats
+      |> std.array.filter (fun s => s.live_os == "nixos")
+      |> std.array.map (fun s => s.name)
+    in
+    let converged_names =
+      per_host_stats
+      |> std.array.filter (fun s => s.live_os == "onixos")
+      |> std.array.map (fun s => s.name)
+    in
+    let fleet_nixpkgs_roots =
+      per_host_stats |> std.array.fold_left (fun acc s => acc + s.nixpkgs_roots) 0
+    in
+    let fleet_nix_store_paths =
+      per_host_stats |> std.array.fold_left (fun acc s => acc + s.nix_store_paths) 0
+    in
+    let ratchet_metrics = {
+      nixos_hosts = std.array.length nixos_names,
+      max_nixos_hosts = 1,
+      converged_onixos_hosts = std.array.length converged_names,
+      min_converged_onixos_hosts = 4,
+      nixos_host_names = nixos_names,
+      converged_onixos_host_names = converged_names,
+      total_nixpkgs_roots = fleet_nixpkgs_roots,
+      max_total_nixpkgs_roots = 591,
+      total_nix_store_paths = fleet_nix_store_paths,
+      max_total_nix_store_paths = 753,
+      per_host =
+        per_host_stats
+        |> std.array.map (fun s =>
+          {
+            field = s.name,
+            value = {
+              live_os = s.live_os,
+              total_packages = s.total_packages,
+              nixpkgs_roots = s.nixpkgs_roots,
+              max_nixpkgs_roots = s.max_nixpkgs_roots,
+              nix_store_paths = s.nix_store_paths,
+              max_nix_store_paths = s.max_nix_store_paths,
+              mantle_store_paths = s.mantle_store_paths,
+            },
+          }
+        )
+        |> std.record.from_array,
+    }
+    in
+    let assertions =
+      [
+        # Ratchet #1: nixos_hosts <= 1 (only britton-desktop permitted until physical cutover; 4 converged hosts locked)
+        std.array.length per_host_stats == 5,
+        ratchet_metrics.nixos_hosts <= 1,
+        ratchet_metrics.converged_onixos_hosts >= 4,
+        nixos_names |> std.array.all (fun name => name == "britton-desktop"),
+        ["aspen1", "aspen2", "aspen3", "britton-mac-pro"]
+          |> std.array.all (fun name => std.array.elem name converged_names),
+        per_host_stats |> std.array.all (fun s => s.onixos_inv_ready),
+        # Ratchet #2: per-host and fleet-total nixpkgs/* source_rev counts <= exact baseline (zero headroom)
+        per_host_stats |> std.array.all (fun s => s.nixpkgs_ratchet_ok),
+        fleet_nixpkgs_roots <= 591,
+        # Ratchet #2A: every first-party fleet package across all 5 hosts has non-nixpkgs source_rev
+        per_host_stats |> std.array.all (fun s => s.first_party_zero_nixpkgs),
+        # Ratchet #6: per-host and fleet-total /nix/store/ store_path counts <= exact baseline (zero headroom)
+        per_host_stats |> std.array.all (fun s => s.nix_store_ratchet_ok),
+        per_host_stats |> std.array.all (fun s => s.all_store_prefixes_valid),
+        fleet_nix_store_paths <= 753,
+      ]
+      |> std.test.assert_all
+    in
+    {
+      passed = assertions,
+      metrics = ratchet_metrics,
+    }
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -4580,6 +4770,8 @@ fun onix =>
     five_host_fleet_parity = five_host_fleet_parity_tests,
     aspen_liquid_compute_wiring = aspen_liquid_compute_wiring_tests,
     host_user_contract = host_user_contract_tests,
+    nix_elimination_ratchet = nix_elimination_ratchet_data.passed,
+    nix_elimination_ratchet_metrics = nix_elimination_ratchet_data.metrics,
     services = tested_services |> std.array.map (fun module => module.tests),
     instances = std.record.fields inventory.instances,
     host_instances = aspen2_host_instance_names,
