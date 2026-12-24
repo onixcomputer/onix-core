@@ -7,6 +7,7 @@ fun onix =>
     let p = args.package_paths in
     let pkg_bin = "%{p."onix-noble-qwen3-serve"}/bin/onix-noble-qwen3-serve" in
     let unit_name = "%{args.instance_name}.service" in
+    let model_flag = if cfg.use_noble_model then "--noble-model %{cfg.model_id}" else "--model-dir %{cfg.model_dir}" in
     let draft_flag = if cfg.draft_model_dir != "" then " --draft-model-dir %{cfg.draft_model_dir}" else "" in
     {
       output.host = {
@@ -35,7 +36,7 @@ fun onix =>
                 "%{cfg.state_dir}/mesa-cache",
                 "%{cfg.state_dir}/kv-cache",
               ],
-              ExecStart = "%{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} --model-dir %{cfg.model_dir}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
+              ExecStart = "%{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} %{model_flag}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
               Restart = "on-failure",
               RestartSec = "5s",
               TimeoutStartSec = "300s",
@@ -96,6 +97,7 @@ fun onix =>
         state_dir | String | default = "/var/lib/noble-qwen3-serve",
         noble_store_dir | String | default = "/var/lib/noble-store",
         bundle_dir | String | default = "/var/lib/noble-qwen3-serve/bundle",
+        use_noble_model | Bool | default = true,
         model_dir | String | default = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
         draft_model_dir | String | default = "",
         bind_addr | String | default = "127.0.0.1:13306",
@@ -130,6 +132,7 @@ fun onix =>
                 state_dir = "/var/lib/noble-qwen3-serve",
                 noble_store_dir = "/var/lib/noble-store",
                 bundle_dir = "/var/lib/noble-qwen3-serve/bundle",
+                use_noble_model = true,
                 model_dir = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
                 draft_model_dir = "",
                 bind_addr = "127.0.0.1:13306",
@@ -152,6 +155,7 @@ fun onix =>
       [
         svc.User == "mlx-serve",
         svc.DevicePolicy == "closed",
+        std.string.contains "--noble-model noble/qwen3-4b-4bit" svc.ExecStart,
         std.string.contains "--model-id noble/qwen3-4b-4bit" svc.ExecStart,
       ]
       |> std.test.assert_all,
