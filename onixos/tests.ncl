@@ -53,6 +53,7 @@ fun onix =>
     mantle-daemon = (import "services/mantle-daemon.ncl") onix,
     mantle-devshell = (import "services/mantle-devshell.ncl") onix,
     mantle-fleet = (import "services/mantle-fleet.ncl") onix,
+    mantle-ratchet-scheduler = (import "services/mantle-ratchet-scheduler.ncl") onix,
     matrix-synapse = (import "services/matrix-synapse.ncl") onix,
     mesh-llm = (import "services/mesh-llm.ncl") onix,
     molten-fabric = (import "services/molten-fabric.ncl") onix,
@@ -137,6 +138,7 @@ fun onix =>
     service_catalog.mantle-daemon,
     service_catalog.mantle-devshell,
     service_catalog.mantle-fleet,
+    service_catalog.mantle-ratchet-scheduler,
     service_catalog.matrix-synapse,
     service_catalog.mesh-llm,
     service_catalog.molten-fabric,
@@ -4739,6 +4741,50 @@ fun onix =>
       metrics = ratchet_metrics,
     }
   in
+  let mantle_ratchet_scheduler_wiring_tests =
+    let aspen2_out = eval_inventory_instance "aspen2" host_inventory "mantle-ratchet-scheduler" "host" in
+    let aspen3_out = eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-ratchet-scheduler" "host" in
+    let aspen2_host = aspen2_out.host | onix.host.HostOutput in
+    let aspen3_host = aspen3_out.host | onix.host.HostOutput in
+    let aspen2_svc = aspen2_host.units."mantle-ratchet-scheduler.service".sections.Service in
+    let aspen2_timer = aspen2_host.units."mantle-ratchet-scheduler.timer".sections.Timer in
+    let aspen3_svc = aspen3_host.units."mantle-ratchet-scheduler.service".sections.Service in
+    let aspen3_timer = aspen3_host.units."mantle-ratchet-scheduler.timer".sections.Timer in
+    let aspen2_settings = host_inventory.instances."mantle-ratchet-scheduler".roles.host.settings in
+    let aspen3_settings = aspen3_host_inventory.instances."mantle-ratchet-scheduler".roles.host.settings in
+    [
+      # Strictly JSON-serializable inventory settings on both hosts
+      std.is_string (std.serialize 'Json aspen2_settings),
+      std.is_string (std.serialize 'Json aspen3_settings),
+      # aspen2 is primary with 15s jitter and mantle-ratchet-scheduler.timer
+      aspen2_settings.host_role == "primary",
+      aspen2_settings.schedule_interval == "15min",
+      aspen2_settings.randomized_delay_sec == "15s",
+      std.record.has_field "mantle-ratchet-scheduler.service" aspen2_host.units,
+      std.record.has_field "mantle-ratchet-scheduler.timer" aspen2_host.units,
+      std.record.has_field "mantle-ratchet/lattice-config.ncl" aspen2_host.files,
+      std.record.has_field "mantle-ratchet/run-scheduler-tick.nu" aspen2_host.files,
+      std.array.elem "MANTLE_RATCHET_HOST_ROLE=primary" aspen2_svc.Environment,
+      aspen2_timer.OnUnitActiveSec == "15min",
+      aspen2_timer.RandomizedDelaySec == "15s",
+      aspen2_host.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
+      # aspen3 is staggered failover with 180s jitter
+      aspen3_settings.host_role == "failover",
+      aspen3_settings.schedule_interval == "15min",
+      aspen3_settings.randomized_delay_sec == "180s",
+      std.record.has_field "mantle-ratchet-scheduler.service" aspen3_host.units,
+      std.record.has_field "mantle-ratchet-scheduler.timer" aspen3_host.units,
+      std.array.elem "MANTLE_RATCHET_HOST_ROLE=failover" aspen3_svc.Environment,
+      aspen3_timer.OnUnitActiveSec == "15min",
+      aspen3_timer.RandomizedDelaySec == "180s",
+      aspen3_host.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
+      # Zero Clan vars on both hosts and britton-desktop stays untouched
+      credentials.assert_zero_clan_vars aspen2_out,
+      credentials.assert_zero_clan_vars aspen3_out,
+      !(std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances),
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -4748,6 +4794,7 @@ fun onix =>
     ha_fleet_wiring = ha_fleet_wiring_tests,
     fleet_rising_tide_dag = fleet_rising_tide_dag_tests,
     mantle_active_fleet_wiring = mantle_active_fleet_wiring_tests,
+    mantle_ratchet_scheduler_wiring = mantle_ratchet_scheduler_wiring_tests,
     boot_bless_grub_dir_parity = boot_bless_grub_dir_parity_tests,
     activation_safe_timeout_and_burst = activation_safe_timeout_and_burst_tests,
     raft_voter_topology_contract = raft_voter_topology_contract_tests,

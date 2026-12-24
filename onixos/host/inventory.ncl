@@ -180,6 +180,18 @@ fun onix =>
       },
     },
 
+    mantle-ratchet-scheduler = {
+      service = "mantle-ratchet-scheduler",
+      roles.host = {
+        machines = ["aspen2"],
+        settings = {
+          host_role = "primary",
+          schedule_interval = "15min",
+          randomized_delay_sec = "15s",
+        },
+      },
+    },
+
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {

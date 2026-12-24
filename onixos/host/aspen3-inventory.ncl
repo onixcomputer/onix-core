@@ -498,6 +498,18 @@ fun onix =>
       },
     },
 
+    mantle-ratchet-scheduler = {
+      service = "mantle-ratchet-scheduler",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          host_role = "failover",
+          schedule_interval = "15min",
+          randomized_delay_sec = "180s",
+        },
+      },
+    },
+
     # Note: `molten-node.ncl` currently pulls `"nix"` (pending upstream
     # Nix-daemon-free `molten-node-source-binding-v2`). Omit `molten-node` here
     # so `aspen3-packages.json` stays strictly zero-Nix; `molten-fabric` pins

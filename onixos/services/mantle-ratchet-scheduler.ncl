@@ -1,0 +1,734 @@
+# Declarative OnixOS distributed scheduled Lattice ratchet service.
+#
+# Runs periodic Lattice workflow sync (`workflows/mantle-*.ncl`), due-trigger
+# evaluation (`lattice scheduler-daemon`), trigger/run inspection, optional
+# Aspen ratchet telemetry (`octet_vein_aspen_ratchet.nu --json`), and atomic
+# BLAKE3-digested receipt emission (`mantle.ratchet-scheduler-receipt.v1`) with
+# bounded retention (latest 50 receipts).
+#
+# Designed for active-primary (`aspen2`, 15s jitter) + staggered-failover
+# (`aspen3`, 180s jitter) scheduling with zero Nix binaries, zero Python, and
+# zero Bash/POSIX shell scripts.
+fun onix =>
+  let disk_headroom = import "../lib/disk-headroom.ncl" in
+  let is_valid_unix_name = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && std.string.is_match "^[a-z_][a-z0-9_-]*$" v
+  in
+  let is_valid_host_role = fun v =>
+    std.is_string v && (v == "primary" || v == "failover")
+  in
+  let is_valid_systemd_duration = fun v =>
+    std.is_string v
+    && std.string.is_match "^[1-9][0-9]*(us|usec|ms|msec|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours|d|day|days|w|week|weeks)$" v
+  in
+  let is_valid_persistent_state_dir = fun v =>
+    disk_headroom.is_safe_absolute_path v
+    && disk_headroom.parent_dir v != "/"
+    && !(v == "/nix/store" || std.string.is_match "^/nix/store/" v)
+    && !(v == "/tmp" || std.string.is_match "^/tmp/" v)
+    && !(v == "/var/tmp" || std.string.is_match "^/var/tmp/" v)
+    && !(v == "/run" || std.string.is_match "^/run/" v)
+  in
+  let is_outside_nix_store = fun v =>
+    disk_headroom.is_safe_absolute_path v
+    && !(v == "/nix/store" || std.string.is_match "^/nix/store/" v)
+  in
+  let is_valid_optional_kiln_url = fun v =>
+    std.is_string v
+    && (
+      v == ""
+      || std.string.is_match "^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$" v
+    )
+  in
+  let HostRole =
+    std.contract.custom (fun label value =>
+      if is_valid_host_role value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid host_role '%{std.to_string value}': must be 'primary' or 'failover'"
+        |> std.contract.blame
+    )
+  in
+  let SystemdDuration =
+    std.contract.custom (fun label value =>
+      if is_valid_systemd_duration value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid systemd duration '%{std.to_string value}': expected positive duration like 15min, 2min, 15s, or 180s"
+        |> std.contract.blame
+    )
+  in
+  let PersistentStateDir =
+    std.contract.custom (fun label value =>
+      if is_valid_persistent_state_dir value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid state_dir '%{std.to_string value}': must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, and /run"
+        |> std.contract.blame
+    )
+  in
+  let NonStorePath =
+    std.contract.custom (fun label value =>
+      if is_outside_nix_store value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid path '%{std.to_string value}': must be a safe absolute path outside /nix/store without '..' or control characters"
+        |> std.contract.blame
+    )
+  in
+  let OptionalKilnUrl =
+    std.contract.custom (fun label value =>
+      if is_valid_optional_kiln_url value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid kiln_url '%{std.to_string value}': must be empty or a single-line http(s):// URL without whitespace or control characters"
+        |> std.contract.blame
+    )
+  in
+  let _validate_settings_impl = fun cfg =>
+    if !(is_valid_unix_name cfg.user) then
+      'Error { message = "mantle-ratchet-scheduler: user must be a valid Unix account name" }
+    else if !(is_valid_unix_name cfg.group) then
+      'Error { message = "mantle-ratchet-scheduler: group must be a valid Unix group name" }
+    else if !(is_valid_host_role cfg.host_role) then
+      'Error { message = "mantle-ratchet-scheduler: host_role must be strictly 'primary' or 'failover'" }
+    else if !(is_valid_persistent_state_dir cfg.state_dir) then
+      'Error { message = "mantle-ratchet-scheduler: state_dir must be a safe persistent absolute path outside /nix/store, /tmp, /var/tmp, and /run" }
+    else if !(is_valid_systemd_duration cfg.schedule_interval) then
+      'Error { message = "mantle-ratchet-scheduler: schedule_interval must be a valid positive systemd duration (e.g. 15min)" }
+    else if !(is_valid_systemd_duration cfg.randomized_delay_sec) then
+      'Error { message = "mantle-ratchet-scheduler: randomized_delay_sec must be a valid positive systemd duration (e.g. 15s, 180s)" }
+    else if !(is_valid_systemd_duration cfg.on_boot_sec) then
+      'Error { message = "mantle-ratchet-scheduler: on_boot_sec must be a valid positive systemd duration (e.g. 2min)" }
+    else if !(disk_headroom.is_safe_absolute_path cfg.peers_file) then
+      'Error { message = "mantle-ratchet-scheduler: peers_file must be a safe absolute path without '..' or control characters" }
+    else if !(is_valid_optional_kiln_url cfg.kiln_url) then
+      'Error { message = "mantle-ratchet-scheduler: kiln_url must be empty or a valid single-line http(s):// URL" }
+    else if !(is_outside_nix_store cfg.publish_cas_dir) then
+      'Error { message = "mantle-ratchet-scheduler: publish_cas_dir must be a safe absolute path outside /nix/store" }
+    else if !(is_outside_nix_store cfg.git_root) then
+      'Error { message = "mantle-ratchet-scheduler: git_root must be a safe absolute path outside /nix/store" }
+    else if !(disk_headroom.is_positive_int cfg.timeout_start_sec) || cfg.timeout_start_sec > 86400 then
+      'Error { message = "mantle-ratchet-scheduler: timeout_start_sec must be a positive integer in 1..=86400" }
+    else
+      'Ok
+  in
+  let SettingsConsistent = std.contract.from_validator _validate_settings_impl in
+  ({
+    _validate_settings | not_exported = _validate_settings_impl,
+
+    interface = {
+      manifest = {
+        name = "onix-core/mantle-ratchet-scheduler",
+        description = "Declarative OnixOS distributed scheduled Lattice ratchet service with operator-owned Lattice config, workflow auto-import, staggered primary/failover timer, and atomic BLAKE3-digested receipts.",
+        categories = ["onixos", "lattice", "mantle", "scheduler"],
+      },
+      portability = {
+        status = 'platform_specific,
+        platform_leaves = [
+          {
+            namespace = "host",
+            targets = ["onixos"],
+            rationale = "Emits native zero-Nix OnixOS systemd oneshot service, staggered timer, tmpfiles, Lattice Nickel config, and pure-Nushell tick runner.",
+          },
+        ],
+      },
+      packages = [
+        "lattice",
+        "nushell",
+      ],
+      roles.host =
+        {
+          user
+            | doc "Unix account executing the Lattice ratchet scheduler tick."
+            | onix.UnixName
+            | default
+            = "brittonr",
+          group
+            | doc "Primary Unix group owning state_dir and receipts."
+            | onix.UnixName
+            | default
+            = "brittonr",
+          state_dir
+            | doc "Persistent state directory holding lattice-data/ and receipts/ (must live outside /nix/store, /tmp, /var/tmp, /run)."
+            | PersistentStateDir
+            | default
+            = "/var/lib/mantle-ratchet",
+          host_role
+            | doc "Scheduler fleet role: strictly 'primary' or 'failover'."
+            | HostRole
+            | default
+            = "primary",
+          schedule_interval
+            | doc "Systemd OnUnitActiveSec duration between scheduler ticks."
+            | SystemdDuration
+            | default
+            = "15min",
+          randomized_delay_sec
+            | doc "Systemd RandomizedDelaySec jitter (e.g. 15s for primary, 180s for staggered failover)."
+            | SystemdDuration
+            | default
+            = "15s",
+          on_boot_sec
+            | doc "Systemd OnBootSec delay before the first scheduler tick after boot."
+            | SystemdDuration
+            | default
+            = "2min",
+          peers_file
+            | doc "Path to the declarative Mantle CAS peers manifest."
+            | disk_headroom.SafeAbsolutePath
+            | default
+            = "/etc/kiln/mantle-cas-peers.json",
+          kiln_url
+            | doc "Optional Kiln claim-fencing coordinator URL (falls back cleanly when unreachable or empty)."
+            | OptionalKilnUrl
+            | default
+            = "http://192.168.1.252:9435",
+          publish_cas_dir
+            | doc "Writable Mantle CAS directory for ratchet artifact publication."
+            | NonStorePath
+            | default
+            = "/var/lib/kiln-mantle/cas",
+          git_root
+            | doc "Root checkout directory containing OnixResearch/kiln workflows and ratchet scripts."
+            | NonStorePath
+            | default
+            = "/home/brittonr/git",
+          timeout_start_sec
+            | doc "Bounded systemd TimeoutStartSec in seconds (1..=86400)."
+            | onix.PositiveInteger
+            | default
+            = 600,
+        } | SettingsConsistent,
+    },
+
+    impl = fun args =>
+      let p = args.package_paths in
+      let cfg = args.settings | SettingsConsistent in
+      let _validated =
+        _validate_settings_impl cfg
+        |> match {
+          'Ok => true,
+          'Error e => std.fail_with e.message,
+        }
+      in
+      let host_name = args.machine_name in
+      let lattice_data_dir = "%{cfg.state_dir}/lattice-data" in
+      let receipts_dir = "%{cfg.state_dir}/receipts" in
+      let lattice_config_path = "/etc/mantle-ratchet/lattice-config.ncl" in
+      let tick_script_path = "/etc/mantle-ratchet/run-scheduler-tick.nu" in
+      let lattice_bin_path = "%{p.lattice}/bin/lattice" in
+      let nu_bin_path = "%{p.nushell}/bin/nu" in
+      let timeout_str = std.to_string cfg.timeout_start_sec in
+      let user_cache_dir = "/home/%{cfg.user}/.cache" in
+      let lattice_config_ncl =
+        m%"
+          # Operator-owned Lattice configuration managed by onix-core/mantle-ratchet-scheduler.
+          let PositiveNumber = std.contract.from_predicate (fun value =>
+            std.is_number value && value > 0
+          ) in
+          let PositiveNatural = std.contract.from_predicate (fun value =>
+            std.is_number value && value > 0 && value % 1 == 0
+          ) in
+          let ProcessLimits = {
+            stdin_max_bytes | PositiveNumber,
+            stdout_max_bytes | PositiveNumber,
+            stderr_max_bytes | PositiveNumber,
+            command_agent_timeout_secs | PositiveNumber,
+            poll_interval_millis | PositiveNumber,
+            teardown_grace_millis | PositiveNumber,
+          } in
+          let ConcurrencyPolicy = {
+            total_slots | PositiveNatural,
+            resource_lanes = {
+              pure | PositiveNatural,
+              process | PositiveNatural,
+              network | PositiveNatural,
+              filesystem | PositiveNatural,
+              image | PositiveNatural,
+              agent | PositiveNatural,
+              operation | PositiveNatural,
+              subworkflow | PositiveNatural,
+              approval | PositiveNatural,
+            },
+          } in
+          let stream_limit_bytes = 64 * 1024 * 1024 in
+          let default_frontier_slots = 4 in
+          let concurrency = {
+            total_slots = default_frontier_slots,
+            resource_lanes = {
+              pure = default_frontier_slots,
+              process = default_frontier_slots,
+              network = default_frontier_slots,
+              filesystem = default_frontier_slots,
+              image = default_frontier_slots,
+              agent = default_frontier_slots,
+              operation = default_frontier_slots,
+              subworkflow = default_frontier_slots,
+              approval = default_frontier_slots,
+            },
+          } | ConcurrencyPolicy in
+          let configured_process_limits = {
+            stdin_max_bytes = stream_limit_bytes,
+            stdout_max_bytes = stream_limit_bytes,
+            stderr_max_bytes = stream_limit_bytes,
+            command_agent_timeout_secs = %{timeout_str},
+            poll_interval_millis = 10,
+            teardown_grace_millis = 1000,
+          } | ProcessLimits in
+          {
+            data_dir = %{disk_headroom.nu_quote lattice_data_dir},
+            default_timeout_secs = %{timeout_str},
+            shell = "/run/current-system/sw/bin/sh",
+            # Keep ambient effects disabled by default unless an operator profile is attached.
+            effect_authority = null,
+            max_parallelism = concurrency.total_slots,
+            resource_lanes = concurrency.resource_lanes,
+            process_limits = configured_process_limits,
+            agent_runtime = {
+              max_output_bytes = 64 * 1024 * 1024,
+              runtimes = {},
+              openai_compatible = {},
+            },
+          }
+        "%
+      in
+      let run_scheduler_tick_nu =
+        m%%"
+          #!/run/current-system/sw/bin/nu
+          # Pure-Nushell distributed Lattice ratchet scheduler tick runner.
+          # Managed by OnixOS module onix-core/mantle-ratchet-scheduler.
+
+          def compute-receipt-digest [payload: string]: nothing -> record {
+            let b3_bin = (which b3sum | get -o 0.path | default "")
+            if ($b3_bin | is-not-empty) {
+              let b3_res = ($payload | ^$b3_bin --no-names | complete)
+              if $b3_res.exit_code == 0 {
+                let hex = ($b3_res.stdout | str trim)
+                if ($hex | str length) == 64 {
+                  return {
+                    algorithm: "blake3"
+                    blake3: $hex
+                    digest: $"blake3:($hex)"
+                  }
+                }
+              }
+            }
+            let sha_hex = ($payload | hash sha256)
+            {
+              algorithm: "sha256"
+              blake3: null
+              digest: $"sha256:($sha_hex)"
+            }
+          }
+
+          def write-atomic-json [dest: string, content: string]: nothing -> nothing {
+            let dir = ($dest | path dirname)
+            let base = ($dest | path basename)
+            let tmp = ($dir | path join $".($base).(random uuid).tmp")
+            $content | save -f $tmp
+            mv -f $tmp $dest
+          }
+
+          def main []: nothing -> nothing {
+            let t0 = (date now)
+            let state_dir = ($env.MANTLE_RATCHET_STATE_DIR? | default %%{disk_headroom.nu_quote cfg.state_dir})
+            let lattice_data_dir = ($state_dir | path join "lattice-data")
+            let receipts_dir = ($state_dir | path join "receipts")
+            let lattice_config = ($env.MANTLE_RATCHET_LATTICE_CONFIG? | default %%{disk_headroom.nu_quote lattice_config_path})
+            let lattice_bin = ($env.MANTLE_RATCHET_LATTICE_BIN? | default %%{disk_headroom.nu_quote lattice_bin_path})
+            let nu_bin = ($env.MANTLE_RATCHET_NU_BIN? | default %%{disk_headroom.nu_quote nu_bin_path})
+            let host_name = ($env.MANTLE_RATCHET_HOST_NAME? | default %%{disk_headroom.nu_quote host_name})
+            let host_role = ($env.MANTLE_RATCHET_HOST_ROLE? | default %%{disk_headroom.nu_quote cfg.host_role})
+            let git_root = ($env.ONIX_GIT_ROOT? | default %%{disk_headroom.nu_quote cfg.git_root})
+            let peers_file = ($env.MANTLE_CAS_PEERS? | default %%{disk_headroom.nu_quote cfg.peers_file})
+            let kiln_url = ($env.MANTLE_RATCHET_KILN_URL? | default %%{disk_headroom.nu_quote cfg.kiln_url})
+            let publish_cas_dir = ($env.MANTLE_RATCHET_PUBLISH_CAS_DIR? | default %%{disk_headroom.nu_quote cfg.publish_cas_dir})
+
+            # 1. Ensure durable Lattice data and receipt directories exist.
+            mkdir $lattice_data_dir
+            mkdir $receipts_dir
+
+            # 1b. Optional Kiln claim-fencing coordinator health probe (fail-open to local tick).
+            let kiln_probe = if ($kiln_url | str trim | is-empty) {
+              { configured: false, reachable: false, mode: "local-uncoordinated" }
+            } else {
+              let probe_url = $"($kiln_url | str trim --right --char '/')/healthz"
+              let ok = (try {
+                let _ = (http get --max-time 3sec $probe_url)
+                true
+              } catch {
+                false
+              })
+              {
+                configured: true
+                reachable: $ok
+                mode: (if $ok { "kiln-fenced" } else { "fallback-local" })
+              }
+            }
+
+            # 2. Import any present workflows/mantle-*.ncl into the host Lattice store.
+            let workflows_dir = ($git_root | path join "OnixResearch/kiln/workflows")
+            mut imported_workflows = []
+            if ($workflows_dir | path exists) and (($workflows_dir | path type) == "dir") {
+              let wf_files = (try { glob $"($workflows_dir)/mantle-*.ncl" | sort } catch { [] })
+              for wf in $wf_files {
+                let imp = (^$lattice_bin -c $lattice_config import $wf | complete)
+                $imported_workflows = ($imported_workflows | append {
+                  workflow: ($wf | path basename)
+                  path: $wf
+                  exit_code: $imp.exit_code
+                  ok: ($imp.exit_code == 0)
+                  stderr: ($imp.stderr | str trim)
+                })
+              }
+            }
+
+            # 3. Evaluate and execute all due scheduled Lattice triggers.
+            let sched_res = (^$lattice_bin -c $lattice_config scheduler-daemon | complete)
+
+            # 4. Collect trigger list, persisted runs summary, and optional Aspen ratchet telemetry.
+            let triggers_res = (^$lattice_bin -c $lattice_config triggers list | complete)
+            let runs_res = (^$lattice_bin -c $lattice_config runs list --output json | complete)
+            let runs_parsed = if $runs_res.exit_code == 0 {
+              try { $runs_res.stdout | from json } catch { [] }
+            } else {
+              []
+            }
+
+            let ratchet_script = ($git_root | path join "OnixResearch/kiln/scripts/octet_vein_aspen_ratchet.nu")
+            let ratchet_probe = if ($ratchet_script | path exists) and (($ratchet_script | path type) == "file") {
+              let r_res = (^$nu_bin --no-config-file $ratchet_script --json | complete)
+              let r_json = (try { $r_res.stdout | from json } catch { null })
+              {
+                present: true
+                script: $ratchet_script
+                exit_code: $r_res.exit_code
+                ok: ($r_res.exit_code == 0)
+                report: $r_json
+                stderr: ($r_res.stderr | str trim)
+              }
+            } else {
+              {
+                present: false
+                script: $ratchet_script
+                exit_code: null
+                ok: true
+                report: null
+                stderr: ""
+              }
+            }
+
+            # 5. Assemble atomic BLAKE3-digested JSON receipt and prune >50 old receipts.
+            let finished = (date now)
+            let epoch_secs = ($finished | format date "%s" | into int)
+            let timestamp_utc = ($finished | format date "%Y-%m-%dT%H:%M:%SZ")
+            let elapsed_ms = ((($finished - $t0) / 1ms) | math round --precision 2)
+            let tick_ok = ($sched_res.exit_code == 0)
+
+            let receipt_body = {
+              schema: "mantle.ratchet-scheduler-receipt.v1"
+              host: $host_name
+              host_role: $host_role
+              timestamp_utc: $timestamp_utc
+              epoch_secs: $epoch_secs
+              elapsed_ms: $elapsed_ms
+              state_dir: $state_dir
+              lattice_config: $lattice_config
+              peers_file: $peers_file
+              publish_cas_dir: $publish_cas_dir
+              kiln_url: $kiln_url
+              kiln_fencing: $kiln_probe
+              workflows_dir: $workflows_dir
+              workflows_imported_count: ($imported_workflows | length)
+              workflows_imported: $imported_workflows
+              scheduler_daemon: {
+                exit_code: $sched_res.exit_code
+                ok: $tick_ok
+                stdout: ($sched_res.stdout | str trim)
+                stderr: ($sched_res.stderr | str trim)
+              }
+              triggers: {
+                exit_code: $triggers_res.exit_code
+                output: ($triggers_res.stdout | str trim)
+              }
+              runs: {
+                exit_code: $runs_res.exit_code
+                count: ($runs_parsed | length)
+                recent: ($runs_parsed | first 20)
+              }
+              aspen_ratchet: $ratchet_probe
+              ok: $tick_ok
+            }
+
+            let canonical_body = ($receipt_body | to json --raw)
+            let digest_info = (compute-receipt-digest $canonical_body)
+            let receipt_doc = ($receipt_body | merge {
+              receipt_digest_algorithm: $digest_info.algorithm
+              receipt_blake3: $digest_info.blake3
+              receipt_digest: $digest_info.digest
+            })
+            let receipt_json = (($receipt_doc | to json --indent 2) + "\n")
+
+            let latest_path = ($receipts_dir | path join "latest.json")
+            let archived_path = ($receipts_dir | path join $"($epoch_secs).json")
+            write-atomic-json $latest_path $receipt_json
+            write-atomic-json $archived_path $receipt_json
+
+            # Prune >50 old epoch receipts to keep receipt storage strictly bounded.
+            let old_receipts = (
+              try { ls $receipts_dir } catch { [] }
+              | where { |e| ($e.type == "file") and (($e.name | path basename) =~ '^[0-9]+\.json$') }
+              | sort-by -r { |e| ($e.name | path basename | str replace ".json" "" | into int) }
+              | skip 50
+            )
+            for stale in $old_receipts {
+              rm -f $stale.name
+            }
+
+            if not $tick_ok {
+              print -e $"mantle-ratchet-scheduler: lattice scheduler-daemon failed \(exit ($sched_res.exit_code)\): ($sched_res.stderr | str trim)"
+              exit $sched_res.exit_code
+            }
+          }
+        "%%
+      in
+      let rw_paths =
+        [
+          cfg.state_dir,
+          "-%{cfg.publish_cas_dir}",
+          "-%{user_cache_dir}",
+        ]
+      in
+      let tmpfiles_list = [
+        "d %{cfg.state_dir} 0755 %{cfg.user} %{cfg.group} -",
+        "d %{lattice_data_dir} 0755 %{cfg.user} %{cfg.group} -",
+        "d %{receipts_dir} 0755 %{cfg.user} %{cfg.group} -",
+      ]
+      in
+      std.seq _validated {
+        output.host = {
+          packages = [p.lattice, p.nushell],
+          tmpfiles = tmpfiles_list,
+          files = {
+            "mantle-ratchet/lattice-config.ncl" = {
+              text = lattice_config_ncl,
+              mode = "0644",
+            },
+            "mantle-ratchet/run-scheduler-tick.nu" = {
+              text = run_scheduler_tick_nu,
+              mode = "0755",
+            },
+          },
+          units = {
+            "mantle-ratchet-scheduler.service" = {
+              sections = {
+                Unit = {
+                  Description = "OnixOS distributed scheduled Lattice ratchet tick (%{cfg.host_role})",
+                  After = ["network-online.target"],
+                  Wants = ["network-online.target"],
+                  ConditionPathExists = "!/etc/initrd-release",
+                  StartLimitBurst = "5",
+                  StartLimitIntervalSec = "300",
+                },
+                Service = {
+                  Type = "oneshot",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  Environment = [
+                    "ONIX_GIT_ROOT=%{cfg.git_root}",
+                    "MANTLE_CAS_PEERS=%{cfg.peers_file}",
+                    "MANTLE_RATCHET_HOST_ROLE=%{cfg.host_role}",
+                    "MANTLE_RATCHET_KILN_URL=%{cfg.kiln_url}",
+                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+                  ],
+                  ExecStart = "%{nu_bin_path} --no-config-file %{tick_script_path}",
+                  TimeoutStartSec = timeout_str,
+                  PrivateTmp = "true",
+                  NoNewPrivileges = "true",
+                  ProtectSystem = "strict",
+                  ProtectKernelTunables = "true",
+                  ProtectKernelModules = "true",
+                  ProtectControlGroups = "true",
+                  RestrictSUIDSGID = "true",
+                  LockPersonality = "true",
+                  ReadWritePaths = rw_paths,
+                },
+              },
+            },
+            "mantle-ratchet-scheduler.timer" = {
+              sections = {
+                Unit = {
+                  Description = "Scheduled OnixOS distributed Lattice ratchet timer (%{cfg.host_role})",
+                  ConditionPathExists = "!/etc/initrd-release",
+                },
+                Timer = {
+                  OnBootSec = cfg.on_boot_sec,
+                  OnUnitActiveSec = cfg.schedule_interval,
+                  RandomizedDelaySec = cfg.randomized_delay_sec,
+                  Persistent = "true",
+                  Unit = "mantle-ratchet-scheduler.service",
+                },
+              },
+              wanted_by = ["timers.target"],
+            },
+          },
+        },
+      },
+
+    tests | not_exported =
+      let defaults = interface.roles.host in
+      let mock_packages = {
+        lattice = "/nix/store/00000000000000000000000000000000-lattice",
+        nushell = "/nix/store/00000000000000000000000000000000-nushell",
+      }
+      in
+      let run = fun machine overrides =>
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "mantle-ratchet-scheduler",
+              role_name = 'host,
+              instance_name = "mantle-ratchet-scheduler",
+              machine_name = machine,
+              settings = defaults & overrides,
+              packages = mock_packages,
+            }
+          )
+        ).output.host
+        | onix.host.HostOutput
+      in
+      let primary = run "aspen2" {} in
+      let failover =
+        run "aspen3" {
+          host_role | force = "failover",
+          randomized_delay_sec | force = "180s",
+          schedule_interval | force = "15min",
+          kiln_url | force = "",
+        }
+      in
+      let primary_svc = primary.units."mantle-ratchet-scheduler.service".sections.Service in
+      let primary_unit = primary.units."mantle-ratchet-scheduler.service".sections.Unit in
+      let primary_timer = primary.units."mantle-ratchet-scheduler.timer".sections.Timer in
+      let failover_svc = failover.units."mantle-ratchet-scheduler.service".sections.Service in
+      let failover_timer = failover.units."mantle-ratchet-scheduler.timer".sections.Timer in
+      let lattice_cfg = primary.files."mantle-ratchet/lattice-config.ncl".text in
+      let tick_script = primary.files."mantle-ratchet/run-scheduler-tick.nu".text in
+      let plain_defaults = std.deserialize 'Json (std.serialize 'Json defaults) in
+      let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
+      [
+        # Defaults strictly JSON-serializable & zero-Nix package list
+        std.is_string (std.serialize 'Json defaults),
+        !(std.array.any has_nix_pkg interface.packages),
+        primary.packages == [
+          "/nix/store/00000000000000000000000000000000-lattice",
+          "/nix/store/00000000000000000000000000000000-nushell",
+        ],
+
+        # Emitted Lattice config and pure-Nushell tick runner
+        primary.files."mantle-ratchet/lattice-config.ncl".mode == "0644",
+        std.string.contains "data_dir = \"/var/lib/mantle-ratchet/lattice-data\"" lattice_cfg,
+        std.string.contains "shell = \"/run/current-system/sw/bin/sh\"" lattice_cfg,
+        std.string.contains "default_frontier_slots = 4" lattice_cfg,
+        std.string.contains "max_parallelism = concurrency.total_slots" lattice_cfg,
+        std.string.contains "process_limits = configured_process_limits" lattice_cfg,
+        primary.files."mantle-ratchet/run-scheduler-tick.nu".mode == "0755",
+        std.string.contains "#!/run/current-system/sw/bin/nu" tick_script,
+        std.string.contains "mantle-*.ncl" tick_script,
+        std.string.contains "scheduler-daemon" tick_script,
+        std.string.contains "triggers list" tick_script,
+        std.string.contains "runs list --output json" tick_script,
+        std.string.contains "octet_vein_aspen_ratchet.nu" tick_script,
+        std.string.contains "mantle.ratchet-scheduler-receipt.v1" tick_script,
+        std.string.contains "skip 50" tick_script,
+
+        # Primary (aspen2) service & timer wiring
+        primary_unit.StartLimitBurst == "5",
+        primary_unit.StartLimitIntervalSec == "300",
+        primary_svc.Type == "oneshot",
+        primary_svc.User == "brittonr",
+        primary_svc.Group == "brittonr",
+        primary_svc.TimeoutStartSec == "600",
+        primary_svc.PrivateTmp == "true",
+        primary_svc.NoNewPrivileges == "true",
+        primary_svc.ProtectSystem == "strict",
+        primary_svc.ExecStart == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/mantle-ratchet/run-scheduler-tick.nu",
+        std.array.elem "ONIX_GIT_ROOT=/home/brittonr/git" primary_svc.Environment,
+        std.array.elem "MANTLE_CAS_PEERS=/etc/kiln/mantle-cas-peers.json" primary_svc.Environment,
+        std.array.elem "MANTLE_RATCHET_HOST_ROLE=primary" primary_svc.Environment,
+        std.array.elem "PATH=/run/current-system/sw/bin:/usr/bin:/bin" primary_svc.Environment,
+        std.array.elem "/var/lib/mantle-ratchet" primary_svc.ReadWritePaths,
+        std.array.elem "-/var/lib/kiln-mantle/cas" primary_svc.ReadWritePaths,
+        std.array.elem "-/home/brittonr/.cache" primary_svc.ReadWritePaths,
+        primary_timer.OnBootSec == "2min",
+        primary_timer.OnUnitActiveSec == "15min",
+        primary_timer.RandomizedDelaySec == "15s",
+        primary_timer.Persistent == "true",
+        primary_timer.Unit == "mantle-ratchet-scheduler.service",
+        primary.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
+
+        # Failover (aspen3) staggered role wiring
+        std.array.elem "MANTLE_RATCHET_HOST_ROLE=failover" failover_svc.Environment,
+        failover_timer.OnUnitActiveSec == "15min",
+        failover_timer.RandomizedDelaySec == "180s",
+        failover.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
+
+        # Tmpfiles provisioning
+        std.array.elem "d /var/lib/mantle-ratchet 0755 brittonr brittonr -" primary.tmpfiles,
+        std.array.elem "d /var/lib/mantle-ratchet/lattice-data 0755 brittonr brittonr -" primary.tmpfiles,
+        std.array.elem "d /var/lib/mantle-ratchet/receipts 0755 brittonr brittonr -" primary.tmpfiles,
+
+        # Positive & fail-closed negative contract validation
+        onix.testing.assert_ok (_validate_settings_impl plain_defaults),
+        onix.testing.assert_ok (
+          _validate_settings_impl (
+            plain_defaults & { host_role | force = "failover", randomized_delay_sec | force = "180s", kiln_url | force = "" }
+          )
+        ),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { host_role | force = "standby" }))
+          "host_role must be strictly 'primary' or 'failover'",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { state_dir | force = "/nix/store/bad-state" }))
+          "state_dir must be a safe persistent absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { state_dir | force = "/tmp/mantle-ratchet" }))
+          "state_dir must be a safe persistent absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { state_dir | force = "/var/lib/../etc/ratchet" }))
+          "state_dir must be a safe persistent absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { state_dir | force = "/var/lib/ratchet\nExecStart=/bin/sh" }))
+          "state_dir must be a safe persistent absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { peers_file | force = "/etc/kiln/../shadow" }))
+          "peers_file must be a safe absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { publish_cas_dir | force = "/nix/store/cas" }))
+          "publish_cas_dir must be a safe absolute path outside /nix/store",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { git_root | force = "relative/git" }))
+          "git_root must be a safe absolute path outside /nix/store",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { schedule_interval | force = "15min\nBad=1" }))
+          "schedule_interval must be a valid positive systemd duration",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { randomized_delay_sec | force = "bogus" }))
+          "randomized_delay_sec must be a valid positive systemd duration",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { kiln_url | force = "ftp://192.168.1.252:9435" }))
+          "kiln_url must be empty or a valid single-line http(s):// URL",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { timeout_start_sec | force = 0 }))
+          "timeout_start_sec must be a positive integer",
+      ]
+      |> std.test.assert_all,
+  }
+  ) | onix.ServiceModule
