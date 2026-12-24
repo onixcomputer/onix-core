@@ -73,7 +73,7 @@
     "logrotate": "/nix/store/xrbj8k0pbzxmj7dby4isdigjqwnm1nk8-logrotate-3.22.0",
     "lsof": "/nix/store/giyapcq0j71yprzf76zli5q3c15zb8hn-lsof-4.99.7",
     "mac-pro-mlx-serve": "/nix/store/7cnn2s188vwh4saf2id5qbda204rh2jp-mac-pro-mlx-serve",
-    "mantle-bin": "/nix/store/ipigqky6n01j2vk62mp8mmnw16gcvrwv-mantle-c888281e0-aarch64",
+    "mantle-bin": "/nix/store/h34y17i9m7ckzzvs7y32np8ak9hjmzky-mantle-ccd633748-aarch64",
     "mesh-llm": "/nix/store/2yslfvrkh6nxs6f3gk2hirsrrd122f00-mesh-llm-0.72.2",
     "mesh-research": "/nix/store/05bkjqp33na5j57b5qjm43ffb104lxxw-onix-mesh-research-0.1.0",
     "mlx-review-login": "/nix/store/kjnm27ldmzxynmgpz3ski05l9nf53hsl-mlx-review-login",

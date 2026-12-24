@@ -4232,7 +4232,7 @@ fun onix =>
       lock.packages.onix.store_path == "/nix/store/1fl3c1n4pdb3i4grfkvahpwgj876gfhp-onix-ff52c032-aarch64",
       lock.packages.molten.store_path == "/nix/store/3k52n3qd6c0jvhx3jcm1ygc6sy87pcxl-molten-765772f24-aarch64",
       lock.packages."kiln-fleet".store_path == "/nix/store/xq1h2gvs44g7fi2zfpm1f0rvvmm2lggf-kiln-fleet-27526747-aarch64",
-      lock.packages.mantle-bin.store_path == "/nix/store/ipigqky6n01j2vk62mp8mmnw16gcvrwv-mantle-c888281e0-aarch64",
+      lock.packages.mantle-bin.store_path == "/nix/store/h34y17i9m7ckzzvs7y32np8ak9hjmzky-mantle-ccd633748-aarch64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       "%{lock.packages."aspen-vault".store_path}/bin/aspen-vault" == britton_mac_pro_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin,
