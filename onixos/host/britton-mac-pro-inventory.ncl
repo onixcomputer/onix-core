@@ -314,6 +314,14 @@ fun onix =>
       },
     },
 
+    noble-mantle-relocate = {
+      service = "noble-mantle-relocate",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {},
+      },
+    },
+
     noble-qwen3-serve = {
       service = "noble-qwen3-serve",
       roles.host = {

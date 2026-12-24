@@ -13,17 +13,37 @@ fun onix =>
     let exec_noble_nu =
       if cfg.require_mantle_store_exec then
         m%"
-#!%{nu_bin}
-# Pure-Nushell FAIL-CLOSED /mantle/store launcher for onix-noble-qwen3-serve.
+#!/run/noble-mantle/nu
+# Pure-Nushell FAIL-CLOSED /mantle/store full-closure launcher for onix-noble-qwen3-serve.
 # Refuses silent fallback to /nix/store when require_mantle_store_exec = true.
-def --wrapped main [fallback: string, ...rest: string] {
-  let store_base = ($fallback | path dirname | path dirname | path basename)
-  let relocated = $"/mantle/store/($store_base)/bin/onix-noble-qwen3-serve"
-  if ($store_base | is-not-empty) and (not ($store_base | str contains "..")) and ($relocated | path exists) {
-    exec $relocated ...$rest
-  } else {
-    error make { msg: $"FAIL-CLOSED: required /mantle/store binary missing at ($relocated) [silent /nix/store fallback forbidden]" }
+const SRC_BIN = "%{pkg_bin}"
+const SRC_NU_DIR = "%{p.nushell}/bin"
+const SRC_VK_ICD = "%{cfg.vulkan_icd_file}"
+const SRC_DRIRC = "%{cfg.drirc_dir}"
+const SRC_VK_LIB = "%{cfg.vulkan_loader_lib}"
+
+def to-mantle [p: string]: nothing -> string {
+  $p | str replace "/nix/store/" "/mantle/store/"
+}
+
+def --wrapped main [...rest: string] {
+  let target = (to-mantle $SRC_BIN)
+  let nu_dir = (to-mantle $SRC_NU_DIR)
+  let vk_icd = (to-mantle $SRC_VK_ICD)
+  let drirc = (to-mantle $SRC_DRIRC)
+  let vk_lib = (to-mantle $SRC_VK_LIB)
+  for req in [$target, $nu_dir, $vk_icd, $drirc, $vk_lib] {
+    if (not ($req | str starts-with "/mantle/store/")) or ($req | str contains "..") or (not ($req | path exists)) {
+      error make { msg: $"FAIL-CLOSED: required /mantle/store closure path missing at ($req) [silent /nix/store fallback forbidden]" }
+    }
   }
+  $env.PATH = [$nu_dir]
+  $env.VK_DRIVER_FILES = $vk_icd
+  $env.DRIRC_CONFIGDIR = $drirc
+  $env.LD_LIBRARY_PATH = $vk_lib
+  $env.VK_LOADER_LAYERS_DISABLE = "~all~"
+  $env.NODEVICE_SELECT = "1"
+  exec $target ...$rest
 }
 "%
       else
@@ -43,6 +63,44 @@ def --wrapped main [fallback: string, ...rest: string] {
     in
     let model_flag = if cfg.use_noble_model then "--noble-model %{cfg.model_id}" else "--model-dir %{cfg.model_dir}" in
     let draft_flag = if cfg.draft_model_dir != "" then " --draft-model-dir %{cfg.draft_model_dir}" else "" in
+    let unit_section =
+      if cfg.require_mantle_store_exec then
+        {
+          Description = "Noble .npkg v3 + Native Noble Store + 81x3=243 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
+          After = ["local-fs.target", "systemd-tmpfiles-setup.service", "noble-mantle-relocate.service"],
+          Requires = ["noble-mantle-relocate.service"],
+          Before = ["mesh-llm-mesh-llm-private-inference.service"],
+        }
+      else
+        {
+          Description = "Noble .npkg v3 + Native Noble Store + 81x3=243 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
+          After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
+          Before = ["mesh-llm-mesh-llm-private-inference.service"],
+        }
+    in
+    let service_env =
+      if cfg.require_mantle_store_exec then
+        [
+          "VK_LOADER_LAYERS_DISABLE=~all~",
+          "NODEVICE_SELECT=1",
+          "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
+        ]
+      else
+        [
+          "VK_DRIVER_FILES=%{cfg.vulkan_icd_file}",
+          "DRIRC_CONFIGDIR=%{cfg.drirc_dir}",
+          "LD_LIBRARY_PATH=%{cfg.vulkan_loader_lib}",
+          "VK_LOADER_LAYERS_DISABLE=~all~",
+          "NODEVICE_SELECT=1",
+          "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
+        ]
+    in
+    let exec_start =
+      if cfg.require_mantle_store_exec then
+        "/run/noble-mantle/nu --no-config-file %{exec_abs_path} --noble-store-dir %{cfg.noble_store_dir} %{model_flag}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}"
+      else
+        "%{nu_bin} --no-config-file %{exec_abs_path} %{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} %{model_flag}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}"
+    in
     {
       output.host = {
         packages = [p."onix-noble-qwen3-serve", p.nushell],
@@ -52,11 +110,7 @@ def --wrapped main [fallback: string, ...rest: string] {
         },
         units."%{unit_name}" = {
           sections = {
-            Unit = {
-              Description = "Noble .npkg v3 + Native Noble Store + 81x3=243 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
-              After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
-              Before = ["mesh-llm-mesh-llm-private-inference.service"],
-            },
+            Unit = unit_section,
             Service = {
               Type = "simple",
               User = cfg.user,
@@ -64,17 +118,12 @@ def --wrapped main [fallback: string, ...rest: string] {
               SupplementaryGroups = ["render"],
               WorkingDirectory = cfg.state_dir,
               CPUAffinity = cfg.cpu_affinity,
-              Environment = [
-                "VK_DRIVER_FILES=%{cfg.vulkan_icd_file}",
-                "DRIRC_CONFIGDIR=%{cfg.drirc_dir}",
-                "LD_LIBRARY_PATH=%{cfg.vulkan_loader_lib}",
-                "MESA_SHADER_CACHE_DIR=%{cfg.state_dir}/mesa-cache",
-              ],
+              Environment = service_env,
               ReadWritePaths = [
                 "%{cfg.state_dir}/mesa-cache",
                 "%{cfg.state_dir}/kv-cache",
               ],
-              ExecStart = "%{nu_bin} --no-config-file %{exec_abs_path} %{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} %{model_flag}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
+              ExecStart = exec_start,
               Restart = "on-failure",
               RestartSec = "5s",
               TimeoutStartSec = "300s",
@@ -193,7 +242,9 @@ def --wrapped main [fallback: string, ...rest: string] {
         ).output
       in
       let svc = out.host.units."noble-qwen3-serve.service".sections.Service in
+      let unit = out.host.units."noble-qwen3-serve.service".sections.Unit in
       let launcher = out.host.files."noble/exec-noble-qwen3-serve.nu" in
+      let env_joined = std.string.join "\n" svc.Environment in
       [
         svc.User == "mlx-serve",
         svc.DevicePolicy == "closed",
@@ -201,6 +252,11 @@ def --wrapped main [fallback: string, ...rest: string] {
         std.string.contains "/mantle/store/" launcher.text,
         std.string.contains "FAIL-CLOSED" launcher.text,
         !(std.string.contains "(silent " launcher.text),
+        !(std.string.contains "/nix/store/" svc.ExecStart),
+        !(std.string.contains "/nix/store/" env_joined),
+        std.string.contains "VK_LOADER_LAYERS_DISABLE=~all~" env_joined,
+        std.string.contains "NODEVICE_SELECT=1" env_joined,
+        std.array.elem "noble-mantle-relocate.service" unit.Requires,
         std.string.contains "/etc/noble/exec-noble-qwen3-serve.nu" svc.ExecStart,
         std.string.contains "--noble-model noble/qwen3-4b-4bit" svc.ExecStart,
         std.string.contains "--model-id noble/qwen3-4b-4bit" svc.ExecStart,
