@@ -1,4 +1,4 @@
-# Cross-Lab Noble Wave 24 / OnixOS Gen 77 Qualification & Promotion Gate
+# Cross-Lab Noble Wave 25 / OnixOS Gen 82 Qualification & Promotion Gate
 #
 # Topology (13 nodes: init -> 5-way parallel lab fan-out -> merge(all)
 #           -> live Gen 68 3-port silicon gate -> condition(pass|fail)
@@ -200,11 +200,11 @@ in
     ],
     shell 9 60 (
       "set -eu; cat >/dev/null; "
-      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"PASS\",\"stage\":\"stage27-wave24-gen77\",\"all_5_labs_and_5_ports_verified\":true}'"
+      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"PASS\",\"stage\":\"stage28-wave25-gen82\",\"all_5_labs_and_5_ports_verified\":true}'"
     ),
     shell 10 60 (
       "set -eu; cat >/dev/null; "
-      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"FAIL\",\"stage\":\"stage27-wave24-gen77\",\"all_5_labs_and_5_ports_verified\":false}'"
+      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"FAIL\",\"stage\":\"stage28-wave25-gen82\",\"all_5_labs_and_5_ports_verified\":false}'"
     ),
     merge 11 "first" ["pass_branch", "fail_branch"],
     shell 12 30 (
