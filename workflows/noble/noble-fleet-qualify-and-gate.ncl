@@ -1,4 +1,4 @@
-# Cross-Lab Noble Wave 22 / OnixOS Gen 72 Qualification & Promotion Gate
+# Cross-Lab Noble Wave 23 / OnixOS Gen 73 Qualification & Promotion Gate
 #
 # Topology (13 nodes: init -> 5-way parallel lab fan-out -> merge(all)
 #           -> live Gen 68 3-port silicon gate -> condition(pass|fail)
@@ -104,7 +104,7 @@ in
 ({
   meta = {
     name = "noble-fleet-qualify-and-gate",
-    description = "Parallel 5-lab Rising-Tide verification (mneme-core, memory-lab, inference-lab, compiler-lab, rsi-lab) joined into live 5-port OnixOS Gen 72 Noble GPU gate (Qwen3-4B, Qwen3-Coder-30B, DeepSeek-V2-Lite, Nemotron-3.5-Super-120B, RWKV7-13.3B) with fail-closed promotion/incident branches",
+    description = "Parallel 5-lab Rising-Tide verification (mneme-core, memory-lab, inference-lab, compiler-lab, rsi-lab) joined into live 5-port OnixOS Gen 73 Noble GPU gate (Qwen3-4B, Qwen3-Coder-30B, DeepSeek-V2-Lite, Nemotron-3.5-Super-120B, RWKV7-13.3B) with fail-closed promotion/incident branches",
     created = "2026-12-23T23:25:00Z",
     modified = "2026-12-23T23:25:00Z",
   },
@@ -200,11 +200,11 @@ in
     ],
     shell 9 60 (
       "set -eu; cat >/dev/null; "
-      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"PASS\",\"stage\":\"stage25-wave22-gen72\",\"all_5_labs_and_5_ports_verified\":true}'"
+      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"PASS\",\"stage\":\"stage26-wave23-gen73\",\"all_5_labs_and_5_ports_verified\":true}'"
     ),
     shell 10 60 (
       "set -eu; cat >/dev/null; "
-      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"FAIL\",\"stage\":\"stage25-wave22-gen72\",\"all_5_labs_and_5_ports_verified\":false}'"
+      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"FAIL\",\"stage\":\"stage26-wave23-gen73\",\"all_5_labs_and_5_ports_verified\":false}'"
     ),
     merge 11 "first" ["pass_branch", "fail_branch"],
     shell 12 30 (

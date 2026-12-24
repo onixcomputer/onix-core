@@ -14,7 +14,7 @@ fun onix =>
         units."%{unit_name}" = {
           sections = {
             Unit = {
-              Description = "Noble .npkg v3 + Native Noble Store + 79x3=237 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
+              Description = "Noble .npkg v3 + Native Noble Store + 81x3=243 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
               After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
               Before = ["mesh-llm-mesh-llm-private-inference.service"],
             },
