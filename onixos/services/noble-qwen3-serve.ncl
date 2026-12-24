@@ -22,7 +22,7 @@ def --wrapped main [fallback: string, ...rest: string] {
   if ($store_base | is-not-empty) and (not ($store_base | str contains "..")) and ($relocated | path exists) {
     exec $relocated ...$rest
   } else {
-    error make { msg: $"FAIL-CLOSED: required /mantle/store binary missing at ($relocated) (silent /nix/store fallback forbidden)" }
+    error make { msg: $"FAIL-CLOSED: required /mantle/store binary missing at ($relocated) [silent /nix/store fallback forbidden]" }
   }
 }
 "%
@@ -200,6 +200,7 @@ def --wrapped main [fallback: string, ...rest: string] {
         launcher.mode == "0755",
         std.string.contains "/mantle/store/" launcher.text,
         std.string.contains "FAIL-CLOSED" launcher.text,
+        !(std.string.contains "(silent " launcher.text),
         std.string.contains "/etc/noble/exec-noble-qwen3-serve.nu" svc.ExecStart,
         std.string.contains "--noble-model noble/qwen3-4b-4bit" svc.ExecStart,
         std.string.contains "--model-id noble/qwen3-4b-4bit" svc.ExecStart,
