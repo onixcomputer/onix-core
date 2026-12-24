@@ -1073,7 +1073,7 @@ fun onix =>
                       "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
                       "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
                     ],
-                    ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{state_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
+                    ExecStart = "%{p."mantle-bin"}/bin/mantle --store-prefix /nix/store --state-dir %{state_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
                     Restart = "on-failure",
                     RestartSec = "5",
                     TimeoutStopSec = "30",

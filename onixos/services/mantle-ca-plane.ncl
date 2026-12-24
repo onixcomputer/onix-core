@@ -599,8 +599,7 @@ fun onix =>
             $paths
             | each { |p| $p | into string | str trim }
             | where { |s|
-                (not ($s | str contains ".."))
-                and (($s | str starts-with $prefix) or ($s | str starts-with "/nix/store/"))
+                ((not ($s | str contains "..")) and (($s | str starts-with $prefix) or ($s | str starts-with "/nix/store/")))
               }
             | uniq
           }
@@ -731,6 +730,24 @@ fun onix =>
               return
             }
 
+            # If only the declarative placeholder exists before relocate-to-mantle-store.nu has run,
+            # mount the host's live current-system closure root so /mantle/lazy-store is active immediately.
+            let only_missing_placeholder = (
+              (($selected_paths | length) == 1)
+              and (($selected_paths | first) == $default_placeholder)
+              and (not ($default_placeholder | path exists))
+            )
+            if $only_missing_placeholder {
+              let live_sys = (try { "/run/current-system" | path expand } catch { "" })
+              if ($live_sys | str starts-with "/nix/store/") and ($live_sys | path exists) {
+                $selected_paths = [$live_sys]
+                $should_seed_runtime = true
+              } else {
+                print $"mantle-lazy-store: placeholder ($default_placeholder) not yet materialized; exiting cleanly"
+                return
+              }
+            }
+
             if $should_seed_runtime {
               try {
                 write-atomic-roots-json $roots_manifest $selected_paths $selected_subs
@@ -739,9 +756,13 @@ fun onix =>
               }
             }
 
+            let all_nix_paths = ($selected_paths | all { |p| $p | str starts-with "/nix/store/" })
+            let effective_store_dir = if $all_nix_paths { "/nix/store" } else { $mantle_store_dir }
+
             mut args = [
               "--state-dir" $unified_state_dir
-              "--store-prefix" $mantle_store_dir
+              "--store-prefix" $effective_store_dir
+              "--store" $effective_store_dir
               "store" "lazy-mount"
               "--mountpoint" $lazy_mount_dir
             ]
