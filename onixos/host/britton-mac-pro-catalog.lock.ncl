@@ -368,11 +368,11 @@
       outputs = ["out"],
     },
     jq = {
-      store_path = "/nix/store/16bc59xb22679a0mdzvlirr9n6i8ca8m-jq-1.8.2-bin",
-      blake3 = "e3c4ed966c44a7cbce388e700b314a2d78ae40dc79ef0929383315009aee8e0d",
+      store_path = "/mantle/store/16bc59xb22679a0mdzvlirr9n6i8ca8m-jq-1.8.2-bin",
+      blake3 = "0cc197609af7cc9e15bc1d0cfada6adafd5147b8b7d07a969336f75bbd552397",
       system = 'Aarch64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
-      nar_hash = "sha256-tIyC+7gOexTGaXH9vGZ2iqP3foSaHAN1yhHJWm4lVHg=",
+      nar_hash = "sha256-RI51nw2F1NXSkC+KpgyzV1R56jgLhxFOjVvB2xMBzJI=",
       outputs = ["out"],
     },
     kernel = {
@@ -840,11 +840,11 @@
       outputs = ["out"],
     },
     which = {
-      store_path = "/nix/store/27lf9xzc6jh82df5ypf1l1vyvzh806jp-which-2.25",
-      blake3 = "ab35d00135012b77fba3d15515a93e0b93fed57c8df6e82e1e25445d7433de5f",
+      store_path = "/mantle/store/27lf9xzc6jh82df5ypf1l1vyvzh806jp-which-2.25",
+      blake3 = "73159b9d41e88aff3200b4cb98163eddb1d610c3aa6fce71811dda4de233e0b9",
       system = 'Aarch64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
-      nar_hash = "sha256-CsnLk5lZDAgzsZ3Eni0IzqYqkk734N18GvvMur5HsBs=",
+      nar_hash = "sha256-gHQnbFXerErt9vQTXMoC4z9TJlA4jaQsNbZLqRn7XbY=",
       outputs = ["out"],
     },
     wireless-regdb = {

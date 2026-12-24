@@ -168,6 +168,79 @@ in
     },
   },
 
+  mantle-provenance-lsm = {
+    service = "mantle-provenance-lsm",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        bpf_object_path = "/var/lib/mantle-provenance/mantle_provenance_lsm.bpf.o",
+        bpf_link_pin_path = "/sys/fs/bpf/mantle_provenance_lsm",
+        stats_map_pin_path = "/sys/fs/bpf/mantle_provenance_stats",
+        policy_map_pin_path = "/sys/fs/bpf/mantle_provenance_policy",
+        loader_bin = "/var/lib/mantle-provenance/mantle-provenance-lsm-load",
+        mode = "audit",
+        require_lsm = false,
+      },
+    },
+  },
+
+  mantle-composefs-store = {
+    service = "mantle-composefs-store",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        erofs_image_path = "/var/lib/kiln-mantle/erofs/mantle-store.erofs",
+        manifest_receipt_path = "/var/lib/kiln-mantle/erofs/composefs-manifest.json",
+        mountpoint = "/mantle/erofs-store",
+        overlay_mountpoint = "/mantle/composefs-store",
+        cas_objects_dir = "/var/lib/kiln-mantle/cas/objects",
+        require_erofs = false,
+      },
+    },
+  },
+
+  mantle-dice-worker = {
+    service = "mantle-dice-worker",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        arch = "x86_64-linux",
+        accelerators = ["rocm"],
+        iroh_endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+        iroh_only = true,
+        aspen_cas_url = "http://127.0.0.1:7780",
+        max_concurrent_actions = 8,
+      },
+    },
+  },
+
+  mantle-wasi-runner = {
+    service = "mantle-wasi-runner",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        require_wasmtime = false,
+        verify_probe_digest = true,
+        allow_network = false,
+        inherit_host_env = false,
+      },
+    },
+  },
+
+  mantle-hw-attest = {
+    service = "mantle-hw-attest",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        hw_root_kind = 'tpm2,
+        credential_dir = "/run/mantle-hw-attest",
+        max_ucan_ttl_secs = 300,
+        require_ephemeral_ramfs = true,
+        require_hw_root = false,
+      },
+    },
+  },
+
   vllm-cluster-network = {
     service = "vllm-cluster-network",
     roles.host.machines = ["aspen2"],
