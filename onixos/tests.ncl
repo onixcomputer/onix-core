@@ -5265,6 +5265,7 @@ fun onix =>
     in
     let unit = rendered.host.units."binfmt-origin-bpf.service" in
     let act = rendered.host.files."mantle-binfmt/activate-binfmt-origin-bpf.nu" in
+    let macpro_inst = britton_mac_pro_host_inventory.instances."binfmt-origin-bpf" in
     [
       std.array.elem "binfmt-origin-bpf" aspen2_host_instance_names,
       inst.service == "binfmt-origin-bpf",
@@ -5272,6 +5273,12 @@ fun onix =>
       inst.roles.host.settings.handler_name == "mantle_origin",
       inst.roles.host.settings.entry_name == "mantle-origin",
       inst.roles.host.settings.require_bpf == false,
+      macpro_inst.service == "binfmt-origin-bpf",
+      std.array.elem "britton-mac-pro" macpro_inst.roles.host.machines,
+      macpro_inst.roles.host.settings.handler_name == "mantle_origin",
+      macpro_inst.roles.host.settings.entry_name == "mantle-origin",
+      macpro_inst.roles.host.settings.bpf_object_path == "/var/lib/mantle-binfmt/mantle_origin.bpf.o",
+      macpro_inst.roles.host.settings.loader_bin == "/var/lib/mantle-binfmt/mantle-origin-load",
       unit.sections.Service.Type == "oneshot",
       unit.sections.Service.RemainAfterExit == "yes",
       std.string.contains "/etc/mantle-binfmt/activate-binfmt-origin-bpf.nu" unit.sections.Service.ExecStart,
