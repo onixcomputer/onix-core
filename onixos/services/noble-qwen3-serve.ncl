@@ -10,11 +10,26 @@ fun onix =>
     let unit_name = "%{args.instance_name}.service" in
     let exec_rel_path = "noble/exec-%{args.instance_name}.nu" in
     let exec_abs_path = "/etc/%{exec_rel_path}" in
-    let exec_noble_nu = m%"
+    let exec_noble_nu =
+      if cfg.require_mantle_store_exec then
+        m%"
+#!%{nu_bin}
+# Pure-Nushell FAIL-CLOSED /mantle/store launcher for onix-noble-qwen3-serve.
+# Refuses silent fallback to /nix/store when require_mantle_store_exec = true.
+def --wrapped main [fallback: string, ...rest: string] {
+  let store_base = ($fallback | path dirname | path dirname | path basename)
+  let relocated = $"/mantle/store/($store_base)/bin/onix-noble-qwen3-serve"
+  if ($store_base | is-not-empty) and (not ($store_base | str contains "..")) and ($relocated | path exists) {
+    exec $relocated ...$rest
+  } else {
+    error make { msg: $"FAIL-CLOSED: required /mantle/store binary missing at ($relocated) (silent /nix/store fallback forbidden)" }
+  }
+}
+"%
+      else
+        m%"
 #!%{nu_bin}
 # Pure-Nushell /mantle/store preferred launcher for onix-noble-qwen3-serve.
-# Prefers /mantle/store/<store-base>/bin/onix-noble-qwen3-serve when relocated,
-# replacing itself via `exec` so /proc/<pid>/exe points directly into /mantle/store/.
 def --wrapped main [fallback: string, ...rest: string] {
   let store_base = ($fallback | path dirname | path dirname | path basename)
   let relocated = $"/mantle/store/($store_base)/bin/onix-noble-qwen3-serve"
@@ -24,7 +39,8 @@ def --wrapped main [fallback: string, ...rest: string] {
     exec $fallback ...$rest
   }
 }
-"% in
+"%
+    in
     let model_flag = if cfg.use_noble_model then "--noble-model %{cfg.model_id}" else "--model-dir %{cfg.model_dir}" in
     let draft_flag = if cfg.draft_model_dir != "" then " --draft-model-dir %{cfg.draft_model_dir}" else "" in
     {
@@ -120,6 +136,7 @@ def --wrapped main [fallback: string, ...rest: string] {
         noble_store_dir | String | default = "/var/lib/noble-store",
         bundle_dir | String | default = "/var/lib/noble-qwen3-serve/bundle",
         use_noble_model | Bool | default = true,
+        require_mantle_store_exec | Bool | default = true,
         model_dir | String | default = "",
         draft_model_dir | String | default = "",
         bind_addr | String | default = "127.0.0.1:13306",
@@ -156,6 +173,7 @@ def --wrapped main [fallback: string, ...rest: string] {
                 noble_store_dir = "/var/lib/noble-store",
                 bundle_dir = "/var/lib/noble-qwen3-serve/bundle",
                 use_noble_model = true,
+                require_mantle_store_exec = true,
                 model_dir = "",
                 draft_model_dir = "",
                 bind_addr = "127.0.0.1:13306",
@@ -181,6 +199,7 @@ def --wrapped main [fallback: string, ...rest: string] {
         svc.DevicePolicy == "closed",
         launcher.mode == "0755",
         std.string.contains "/mantle/store/" launcher.text,
+        std.string.contains "FAIL-CLOSED" launcher.text,
         std.string.contains "/etc/noble/exec-noble-qwen3-serve.nu" svc.ExecStart,
         std.string.contains "--noble-model noble/qwen3-4b-4bit" svc.ExecStart,
         std.string.contains "--model-id noble/qwen3-4b-4bit" svc.ExecStart,
