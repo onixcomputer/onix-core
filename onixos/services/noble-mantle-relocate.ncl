@@ -76,11 +76,15 @@ def resolve-mantle-bin []: nothing -> string {
   let base = ($MANTLE_FALLBACK | path dirname | path dirname | path basename)
   let relocated = $"($DEST_STORE)/($base)/bin/mantle"
   if ($relocated | path exists) {
-    $relocated
-  } else if ($MANTLE_FALLBACK | path exists) {
+    let chk = (try { ^$relocated --version | complete } catch { { exit_code: 1 } })
+    if $chk.exit_code == 0 {
+      return $relocated
+    }
+  }
+  if ($MANTLE_FALLBACK | path exists) {
     $MANTLE_FALLBACK
   } else {
-    error make { msg: $"FAIL-CLOSED: mantle binary missing at ($relocated) and ($MANTLE_FALLBACK)" }
+    error make { msg: $"FAIL-CLOSED: mantle binary missing or unexecutable at ($relocated) and ($MANTLE_FALLBACK)" }
   }
 }
 
