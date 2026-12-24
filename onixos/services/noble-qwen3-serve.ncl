@@ -7,13 +7,14 @@ fun onix =>
     let p = args.package_paths in
     let pkg_bin = "%{p."onix-noble-qwen3-serve"}/bin/onix-noble-qwen3-serve" in
     let unit_name = "%{args.instance_name}.service" in
+    let draft_flag = if cfg.draft_model_dir != "" then " --draft-model-dir %{cfg.draft_model_dir}" else "" in
     {
       output.host = {
         packages = [p."onix-noble-qwen3-serve"],
         units."%{unit_name}" = {
           sections = {
             Unit = {
-              Description = "Noble .npkg v3 + Native Noble Store + 53x3=159 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
+              Description = "Noble .npkg v3 + Native Noble Store + 58x3=174 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
               After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
               Before = ["mesh-llm-mesh-llm-private-inference.service"],
             },
@@ -34,7 +35,7 @@ fun onix =>
                 "%{cfg.state_dir}/mesa-cache",
                 "%{cfg.state_dir}/kv-cache",
               ],
-              ExecStart = "%{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} --model-dir %{cfg.model_dir} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
+              ExecStart = "%{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} --model-dir %{cfg.model_dir}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
               Restart = "on-failure",
               RestartSec = "5s",
               TimeoutStartSec = "180s",
@@ -96,6 +97,7 @@ fun onix =>
         noble_store_dir | String | default = "/var/lib/noble-store",
         bundle_dir | String | default = "/var/lib/noble-qwen3-serve/bundle",
         model_dir | String | default = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
+        draft_model_dir | String | default = "",
         bind_addr | String | default = "127.0.0.1:13306",
         model_id | String | default = "noble/qwen3-4b-4bit",
         max_seq | Number | default = 4096,
@@ -129,6 +131,7 @@ fun onix =>
                 noble_store_dir = "/var/lib/noble-store",
                 bundle_dir = "/var/lib/noble-qwen3-serve/bundle",
                 model_dir = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
+                draft_model_dir = "",
                 bind_addr = "127.0.0.1:13306",
                 model_id = "noble/qwen3-4b-4bit",
                 max_seq = 4096,
