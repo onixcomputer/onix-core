@@ -181,7 +181,18 @@ def expected-uname-machine [arch: string]: nothing -> string {
 }
 
 def probe-tool [name: string]: nothing -> record {
-  let hit = (which $name | get -o 0.path | default "")
+  let on_path = (which $name | get -o 0.path | default "")
+  let sw_path = $"/run/current-system/sw/bin/($name)"
+  let mantle_hits = (try { glob $"/mantle/store/*-($name)-*/bin/($name)" | sort } catch { [] })
+  let hit = if ($mantle_hits | is-not-empty) {
+    $mantle_hits | last
+  } else if ($on_path | is-not-empty) and ($on_path | path exists) {
+    $on_path
+  } else if ($sw_path | path exists) {
+    $sw_path
+  } else {
+    ""
+  }
   {
     tool: $name
     available: (($hit | is-not-empty) and ($hit | path exists))
@@ -205,7 +216,16 @@ def load-and-validate-config []: nothing -> record {
 
 def build-offer [cfg: record]: nothing -> record {
   let runtime_arch = (sys host | get name | default "Linux")
-  let kernel_arch = (try { ^uname -m | str trim } catch { "unknown" })
+  let kernel_arch = (
+    let builtin_arch = ($nu.os-info.arch | default "" | str trim)
+    if ($builtin_arch | is-not-empty) {
+      $builtin_arch
+    } else if ("/run/current-system/sw/bin/uname" | path exists) {
+      try { ^/run/current-system/sw/bin/uname -m | str trim } catch { "unknown" }
+    } else {
+      try { ^uname -m | str trim } catch { "unknown" }
+    }
+  )
   let expected_arch = (expected-uname-machine $cfg.arch)
   let arch_matches = ($kernel_arch == $expected_arch)
 

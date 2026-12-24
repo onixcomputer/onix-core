@@ -156,6 +156,10 @@ def resolve-b3sum []: nothing -> string {
   if ($hits | is-not-empty) {
     return ($hits | last)
   }
+  let nix_hits = (try { glob "/nix/store/*-b3sum-*/bin/b3sum" | sort } catch { [] })
+  if ($nix_hits | is-not-empty) {
+    return ($nix_hits | last)
+  }
   ""
 }
 

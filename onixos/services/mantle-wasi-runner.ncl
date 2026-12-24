@@ -131,7 +131,9 @@ def compute-file-blake3 [file_path: string]: nothing -> record {
   let b3_candidates = [
     (which b3sum | get -o 0.path | default "")
     "/run/current-system/sw/bin/b3sum"
-  ] | append (try { glob "/mantle/store/*-b3sum-*/bin/b3sum" | sort | reverse } catch { [] })
+  ]
+  | append (try { glob "/mantle/store/*-b3sum-*/bin/b3sum" | sort | reverse } catch { [] })
+  | append (try { glob "/nix/store/*-b3sum-*/bin/b3sum" | sort | reverse } catch { [] })
   for cand in $b3_candidates {
     if ($cand | is-not-empty) and ($cand | path exists) {
       let res = (try { ^$cand --no-names $file_path | complete } catch { { exit_code: 1, stdout: "", stderr: "b3sum failed" } })

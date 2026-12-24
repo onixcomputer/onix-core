@@ -228,6 +228,7 @@ fun onix =>
     let mount_bin = "%{p."util-linux-bin"}/bin/mount" in
     let umount_bin = "%{p."util-linux-bin"}/bin/umount" in
     let mountpoint_bin = "%{p."util-linux-bin"}/bin/mountpoint" in
+    let modprobe_bin = "%{p.kmod}/bin/modprobe" in
     let erofs_parent_dir = disk_headroom.parent_dir cfg.erofs_image_path in
     let receipt_parent_dir = disk_headroom.parent_dir cfg.manifest_receipt_path in
     let activator_rel = "mantle-composefs/activate-composefs-store.nu" in
@@ -269,6 +270,7 @@ const VERIFY_RECEIPT = %{verify_receipt_lit}
 const MOUNT_BIN = %{disk_headroom.nu_quote mount_bin}
 const UMOUNT_BIN = %{disk_headroom.nu_quote umount_bin}
 const MOUNTPOINT_BIN = %{disk_headroom.nu_quote mountpoint_bin}
+const MODPROBE_BIN = %{disk_headroom.nu_quote modprobe_bin}
 const STATUS_FILE = "/run/mantle-composefs/status.v1.json"
 
 def write-status [state: string, detail: string]: nothing -> nothing {
@@ -302,6 +304,10 @@ def fail-or-graceful [state: string, reason: string]: nothing -> nothing {
 }
 
 def kernel-supports-erofs []: nothing -> bool {
+  if ($MODPROBE_BIN | path exists) {
+    let _ = (try { ^$MODPROBE_BIN erofs | complete } catch { { exit_code: 1 } })
+    let _ = (try { ^$MODPROBE_BIN overlay | complete } catch { { exit_code: 1 } })
+  }
   if ("/proc/filesystems" | path exists) {
     let fs_list = (try { open --raw /proc/filesystems } catch { "" })
     if ($fs_list | str contains "erofs") {
@@ -311,6 +317,7 @@ def kernel-supports-erofs []: nothing -> bool {
   let modprobe_bin = (which modprobe | get -o 0.path | default "")
   if ($modprobe_bin | is-not-empty) {
     let mp = (try { ^$modprobe_bin erofs | complete } catch { { exit_code: 1 } })
+    let _ = (try { ^$modprobe_bin overlay | complete } catch { { exit_code: 1 } })
     if $mp.exit_code == 0 {
       return true
     }
@@ -447,7 +454,7 @@ def main [
     in
     {
       output.host = {
-        packages = [p.nushell, p."util-linux-bin"],
+        packages = [p.nushell, p."util-linux-bin", p.kmod],
         tmpfiles = base_tmpfiles @ receipt_tmpfiles @ overlay_tmpfiles,
         files."%{config_rel}" = {
           text = config_json,
@@ -498,7 +505,7 @@ def main [
           },
         ],
       },
-      packages = ["nushell", "util-linux-bin=util-linux.bin"],
+      packages = ["nushell", "util-linux-bin=util-linux.bin", "kmod"],
       roles.host =
         {
           erofs_image_path
@@ -565,6 +572,7 @@ def main [
       let mock_pkgs = {
         nushell = "/nix/store/00000000000000000000000000000000-nushell-0.116.1",
         "util-linux-bin" = "/nix/store/00000000000000000000000000000000-util-linux-2.42.4-bin",
+        kmod = "/nix/store/00000000000000000000000000000000-kmod-31",
       }
       in
       let base_settings = {

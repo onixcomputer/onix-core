@@ -1745,7 +1745,7 @@ fun onix =>
       in
       let tmpfiles_list = [
         "d %{cfg.mantle_store_dir} 0755 root root -",
-        "d %{cfg.lazy_mount_dir} 0755 %{cfg.user} %{cfg.group} -",
+        "d! %{cfg.lazy_mount_dir} 0755 %{cfg.user} %{cfg.group} -",
         "d %{cfg.state_root} 0755 %{cfg.user} %{cfg.group} -",
         "d %{dir_state} 0755 %{cfg.user} %{cfg.group} -",
         "d %{cfg.ucan_key_dir} 0700 %{cfg.user} %{cfg.group} -",
@@ -2197,7 +2197,7 @@ fun onix =>
 
         # Tmpfiles provisioning /mantle/store and all unified CA directories under state_root (zero split state dirs)
         std.array.elem "d /mantle/store 0755 root root -" primary.tmpfiles,
-        std.array.elem "d /mantle/lazy-store 0755 brittonr brittonr -" primary.tmpfiles,
+        std.array.elem "d! /mantle/lazy-store 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/ucan 0700 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /run/mantle-ca 0700 brittonr brittonr -" primary.tmpfiles,
