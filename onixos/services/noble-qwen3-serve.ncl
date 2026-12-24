@@ -14,7 +14,7 @@ fun onix =>
         units."%{unit_name}" = {
           sections = {
             Unit = {
-              Description = "Noble .npkg v3 + Native Noble Store + 71x3=213 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
+              Description = "Noble .npkg v3 + Native Noble Store + 79x3=237 Universal GPU NFAT v3 (SPIR-V/Metal 3.1/Blackwell PTX 8.8) Lean-4.35-admitted server (%{cfg.model_id})",
               After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
               Before = ["mesh-llm-mesh-llm-private-inference.service"],
             },
@@ -38,7 +38,7 @@ fun onix =>
               ExecStart = "%{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} --model-dir %{cfg.model_dir}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
               Restart = "on-failure",
               RestartSec = "5s",
-              TimeoutStartSec = "180s",
+              TimeoutStartSec = "300s",
               TimeoutStopSec = "30s",
               NoNewPrivileges = "true",
               PrivateDevices = "false",

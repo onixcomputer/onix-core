@@ -355,6 +355,34 @@ fun onix =>
       },
     },
 
+    noble-nemotron-3-5-super-serve = {
+      service = "noble-qwen3-serve",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          model_dir = "/var/lib/noble-qwen3-serve/models/nemotron-3.5-super-120b-a12b-4bit",
+          bind_addr = "127.0.0.1:13309",
+          model_id = "noble/nemotron-3.5-super-120b-a12b-4bit",
+          max_seq = 8192,
+          kv_quant = "q4",
+        },
+      },
+    },
+
+    noble-rwkv7-13b-serve = {
+      service = "noble-qwen3-serve",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          model_dir = "/var/lib/noble-qwen3-serve/models/rwkv7-g1n-13.3b-4bit",
+          bind_addr = "127.0.0.1:13310",
+          model_id = "noble/rwkv7-g1n-13.3b-4bit",
+          max_seq = 8192,
+          kv_quant = "fp32",
+        },
+      },
+    },
+
     mesh-llm-private-inference = {
       service = "mesh-llm",
       roles.default = {

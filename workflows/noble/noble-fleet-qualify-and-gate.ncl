@@ -1,4 +1,4 @@
-# Cross-Lab Noble Wave 21 / OnixOS Gen 69 Qualification & Promotion Gate
+# Cross-Lab Noble Wave 22 / OnixOS Gen 72 Qualification & Promotion Gate
 #
 # Topology (13 nodes: init -> 5-way parallel lab fan-out -> merge(all)
 #           -> live Gen 68 3-port silicon gate -> condition(pass|fail)
@@ -104,7 +104,7 @@ in
 ({
   meta = {
     name = "noble-fleet-qualify-and-gate",
-    description = "Parallel 5-lab Rising-Tide verification (mneme-core, memory-lab, inference-lab, compiler-lab, rsi-lab) joined into live 3-port OnixOS Gen 69 Noble GPU gate with fail-closed promotion/incident branches",
+    description = "Parallel 5-lab Rising-Tide verification (mneme-core, memory-lab, inference-lab, compiler-lab, rsi-lab) joined into live 5-port OnixOS Gen 72 Noble GPU gate (Qwen3-4B, Qwen3-Coder-30B, DeepSeek-V2-Lite, Nemotron-3.5-Super-120B, RWKV7-13.3B) with fail-closed promotion/incident branches",
     created = "2026-12-23T23:25:00Z",
     modified = "2026-12-23T23:25:00Z",
   },
@@ -185,11 +185,13 @@ in
       ++ "cargo build --manifest-path \"$ROOT/rsi-lab/Cargo.toml\" -p rsi-tools --bin rsi-noble-m2-rlvr > \"$W/rsi-build.log\" 2>&1; "
       ++ "RLVR_BIN=\"${CARGO_TARGET_DIR:-$HOME/.cargo-target}/debug/rsi-noble-m2-rlvr\"; "
       ++ "if [ ! -x \"$RLVR_BIN\" ]; then RLVR_BIN=\"$ROOT/rsi-lab/target/debug/rsi-noble-m2-rlvr\"; fi; "
-      ++ "ssh -N -o ExitOnForwardFailure=yes -L 25306:127.0.0.1:13306 -L 25307:127.0.0.1:13307 -L 25308:127.0.0.1:13308 \"$HOST\" & "
+      ++ "ssh -N -o ExitOnForwardFailure=yes -L 25306:127.0.0.1:13306 -L 25307:127.0.0.1:13307 -L 25308:127.0.0.1:13308 -L 25309:127.0.0.1:13309 -L 25310:127.0.0.1:13310 \"$HOST\" & "
       ++ "TUN_PID=$!; trap 'kill \"$TUN_PID\" 2>/dev/null || true' EXIT; sleep 1; "
-      ++ "if curl -sf http://127.0.0.1:25306/health > \"$W/gen68-health.json\" "
-      ++ "&& python3 \"$ROOT/compiler-lab/extensions/noble_gpu_advisor/advisor.py\" --audit-health \"$W/gen68-health.json\" --silicon m2-ultra --batch 32 --kv-len 512 > \"$W/advisor-audit.json\" "
-      ++ "&& \"$RLVR_BIN\" --endpoint http://127.0.0.1:25306 --endpoint http://127.0.0.1:25307 --endpoint http://127.0.0.1:25308 --health-only --rollout-burst \"$BURST\" > \"$W/rlvr-ledger.json\"; "
+      ++ "if curl -sf http://127.0.0.1:25306/health > \"$W/gen70-health.json\" "
+      ++ "&& curl -sf http://127.0.0.1:25309/health > \"$W/gen70-nemotron-health.json\" "
+      ++ "&& curl -sf http://127.0.0.1:25310/health > \"$W/gen70-rwkv7-health.json\" "
+      ++ "&& python3 \"$ROOT/compiler-lab/extensions/noble_gpu_advisor/advisor.py\" --audit-health \"$W/gen70-health.json\" --silicon m2-ultra --batch 32 --kv-len 512 > \"$W/advisor-audit.json\" "
+      ++ "&& \"$RLVR_BIN\" --endpoint http://127.0.0.1:25306 --endpoint http://127.0.0.1:25307 --endpoint http://127.0.0.1:25308 --endpoint http://127.0.0.1:25309 --endpoint http://127.0.0.1:25310 --health-only --rollout-burst \"$BURST\" > \"$W/rlvr-ledger.json\"; "
       ++ "then printf 'PASS'; else printf 'FAIL'; fi"
     ),
     condition 8 [
@@ -198,11 +200,11 @@ in
     ],
     shell 9 60 (
       "set -eu; cat >/dev/null; "
-      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"PASS\",\"stage\":\"stage24-wave21-gen69\",\"all_5_labs_and_3_ports_verified\":true}'"
+      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"PASS\",\"stage\":\"stage25-wave22-gen72\",\"all_5_labs_and_5_ports_verified\":true}'"
     ),
     shell 10 60 (
       "set -eu; cat >/dev/null; "
-      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"FAIL\",\"stage\":\"stage24-wave21-gen69\",\"all_5_labs_and_3_ports_verified\":false}'"
+      ++ "printf '{\"schema\":\"lattice.noble-fleet-gate.v1\",\"verdict\":\"FAIL\",\"stage\":\"stage25-wave22-gen72\",\"all_5_labs_and_5_ports_verified\":false}'"
     ),
     merge 11 "first" ["pass_branch", "fail_branch"],
     shell 12 30 (
