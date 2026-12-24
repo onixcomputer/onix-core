@@ -1165,7 +1165,7 @@ fun onix =>
                 { root_name: "app-state-root", root_blake3: null, set_ok: false, sync_ok: false, stderr: $snap.stderr }
               }
               let app_receipt_ok = if $receipt_available and $snap.ok {
-                let r = (^$mantle_bin receipt append --kind app-state --host $host_name --payload-file $app_manifest_file --chain-file $chain_file --cas-url $cas_url --json | complete)
+                let r = (^$mantle_bin receipt append --kind sync --summary "app-state-root" --host $host_name --payload-file $app_manifest_file --chain-file $chain_file --cas-url $cas_url --json | complete)
                 $r.exit_code == 0
               } else {
                 false
@@ -1307,6 +1307,7 @@ fun onix =>
                   Group = cfg.group,
                   RuntimeDirectory = "mantle-ca",
                   RuntimeDirectoryMode = "0700",
+                  RuntimeDirectoryPreserve = "yes",
                   Environment = [
                     "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
                     "MANTLE_CA_UCAN_KEY_DIR=%{cfg.ucan_key_dir}",
@@ -1368,6 +1369,7 @@ fun onix =>
                     "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
                     "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
                   ],
+                  ExecStartPre = "+%{cfg.nu_bin} --no-config-file -c \"mkdir %{cfg.lazy_mount_dir}; ^chown %{cfg.user}:%{cfg.group} %{cfg.lazy_mount_dir}\"",
                   ExecStart = "%{cfg.nu_bin} --no-config-file %{lazy_script_path}",
                   Restart = "on-failure",
                   RestartSec = "10",
