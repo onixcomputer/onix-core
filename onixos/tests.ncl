@@ -50,6 +50,7 @@ fun onix =>
     llm-agents = (import "services/llm-agents.ncl") onix,
     loki = (import "services/loki.ncl") onix,
     mac-pro-mlx-serve = (import "services/mac-pro-mlx-serve.ncl") onix,
+    mantle-ca-plane = (import "services/mantle-ca-plane.ncl") onix,
     mantle-daemon = (import "services/mantle-daemon.ncl") onix,
     mantle-devshell = (import "services/mantle-devshell.ncl") onix,
     mantle-fleet = (import "services/mantle-fleet.ncl") onix,
@@ -135,6 +136,7 @@ fun onix =>
     service_catalog.llm-agents,
     service_catalog.loki,
     service_catalog.mac-pro-mlx-serve,
+    service_catalog.mantle-ca-plane,
     service_catalog.mantle-daemon,
     service_catalog.mantle-devshell,
     service_catalog.mantle-fleet,
@@ -4785,6 +4787,98 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let mantle_ca_plane_convergence_tests =
+    let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
+    let converged_services = [
+      "mantle-ca-plane",
+      "aspen-vault",
+      "onix-creds-agent",
+      "mantle-ratchet-scheduler",
+      "mantle-daemon",
+    ]
+    in
+    let aspen2_ca_out = eval_inventory_instance "aspen2" host_inventory "mantle-ca-plane" "host" in
+    let aspen3_ca_out = eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-ca-plane" "host" in
+    let aspen2_ca_host = aspen2_ca_out.host | onix.host.HostOutput in
+    let aspen3_ca_host = aspen3_ca_out.host | onix.host.HostOutput in
+    let aspen2_ca_manifest = std.deserialize 'Json aspen2_ca_host.files."mantle-ca/ca-plane.json".text in
+    let aspen3_ca_manifest = std.deserialize 'Json aspen3_ca_host.files."mantle-ca/ca-plane.json".text in
+    let aspen2_ucan_policy = std.deserialize 'Json aspen2_ca_host.files."mantle-ca/ucan-policy.json".text in
+    let aspen3_ucan_policy = std.deserialize 'Json aspen3_ca_host.files."mantle-ca/ucan-policy.json".text in
+    let aspen2_ca_unit = aspen2_ca_host.units."mantle-ca-sync.service".sections.Unit in
+    let aspen2_ca_timer = aspen2_ca_host.units."mantle-ca-sync.timer".sections.Timer in
+    let aspen3_ca_timer = aspen3_ca_host.units."mantle-ca-sync.timer".sections.Timer in
+    let aspen2_stack_outs =
+      converged_services
+      |> std.array.map (fun svc => eval_inventory_instance "aspen2" host_inventory svc "host")
+    in
+    let aspen3_stack_outs =
+      converged_services
+      |> std.array.map (fun svc => eval_inventory_instance "aspen3" aspen3_host_inventory svc "host")
+    in
+    let aspen2_ratchet_script =
+      (eval_inventory_instance "aspen2" host_inventory "mantle-ratchet-scheduler" "host").host.files."mantle-ratchet/run-scheduler-tick.nu".text
+    in
+    let aspen3_ratchet_script =
+      (eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-ratchet-scheduler" "host").host.files."mantle-ratchet/run-scheduler-tick.nu".text
+    in
+    [
+      # Both aspen2 (primary) and aspen3 (failover) wire all 5 CA-plane convergence services with zero Nix packages and JSON-serializable configs
+      converged_services
+        |> std.array.all (fun svc =>
+          std.record.has_field svc host_inventory.instances
+          && std.record.has_field svc aspen3_host_inventory.instances
+          && !(std.array.any has_nix_pkg (std.record.get svc service_catalog).interface.packages)
+          && std.is_string (std.serialize 'Json (std.record.get svc host_inventory.instances).roles.host.settings)
+          && std.is_string (std.serialize 'Json (std.record.get svc aspen3_host_inventory.instances).roles.host.settings)
+        ),
+      # Zero Clan vars across every converged service on both aspen2 and aspen3
+      aspen2_stack_outs |> std.array.all credentials.assert_zero_clan_vars,
+      aspen3_stack_outs |> std.array.all credentials.assert_zero_clan_vars,
+      # Primary (aspen2) 6-layer manifest, UCAN policy, unit ordering, and 10s jitter timer
+      aspen2_ca_manifest.schema == "mantle.ca-plane-manifest.v1",
+      aspen2_ca_manifest.host_name == "aspen2",
+      aspen2_ca_manifest.host_role == "primary",
+      aspen2_ca_manifest.aspen_vault_url == "http://127.0.0.1:8443",
+      aspen2_ca_manifest.layer1_store_overlay.state_dir == "/var/lib/kiln-mantle/state",
+      aspen2_ca_manifest.layer2_tree_cache_dir == "/var/lib/kiln-mantle/trees",
+      aspen2_ca_manifest.layer3_hyperstore_dir == "/var/lib/kiln-mantle/hyperstore",
+      aspen2_ca_manifest.layer4_receipts_dir == "/var/lib/kiln-mantle/receipts",
+      aspen2_ca_manifest.layer5_roots_dir == "/var/lib/kiln-mantle/roots",
+      aspen2_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
+      aspen2_ca_manifest.layer6_zero_clan_vars == true,
+      aspen2_ucan_policy.require_ed25519 == true,
+      aspen2_ucan_policy.forbid_clan_vars == true,
+      aspen2_ucan_policy.max_ttl_secs == 3600,
+      std.array.elem "mantle-cas-http.service" aspen2_ca_unit.After,
+      std.array.elem "aspen-vault.service" aspen2_ca_unit.After,
+      std.array.elem "onix-creds-agent.socket" aspen2_ca_unit.After,
+      aspen2_ca_timer.OnBootSec == "45s",
+      aspen2_ca_timer.OnUnitActiveSec == "5min",
+      aspen2_ca_timer.RandomizedDelaySec == "10s",
+      aspen2_ca_timer.Persistent == "true",
+      # Failover (aspen3) 6-layer manifest, UCAN policy, and 90s staggered timer
+      aspen3_ca_manifest.host_name == "aspen3",
+      aspen3_ca_manifest.host_role == "failover",
+      aspen3_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
+      aspen3_ca_manifest.layer6_zero_clan_vars == true,
+      aspen3_ucan_policy.require_ed25519 == true,
+      aspen3_ucan_policy.forbid_clan_vars == true,
+      aspen3_ca_timer.OnBootSec == "45s",
+      aspen3_ca_timer.OnUnitActiveSec == "5min",
+      aspen3_ca_timer.RandomizedDelaySec == "90s",
+      aspen3_ca_timer.Persistent == "true",
+      # Ratchet scheduler publishes into the distributed CA Merkle receipt chain on both hosts
+      std.string.contains "receipt append --kind ratchet" aspen2_ratchet_script,
+      std.string.contains "ca_receipt_digest" aspen2_ratchet_script,
+      std.string.contains "receipt append --kind ratchet" aspen3_ratchet_script,
+      std.string.contains "ca_receipt_digest" aspen3_ratchet_script,
+      # britton-desktop inventory remains completely untouched
+      !(std.record.has_field "mantle-ca-plane" britton_desktop_host_inventory.instances),
+      !(std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances),
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     credential_source_adt = credential_source_adt_tests,
@@ -4795,6 +4889,7 @@ fun onix =>
     fleet_rising_tide_dag = fleet_rising_tide_dag_tests,
     mantle_active_fleet_wiring = mantle_active_fleet_wiring_tests,
     mantle_ratchet_scheduler_wiring = mantle_ratchet_scheduler_wiring_tests,
+    mantle_ca_plane_convergence = mantle_ca_plane_convergence_tests,
     boot_bless_grub_dir_parity = boot_bless_grub_dir_parity_tests,
     activation_safe_timeout_and_burst = activation_safe_timeout_and_burst_tests,
     raft_voter_topology_contract = raft_voter_topology_contract_tests,

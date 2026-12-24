@@ -192,6 +192,19 @@ fun onix =>
       },
     },
 
+    mantle-ca-plane = {
+      service = "mantle-ca-plane",
+      roles.host = {
+        machines = ["aspen2"],
+        settings = {
+          host_name = "aspen2",
+          host_role = "primary",
+          sync_interval = "5min",
+          randomized_delay_sec = "10s",
+        },
+      },
+    },
+
     aspen-vault = {
       service = "aspen-vault",
       roles.host = {

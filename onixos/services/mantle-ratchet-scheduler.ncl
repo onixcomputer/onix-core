@@ -482,6 +482,85 @@ fun onix =>
             write-atomic-json $latest_path $receipt_json
             write-atomic-json $archived_path $receipt_json
 
+            # 5b. Publish atomic scheduler receipt into the distributed CA Merkle receipt chain when supported and CAS is healthy.
+            let mantle_bin_cfg = ($env.MANTLE_RATCHET_MANTLE_BIN? | default "/run/current-system/sw/bin/mantle")
+            let mantle_bin = if ($mantle_bin_cfg | path exists) {
+              $mantle_bin_cfg
+            } else {
+              which mantle | get -o 0.path | default $mantle_bin_cfg
+            }
+            let ca_cas_url = ($env.MANTLE_RATCHET_CAS_URL? | default "http://127.0.0.1:7780")
+            let ca_chain_file = ($env.MANTLE_RATCHET_CA_CHAIN_FILE? | default "/var/lib/kiln-mantle/receipts/chain.json")
+            let ca_cas_health_url = $"($ca_cas_url | str trim --right --char '/')/v1/cas/health"
+            let ca_cas_healthy = (try {
+              let _ = (http get --max-time 3sec $ca_cas_health_url)
+              true
+            } catch {
+              false
+            })
+            let mantle_receipt_supported = if ($mantle_bin | str trim | is-empty) {
+              false
+            } else if (if ($mantle_bin | str starts-with "/") { $mantle_bin | path exists } else { which $mantle_bin | is-not-empty }) {
+              let probe = (try { ^$mantle_bin receipt append --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+              $probe.exit_code == 0
+            } else {
+              false
+            }
+            let ca_receipt_pub = if $mantle_receipt_supported and $ca_cas_healthy {
+              let chain_parent = ($ca_chain_file | path dirname)
+              try { mkdir $chain_parent } catch { null }
+              let app_res = (^$mantle_bin receipt append --kind ratchet --host $host_name --payload-file $latest_path --chain-file $ca_chain_file --cas-url $ca_cas_url --json | complete)
+              let app_json = if $app_res.exit_code == 0 {
+                try { $app_res.stdout | from json } catch { null }
+              } else {
+                null
+              }
+              let ca_digest = if $app_json != null {
+                $app_json | get -o node_digest | default ($app_json | get -o head_digest | default ($app_json | get -o digest | default null))
+              } else {
+                null
+              }
+              {
+                available: true
+                cas_healthy: true
+                published: ($app_res.exit_code == 0)
+                exit_code: $app_res.exit_code
+                ca_receipt_digest: $ca_digest
+                chain_file: $ca_chain_file
+                cas_url: $ca_cas_url
+                stderr: ($app_res.stderr | str trim)
+              }
+            } else {
+              {
+                available: $mantle_receipt_supported
+                cas_healthy: $ca_cas_healthy
+                published: false
+                exit_code: null
+                ca_receipt_digest: null
+                chain_file: $ca_chain_file
+                cas_url: $ca_cas_url
+                stderr: (if not $mantle_receipt_supported { "mantle receipt subcommand unavailable" } else { "local Aspen CAS unhealthy" })
+              }
+            }
+
+            let status_summary = {
+              schema: "mantle.ratchet-scheduler-status.v1"
+              host: $host_name
+              host_role: $host_role
+              timestamp_utc: $timestamp_utc
+              epoch_secs: $epoch_secs
+              elapsed_ms: $elapsed_ms
+              ok: $tick_ok
+              receipt_path: $latest_path
+              receipt_digest_algorithm: $digest_info.algorithm
+              receipt_blake3: $digest_info.blake3
+              receipt_digest: $digest_info.digest
+              ca_receipt_digest: $ca_receipt_pub.ca_receipt_digest
+              ca_receipt_chain: $ca_receipt_pub
+            }
+            let status_path = ($receipts_dir | path join "status.json")
+            write-atomic-json $status_path (($status_summary | to json --indent 2) + "\n")
+
             # Prune >50 old epoch receipts to keep receipt storage strictly bounded.
             let old_receipts = (
               try { ls $receipts_dir } catch { [] }
@@ -504,6 +583,7 @@ fun onix =>
         [
           cfg.state_dir,
           "-%{cfg.publish_cas_dir}",
+          "-/var/lib/kiln-mantle/receipts",
           "-%{user_cache_dir}",
         ]
       in
@@ -647,6 +727,11 @@ fun onix =>
         std.string.contains "runs list --output json" tick_script,
         std.string.contains "octet_vein_aspen_ratchet.nu" tick_script,
         std.string.contains "mantle.ratchet-scheduler-receipt.v1" tick_script,
+        std.string.contains "receipt append --kind ratchet" tick_script,
+        std.string.contains "/var/lib/kiln-mantle/receipts/chain.json" tick_script,
+        std.string.contains "http://127.0.0.1:7780" tick_script,
+        std.string.contains "ca_receipt_digest" tick_script,
+        std.string.contains "mantle.ratchet-scheduler-status.v1" tick_script,
         std.string.contains "skip 50" tick_script,
 
         # Primary (aspen2) service & timer wiring
@@ -666,6 +751,7 @@ fun onix =>
         std.array.elem "PATH=/run/current-system/sw/bin:/usr/bin:/bin" primary_svc.Environment,
         std.array.elem "/var/lib/mantle-ratchet" primary_svc.ReadWritePaths,
         std.array.elem "-/var/lib/kiln-mantle/cas" primary_svc.ReadWritePaths,
+        std.array.elem "-/var/lib/kiln-mantle/receipts" primary_svc.ReadWritePaths,
         std.array.elem "-/home/brittonr/.cache" primary_svc.ReadWritePaths,
         primary_timer.OnBootSec == "2min",
         primary_timer.OnUnitActiveSec == "15min",

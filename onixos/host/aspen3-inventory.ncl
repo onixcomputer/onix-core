@@ -510,6 +510,19 @@ fun onix =>
       },
     },
 
+    mantle-ca-plane = {
+      service = "mantle-ca-plane",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          host_name = "aspen3",
+          host_role = "failover",
+          sync_interval = "5min",
+          randomized_delay_sec = "90s",
+        },
+      },
+    },
+
     # Note: `molten-node.ncl` currently pulls `"nix"` (pending upstream
     # Nix-daemon-free `molten-node-source-binding-v2`). Omit `molten-node` here
     # so `aspen3-packages.json` stays strictly zero-Nix; `molten-fabric` pins
