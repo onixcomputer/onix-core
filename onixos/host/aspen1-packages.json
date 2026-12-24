@@ -88,7 +88,7 @@
     "logrotate": "/nix/store/zbpb9a4q54ry7xpls4drz5bnlmvfmsa6-logrotate-3.22.0",
     "loki": "/nix/store/rwmy8bax4jcf91xj5rb7rpsjp676dnzg-grafana-loki-3.7.8",
     "lsof": "/nix/store/v993z4xq0z6zqdddyavbhwk0swll9bla-lsof-4.99.7",
-    "mantle-bin": "/nix/store/lnq4kpgkmcbi2njd7yig344iwsyf6f27-mantle-129a966cb-x86_64",
+    "mantle-bin": "/nix/store/rq33xj6lqgx1hq4xllyx91zv2fz8y9hx-mantle-b2ae1715a-x86_64",
     "mesh-llm": "/nix/store/an15lipfjrvw2z9i26aw6lx63vnm7aa7-mesh-llm-0.72.2",
     "mesh-research": "/nix/store/in41f9s3nbcr5pb1qqgjk3v1043d51yw-onix-mesh-research-0.1.0",
     "microcode-amd": "/nix/store/8zilih1lhzg011h2v6107654d3rrfbk1-amd-ucode-20261019",
