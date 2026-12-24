@@ -1488,7 +1488,7 @@ fun onix =>
                     and (($prev_entry | get -o fingerprint | default "") == $fingerprint)
                     and ($prev_digest != null)
                   )
-                  mut asset_cas_digest = null
+                  mut asset_cas_digest: any = null
                   mut asset_sync_mode = "manifest-indexed"
                   mut next_file_digests = {}
                   if $stamp_hit {
@@ -1872,7 +1872,7 @@ fun onix =>
                     "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
                     "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
                   ],
-                  ExecStartPre = "+%{cfg.nu_bin} --no-config-file -c \"mkdir %{cfg.lazy_mount_dir}; ^chown %{cfg.user}:%{cfg.group} %{cfg.lazy_mount_dir}\"",
+                  ExecStartPre = "+%{cfg.nu_bin} --no-config-file -c \"try { ^fusermount3 -u %{cfg.lazy_mount_dir} } catch {}; try { ^umount -l %{cfg.lazy_mount_dir} } catch {}; mkdir %{cfg.lazy_mount_dir}; ^chown %{cfg.user}:%{cfg.group} %{cfg.lazy_mount_dir}\"",
                   ExecStart = "%{cfg.nu_bin} --no-config-file %{lazy_script_path}",
                   Restart = "on-failure",
                   RestartSec = "10",
