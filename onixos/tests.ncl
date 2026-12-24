@@ -4746,19 +4746,25 @@ fun onix =>
   let mantle_ratchet_scheduler_wiring_tests =
     let aspen2_out = eval_inventory_instance "aspen2" host_inventory "mantle-ratchet-scheduler" "host" in
     let aspen3_out = eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-ratchet-scheduler" "host" in
+    let macpro_out = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "mantle-ratchet-scheduler" "host" in
     let aspen2_host = aspen2_out.host | onix.host.HostOutput in
     let aspen3_host = aspen3_out.host | onix.host.HostOutput in
+    let macpro_host = macpro_out.host | onix.host.HostOutput in
     let aspen2_svc = aspen2_host.units."mantle-ratchet-scheduler.service".sections.Service in
     let aspen2_timer = aspen2_host.units."mantle-ratchet-scheduler.timer".sections.Timer in
     let aspen3_svc = aspen3_host.units."mantle-ratchet-scheduler.service".sections.Service in
     let aspen3_timer = aspen3_host.units."mantle-ratchet-scheduler.timer".sections.Timer in
+    let macpro_svc = macpro_host.units."mantle-ratchet-scheduler.service".sections.Service in
+    let macpro_timer = macpro_host.units."mantle-ratchet-scheduler.timer".sections.Timer in
     let aspen2_settings = host_inventory.instances."mantle-ratchet-scheduler".roles.host.settings in
     let aspen3_settings = aspen3_host_inventory.instances."mantle-ratchet-scheduler".roles.host.settings in
+    let macpro_settings = britton_mac_pro_host_inventory.instances."mantle-ratchet-scheduler".roles.host.settings in
     [
-      # Strictly JSON-serializable inventory settings on both hosts
+      # Strictly JSON-serializable inventory settings on all 3 hosts (aspen2, aspen3, britton-mac-pro)
       std.is_string (std.serialize 'Json aspen2_settings),
       std.is_string (std.serialize 'Json aspen3_settings),
-      # aspen2 is primary with 15s jitter and mantle-ratchet-scheduler.timer
+      std.is_string (std.serialize 'Json macpro_settings),
+      # aspen2 is primary with 15s jitter, StateDirectory = "mantle-ratchet", and "-"-prefixed ReadWritePaths
       aspen2_settings.host_role == "primary",
       aspen2_settings.schedule_interval == "15min",
       aspen2_settings.randomized_delay_sec == "15s",
@@ -4766,23 +4772,45 @@ fun onix =>
       std.record.has_field "mantle-ratchet-scheduler.timer" aspen2_host.units,
       std.record.has_field "mantle-ratchet/lattice-config.ncl" aspen2_host.files,
       std.record.has_field "mantle-ratchet/run-scheduler-tick.nu" aspen2_host.files,
+      aspen2_svc.StateDirectory == "mantle-ratchet",
+      aspen2_svc.ReadWritePaths |> std.array.all (fun p => std.string.is_match "^-" p),
+      std.array.elem "-/var/lib/mantle-ratchet" aspen2_svc.ReadWritePaths,
       std.array.elem "MANTLE_RATCHET_HOST_ROLE=primary" aspen2_svc.Environment,
       aspen2_timer.OnUnitActiveSec == "15min",
       aspen2_timer.RandomizedDelaySec == "15s",
       aspen2_host.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
-      # aspen3 is staggered failover with 180s jitter
+      # aspen3 is staggered failover with 180s jitter, StateDirectory = "mantle-ratchet", and "-"-prefixed ReadWritePaths
       aspen3_settings.host_role == "failover",
       aspen3_settings.schedule_interval == "15min",
       aspen3_settings.randomized_delay_sec == "180s",
       std.record.has_field "mantle-ratchet-scheduler.service" aspen3_host.units,
       std.record.has_field "mantle-ratchet-scheduler.timer" aspen3_host.units,
+      aspen3_svc.StateDirectory == "mantle-ratchet",
+      aspen3_svc.ReadWritePaths |> std.array.all (fun p => std.string.is_match "^-" p),
+      std.array.elem "-/var/lib/mantle-ratchet" aspen3_svc.ReadWritePaths,
       std.array.elem "MANTLE_RATCHET_HOST_ROLE=failover" aspen3_svc.Environment,
       aspen3_timer.OnUnitActiveSec == "15min",
       aspen3_timer.RandomizedDelaySec == "180s",
       aspen3_host.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
-      # Zero Clan vars on both hosts and britton-desktop stays untouched
+      # britton-mac-pro is staggered failover with 120s jitter, StateDirectory = "mantle-ratchet", and "-"-prefixed ReadWritePaths
+      macpro_settings.host_role == "failover",
+      macpro_settings.schedule_interval == "15min",
+      macpro_settings.randomized_delay_sec == "120s",
+      std.record.has_field "mantle-ratchet-scheduler.service" macpro_host.units,
+      std.record.has_field "mantle-ratchet-scheduler.timer" macpro_host.units,
+      std.record.has_field "mantle-ratchet/lattice-config.ncl" macpro_host.files,
+      std.record.has_field "mantle-ratchet/run-scheduler-tick.nu" macpro_host.files,
+      macpro_svc.StateDirectory == "mantle-ratchet",
+      macpro_svc.ReadWritePaths |> std.array.all (fun p => std.string.is_match "^-" p),
+      std.array.elem "-/var/lib/mantle-ratchet" macpro_svc.ReadWritePaths,
+      std.array.elem "MANTLE_RATCHET_HOST_ROLE=failover" macpro_svc.Environment,
+      macpro_timer.OnUnitActiveSec == "15min",
+      macpro_timer.RandomizedDelaySec == "120s",
+      macpro_host.units."mantle-ratchet-scheduler.timer".wanted_by == ["timers.target"],
+      # Zero Clan vars on all 3 hosts and britton-desktop stays untouched
       credentials.assert_zero_clan_vars aspen2_out,
       credentials.assert_zero_clan_vars aspen3_out,
+      credentials.assert_zero_clan_vars macpro_out,
       !(std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances),
     ]
     |> std.test.assert_all
@@ -4799,15 +4827,21 @@ fun onix =>
     in
     let aspen2_ca_out = eval_inventory_instance "aspen2" host_inventory "mantle-ca-plane" "host" in
     let aspen3_ca_out = eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-ca-plane" "host" in
+    let macpro_ca_out = eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "mantle-ca-plane" "host" in
     let aspen2_ca_host = aspen2_ca_out.host | onix.host.HostOutput in
     let aspen3_ca_host = aspen3_ca_out.host | onix.host.HostOutput in
+    let macpro_ca_host = macpro_ca_out.host | onix.host.HostOutput in
     let aspen2_ca_manifest = std.deserialize 'Json aspen2_ca_host.files."mantle-ca/ca-plane.json".text in
     let aspen3_ca_manifest = std.deserialize 'Json aspen3_ca_host.files."mantle-ca/ca-plane.json".text in
+    let macpro_ca_manifest = std.deserialize 'Json macpro_ca_host.files."mantle-ca/ca-plane.json".text in
     let aspen2_ucan_policy = std.deserialize 'Json aspen2_ca_host.files."mantle-ca/ucan-policy.json".text in
     let aspen3_ucan_policy = std.deserialize 'Json aspen3_ca_host.files."mantle-ca/ucan-policy.json".text in
+    let macpro_ucan_policy = std.deserialize 'Json macpro_ca_host.files."mantle-ca/ucan-policy.json".text in
     let aspen2_ca_unit = aspen2_ca_host.units."mantle-ca-sync.service".sections.Unit in
     let aspen2_ca_timer = aspen2_ca_host.units."mantle-ca-sync.timer".sections.Timer in
     let aspen3_ca_timer = aspen3_ca_host.units."mantle-ca-sync.timer".sections.Timer in
+    let macpro_ca_unit = macpro_ca_host.units."mantle-ca-sync.service".sections.Unit in
+    let macpro_ca_timer = macpro_ca_host.units."mantle-ca-sync.timer".sections.Timer in
     let aspen2_stack_outs =
       converged_services
       |> std.array.map (fun svc => eval_inventory_instance "aspen2" host_inventory svc "host")
@@ -4816,30 +4850,43 @@ fun onix =>
       converged_services
       |> std.array.map (fun svc => eval_inventory_instance "aspen3" aspen3_host_inventory svc "host")
     in
+    let macpro_stack_outs =
+      converged_services
+      |> std.array.map (fun svc => eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory svc "host")
+    in
     let aspen2_ratchet_script =
       (eval_inventory_instance "aspen2" host_inventory "mantle-ratchet-scheduler" "host").host.files."mantle-ratchet/run-scheduler-tick.nu".text
     in
     let aspen3_ratchet_script =
       (eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-ratchet-scheduler" "host").host.files."mantle-ratchet/run-scheduler-tick.nu".text
     in
+    let macpro_ratchet_script =
+      (eval_inventory_instance "britton-mac-pro" britton_mac_pro_host_inventory "mantle-ratchet-scheduler" "host").host.files."mantle-ratchet/run-scheduler-tick.nu".text
+    in
     [
-      # Both aspen2 (primary) and aspen3 (failover) wire all 5 CA-plane convergence services with zero Nix packages and JSON-serializable configs
+      # aspen2 (primary), aspen3 (failover), and britton-mac-pro (failover) wire all 5 CA-plane convergence services with zero Nix packages and JSON-serializable configs
       converged_services
         |> std.array.all (fun svc =>
           std.record.has_field svc host_inventory.instances
           && std.record.has_field svc aspen3_host_inventory.instances
+          && std.record.has_field svc britton_mac_pro_host_inventory.instances
           && !(std.array.any has_nix_pkg (std.record.get svc service_catalog).interface.packages)
           && std.is_string (std.serialize 'Json (std.record.get svc host_inventory.instances).roles.host.settings)
           && std.is_string (std.serialize 'Json (std.record.get svc aspen3_host_inventory.instances).roles.host.settings)
+          && std.is_string (std.serialize 'Json (std.record.get svc britton_mac_pro_host_inventory.instances).roles.host.settings)
         ),
-      # Zero Clan vars across every converged service on both aspen2 and aspen3
+      # Zero Clan vars across every converged service on aspen2, aspen3, and britton-mac-pro
       aspen2_stack_outs |> std.array.all credentials.assert_zero_clan_vars,
       aspen3_stack_outs |> std.array.all credentials.assert_zero_clan_vars,
-      # Primary (aspen2) 6-layer manifest, UCAN policy, unit ordering, and 10s jitter timer
+      macpro_stack_outs |> std.array.all credentials.assert_zero_clan_vars,
+      # Primary (aspen2) 6-layer manifest, /mantle/store provisioning, UCAN policy, unit ordering, and 10s jitter timer
       aspen2_ca_manifest.schema == "mantle.ca-plane-manifest.v1",
       aspen2_ca_manifest.host_name == "aspen2",
       aspen2_ca_manifest.host_role == "primary",
+      aspen2_ca_manifest.store_prefix == "/mantle/store",
+      aspen2_ca_manifest.mantle_store_dir == "/mantle/store",
       aspen2_ca_manifest.aspen_vault_url == "http://127.0.0.1:8443",
+      aspen2_ca_manifest.layer1_store_overlay.store_prefix == "/mantle/store",
       aspen2_ca_manifest.layer1_store_overlay.state_dir == "/var/lib/kiln-mantle/state",
       aspen2_ca_manifest.layer2_tree_cache_dir == "/var/lib/kiln-mantle/trees",
       aspen2_ca_manifest.layer3_hyperstore_dir == "/var/lib/kiln-mantle/hyperstore",
@@ -4847,6 +4894,8 @@ fun onix =>
       aspen2_ca_manifest.layer5_roots_dir == "/var/lib/kiln-mantle/roots",
       aspen2_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       aspen2_ca_manifest.layer6_zero_clan_vars == true,
+      std.array.elem "d /mantle/store 0755 root root -" aspen2_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" aspen2_ca_host.tmpfiles,
       aspen2_ucan_policy.require_ed25519 == true,
       aspen2_ucan_policy.forbid_clan_vars == true,
       aspen2_ucan_policy.max_ttl_secs == 3600,
@@ -4857,22 +4906,50 @@ fun onix =>
       aspen2_ca_timer.OnUnitActiveSec == "5min",
       aspen2_ca_timer.RandomizedDelaySec == "10s",
       aspen2_ca_timer.Persistent == "true",
-      # Failover (aspen3) 6-layer manifest, UCAN policy, and 90s staggered timer
+      # Failover (aspen3) 6-layer manifest, /mantle/store provisioning, UCAN policy, and 90s staggered timer
       aspen3_ca_manifest.host_name == "aspen3",
       aspen3_ca_manifest.host_role == "failover",
+      aspen3_ca_manifest.store_prefix == "/mantle/store",
+      aspen3_ca_manifest.mantle_store_dir == "/mantle/store",
       aspen3_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
       aspen3_ca_manifest.layer6_zero_clan_vars == true,
+      std.array.elem "d /mantle/store 0755 root root -" aspen3_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" aspen3_ca_host.tmpfiles,
       aspen3_ucan_policy.require_ed25519 == true,
       aspen3_ucan_policy.forbid_clan_vars == true,
       aspen3_ca_timer.OnBootSec == "45s",
       aspen3_ca_timer.OnUnitActiveSec == "5min",
       aspen3_ca_timer.RandomizedDelaySec == "90s",
       aspen3_ca_timer.Persistent == "true",
-      # Ratchet scheduler publishes into the distributed CA Merkle receipt chain on both hosts
+      # Failover (britton-mac-pro) 6-layer manifest, /mantle/store provisioning, UCAN policy, unit ordering, and 60s staggered timer
+      macpro_ca_manifest.schema == "mantle.ca-plane-manifest.v1",
+      macpro_ca_manifest.host_name == "britton-mac-pro",
+      macpro_ca_manifest.host_role == "failover",
+      macpro_ca_manifest.store_prefix == "/mantle/store",
+      macpro_ca_manifest.mantle_store_dir == "/mantle/store",
+      macpro_ca_manifest.aspen_vault_url == "http://127.0.0.1:8443",
+      macpro_ca_manifest.layer1_store_overlay.store_prefix == "/mantle/store",
+      macpro_ca_manifest.layer6_creds_socket == "/run/onix-creds/socket",
+      macpro_ca_manifest.layer6_zero_clan_vars == true,
+      std.array.elem "d /mantle/store 0755 root root -" macpro_ca_host.tmpfiles,
+      std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" macpro_ca_host.tmpfiles,
+      macpro_ucan_policy.require_ed25519 == true,
+      macpro_ucan_policy.forbid_clan_vars == true,
+      macpro_ucan_policy.max_ttl_secs == 3600,
+      std.array.elem "mantle-cas-http.service" macpro_ca_unit.After,
+      std.array.elem "aspen-vault.service" macpro_ca_unit.After,
+      std.array.elem "onix-creds-agent.socket" macpro_ca_unit.After,
+      macpro_ca_timer.OnBootSec == "45s",
+      macpro_ca_timer.OnUnitActiveSec == "5min",
+      macpro_ca_timer.RandomizedDelaySec == "60s",
+      macpro_ca_timer.Persistent == "true",
+      # Ratchet scheduler publishes into the distributed CA Merkle receipt chain on all 3 hosts
       std.string.contains "receipt append --kind ratchet" aspen2_ratchet_script,
       std.string.contains "ca_receipt_digest" aspen2_ratchet_script,
       std.string.contains "receipt append --kind ratchet" aspen3_ratchet_script,
       std.string.contains "ca_receipt_digest" aspen3_ratchet_script,
+      std.string.contains "receipt append --kind ratchet" macpro_ratchet_script,
+      std.string.contains "ca_receipt_digest" macpro_ratchet_script,
       # britton-desktop inventory remains completely untouched
       !(std.record.has_field "mantle-ca-plane" britton_desktop_host_inventory.instances),
       !(std.record.has_field "mantle-ratchet-scheduler" britton_desktop_host_inventory.instances),

@@ -474,6 +474,32 @@ fun onix =>
       },
     },
 
+    mantle-ratchet-scheduler = {
+      service = "mantle-ratchet-scheduler",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          host_role = "failover",
+          schedule_interval = "15min",
+          randomized_delay_sec = "120s",
+        },
+      },
+    },
+
+    mantle-ca-plane = {
+      service = "mantle-ca-plane",
+      roles.host = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          host_name = "britton-mac-pro",
+          host_role = "failover",
+          aspen_vault_url = "http://127.0.0.1:8443",
+          sync_interval = "5min",
+          randomized_delay_sec = "60s",
+        },
+      },
+    },
+
     # 5-node replicated Aspen Vault Authority + 3-of-5 Shamir peer unseal policy
     # (local loopback HTTP + direct-LAN Iroh `/onix/vault/1` on end0:8444).
     # Note: `aspen-direct-stream.ncl` already declares `britton-mac-pro` (`end0`,

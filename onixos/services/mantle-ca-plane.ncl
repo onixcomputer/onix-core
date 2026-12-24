@@ -40,6 +40,12 @@ fun onix =>
     && !(v == "/var/tmp" || std.string.is_match "^/var/tmp/" v)
     && !(v == "/run" || std.string.is_match "^/run/" v)
   in
+  let is_valid_mantle_store_dir = fun v =>
+    disk_headroom.is_safe_absolute_path v
+    && std.string.is_match "^/mantle/[^/].*$" v
+    && !(std.string.contains ".." v)
+    && !(credentials.is_forbidden_secret_path v)
+  in
   let is_valid_http_url = fun v =>
     if !(std.is_string v) || !(std.string.is_match "^https?://[A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$" v) then
       false
@@ -105,6 +111,16 @@ fun onix =>
         |> std.contract.blame
     )
   in
+  let MantleStoreDir =
+    std.contract.custom (fun label value =>
+      if is_valid_mantle_store_dir value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid mantle_store_dir '%{std.to_string value}': must be a non-empty absolute path starting with '/mantle/' without '..'"
+        |> std.contract.blame
+    )
+  in
   let HttpUrl =
     std.contract.custom (fun label value =>
       if is_valid_http_url value then
@@ -166,6 +182,8 @@ fun onix =>
       'Error { message = "mantle-ca-plane: host_role must be strictly 'primary' or 'failover'" }
     else if !(is_valid_state_root cfg.state_root) then
       'Error { message = "mantle-ca-plane: state_root must be a persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, /run, and /run/secrets without '..'" }
+    else if !(is_valid_mantle_store_dir cfg.mantle_store_dir) then
+      'Error { message = "mantle-ca-plane: mantle_store_dir must be a non-empty absolute path starting with '/mantle/' without '..'" }
     else if !(is_valid_http_url cfg.cas_url) then
       'Error { message = "mantle-ca-plane: cas_url must be a valid single-line http(s):// URL (rejecting 0.0.0.0, CGNAT, and '..')" }
     else if !(is_valid_peers_file cfg.peers_file) then
@@ -240,6 +258,11 @@ fun onix =>
             | StateRootPath
             | default
             = "/var/lib/kiln-mantle",
+          mantle_store_dir
+            | doc "Declarative content-addressed Mantle store directory (non-empty absolute path starting with '/mantle/' without '..')."
+            | MantleStoreDir
+            | default
+            = "/mantle/store",
           cas_url
             | doc "Local Aspen CAS loopback HTTP URL (default http://127.0.0.1:7780)."
             | HttpUrl
@@ -304,6 +327,7 @@ fun onix =>
         }
       in
       let dir_state = "%{cfg.state_root}/state" in
+      let dir_mantle_store_state = "%{cfg.state_root}/mantle-store-state" in
       let dir_trees = "%{cfg.state_root}/trees" in
       let dir_hyperstore = "%{cfg.state_root}/hyperstore" in
       let dir_receipts = "%{cfg.state_root}/receipts" in
@@ -316,6 +340,8 @@ fun onix =>
           host_name = cfg.host_name,
           host_role = cfg.host_role,
           state_root = cfg.state_root,
+          store_prefix = cfg.mantle_store_dir,
+          mantle_store_dir = cfg.mantle_store_dir,
           cas_url = cfg.cas_url,
           peers_file = cfg.peers_file,
           aspen_vault_url = cfg.aspen_vault_url,
@@ -324,7 +350,7 @@ fun onix =>
           mantle_bin = cfg.mantle_bin,
           nu_bin = cfg.nu_bin,
           layer1_store_overlay = {
-            store_prefix = "/mantle/store",
+            store_prefix = cfg.mantle_store_dir,
             state_dir = dir_state,
             cas_url = cfg.cas_url,
             peers_file = cfg.peers_file,
@@ -431,6 +457,7 @@ fun onix =>
             let host_name = ($env.MANTLE_CA_HOST_NAME? | default %%{disk_headroom.nu_quote cfg.host_name})
             let host_role = ($env.MANTLE_CA_HOST_ROLE? | default %%{disk_headroom.nu_quote cfg.host_role})
             let state_root = ($env.MANTLE_CA_STATE_ROOT? | default %%{disk_headroom.nu_quote cfg.state_root})
+            let mantle_store_dir = ($env.MANTLE_CA_STORE_DIR? | default %%{disk_headroom.nu_quote cfg.mantle_store_dir})
             let cas_url = ($env.MANTLE_CA_CAS_URL? | default %%{disk_headroom.nu_quote cfg.cas_url})
             let peers_file = ($env.MANTLE_CA_PEERS_FILE? | default %%{disk_headroom.nu_quote cfg.peers_file})
             let creds_socket = ($env.MANTLE_CA_CREDS_SOCKET? | default %%{disk_headroom.nu_quote cfg.creds_socket})
@@ -676,7 +703,36 @@ fun onix =>
               }
             }
 
-            # 6. Atomically write `%{state_root}/receipts/ca-plane-status.json` with BLAKE3 digest.
+            # 6. Probe declarative `/mantle/store` + manifest status and atomically write `%{state_root}/receipts/ca-plane-status.json` with BLAKE3 digest.
+            let mantle_store_present = (
+              ($mantle_store_dir | path exists)
+              and ((try { $mantle_store_dir | path type } catch { "" }) == "dir")
+            )
+            let mantle_store_entry_count = if $mantle_store_present {
+              try { ls $mantle_store_dir | length } catch { 0 }
+            } else {
+              0
+            }
+            let mantle_store_manifest_path = ($state_root | path join "mantle-store-manifest.json")
+            let mantle_store_manifest_present = ($mantle_store_manifest_path | path exists)
+            let mantle_store_manifest_doc = if $mantle_store_manifest_present {
+              try { open --raw $mantle_store_manifest_path | from json } catch { null }
+            } else {
+              null
+            }
+            let mantle_store_zero_nix_elf_verified = if $mantle_store_manifest_doc != null {
+              ($mantle_store_manifest_doc | get -o zero_nix_elf_verified | default false) == true
+            } else {
+              false
+            }
+            let mantle_store_status = {
+              dir: $mantle_store_dir
+              present: $mantle_store_present
+              entry_count: $mantle_store_entry_count
+              manifest_present: $mantle_store_manifest_present
+              zero_nix_elf_verified: $mantle_store_zero_nix_elf_verified
+            }
+
             let finished = (date now)
             let epoch_secs = ($finished | format date "%s" | into int)
             let timestamp_utc = ($finished | format date "%Y-%m-%dT%H:%M:%SZ")
@@ -703,6 +759,7 @@ fun onix =>
                 receipts: $receipts_dir
                 roots: $roots_dir
               }
+              mantle_store: $mantle_store_status
               cas_health: $cas_health
               aspen_vault: $vault_health
               layer1_store_overlay: $layer1_ca_store
@@ -730,7 +787,9 @@ fun onix =>
         "%%
       in
       let tmpfiles_list = [
+        "d %{cfg.mantle_store_dir} 0755 root root -",
         "d %{cfg.state_root} 0755 %{cfg.user} %{cfg.group} -",
+        "d %{dir_mantle_store_state} 0755 %{cfg.user} %{cfg.group} -",
         "d %{dir_state} 0750 %{cfg.user} %{cfg.group} -",
         "d %{dir_trees} 0755 %{cfg.user} %{cfg.group} -",
         "d %{dir_hyperstore} 0755 %{cfg.user} %{cfg.group} -",
@@ -785,6 +844,7 @@ fun onix =>
                     "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
                     "MANTLE_CA_HOST_ROLE=%{cfg.host_role}",
                     "MANTLE_CA_STATE_ROOT=%{cfg.state_root}",
+                    "MANTLE_CA_STORE_DIR=%{cfg.mantle_store_dir}",
                     "MANTLE_CA_CAS_URL=%{cfg.cas_url}",
                     "MANTLE_CA_PEERS_FILE=%{cfg.peers_file}",
                     "MANTLE_CA_CREDS_SOCKET=%{cfg.creds_socket}",
@@ -889,6 +949,8 @@ fun onix =>
         ca_plane.schema == "mantle.ca-plane-manifest.v1",
         ca_plane.host_name == "aspen2",
         ca_plane.host_role == "primary",
+        ca_plane.store_prefix == "/mantle/store",
+        ca_plane.mantle_store_dir == "/mantle/store",
         ca_plane.cas_url == "http://127.0.0.1:7780",
         ca_plane.aspen_vault_url == "http://127.0.0.1:8443",
         ca_plane.peers_file == "/etc/kiln/mantle-cas-peers.json",
@@ -926,6 +988,9 @@ fun onix =>
         std.string.contains "root set --name receipt-chain-head" sync_script,
         std.string.contains "root sync" sync_script,
         std.string.contains "ca-plane-status.json" sync_script,
+        std.string.contains "mantle_store" sync_script,
+        std.string.contains "mantle-store-manifest.json" sync_script,
+        std.string.contains "zero_nix_elf_verified" sync_script,
         std.string.contains "b3sum" sync_script,
 
         # Hardened systemd service & staggered primary/failover timers
@@ -955,8 +1020,10 @@ fun onix =>
         failover_timer.Persistent == "true",
         failover.units."mantle-ca-sync.timer".wanted_by == ["timers.target"],
 
-        # Tmpfiles provisioning all 5 unified CA directories under state_root
+        # Tmpfiles provisioning /mantle/store, mantle-store-state, and all 5 unified CA directories under state_root
+        std.array.elem "d /mantle/store 0755 root root -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle 0755 brittonr brittonr -" primary.tmpfiles,
+        std.array.elem "d /var/lib/kiln-mantle/mantle-store-state 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/state 0750 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/trees 0755 brittonr brittonr -" primary.tmpfiles,
         std.array.elem "d /var/lib/kiln-mantle/hyperstore 0755 brittonr brittonr -" primary.tmpfiles,
@@ -994,6 +1061,18 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { state_root | force = "/var/lib/../etc/mantle" }))
           "state_root must be a persistent non-root absolute path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { mantle_store_dir | force = "/nix/store" }))
+          "mantle_store_dir must be a non-empty absolute path starting with '/mantle/'",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { mantle_store_dir | force = "/mantle/../etc/store" }))
+          "mantle_store_dir must be a non-empty absolute path starting with '/mantle/'",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { mantle_store_dir | force = "/mantle/" }))
+          "mantle_store_dir must be a non-empty absolute path starting with '/mantle/'",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { mantle_store_dir | force = "" }))
+          "mantle_store_dir must be a non-empty absolute path starting with '/mantle/'",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { creds_socket | force = "/run/secrets/onix-creds.sock" }))
           "creds_socket must be a safe AF_UNIX socket path",

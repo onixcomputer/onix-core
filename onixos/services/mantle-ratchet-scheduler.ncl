@@ -115,6 +115,8 @@ fun onix =>
       'Error { message = "mantle-ratchet-scheduler: publish_cas_dir must be a safe absolute path outside /nix/store" }
     else if !(is_outside_nix_store cfg.git_root) then
       'Error { message = "mantle-ratchet-scheduler: git_root must be a safe absolute path outside /nix/store" }
+    else if !(is_outside_nix_store cfg.lattice_bin) then
+      'Error { message = "mantle-ratchet-scheduler: lattice_bin must be a safe absolute path outside /nix/store" }
     else if !(disk_headroom.is_positive_int cfg.timeout_start_sec) || cfg.timeout_start_sec > 86400 then
       'Error { message = "mantle-ratchet-scheduler: timeout_start_sec must be a positive integer in 1..=86400" }
     else
@@ -141,7 +143,7 @@ fun onix =>
         ],
       },
       packages = [
-        "lattice",
+        "mantle-bin",
         "nushell",
       ],
       roles.host =
@@ -201,6 +203,11 @@ fun onix =>
             | NonStorePath
             | default
             = "/home/brittonr/git",
+          lattice_bin
+            | doc "Absolute non-store path to the lattice executable (resolved via PATH fallback on hosts without lattice pre-installed)."
+            | NonStorePath
+            | default
+            = "/run/current-system/sw/bin/lattice",
           timeout_start_sec
             | doc "Bounded systemd TimeoutStartSec in seconds (1..=86400)."
             | onix.PositiveInteger
@@ -224,7 +231,7 @@ fun onix =>
       let receipts_dir = "%{cfg.state_dir}/receipts" in
       let lattice_config_path = "/etc/mantle-ratchet/lattice-config.ncl" in
       let tick_script_path = "/etc/mantle-ratchet/run-scheduler-tick.nu" in
-      let lattice_bin_path = "%{p.lattice}/bin/lattice" in
+      let lattice_bin_path = cfg.lattice_bin in
       let nu_bin_path = "%{p.nushell}/bin/nu" in
       let timeout_str = std.to_string cfg.timeout_start_sec in
       let user_cache_dir = "/home/%{cfg.user}/.cache" in
@@ -343,7 +350,13 @@ fun onix =>
             let lattice_data_dir = ($state_dir | path join "lattice-data")
             let receipts_dir = ($state_dir | path join "receipts")
             let lattice_config = ($env.MANTLE_RATCHET_LATTICE_CONFIG? | default %%{disk_headroom.nu_quote lattice_config_path})
-            let lattice_bin = ($env.MANTLE_RATCHET_LATTICE_BIN? | default %%{disk_headroom.nu_quote lattice_bin_path})
+            let lattice_bin_cfg = ($env.MANTLE_RATCHET_LATTICE_BIN? | default %%{disk_headroom.nu_quote lattice_bin_path})
+            let lattice_bin = if ($lattice_bin_cfg | path exists) {
+              $lattice_bin_cfg
+            } else {
+              which lattice | get -o 0.path | default ""
+            }
+            let lattice_available = (($lattice_bin | str trim | is-not-empty) and ($lattice_bin | path exists))
             let nu_bin = ($env.MANTLE_RATCHET_NU_BIN? | default %%{disk_headroom.nu_quote nu_bin_path})
             let host_name = ($env.MANTLE_RATCHET_HOST_NAME? | default %%{disk_headroom.nu_quote host_name})
             let host_role = ($env.MANTLE_RATCHET_HOST_ROLE? | default %%{disk_headroom.nu_quote cfg.host_role})
@@ -377,7 +390,7 @@ fun onix =>
             # 2. Import any present workflows/mantle-*.ncl into the host Lattice store.
             let workflows_dir = ($git_root | path join "OnixResearch/kiln/workflows")
             mut imported_workflows = []
-            if ($workflows_dir | path exists) and (($workflows_dir | path type) == "dir") {
+            if $lattice_available and ($workflows_dir | path exists) and (($workflows_dir | path type) == "dir") {
               let wf_files = (try { glob $"($workflows_dir)/mantle-*.ncl" | sort } catch { [] })
               for wf in $wf_files {
                 let imp = (^$lattice_bin -c $lattice_config import $wf | complete)
@@ -391,12 +404,24 @@ fun onix =>
               }
             }
 
-            # 3. Evaluate and execute all due scheduled Lattice triggers.
-            let sched_res = (^$lattice_bin -c $lattice_config scheduler-daemon | complete)
+            # 3. Evaluate and execute all due scheduled Lattice triggers (gracefully skipping if lattice is not installed on failover host).
+            let sched_res = if $lattice_available {
+              ^$lattice_bin -c $lattice_config scheduler-daemon | complete
+            } else {
+              { exit_code: 0, stdout: "", stderr: "lattice binary not installed on host; skipped scheduler-daemon" }
+            }
 
             # 4. Collect trigger list, persisted runs summary, and optional Aspen ratchet telemetry.
-            let triggers_res = (^$lattice_bin -c $lattice_config triggers list | complete)
-            let runs_res = (^$lattice_bin -c $lattice_config runs list --output json | complete)
+            let triggers_res = if $lattice_available {
+              ^$lattice_bin -c $lattice_config triggers list | complete
+            } else {
+              { exit_code: 0, stdout: "", stderr: "" }
+            }
+            let runs_res = if $lattice_available {
+              ^$lattice_bin -c $lattice_config runs list --output json | complete
+            } else {
+              { exit_code: 0, stdout: "[]", stderr: "" }
+            }
             let runs_parsed = if $runs_res.exit_code == 0 {
               try { $runs_res.stdout | from json } catch { [] }
             } else {
@@ -581,7 +606,7 @@ fun onix =>
       in
       let rw_paths =
         [
-          cfg.state_dir,
+          "-%{cfg.state_dir}",
           "-%{cfg.publish_cas_dir}",
           "-/var/lib/kiln-mantle/receipts",
           "-%{user_cache_dir}",
@@ -595,7 +620,7 @@ fun onix =>
       in
       std.seq _validated {
         output.host = {
-          packages = [p.lattice, p.nushell],
+          packages = [p."mantle-bin", p.nushell],
           tmpfiles = tmpfiles_list,
           files = {
             "mantle-ratchet/lattice-config.ncl" = {
@@ -622,11 +647,13 @@ fun onix =>
                   Type = "oneshot",
                   User = cfg.user,
                   Group = cfg.group,
+                  StateDirectory = "mantle-ratchet",
                   Environment = [
                     "ONIX_GIT_ROOT=%{cfg.git_root}",
                     "MANTLE_CAS_PEERS=%{cfg.peers_file}",
                     "MANTLE_RATCHET_HOST_ROLE=%{cfg.host_role}",
                     "MANTLE_RATCHET_KILN_URL=%{cfg.kiln_url}",
+                    "MANTLE_RATCHET_LATTICE_BIN=%{cfg.lattice_bin}",
                     "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
                   ],
                   ExecStart = "%{nu_bin_path} --no-config-file %{tick_script_path}",
@@ -666,7 +693,7 @@ fun onix =>
     tests | not_exported =
       let defaults = interface.roles.host in
       let mock_packages = {
-        lattice = "/nix/store/00000000000000000000000000000000-lattice",
+        "mantle-bin" = "/nix/store/00000000000000000000000000000000-mantle-bin",
         nushell = "/nix/store/00000000000000000000000000000000-nushell",
       }
       in
@@ -708,7 +735,7 @@ fun onix =>
         std.is_string (std.serialize 'Json defaults),
         !(std.array.any has_nix_pkg interface.packages),
         primary.packages == [
-          "/nix/store/00000000000000000000000000000000-lattice",
+          "/nix/store/00000000000000000000000000000000-mantle-bin",
           "/nix/store/00000000000000000000000000000000-nushell",
         ],
 
@@ -740,6 +767,7 @@ fun onix =>
         primary_svc.Type == "oneshot",
         primary_svc.User == "brittonr",
         primary_svc.Group == "brittonr",
+        primary_svc.StateDirectory == "mantle-ratchet",
         primary_svc.TimeoutStartSec == "600",
         primary_svc.PrivateTmp == "true",
         primary_svc.NoNewPrivileges == "true",
@@ -748,11 +776,13 @@ fun onix =>
         std.array.elem "ONIX_GIT_ROOT=/home/brittonr/git" primary_svc.Environment,
         std.array.elem "MANTLE_CAS_PEERS=/etc/kiln/mantle-cas-peers.json" primary_svc.Environment,
         std.array.elem "MANTLE_RATCHET_HOST_ROLE=primary" primary_svc.Environment,
+        std.array.elem "MANTLE_RATCHET_LATTICE_BIN=/run/current-system/sw/bin/lattice" primary_svc.Environment,
         std.array.elem "PATH=/run/current-system/sw/bin:/usr/bin:/bin" primary_svc.Environment,
-        std.array.elem "/var/lib/mantle-ratchet" primary_svc.ReadWritePaths,
+        std.array.elem "-/var/lib/mantle-ratchet" primary_svc.ReadWritePaths,
         std.array.elem "-/var/lib/kiln-mantle/cas" primary_svc.ReadWritePaths,
         std.array.elem "-/var/lib/kiln-mantle/receipts" primary_svc.ReadWritePaths,
         std.array.elem "-/home/brittonr/.cache" primary_svc.ReadWritePaths,
+        primary_svc.ReadWritePaths |> std.array.all (fun p => std.string.is_match "^-" p),
         primary_timer.OnBootSec == "2min",
         primary_timer.OnUnitActiveSec == "15min",
         primary_timer.RandomizedDelaySec == "15s",
@@ -802,6 +832,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { git_root | force = "relative/git" }))
           "git_root must be a safe absolute path outside /nix/store",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { lattice_bin | force = "/nix/store/0000-lattice/bin/lattice" }))
+          "lattice_bin must be a safe absolute path outside /nix/store",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { schedule_interval | force = "15min\nBad=1" }))
           "schedule_interval must be a valid positive systemd duration",
