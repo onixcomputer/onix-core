@@ -4145,7 +4145,7 @@ fun onix =>
   let britton_mac_pro_catalog_lock_tests =
     let lock = import "host/britton-mac-pro-catalog.lock.ncl" in
     let macpro_pkg_index = import "host/britton-mac-pro-packages.json" in
-    let store_path_re = "^/nix/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
+    let store_path_re = "^/(nix|mantle)/store/[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$" in
     let blake3_re = "^[0-9a-f]{64}$" in
     let sri_hash_re = "^(sha256|blake3)-[A-Za-z0-9+/]{43}=$" in
     let source_rev_re = "^[A-Za-z0-9._/@:+-]+$" in
@@ -4212,6 +4212,7 @@ fun onix =>
       "aspen-vault",
       "onixos-rescue",
       "onix-noble-qwen3-serve",
+      "patchelf",
     ]
     in
     let macpro_required_core_pkgs_present =
@@ -4236,6 +4237,8 @@ fun onix =>
       lock.packages.mantle-bin.store_path == "/nix/store/pf1wsn2sw7g2x0g960xivg9zdbnwr39y-mantle-9389633e8-aarch64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
+      lock.packages.patchelf.store_path == "/mantle/store/phhplxd5c69qc8anvdr4hq8vrccw2vhl-patchelf-0.18.0-aarch64",
+      lock.packages.patchelf.source_rev == "patchelf/0.18.0",
       "%{lock.packages."aspen-vault".store_path}/bin/aspen-vault" == britton_mac_pro_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin,
       "%{lock.packages."onixos-rescue".store_path}/bin/onixos-rescue" == britton_mac_pro_host_inventory.instances."onixos-rescue-iroh".roles.host.settings.rescue_source_bin,
     ]

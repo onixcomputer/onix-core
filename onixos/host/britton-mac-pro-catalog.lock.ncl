@@ -671,6 +671,14 @@
       nar_hash = "sha256-Ft8ciibMXKYyfkiydprP97w/7uk0jUujkZ54e+NYEbA=",
       outputs = ["out"],
     },
+    patchelf = {
+      store_path = "/mantle/store/phhplxd5c69qc8anvdr4hq8vrccw2vhl-patchelf-0.18.0-aarch64",
+      blake3 = "16237038c51569278e1f3ffc7c092ce69bc8950562b1c03567f63cb182ccaa4e",
+      system = 'Aarch64Linux,
+      source_rev = "patchelf/0.18.0",
+      nar_hash = "sha256-7MFHI3l3/yt+E5M5ui2NuQpkHBW315A2R24DWT5+eOc=",
+      outputs = ["out"],
+    },
     polkit = {
       store_path = "/nix/store/8yfx3x4q3csdqbnpzs6qn1rr5j6y3l6d-polkit-127",
       blake3 = "faa78464023c521dcb7ead9c6a0df5114e79f7125280e24a1921f08fc49376bf",
