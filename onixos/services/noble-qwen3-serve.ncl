@@ -6,12 +6,34 @@ fun onix =>
     let cfg = args.settings in
     let p = args.package_paths in
     let pkg_bin = "%{p."onix-noble-qwen3-serve"}/bin/onix-noble-qwen3-serve" in
+    let nu_bin = "%{p.nushell}/bin/nu" in
     let unit_name = "%{args.instance_name}.service" in
+    let exec_rel_path = "noble/exec-%{args.instance_name}.nu" in
+    let exec_abs_path = "/etc/%{exec_rel_path}" in
+    let exec_noble_nu = m%"
+#!%{nu_bin}
+# Pure-Nushell /mantle/store preferred launcher for onix-noble-qwen3-serve.
+# Prefers /mantle/store/<store-base>/bin/onix-noble-qwen3-serve when relocated,
+# replacing itself via `exec` so /proc/<pid>/exe points directly into /mantle/store/.
+def --wrapped main [fallback: string, ...rest: string] {
+  let store_base = ($fallback | path dirname | path dirname | path basename)
+  let relocated = $"/mantle/store/($store_base)/bin/onix-noble-qwen3-serve"
+  if ($store_base | is-not-empty) and (not ($store_base | str contains "..")) and ($relocated | path exists) {
+    exec $relocated ...$rest
+  } else {
+    exec $fallback ...$rest
+  }
+}
+"% in
     let model_flag = if cfg.use_noble_model then "--noble-model %{cfg.model_id}" else "--model-dir %{cfg.model_dir}" in
     let draft_flag = if cfg.draft_model_dir != "" then " --draft-model-dir %{cfg.draft_model_dir}" else "" in
     {
       output.host = {
-        packages = [p."onix-noble-qwen3-serve"],
+        packages = [p."onix-noble-qwen3-serve", p.nushell],
+        files."%{exec_rel_path}" = {
+          text = exec_noble_nu,
+          mode = "0755",
+        },
         units."%{unit_name}" = {
           sections = {
             Unit = {
@@ -36,7 +58,7 @@ fun onix =>
                 "%{cfg.state_dir}/mesa-cache",
                 "%{cfg.state_dir}/kv-cache",
               ],
-              ExecStart = "%{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} %{model_flag}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
+              ExecStart = "%{nu_bin} --no-config-file %{exec_abs_path} %{pkg_bin} --noble-store-dir %{cfg.noble_store_dir} %{model_flag}%{draft_flag} --bind %{cfg.bind_addr} --model-id %{cfg.model_id} --max-seq %{std.to_string cfg.max_seq} --kv-quant %{cfg.kv_quant} --kv-cache-dir %{cfg.state_dir}/kv-cache/%{args.instance_name}",
               Restart = "on-failure",
               RestartSec = "5s",
               TimeoutStartSec = "300s",
@@ -90,7 +112,7 @@ fun onix =>
           },
         ],
       },
-      packages = ["onix-noble-qwen3-serve"],
+      packages = ["onix-noble-qwen3-serve", "nushell"],
       roles.host = {
         user | onix.UnixName | default = "mlx-serve",
         group | onix.UnixName | default = "mlx-serve",
@@ -98,7 +120,7 @@ fun onix =>
         noble_store_dir | String | default = "/var/lib/noble-store",
         bundle_dir | String | default = "/var/lib/noble-qwen3-serve/bundle",
         use_noble_model | Bool | default = true,
-        model_dir | String | default = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
+        model_dir | String | default = "",
         draft_model_dir | String | default = "",
         bind_addr | String | default = "127.0.0.1:13306",
         model_id | String | default = "noble/qwen3-4b-4bit",
@@ -116,6 +138,7 @@ fun onix =>
     tests =
       let mock_pkgs = {
         "onix-noble-qwen3-serve" = "/nix/store/00000000000000000000000000000000-onix-noble-qwen3-serve",
+        nushell = "/nix/store/00000000000000000000000000000000-nushell-0.116.1",
       }
       in
       let out =
@@ -133,7 +156,7 @@ fun onix =>
                 noble_store_dir = "/var/lib/noble-store",
                 bundle_dir = "/var/lib/noble-qwen3-serve/bundle",
                 use_noble_model = true,
-                model_dir = "/nix/store/7ycvwdnzvlar60l66sw8i9dms4czkcl9-mlx-review-assets/model",
+                model_dir = "",
                 draft_model_dir = "",
                 bind_addr = "127.0.0.1:13306",
                 model_id = "noble/qwen3-4b-4bit",
@@ -152,9 +175,13 @@ fun onix =>
         ).output
       in
       let svc = out.host.units."noble-qwen3-serve.service".sections.Service in
+      let launcher = out.host.files."noble/exec-noble-qwen3-serve.nu" in
       [
         svc.User == "mlx-serve",
         svc.DevicePolicy == "closed",
+        launcher.mode == "0755",
+        std.string.contains "/mantle/store/" launcher.text,
+        std.string.contains "/etc/noble/exec-noble-qwen3-serve.nu" svc.ExecStart,
         std.string.contains "--noble-model noble/qwen3-4b-4bit" svc.ExecStart,
         std.string.contains "--model-id noble/qwen3-4b-4bit" svc.ExecStart,
       ]
