@@ -445,13 +445,22 @@ def write-atomic-json [dest: string, content: string]: nothing -> nothing {
   mv -f $tmp $dest
 }
 
+def mantle-supports-elf-relocate [mantle_bin: string]: nothing -> bool {
+  if ($mantle_bin | is-empty) or (not ($mantle_bin | path exists)) {
+    return false
+  }
+  let res = (^$mantle_bin elf make-relocatable --help | complete)
+  $res.exit_code == 0
+}
+
 def main [
   ...store_paths: string                                                      # Input /nix/store/<32-hash>-<name> store paths to relocate
   --dest-store: string = "/mantle/store"                                      # Destination Mantle store root directory
+  --mode: string = "prefix"                                                   # Relocation mode: `prefix` (/mantle/store) or `origin` ($ORIGIN for Linux 7.3 eBPF binfmt_misc)
   --state-dir: string = "/var/lib/kiln-mantle/state"                          # Unified Mantle store state directory used with --adopt
-  --patchelf: string                                                          # Explicit path to patchelf binary
+  --patchelf: string                                                          # Explicit path to patchelf binary (fallback only when mantle lacks `elf make-relocatable`)
   --readelf: string                                                           # Explicit path to readelf binary
-  --mantle-bin: string                                                        # Explicit path to mantle binary (used with --adopt)
+  --mantle-bin: string                                                        # Explicit path to mantle binary (preferred pure-Rust relocator + --adopt)
   --manifest-out: string = "/var/lib/kiln-mantle/mantle-store-manifest.json"  # Atomic JSON manifest output path
   --lazy-roots-out: string = "/var/lib/kiln-mantle/lazy-store-roots.json"     # Atomic lazy-store roots JSON output path
   --substituter: string = "http://127.0.0.1:7780"                             # Local Aspen CAS substituter URL for lazy-store-roots.json
@@ -461,6 +470,9 @@ def main [
   if ($store_paths | is-empty) {
     error make { msg: "at least one /nix/store/<32-hash>-<name> path is required" }
   }
+  if ($mode != "prefix") and ($mode != "origin") {
+    error make { msg: $"--mode must be 'prefix' or 'origin', got '($mode)'" }
+  }
 
   let dest_store_norm = (normalize-abs-path $dest_store "--dest-store")
   let state_dir_norm = (normalize-abs-path $state_dir "--state-dir")
@@ -468,11 +480,19 @@ def main [
   let lazy_roots_out_norm = (normalize-abs-path $lazy_roots_out "--lazy-roots-out")
   let dest_prefix = $"($dest_store_norm)/"
 
-  let patchelf_bin = (find-tool "patchelf" ($patchelf | default "") ["/mantle/store/*-patchelf-*/bin/patchelf", "/nix/store/*-patchelf-*/bin/patchelf"])
+  let resolved_mantle = (find-optional-mantle ($mantle_bin | default ""))
+  let use_pure_rust_relocate = (mantle-supports-elf-relocate $resolved_mantle)
+  if ($mode == "origin") and (not $use_pure_rust_relocate) {
+    error make { msg: "--mode origin requires a Mantle binary supporting pure-Rust `mantle elf make-relocatable`" }
+  }
+  let patchelf_bin = if $use_pure_rust_relocate {
+    ""
+  } else {
+    find-tool "patchelf" ($patchelf | default "") ["/mantle/store/*-patchelf-*/bin/patchelf", "/nix/store/*-patchelf-*/bin/patchelf"]
+  }
   let readelf_bin = (find-tool "readelf" ($readelf | default "") ["/mantle/store/*-binutils-*/bin/readelf", "/nix/store/*-binutils-*/bin/readelf"])
   let b3sum_bin = (find-tool "b3sum" "" ["/mantle/store/*-b3sum-*/bin/b3sum", "/nix/store/*-b3sum-*/bin/b3sum"])
   let chmod_bin = (find-tool "chmod" "" ["/mantle/store/*-coreutils-*/bin/chmod", "/nix/store/*-coreutils-*/bin/chmod"])
-  let resolved_mantle = (find-optional-mantle ($mantle_bin | default ""))
 
   mut initial_roots = []
   for raw_sp in $store_paths {
@@ -530,7 +550,19 @@ def main [
         if $w_res.exit_code != 0 {
           error make { msg: $"chmod -R u+w failed on ($stage): ($w_res.stderr | str trim)" }
         }
-        let _ = (patch-entry-elves $patchelf_bin $readelf_bin $stage $dest_prefix)
+        if $use_pure_rust_relocate {
+          let r_args = if $mode == "origin" {
+            ["elf", "make-relocatable", "--mode", "origin", "--dir", $stage, "--json"]
+          } else {
+            ["elf", "make-relocatable", "--mode", "prefix", "--dest-store", $dest_store_norm, "--dir", $stage, "--json"]
+          }
+          let r_res = (^$resolved_mantle ...$r_args | complete)
+          if $r_res.exit_code != 0 {
+            error make { msg: $"pure-Rust mantle elf make-relocatable failed on ($stage): ($r_res.stderr | str trim)" }
+          }
+        } else {
+          let _ = (patch-entry-elves $patchelf_bin $readelf_bin $stage $dest_prefix)
+        }
         let post_check = (verify-entry-zero-nix $readelf_bin $stage)
         if $post_check.nix_refs_remaining > 0 {
           let details = ($post_check.offending | str join "; ")
