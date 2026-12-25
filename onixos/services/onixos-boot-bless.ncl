@@ -382,8 +382,8 @@ fun onix =>
             return $"($uname): login shell target missing or broken symlink ($shell_path)"
           }
           let resolved = ($canon.stdout | str trim)
-          if not ($resolved =~ '^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/.+') {
-            return $"($uname): login shell resolves outside /nix/store \(($resolved)\)"
+          if not ($resolved =~ '^/(nix|mantle)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/.+') {
+            return $"($uname): login shell resolves outside /nix/store or /mantle/store \(($resolved)\)"
           }
           let ftest = (^%{p.coreutils}/bin/test -f $resolved | complete)
           if $ftest.exit_code != 0 {
@@ -457,7 +457,7 @@ fun onix =>
             return ""
           }
           let candidate = ($parsed | get -o generation | default "" | str trim)
-          if not ($candidate =~ '^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+$') {
+          if not ($candidate =~ '^/(nix|mantle)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+$') {
             print -e $"onixos-boot-bless: blessed-generation ($path) has invalid store path '($candidate)'"
             return ""
           }
@@ -563,8 +563,8 @@ fun onix =>
           let dtest = (^%{p.coreutils}/bin/test -d $current_gen | complete)
           if $dtest.exit_code != 0 {
             $failures = ($failures | append $"/run/current-system target is not a directory: ($current_gen)")
-          } else if not ($current_gen =~ '^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+$') {
-            $failures = ($failures | append $"/run/current-system resolves outside /nix/store: ($current_gen)")
+          } else if not ($current_gen =~ '^/(nix|mantle)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+$') {
+            $failures = ($failures | append $"/run/current-system resolves outside /nix/store or /mantle/store: ($current_gen)")
           }
         }
 

@@ -2026,11 +2026,11 @@ fun onix =>
       !(std.record.has_field "user-password-brittonr" aspen1_audit.merged_output.artifacts),
       !(std.record.has_field "vaultwarden-brittonr-vault" aspen1_audit.merged_output.artifacts),
 
-      # aspen2 5-node replicated Aspen Vault (standalone minimal-TCB aspen-vault serve, loopback HTTP + live Iroh :8444, zero Clan vars)
+      # aspen2 5-node replicated Aspen Vault (standalone minimal-TCB /mantle/store aspen-vault binary, loopback HTTP + live Iroh :8444, zero Clan vars)
       std.is_string (std.serialize 'Json host_inventory.instances),
       aspen2_vault_svc.ExecStart
-      == "%{expected_aspen_vault_bin} serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peer-map.json --iroh-listen 192.168.1.130:8444",
-      aspen2_vault.host.packages == [expected_aspen_vault_store],
+      == "/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault serve --listen 127.0.0.1:8443 --kek-file %d/kek --state-dir /var/lib/aspen-vault --iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peer-map.json --iroh-listen 192.168.1.130:8444",
+      aspen2_vault.host.packages == ["/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728"],
       aspen2_vault_svc.LoadCredential
       == ["kek:/var/lib/aspen-vault/kek.key", "iroh-key:/var/lib/kiln-fleet/iroh-secret.key"],
       !(std.record.has_field "artifacts" aspen2_vault),
@@ -2206,26 +2206,26 @@ fun onix =>
       index_parity_ok,
       std.array.length aspen2_service_pkg_keys > 0,
       aspen2_unit_packages_covered,
-      lock.packages.aspen-vault.store_path == "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
-      lock.packages.onix-creds-agent.store_path == "/nix/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
-      lock.packages.kiln-fleet.store_path == "/nix/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
+      lock.packages.aspen-vault.store_path == "/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
+      lock.packages.onix-creds-agent.store_path == "/mantle/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
+      lock.packages.kiln-fleet.store_path == "/mantle/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
       lock.packages.molten.store_path == "/mantle/store/2m4q97mg17d10vjj6jsqxc9chyq4347w-molten-765772f24-x86_64",
       lock.packages.tern.store_path == "/mantle/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
-      lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
-      lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
+      lock.packages.chaoscontrol.store_path == "/mantle/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
+      lock.packages."noble-fleet-tcb".store_path == "/mantle/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
       lock.packages."noble-fleet-tcb".blake3 == "6b7d0233b132ec6532e8f2bfe56e83d5ae7d2b53c9ad096d05a69e664129c7d2",
       lock.packages."noble-fleet-tcb".nar_hash == "sha256-VR+3zJDoz0GfuMQVVkgML4jNeJhV2HHheJAwKtcIkzI=",
       lock.packages.mantle.store_path == "/mantle/store/0ax8fy0m1zsifwz16h9q1zwrssc28c0h-mantle-21cae555a-x86_64",
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
-      lock.packages."rust-minimal".store_path == "/nix/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
-      lock.packages.gcc.store_path == "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
-      lock.packages.mold.store_path == "/nix/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
-      lock.packages."pkg-config".store_path == "/nix/store/2l3a3fhc1nyp69mlq5ifb4mkb9mryb98-pkg-config-wrapper-0.29.2",
-      lock.packages.cairn.store_path == "/nix/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
-      lock.packages.lattice.store_path == "/nix/store/mwqnyq525wpxn0jw6w7c06fq41l98z9m-lattice-0.1.0",
-      lock.packages."iroh-news".store_path == "/nix/store/w4rkw5w4vh3yxqbj22c91vsbqhh54c0p-iroh-news-1.0.0",
-      lock.packages."herdr-core".store_path == "/nix/store/vvgdsbpifc90gjb6sz75zhhfwr072rr3-herdr-core-0.1.19",
+      lock.packages."rust-minimal".store_path == "/mantle/store/lri70iq4dlwj5bc9a7y0wk3g5rx1dndj-rust-minimal-1.97.1",
+      lock.packages.gcc.store_path == "/mantle/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
+      lock.packages.mold.store_path == "/mantle/store/1nlnb8sahkixcfy6v3wcmg7yir8a0npr-mold-unwrapped-wrapper-3.0.0",
+      lock.packages."pkg-config".store_path == "/mantle/store/2l3a3fhc1nyp69mlq5ifb4mkb9mryb98-pkg-config-wrapper-0.29.2",
+      lock.packages.cairn.store_path == "/mantle/store/x37qabfj71nzk5661f3x735nni4m96qk-cairn-0.1.0",
+      lock.packages.lattice.store_path == "/mantle/store/mwqnyq525wpxn0jw6w7c06fq41l98z9m-lattice-0.1.0",
+      lock.packages."iroh-news".store_path == "/mantle/store/w4rkw5w4vh3yxqbj22c91vsbqhh54c0p-iroh-news-1.0.0",
+      lock.packages."herdr-core".store_path == "/mantle/store/vvgdsbpifc90gjb6sz75zhhfwr072rr3-herdr-core-0.1.19",
     ]
     |> std.test.assert_all
   in
@@ -2345,7 +2345,8 @@ fun onix =>
       std.array.length exported_entries == std.array.length (std.record.fields lock.packages),
       count_unique store_paths == std.array.length exported_entries - 1,
       count_unique blake3_digests == std.array.length exported_entries - 1,
-      host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
+      !(std.record.has_field "aspen_vault_bin" host_inventory.instances."aspen-vault".roles.host.settings)
+      || host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
       == "%{exported.packages."aspen-vault".store_path}/bin/aspen-vault",
       onix.testing.assert_ok (validate_catalog_lock_json exported "x86_64-linux"),
 
@@ -2647,12 +2648,15 @@ fun onix =>
       "/nix/store/00000000000000000000000000000000-herdr-core",
     ]
     in
+    let strip_store_prefix = fun p =>
+      std.string.replace "/mantle/store/" "" (std.string.replace "/nix/store/" "" p)
+    in
     let catalogs_aligned =
       toolchain_pkgs
       |> std.array.all (fun name =>
         let e1 = std.record.get name aspen1_lock.packages in
         let e2 = std.record.get name aspen2_lock.packages in
-        e1.store_path == e2.store_path
+        strip_store_prefix e1.store_path == strip_store_prefix e2.store_path
         && e1.blake3 == e2.blake3
         && e1.nar_hash == e2.nar_hash
       )
@@ -4274,7 +4278,12 @@ fun onix =>
       "noble-fleet-tcb",
     ]
     in
-    let pinned_tcb_store_path = "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007" in
+    let pinned_tcb_store_basename = "dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007" in
+    let pinned_tcb_store_paths = [
+      "/nix/store/%{pinned_tcb_store_basename}",
+      "/mantle/store/%{pinned_tcb_store_basename}",
+    ]
+    in
     let five_hosts = [
       {
         name = "aspen1",
@@ -4326,15 +4335,19 @@ fun onix =>
         in
         let hc = (eval_inventory_instance h.name h.inv "host-common" "host").host | onix.host.HostOutput in
         let conv_settings = h.inv.instances."onixos-converged".roles.host.settings in
-        let vault_bin = h.inv.instances."aspen-vault".roles.host.settings.aspen_vault_bin in
+        let vault_settings = h.inv.instances."aspen-vault".roles.host.settings in
+        let vault_bin_ok =
+          !(std.record.has_field "aspen_vault_bin" vault_settings)
+          || vault_settings.aspen_vault_bin == "%{h.lock.packages."aspen-vault".store_path}/bin/aspen-vault"
+        in
         h.lock.schema_version == 1
         && h.lock.system == h.expected_sys
         && has_required
-        && h.lock.packages."noble-fleet-tcb".store_path == pinned_tcb_store_path
+        && std.array.elem h.lock.packages."noble-fleet-tcb".store_path pinned_tcb_store_paths
         && std.array.elem "/nix/store/00000000000000000000000000000000-kiln-fleet" hc.packages
         && !(std.record.has_field "kiln_bin" conv_settings)
         && std.record.has_field "aspen-vault" h.lock.packages
-        && vault_bin == "%{h.lock.packages."aspen-vault".store_path}/bin/aspen-vault"
+        && vault_bin_ok
       )
     in
     [

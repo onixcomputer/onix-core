@@ -20,13 +20,7 @@ fun onix =>
   let credentials = import "../lib/credentials.ncl" in
   let fleet = import "../lib/fleet-contracts.ncl" in
   let disk_headroom = import "../lib/disk-headroom.ncl" in
-  let shell_arg = fun word =>
-    if std.string.is_match "^[A-Za-z0-9,._+:@%/=-]+$" word then
-      word
-    else
-      let escaped = std.string.replace "'" "'\\''" word in
-      "'%{escaped}'"
-  in
+  let shell_arg = fleet.shell_arg in
   let is_valid_port_str = fun port_str =>
     if !(std.is_string port_str) || !(std.string.is_match "^[1-9][0-9]{0,4}$" port_str) then
       false
@@ -70,7 +64,7 @@ fun onix =>
     && !(std.string.is_match "/$" v)
     && !(credentials.has_path_traversal v)
     && !(credentials.is_forbidden_secret_path v)
-    && !(std.string.is_match "^/nix/store(/|$)" v)
+    && !(std.string.is_match "^/(nix|mantle)/store(/|$)" v)
   in
   let is_under_dir = fun dir path =>
     path == dir || std.string.is_match "^%{dir}/" path
@@ -79,7 +73,7 @@ fun onix =>
     std.is_string v
     && !(std.string.is_match "[\\s\\n\\r]" v)
     && !(credentials.has_path_traversal v)
-    && std.string.is_match "^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/aspen-vault$" v
+    && std.string.is_match "^/(nix|mantle)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/aspen-vault$" v
   in
   let store_root_of_bin = fun bin_path =>
     let suffix = "/bin/aspen-vault" in
@@ -91,7 +85,7 @@ fun onix =>
         'Ok value
       else
         label
-        |> std.contract.label.with_message "invalid aspen_vault_bin '%{std.to_string value}': expected /nix/store/<32-char-hash>-<name>/bin/aspen-vault"
+        |> std.contract.label.with_message "invalid aspen_vault_bin '%{std.to_string value}': expected /(nix|mantle)/store/<32-char-hash>-<name>/bin/aspen-vault"
         |> std.contract.blame
     )
   in
@@ -116,7 +110,7 @@ fun onix =>
     )
   in
   let is_alpn_id = fun v =>
-    std.is_string v && std.string.is_match "^/onix/[a-z0-9-]+/[0-9]+$" v
+    std.is_string v && std.array.elem v ["/onix/vault/1", "/onix/secrets/1"]
   in
   let is_valid_port = fun v =>
     std.is_number v && std.number.is_integer v && v >= 1 && v <= 65535
@@ -838,11 +832,16 @@ fun onix =>
       let peer_map_file_out =
         if auto_emit_peer_map then
           {
-            "aspen-vault/peer-map.json".text =
-              std.serialize 'Json {
-                peers = std.record.from_array peer_map_entries,
-              }
-              ++ "\n",
+            "aspen-vault/peer-map.json" = {
+              text =
+                std.serialize 'Json {
+                  peers = std.record.from_array peer_map_entries,
+                }
+                ++ "\n",
+              mode = "0444",
+              user = "root",
+              group = "root",
+            },
           }
         else
           {}

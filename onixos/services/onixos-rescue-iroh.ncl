@@ -47,7 +47,7 @@ fun onix =>
     std.is_string v
     && !(std.string.is_match "[\\s\\n\\r]" v)
     && !(disk_headroom.has_path_traversal v)
-    && std.string.is_match "^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/[A-Za-z0-9._+-]+$" v
+    && std.string.is_match "^/(nix|mantle)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/[A-Za-z0-9._+-]+$" v
   in
   let is_valid_port = fun v =>
     std.is_number v && std.number.is_integer v && v >= 1 && v <= 65535

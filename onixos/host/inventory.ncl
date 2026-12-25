@@ -150,7 +150,7 @@ fun onix =>
         machines = ["aspen2"],
         settings = {
           enable = true,
-          rescue_source_bin = "/nix/store/zfj6fnlv8d1d0wcsfj87hwhz399hg17c-onixos-rescue-static-ea4f7410-x86_64/bin/onixos-rescue",
+          rescue_source_bin = "/mantle/store/zfj6fnlv8d1d0wcsfj87hwhz399hg17c-onixos-rescue-static-ea4f7410-x86_64/bin/onixos-rescue",
           bind_addr = "192.168.1.130",
           lan_interface = "enp191s0",
           open_firewall = true,
@@ -225,8 +225,8 @@ fun onix =>
       roles.host = {
         machines = ["aspen2"],
         settings = {
-          # Standalone minimal-TCB 5-node HA replicated + peer-Shamir aspen-vault (wave72 ad3d7e728).
-          aspen_vault_bin = "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault",
+          # Standalone minimal-TCB 5-node HA replicated + peer-Shamir aspen-vault (wave72 ad3d7e728), graduated into /mantle/store.
+          aspen_vault_bin = "/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault",
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           # Use JSON-serializable `kek_file` at the inventory boundary so

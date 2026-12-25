@@ -20,7 +20,7 @@ const MAX_TOOLS_NIX_DEVELOP = 0
 const MAX_TOOLS_NIX_BUILD = 0
 const MAX_TOOLS_NIX_STORE = 1
 const MAX_TOTAL_NIXPKGS_ROOTS = 591
-const MAX_TOTAL_NIX_STORE_PATHS = 713
+const MAX_TOTAL_NIX_STORE_PATHS = 590
 
 const FIRST_PARTY_FLEET_PKGS = [
   "onix"
@@ -45,7 +45,7 @@ const FLEET_HOSTS = [
     inventory: "onixos/host/inventory.ncl"
     catalog: "onixos/host/aspen2-catalog.lock.ncl"
     max_nixpkgs_roots: 112
-    max_nix_store_paths: 123
+    max_nix_store_paths: 0
   }
   {
     name: "aspen3"

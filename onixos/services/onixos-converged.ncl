@@ -46,7 +46,7 @@ fun onix =>
     std.is_string v
     && !(std.string.is_match "[\\s\\n\\r]" v)
     && !(disk_headroom.has_path_traversal v)
-    && std.string.is_match "^/nix/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/kiln$" v
+    && std.string.is_match "^/(nix|mantle)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/kiln$" v
   in
   let is_valid_mode = fun v =>
     std.is_string v && (v == "observe_only" || v == "apply")
