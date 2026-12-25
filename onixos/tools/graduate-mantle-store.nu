@@ -648,6 +648,25 @@ def relocate-entry-origin [
       fail $"fail-closed: ELF(s) in ($stage) still reference /nix/store/: ($post_check.offending | str join '; ')"
     }
 
+    # Provenance-stamp every executable ELF64 before atomic move into /mantle/store
+    # so Linux 7.3 BPF-LSM enforce mode admits the graduated binaries immediately.
+    let hw_kind = if ("/dev/tpmrm0" | path exists) { "tpm2" } else if ("/proc/device-tree/compatible" | path exists) { "apple_m1n1" } else { "none" }
+    let stamp_probe = (try { ^$mantle_bin elf stamp-provenance --help | complete } catch { { exit_code: 1 } })
+    if $stamp_probe.exit_code == 0 {
+      let stree = (walk-tree $stage)
+      for f in $stree.files {
+        let bname = ($f | path basename)
+        if ($bname | str ends-with ".so") or ($bname | str contains ".so.") { continue }
+        if not (is-elf-file $f) { continue }
+        let rel = ($f | str replace $stage "")
+        let target_sp = $"($relocated)($rel)"
+        let sres = (^$mantle_bin elf stamp-provenance $f --store-path $target_sp --hw-kind $hw_kind --origin-relocatable | complete)
+        if $sres.exit_code != 0 {
+          fail $"fail-closed: mantle elf stamp-provenance failed on ($f): ($sres.stderr | str trim)"
+        }
+      }
+    }
+
     finalize-entry-permissions $chmod_bin $stage
     mv $stage $relocated
 

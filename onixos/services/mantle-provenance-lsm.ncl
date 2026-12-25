@@ -222,8 +222,9 @@ def main [
           sections = {
             Unit = {
               Description = "Linux 7.3+ sleepable BPF LSM execve provenance gate (mode=%{cfg.mode})",
-              After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
-              Before = ["multi-user.target"],
+              DefaultDependencies = "no",
+              After = ["local-fs.target", "systemd-tmpfiles-setup.service", "binfmt-origin-bpf.service"],
+              Before = ["basic.target", "multi-user.target"],
             },
             Service = {
               Type = "oneshot",
@@ -233,7 +234,7 @@ def main [
               TimeoutStartSec = "30s",
             },
           },
-          wanted_by = ["multi-user.target"],
+          wanted_by = ["sysinit.target", "multi-user.target"],
         },
       },
     }

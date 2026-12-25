@@ -2,14 +2,28 @@
 # Home Manager user packages remain in their own /etc/profiles/per-user profile.
 fun onix =>
   let host_impl = fun args =>
-    let tools = args.package_paths."system-tools" in
-    let jq_pkg = args.package_paths.jq in
-    let which_pkg = args.package_paths.which in
+    let p = args.package_paths in
+    let tools = p."system-tools" in
     {
       output.host = {
         # Graduated /mantle/store tools precede legacy Nix system-tools so sw/bin
         # symlinks resolve directly into /mantle/store on hybrid hosts.
-        packages = [jq_pkg, which_pkg, tools],
+        packages = [
+          p.jq,
+          p.which,
+          p.gnused,
+          p.gnutar,
+          p.findutils,
+          p.less,
+          p.xz,
+          p.direnv,
+          p.sops,
+          p.procps,
+          p.nickel,
+          p.dosfstools,
+          p.iputils,
+          tools,
+        ],
         users.mandb = { group = "mandb", description = "man-db indexer" },
         groups.mandb = {},
         files."man_db.conf".text = m%"
@@ -71,7 +85,22 @@ fun onix =>
             },
           ],
         },
-        packages = ["system-tools", "jq", "which"],
+        packages = [
+          "system-tools",
+          "jq",
+          "which",
+          "gnused",
+          "gnutar",
+          "findutils",
+          "less",
+          "xz",
+          "direnv",
+          "sops",
+          "procps",
+          "nickel",
+          "dosfstools",
+          "iputils",
+        ],
         roles.host = {},
       },
       impl = host_impl,
