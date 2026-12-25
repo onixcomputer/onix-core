@@ -788,7 +788,7 @@ fun onix =>
           mode = "enforce",
           mmap_mode = "enforce",
           hw_mask = "apple_m1n1",
-          require_allowlist = false,
+          require_allowlist = true,
           require_lsm = false,
         },
       },

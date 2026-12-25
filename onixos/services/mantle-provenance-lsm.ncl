@@ -82,6 +82,10 @@ fun onix =>
       'Error {
         message = "mantle-provenance-lsm: loader_bin '%{value.loader_bin}' must be empty or a clean absolute path",
       }
+    else if !(is_optional_abs_path value.digests_file_path) then
+      'Error {
+        message = "mantle-provenance-lsm: digests_file_path '%{value.digests_file_path}' must be empty or a clean absolute path",
+      }
     else if !(is_provenance_mode value.mode) then
       'Error {
         message = "mantle-provenance-lsm: mode '%{value.mode}' must be 'audit' or 'enforce'",
@@ -126,6 +130,7 @@ const BPF_MMAP_LINK_PIN_PATH = "%{cfg.bpf_mmap_link_pin_path}"
 const STATS_MAP_PIN_PATH = "%{cfg.stats_map_pin_path}"
 const POLICY_MAP_PIN_PATH = "%{cfg.policy_map_pin_path}"
 const DIGESTS_MAP_PIN_PATH = "%{cfg.digests_map_pin_path}"
+const DIGESTS_FILE_PATH = "%{cfg.digests_file_path}"
 const LOADER_BIN = "%{cfg.loader_bin}"
 const MODE = "%{cfg.mode}"
 const MMAP_MODE = "%{cfg.mmap_mode}"
@@ -134,6 +139,51 @@ const REQUIRE_ALLOWLIST = "%{require_allowlist_lit}"
 const REQUIRE_LSM = %{require_lsm_lit}
 const MOUNT_BIN = "%{mount_bin}"
 const MOUNTPOINT_BIN = "%{mountpoint_bin}"
+
+def hw-kind-allowed [hw_kind: string, hw_mask: string]: nothing -> bool {
+  if ($hw_mask == "any") or ($hw_mask == "0") {
+    return ($hw_kind in ["tpm2", "apple_m1n1", "sw_ephemeral"])
+  }
+  if ($hw_mask == "hw") or ($hw_mask == "hardware") {
+    return ($hw_kind in ["tpm2", "apple_m1n1"])
+  }
+  $hw_kind in ($hw_mask | split row ",")
+}
+
+def refresh-allowlist-file [hw_mask: string, out_file: string]: nothing -> int {
+  if ($out_file | is-empty) {
+    fail-or-noop "digests_file_path is empty"
+  }
+  let magic_bytes = 0x[4d 41 4e 54 4c 45 50 52 4f 56 30 31] # "MANTLEPROV01"
+  let files = (
+    try { glob "/mantle/store/**/*" } catch { [] }
+    | where { |p| (not ($p | str contains "/.")) }
+  )
+  mut digests: list<string> = []
+  for f in $files {
+    let ptype = (try { $f | path type } catch { "" })
+    if $ptype != "file" { continue }
+    let meta = (try { ls -l $f | get -o 0 } catch { null })
+    let sz = if $meta != null { ($meta.size | into int) } else { 0 }
+    if $sz < 192 { continue }
+    let trailer = (try { open --raw $f | bytes at ($sz - 128)..<$sz } catch { 0x[] })
+    if ($trailer | bytes length) != 128 { continue }
+    if ($trailer | bytes at 0..<12) != $magic_bytes { continue }
+    let hw_raw = (try { $trailer | bytes at 112..<128 | decode utf-8 | split row (char nul) | first } catch { "" })
+    if not (hw-kind-allowed $hw_raw $hw_mask) { continue }
+    let b3_hex = ($trailer | bytes at 16..<48 | encode hex | str downcase)
+    if ($b3_hex =~ '^[0-9a-f]{64}$') and ($b3_hex != "0000000000000000000000000000000000000000000000000000000000000000") {
+      $digests = ($digests | append $b3_hex)
+    }
+  }
+  let uniq_digests = ($digests | uniq | sort)
+  let parent = ($out_file | path dirname)
+  mkdir $parent
+  let tmp = $"($out_file).tmp.($nu.pid)"
+  (($uniq_digests | str join "\n") + "\n") | save --force $tmp
+  mv -f $tmp $out_file
+  ($uniq_digests | length)
+}
 
 def fail-or-noop [reason: string]: nothing -> nothing {
   if $REQUIRE_LSM {
@@ -181,6 +231,28 @@ def activate-lsm [reload: bool, mode: string, mmap_mode: string, hw_mask: string
     fail-or-noop $"loader binary not staged at ($LOADER_BIN)"
   }
 
+  mut allowlist_args: list<string> = []
+  if $REQUIRE_ALLOWLIST == "1" {
+    if ($DIGESTS_FILE_PATH | is-empty) {
+      fail-or-noop "require_allowlist=true requires a non-empty digests_file_path"
+    }
+    let has_digests = if ($DIGESTS_FILE_PATH | path exists) {
+      let non_empty = (try { open --raw $DIGESTS_FILE_PATH | lines | where { |l| let t = ($l | str trim); ($t | is-not-empty) and (not ($t | str starts-with "#")) } | length } catch { 0 })
+      $non_empty > 0
+    } else {
+      false
+    }
+    if not $has_digests {
+      let seeded = (refresh-allowlist-file $hw_mask $DIGESTS_FILE_PATH)
+      if $seeded <= 0 {
+        fail-or-noop $"require_allowlist=true but zero stamped ELF64 digests found under /mantle/store for hw_mask=($hw_mask)"
+      }
+    }
+    $allowlist_args = ["--allow-digests-file" $DIGESTS_FILE_PATH]
+  } else if ($DIGESTS_FILE_PATH | is-not-empty) and ($DIGESTS_FILE_PATH | path exists) {
+    $allowlist_args = ["--allow-digests-file" $DIGESTS_FILE_PATH]
+  }
+
   let already_pinned = (
     ($BPF_LINK_PIN_PATH | path exists)
     and ($BPF_MMAP_LINK_PIN_PATH | path exists)
@@ -192,7 +264,7 @@ def activate-lsm [reload: bool, mode: string, mmap_mode: string, hw_mask: string
   if (not $reload) and $already_pinned {
     let upd = (
       try {
-        ^$LOADER_BIN --mode $mode --mmap-mode $mmap_mode --hw-mask $hw_mask --require-allowlist $REQUIRE_ALLOWLIST --pin-policy $POLICY_MAP_PIN_PATH --pin-digests $DIGESTS_MAP_PIN_PATH | complete
+        ^$LOADER_BIN --mode $mode --mmap-mode $mmap_mode --hw-mask $hw_mask --require-allowlist $REQUIRE_ALLOWLIST --pin-policy $POLICY_MAP_PIN_PATH --pin-digests $DIGESTS_MAP_PIN_PATH ...$allowlist_args | complete
       } catch {
         { exit_code: 1, stdout: "", stderr: "loader policy update failed" }
       }
@@ -210,7 +282,7 @@ def activate-lsm [reload: bool, mode: string, mmap_mode: string, hw_mask: string
 
   let res = (
     try {
-      ^$LOADER_BIN --load --obj $BPF_OBJECT_PATH --pin-link $BPF_LINK_PIN_PATH --pin-mmap-link $BPF_MMAP_LINK_PIN_PATH --pin-stats $STATS_MAP_PIN_PATH --pin-policy $POLICY_MAP_PIN_PATH --pin-digests $DIGESTS_MAP_PIN_PATH --mode $mode --mmap-mode $mmap_mode --hw-mask $hw_mask --require-allowlist $REQUIRE_ALLOWLIST | complete
+      ^$LOADER_BIN --load --obj $BPF_OBJECT_PATH --pin-link $BPF_LINK_PIN_PATH --pin-mmap-link $BPF_MMAP_LINK_PIN_PATH --pin-stats $STATS_MAP_PIN_PATH --pin-policy $POLICY_MAP_PIN_PATH --pin-digests $DIGESTS_MAP_PIN_PATH --mode $mode --mmap-mode $mmap_mode --hw-mask $hw_mask --require-allowlist $REQUIRE_ALLOWLIST ...$allowlist_args | complete
     } catch {
       { exit_code: 1, stdout: "", stderr: "loader execution failed" }
     }
@@ -223,6 +295,7 @@ def activate-lsm [reload: bool, mode: string, mmap_mode: string, hw_mask: string
 
 def main [
   --reload                   # Force re-loading BPF LSM object and re-pinning links/maps
+  --refresh-allowlist        # Regenerate trusted-digests.txt from /mantle/store and seed BPF map
   --stats                    # Print live JSON telemetry counters from pinned maps
   --mode: string = ""        # Optional override for bprm policy mode ('audit' or 'enforce')
   --mmap-mode: string = ""   # Optional override for mmap(PROT_EXEC) mode ('audit' or 'enforce')
@@ -252,6 +325,11 @@ def main [
   if ($effective_mmap_mode != "audit") and ($effective_mmap_mode != "enforce") {
     print -e $"mantle-provenance-lsm: invalid --mmap-mode '($effective_mmap_mode)' (expected 'audit' or 'enforce')"
     exit 2
+  }
+
+  if $refresh_allowlist {
+    let count = (refresh-allowlist-file $effective_hw_mask $DIGESTS_FILE_PATH)
+    print $"mantle-provenance-lsm: refreshed ($DIGESTS_FILE_PATH) with ($count) digests for hw_mask=($effective_hw_mask)"
   }
 
   if not (kernel-supports-provenance-lsm) {
@@ -318,6 +396,7 @@ def main [
         stats_map_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_stats",
         policy_map_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_policy",
         digests_map_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_digests",
+        digests_file_path | OptionalAbsPath | default = "/var/lib/mantle-provenance/trusted-digests.txt",
         loader_bin | OptionalAbsPath | default = "/var/lib/mantle-provenance/mantle-provenance-lsm-load",
         mode | ProvenanceMode | default = "audit",
         mmap_mode | ProvenanceMode | default = "audit",
@@ -341,6 +420,7 @@ def main [
         stats_map_pin_path | default = "/sys/fs/bpf/mantle_provenance_stats",
         policy_map_pin_path | default = "/sys/fs/bpf/mantle_provenance_policy",
         digests_map_pin_path | default = "/sys/fs/bpf/mantle_provenance_digests",
+        digests_file_path | default = "/var/lib/mantle-provenance/trusted-digests.txt",
         loader_bin | default = "/var/lib/mantle-provenance/mantle-provenance-lsm-load",
         mode | default = "audit",
         mmap_mode | default = "audit",

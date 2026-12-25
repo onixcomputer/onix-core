@@ -183,7 +183,7 @@ in
         mode = "enforce",
         mmap_mode = "enforce",
         hw_mask = "tpm2",
-        require_allowlist = false,
+        require_allowlist = true,
         require_lsm = false,
       },
     },

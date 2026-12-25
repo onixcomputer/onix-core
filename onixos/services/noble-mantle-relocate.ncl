@@ -357,10 +357,25 @@ def main [...seed_roots: string] {
         if $hdr != 0x[7f 45 4c 46] { continue }
         let rel_sub = ($sb | str replace $"($stage)/" "")
         let _ = (^$CHMOD_BIN u+w $sb | complete)
-        let sres = (^$stamper elf stamp-provenance $sb --store-path $"($dst)/($rel_sub)" --hw-kind apple_m1n1 | complete)
+        let sres = (^$stamper --json elf stamp-provenance $sb --store-path $"($dst)/($rel_sub)" --hw-kind apple_m1n1 | complete)
         if $sres.exit_code != 0 {
           let _ = (^$RM_BIN -rf $stage | complete)
           error make { msg: $"FAIL-CLOSED: mantle elf stamp-provenance failed on ($sb): ($sres.stderr | str trim)" }
+        }
+        let stamped_doc = (try { $sres.stdout | from json } catch { null })
+        let b3_code = if $stamped_doc != null { ($stamped_doc | get -o blake3_code_digest | default "") } else { "" }
+        if ($b3_code =~ '^[0-9a-f]{64}$') {
+          let lsm_loader = "/var/lib/mantle-provenance/mantle-provenance-lsm-load"
+          if ($lsm_loader | path exists) and ("/sys/fs/bpf/mantle_provenance_digests" | path exists) {
+            let _ = (^$lsm_loader --allow-digest $b3_code --pin-policy /sys/fs/bpf/mantle_provenance_policy --pin-digests /sys/fs/bpf/mantle_provenance_digests | complete)
+          }
+          let digests_file = "/var/lib/mantle-provenance/trusted-digests.txt"
+          if ($digests_file | path exists) {
+            let cur = (try { open --raw $digests_file } catch { "" })
+            if not ($cur | str contains $b3_code) {
+              ($b3_code + "\n") | save --append $digests_file
+            }
+          }
         }
       }
     }
