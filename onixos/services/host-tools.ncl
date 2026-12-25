@@ -3,9 +3,13 @@
 fun onix =>
   let host_impl = fun args =>
     let tools = args.package_paths."system-tools" in
+    let jq_pkg = args.package_paths.jq in
+    let which_pkg = args.package_paths.which in
     {
       output.host = {
-        packages = [tools],
+        # Graduated /mantle/store tools precede legacy Nix system-tools so sw/bin
+        # symlinks resolve directly into /mantle/store on hybrid hosts.
+        packages = [jq_pkg, which_pkg, tools],
         users.mandb = { group = "mandb", description = "man-db indexer" },
         groups.mandb = {},
         files."man_db.conf".text = m%"
@@ -67,7 +71,7 @@ fun onix =>
             },
           ],
         },
-        packages = ["system-tools"],
+        packages = ["system-tools", "jq", "which"],
         roles.host = {},
       },
       impl = host_impl,

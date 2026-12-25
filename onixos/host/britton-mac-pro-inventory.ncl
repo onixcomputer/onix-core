@@ -783,7 +783,7 @@ fun onix =>
           stats_map_pin_path = "/sys/fs/bpf/mantle_provenance_stats",
           policy_map_pin_path = "/sys/fs/bpf/mantle_provenance_policy",
           loader_bin = "/var/lib/mantle-provenance/mantle-provenance-lsm-load",
-          mode = "audit",
+          mode = "enforce",
           require_lsm = false,
         },
       },

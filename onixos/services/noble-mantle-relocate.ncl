@@ -327,6 +327,31 @@ def main [...seed_roots: string] {
     let sym_deps = (rewrite-abs-symlinks $stage)
     $deps = ($deps | append $vk_deps | append $dri_deps | append $sym_deps | uniq | where { |r| $r != $src })
 
+    # Provenance-stamp relocated ELF64 executables before atomic move into /mantle/store
+    # so Linux 7.3 BPF-LSM enforce mode admits newly bumped binaries without manual re-stamping.
+    let stamp_candidates = (try { glob $"($DEST_STORE)/*-mantle-*/bin/mantle" | sort | reverse } catch { [] }) | append [$mantle_bin]
+    mut stamper = ""
+    for cand in $stamp_candidates {
+      if ($cand | is-not-empty) and ($cand | path exists) {
+        let probe = (try { ^$cand elf stamp-provenance --help | complete } catch { { exit_code: 1 } })
+        if $probe.exit_code == 0 {
+          $stamper = $cand
+          break
+        }
+      }
+    }
+    if ($stamper | is-not-empty) {
+      let stage_bins = (try { glob $"($stage)/bin/*" } catch { [] })
+      for sb in $stage_bins {
+        let sb_type = (try { $sb | path type } catch { "" })
+        if $sb_type != "file" { continue }
+        let hdr = (try { open --raw $sb | bytes at 0..4 } catch { 0x[] })
+        if $hdr != 0x[7f 45 4c 46] { continue }
+        let bname = ($sb | path basename)
+        let _ = (try { ^$stamper elf stamp-provenance $sb --store-path $"($dst)/bin/($bname)" --hw-kind apple_m1n1 | complete } catch { { exit_code: 1 } })
+      }
+    }
+
     for dep_root in $deps {
       let dep_base = ($dep_root | path basename)
       if ($dep_base | is-not-empty) and (not ($dep_base in $seen)) {

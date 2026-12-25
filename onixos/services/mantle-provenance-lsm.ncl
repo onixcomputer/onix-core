@@ -210,7 +210,7 @@ def main [
 "% in
     {
       output.host = {
-        packages = [p.nushell, p."util-linux-bin"],
+        packages = [p.nushell, p."util-linux-bin", p.which],
         tmpfiles = [
           "d /var/lib/mantle-provenance 0755 root root -",
         ],
@@ -255,7 +255,7 @@ def main [
           },
         ],
       },
-      packages = ["nushell", "util-linux-bin=util-linux.bin"],
+      packages = ["nushell", "util-linux-bin=util-linux.bin", "which"],
       roles.host = {
         bpf_object_path | BpfObjectPath | default = "/var/lib/mantle-provenance/mantle_provenance_lsm.bpf.o",
         bpf_link_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_lsm",
@@ -271,6 +271,7 @@ def main [
       let mock_pkgs = {
         nushell = "/nix/store/00000000000000000000000000000000-nushell-0.116.1",
         "util-linux-bin" = "/nix/store/00000000000000000000000000000000-util-linux-2.42.4-bin",
+        which = "/mantle/store/00000000000000000000000000000000-which-2.25",
       }
       in
       let base_settings = {
