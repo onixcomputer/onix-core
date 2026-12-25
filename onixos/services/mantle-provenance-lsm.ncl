@@ -171,7 +171,7 @@ def refresh-allowlist-file [hw_mask: string, out_file: string]: nothing -> int {
     if ($trailer | bytes at 0..<12) != $magic_bytes { continue }
     let hw_raw = (try { $trailer | bytes at 112..<128 | decode utf-8 | split row (char nul) | first } catch { "" })
     if not (hw-kind-allowed $hw_raw $hw_mask) { continue }
-    let b3_hex = ($trailer | bytes at 16..<48 | encode hex | str downcase)
+    let b3_hex = ($trailer | bytes at 16..<48 | encode hex | str lowercase)
     if ($b3_hex =~ '^[0-9a-f]{64}$') and ($b3_hex != "0000000000000000000000000000000000000000000000000000000000000000") {
       $digests = ($digests | append $b3_hex)
     }
