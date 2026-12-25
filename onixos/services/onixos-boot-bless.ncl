@@ -834,7 +834,10 @@ fun onix =>
             "d %{cfg.state_dir} 0755 root root -",
           ],
           files = {
-            "systemd/system.conf.d/90-onixos-watchdog.conf".text = watchdog_conf,
+            "systemd/system.conf.d/90-onixos-watchdog.conf" = {
+              text = watchdog_conf,
+              mode = "0644",
+            },
             "onix/boot-bless-policy.json".text = policy_json,
             "onix/bin/onixos-boot-bless.nu" = {
               text = boot_bless_nu,
@@ -921,6 +924,10 @@ fun onix =>
         !(std.array.any has_nix_pkg interface.packages),
 
         # Systemd hardware watchdog drop-in locked strictly to 60s/2min/2min (Gate 11 contract)
+        # and installed as an atomic etc-copies 0644 root:root regular file
+        sample.files."systemd/system.conf.d/90-onixos-watchdog.conf".mode == "0644",
+        sample.files."systemd/system.conf.d/90-onixos-watchdog.conf".user == "root",
+        sample.files."systemd/system.conf.d/90-onixos-watchdog.conf".group == "root",
         std.string.contains "[Manager]" watchdog_text,
         std.string.contains "RuntimeWatchdogSec=60s" watchdog_text,
         std.string.contains "RebootWatchdogSec=2min" watchdog_text,

@@ -5357,10 +5357,220 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let headless_self_healing_watchdog_tests =
+    let self_healing = import "lib/self-healing-boot.ncl" in
+    let headless_hosts = [
+      { name = "aspen1", inv = aspen1_host_inventory },
+      { name = "aspen2", inv = host_inventory },
+      { name = "britton-mac-pro", inv = britton_mac_pro_host_inventory },
+    ]
+    in
+    let evaluated_hosts =
+      headless_hosts
+      |> std.array.map (fun h =>
+        let bless = (eval_inventory_instance h.name h.inv "onixos-boot-bless" "host").host | onix.host.HostOutput in
+        {
+          host_name = h.name,
+          inventory = h.inv,
+          bless_host_output = bless,
+        }
+        | self_healing.HeadlessSelfHealingBootContract
+      )
+    in
+    let all_headless_self_healing =
+      evaluated_hosts
+      |> std.array.all (fun e =>
+        let hb = e.inventory.instances."host-base".roles.host.settings in
+        let wd_file = e.bless_host_output.files."systemd/system.conf.d/90-onixos-watchdog.conf" in
+        onix.testing.assert_ok (self_healing.validate_headless_self_healing_host e)
+        && std.array.elem "panic=10" hb.kernel_params
+        && !(std.array.elem "panic=0" hb.kernel_params)
+        && hb.boot_loader.kind == 'grub
+        && hb.boot_loader.generations >= 2
+        && hb.boot_loader.commit.enable == true
+        && wd_file.mode == "0644"
+        && wd_file.user == "root"
+        && wd_file.group == "root"
+        && std.string.contains "[Manager]" wd_file.text
+        && std.string.contains "RuntimeWatchdogSec=60s" wd_file.text
+        && std.string.contains "RebootWatchdogSec=2min" wd_file.text
+        && std.string.contains "KExecWatchdogSec=2min" wd_file.text
+        && std.record.has_field "onixos-boot-bless.service" e.bless_host_output.units
+      )
+    in
+    let valid_entry = std.array.first evaluated_hosts in
+    let valid_wd_file = valid_entry.bless_host_output.files."systemd/system.conf.d/90-onixos-watchdog.conf" in
+    let valid_hb_settings = valid_entry.inventory.instances."host-base".roles.host.settings in
+    let strip_panic = fun params =>
+      params |> std.array.filter (fun p => !(std.string.is_match "^panic=" p))
+    in
+    [
+      # Positive: all 3 headless OnixOS hosts (aspen1, aspen2, britton-mac-pro) satisfy
+      # compile-time HeadlessSelfHealingBootContract (panic=10 + atomic 0644 watchdog drop-in + GRUB fallback)
+      std.array.length evaluated_hosts == 3,
+      all_headless_self_healing,
+
+      # Negative: kernel panic auto-reboot contract rejects missing, disabled, negative, or conflicting panic=
+      onix.testing.assert_error_contains
+        (self_healing.validate_kernel_panic_params (strip_panic valid_hb_settings.kernel_params))
+        "missing required 'panic=10'",
+      onix.testing.assert_error_contains
+        (self_healing.validate_kernel_panic_params ((strip_panic valid_hb_settings.kernel_params) @ ["panic=0"]))
+        "panic=0",
+      onix.testing.assert_error_contains
+        (self_healing.validate_kernel_panic_params (valid_hb_settings.kernel_params @ ["panic=0"]))
+        "forbidden/conflicting",
+      onix.testing.assert_error_contains
+        (self_healing.validate_kernel_panic_params ((strip_panic valid_hb_settings.kernel_params) @ ["panic=-1"]))
+        "panic=-1",
+      onix.testing.assert_error_contains
+        (self_healing.validate_kernel_panic_params ((strip_panic valid_hb_settings.kernel_params) @ ["panic=30"]))
+        "panic=30",
+
+      # Negative: systemd manager watchdog drop-in rejects missing file, symlink (no mode), wrong mode/owner,
+      # missing [Manager], and missing/disabled RuntimeWatchdogSec / RebootWatchdogSec / KExecWatchdogSec
+      onix.testing.assert_error_contains
+        (self_healing.validate_watchdog_dropin_file { text = valid_wd_file.text })
+        "mode = \"0644\"",
+      onix.testing.assert_error_contains
+        (self_healing.validate_watchdog_dropin_file { text = valid_wd_file.text, mode = "0600", user = "root", group = "root" })
+        "mode = \"0644\"",
+      onix.testing.assert_error_contains
+        (self_healing.validate_watchdog_dropin_file { text = valid_wd_file.text, mode = "0644", user = "nobody", group = "root" })
+        "user must be 'root'",
+      onix.testing.assert_error_contains
+        (self_healing.validate_watchdog_dropin_file { text = valid_wd_file.text, mode = "0644", user = "root", group = "wheel" })
+        "group must be 'root'",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "RuntimeWatchdogSec=60s\nRebootWatchdogSec=2min\nKExecWatchdogSec=2min\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "[Manager]",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "[Manager]\nRebootWatchdogSec=2min\nKExecWatchdogSec=2min\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "missing required RuntimeWatchdogSec",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "[Manager]\nRuntimeWatchdogSec=0s\nRebootWatchdogSec=2min\nKExecWatchdogSec=2min\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "disabled or invalid RuntimeWatchdogSec",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "[Manager]\nRuntimeWatchdogSec=off\nRebootWatchdogSec=2min\nKExecWatchdogSec=2min\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "disabled or invalid RuntimeWatchdogSec",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "[Manager]\nRuntimeWatchdogSec=60s\nKExecWatchdogSec=2min\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "missing required RebootWatchdogSec",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "[Manager]\nRuntimeWatchdogSec=60s\nRebootWatchdogSec=off\nKExecWatchdogSec=2min\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "disabled or invalid RebootWatchdogSec",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "[Manager]\nRuntimeWatchdogSec=60s\nRebootWatchdogSec=2min\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "missing required KExecWatchdogSec",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_watchdog_dropin_file {
+            text = "[Manager]\nRuntimeWatchdogSec=60s\nRebootWatchdogSec=2min\nKExecWatchdogSec=0s\n",
+            mode = "0644",
+            user = "root",
+            group = "root",
+          }
+        )
+        "disabled or invalid KExecWatchdogSec",
+
+      # Negative: full host contract rejects missing onixos-boot-bless instance, missing drop-in,
+      # missing onixos-boot-bless.service unit, insufficient fallback generations, or disabled commit
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_headless_self_healing_host {
+            host_name = "headless-no-bless",
+            inventory = { instances = std.record.remove "onixos-boot-bless" valid_entry.inventory.instances },
+            bless_host_output = valid_entry.bless_host_output,
+          }
+        )
+        "missing onixos-boot-bless instance",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_headless_self_healing_host {
+            host_name = "headless-no-dropin",
+            inventory = valid_entry.inventory,
+            bless_host_output = {
+              files = {},
+              units = valid_entry.bless_host_output.units,
+            },
+          }
+        )
+        "missing /etc/systemd/system.conf.d/90-onixos-watchdog.conf",
+      onix.testing.assert_error_contains
+        (
+          self_healing.validate_headless_self_healing_host {
+            host_name = "headless-no-unit",
+            inventory = valid_entry.inventory,
+            bless_host_output = {
+              files = valid_entry.bless_host_output.files,
+              units = {},
+            },
+          }
+        )
+        "missing onixos-boot-bless.service unit",
+      onix.testing.assert_error_contains
+        (self_healing.validate_boot_fallback_config { kind = 'grub, generations = 1, commit = { enable = true } })
+        "generations must be an integer >= 2",
+      onix.testing.assert_error_contains
+        (self_healing.validate_boot_fallback_config { kind = 'grub, generations = 2, commit = { enable = false } })
+        "commit.enable must be true",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     binfmt_origin_bpf_wiring = binfmt_origin_bpf_wiring_tests,
     noble_runtime_wave35_wiring = noble_runtime_wave35_wiring_tests,
+    headless_self_healing_watchdog = headless_self_healing_watchdog_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,

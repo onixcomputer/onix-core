@@ -13,6 +13,7 @@
 #     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
 fun onix =>
   let core = (import "../../inventory/core/machines.ncl").machines.aspen1 in
+  let self_healing = import "../lib/self-healing-boot.ncl" in
   let dropped_tags = ["boot-partition-gc", "minimal-docs", "remote-builders", "initrd-ssh"] in
   let on_aspen1 = fun instances =>
     instances
@@ -74,15 +75,18 @@ fun onix =>
           kernel_version = "7.3.0",
           firmware = 'amd,
           console = ["ttyS0,115200", "tty0"],
-          kernel_params = [
-            "zswap.enabled=1",
-            "amdgpu.gttsize=102400",
-            "ttm.pages_limit=26214400",
-            "amd_pstate=active",
-            "lsm=landlock,yama,apparmor,bpf",
-            "apparmor=1",
-            "loglevel=4",
-          ],
+          kernel_params
+            | self_healing.KernelPanicAutoRebootParams
+            = [
+              "zswap.enabled=1",
+              "amdgpu.gttsize=102400",
+              "ttm.pages_limit=26214400",
+              "amd_pstate=active",
+              "lsm=landlock,yama,apparmor,bpf",
+              "apparmor=1",
+              "loglevel=4",
+              "panic=10",
+            ],
           initrd_modules = ["nvme", "ahci", "sd_mod", "virtio_pci", "virtio_blk", "ext4", "realtek"],
           kernel_modules = ["amdgpu", "atkbd", "br_netfilter", "bridge", "ctr", "kvm-amd", "loop", "lz4", "lz4_compress", "overlay", "tun", "veth", "xt_nat"],
           dhcp_match = ["enp191s0"],

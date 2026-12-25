@@ -27,6 +27,7 @@
 #     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
 fun onix =>
   let core = (import "../../inventory/core/machines.ncl").machines.britton-mac-pro in
+  let self_healing = import "../lib/self-healing-boot.ncl" in
   let host_root_keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
@@ -85,21 +86,23 @@ fun onix =>
           kernel_image = "Image",
           firmware = 'apple_silicon,
           console = ["tty0"],
-          kernel_params = [
-            "aurora.client_mem_limit_pct=90",
-            "aurora.mem_limit_pct=90",
-            "aurora.legacy_rx_util_min=1024",
-            "aurora.compute_preempt=0",
-            "transparent_hugepage=always",
-            "earlycon",
-            "boot.shell_on_fail",
-            "loglevel=4",
-            "lsm=landlock,yama,bpf",
-            "panic=0",
-            "plymouth.enable=0",
-            "systemd.show_status=1",
-            "rd.systemd.show_status=1",
-          ],
+          kernel_params
+            | self_healing.KernelPanicAutoRebootParams
+            = [
+              "aurora.client_mem_limit_pct=90",
+              "aurora.mem_limit_pct=90",
+              "aurora.legacy_rx_util_min=1024",
+              "aurora.compute_preempt=0",
+              "transparent_hugepage=always",
+              "earlycon",
+              "boot.shell_on_fail",
+              "loglevel=4",
+              "lsm=landlock,yama,bpf",
+              "panic=10",
+              "plymouth.enable=0",
+              "systemd.show_status=1",
+              "rd.systemd.show_status=1",
+            ],
           initrd_modules = ["apple-dart", "nvme-apple", "nvme", "ext4", "macsmc-reboot"],
           kernel_modules = [
             "apple_dart",

@@ -1,6 +1,7 @@
 # Instances that only the systemd-host inventory places: the OnixOS host base and the
 # typed replacements for aspen2's NixOS tag files. Values follow aspen2's running
 # NixOS configuration (machines/aspen2, inventory/tags) unless a comment says otherwise.
+let self_healing = import "../lib/self-healing-boot.ncl" in
 let host_root_keys = [
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYzh3yIsSTOYXkJMFHBKzkakoDfonm3/RED5rqMqhIO britton@framework",
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAX7hNDY0L9JSSIP+NVTbDluJgJ9c/l9nzbuwCNkVxgr britton@cproof.ai",
@@ -47,15 +48,18 @@ in
         # AMD microcode, which the GPU needs.
         firmware = 'amd,
         console = ["ttyS0,115200", "tty0"],
-        kernel_params = [
-          "zswap.enabled=1",
-          "amdgpu.gttsize=49152",
-          "ttm.pages_limit=12582912",
-          "amd_pstate=active",
-          "lsm=landlock,yama,apparmor,bpf",
-          "apparmor=1",
-          "loglevel=4",
-        ],
+        kernel_params
+          | self_healing.KernelPanicAutoRebootParams
+          = [
+            "zswap.enabled=1",
+            "amdgpu.gttsize=49152",
+            "ttm.pages_limit=12582912",
+            "amd_pstate=active",
+            "lsm=landlock,yama,apparmor,bpf",
+            "apparmor=1",
+            "loglevel=4",
+            "panic=10",
+          ],
         # r8169's realtek PHY pre-dependency is a softdep, not in modules.dep.
         # Load it explicitly before the initrd-ssh role appends r8169.
         initrd_modules = ["nvme", "ahci", "sd_mod", "virtio_pci", "virtio_blk", "ext4", "realtek"],
