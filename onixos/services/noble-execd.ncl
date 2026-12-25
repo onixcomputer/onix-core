@@ -339,7 +339,11 @@ def run-noble-exec-probes [noble_exec_path: string]: nothing -> record {
   } else {
     null
   }
-  let snap = (try { ^$noble_exec_path snapshot-clone-probe --json | complete } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
+  let snap = (try {
+    with-env { PATH: ($env.PATH | prepend $RUNTIME_BIN_DIR) } {
+      ^$noble_exec_path snapshot-clone-probe --json | complete
+    }
+  } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
   let snap_parsed = if $snap.exit_code == 0 {
     try { $snap.stdout | from json } catch { null }
   } else {
@@ -348,6 +352,9 @@ def run-noble-exec-probes [noble_exec_path: string]: nothing -> record {
   {
     rsi_eval_ok: ($rsi_parsed != null)
     snapshot_probe_ok: ($snap_parsed != null)
+    vmm_available: (if $snap_parsed != null { $snap_parsed | get -o vmm_available | default false } else { false })
+    vmm_binary_version: (if $snap_parsed != null { $snap_parsed | get -o vmm_binary_version | default "" } else { "" })
+    kvm_device_present: (if $snap_parsed != null { $snap_parsed | get -o kvm_device_present | default false } else { false })
     pku_isolated_domains: (if $rsi_parsed != null { $rsi_parsed | get -o tenant_dedup.pku_isolated_domains | default 0 } else { 0 })
     unique_rx_mappings: (if $rsi_parsed != null { $rsi_parsed | get -o tenant_dedup.unique_rx_mappings | default 0 } else { 0 })
     rsi_receipt_blake3: (if $rsi_parsed != null { ($rsi_parsed | get -o receipt_blake3 | default "" | str lowercase) } else { "" })

@@ -179,8 +179,10 @@ def main []: nothing -> nothing {
   mut hotswap_rounds = 0
 
   if $bin.found {
-    let backend = if ($"($UNIFIED_STATE_DIR)/casita-trusted-public-keys" | path exists) { "casita" } else { "snix" }
-    let mi = (try { ^$bin.path mantle-info --state-dir $UNIFIED_STATE_DIR --backend $backend | complete } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
+    let noble_slot_dir = $"($UNIFIED_STATE_DIR)/noble-slot"
+    try { mkdir $noble_slot_dir } catch { }
+    let backend = if ($"($noble_slot_dir)/casita-trusted-public-keys" | path exists) { "casita" } else { "snix" }
+    let mi = (try { ^$bin.path mantle-info --state-dir $noble_slot_dir --backend $backend | complete } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
     $mantle_info_ok = ($mi.exit_code == 0)
 
     let hs = (try { ^$bin.path rsi-market-hotswap --json | complete } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })

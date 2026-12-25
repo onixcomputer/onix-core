@@ -184,8 +184,10 @@ def main []: nothing -> nothing {
   }
 
   if $iroh_bin.found and $unified_state_present {
-    let backend = if ($"($UNIFIED_STATE_DIR)/casita-trusted-public-keys" | path exists) { "casita" } else { "snix" }
-    let mi = (try { ^$iroh_bin.path mantle-info --state-dir $UNIFIED_STATE_DIR --backend $backend | complete } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
+    let noble_slot_dir = $"($UNIFIED_STATE_DIR)/noble-slot"
+    try { mkdir $noble_slot_dir } catch { }
+    let backend = if ($"($noble_slot_dir)/casita-trusted-public-keys" | path exists) { "casita" } else { "snix" }
+    let mi = (try { ^$iroh_bin.path mantle-info --state-dir $noble_slot_dir --backend $backend | complete } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
     $mantle_state_ok = ($mi.exit_code == 0)
   } else {
     $mantle_state_ok = $unified_state_present
@@ -193,7 +195,11 @@ def main []: nothing -> nothing {
 
   mut snapshot_probe_ok = false
   if (not $pareto_ok) and $exec_bin.found {
-    let snap = (try { ^$exec_bin.path snapshot-clone-probe --json | complete } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
+    let snap = (try {
+      with-env { PATH: ($env.PATH | prepend $RUNTIME_BIN_DIR) } {
+        ^$exec_bin.path snapshot-clone-probe --json | complete
+      }
+    } catch { { exit_code: 1, stdout: "", stderr: "exec failed" } })
     if $snap.exit_code == 0 {
       let parsed = (try { $snap.stdout | from json } catch { null })
       if $parsed != null {
