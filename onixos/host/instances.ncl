@@ -517,4 +517,64 @@ in
       },
     },
   },
+
+  # Waves 3 & 5 Declarative Noble Runtime Services on aspen2 (x86_64)
+  noble-execd = {
+    service = "noble-execd",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        mantle_store_dir = "/mantle/store",
+        runtime_bin_dir = "/var/lib/noble-runtime/bin",
+        proof_path = "/run/noble-execd/proof.json",
+        register_binfmt = true,
+        require_ready = false,
+      },
+    },
+  },
+
+  noble-ca-fabric = {
+    service = "noble-ca-fabric",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        mantle_store_dir = "/mantle/store",
+        unified_state_dir = "/var/lib/kiln-mantle/state",
+        runtime_bin_dir = "/var/lib/noble-runtime/bin",
+        proof_path = "/run/noble-ca-fabric/proof.json",
+        require_ready = false,
+      },
+    },
+  },
+
+  noble-iroh-store = {
+    service = "noble-iroh-store",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        mantle_store_dir = "/mantle/store",
+        unified_state_dir = "/var/lib/kiln-mantle/state",
+        runtime_bin_dir = "/var/lib/noble-runtime/bin",
+        data_dir = "/var/lib/noble-iroh-store",
+        proof_path = "/run/noble-iroh-store/proof.json",
+        author_id = "aspen2",
+        peer_exchange = "direct",
+        require_ready = false,
+      },
+    },
+  },
+
+  noble-ouroboros = {
+    service = "noble-ouroboros",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        mantle_store_dir = "/mantle/store",
+        runtime_bin_dir = "/var/lib/noble-runtime/bin",
+        store_dir = "/var/lib/noble-ouroboros/store",
+        proof_path = "/run/noble-ouroboros/proof.json",
+        require_ready = false,
+      },
+    },
+  },
 }

@@ -72,7 +72,11 @@ fun onix =>
     nix-builder-ssh = (import "services/nix-builder-ssh.ncl") onix,
     nix-gc = (import "services/nix-gc.ncl") onix,
     nix-signing-key = (import "services/nix-signing-key.ncl") onix,
+    noble-ca-fabric = (import "services/noble-ca-fabric.ncl") onix,
+    noble-execd = (import "services/noble-execd.ncl") onix,
+    noble-iroh-store = (import "services/noble-iroh-store.ncl") onix,
     noble-mantle-relocate = (import "services/noble-mantle-relocate.ncl") onix,
+    noble-ouroboros = (import "services/noble-ouroboros.ncl") onix,
     noble-qwen3-serve = (import "services/noble-qwen3-serve.ncl") onix,
     onix-creds-agent = (import "services/onix-creds-agent.ncl") onix,
     onixos-boot-bless = (import "services/onixos-boot-bless.ncl") onix,
@@ -164,7 +168,11 @@ fun onix =>
     service_catalog.nix-builder-ssh,
     service_catalog.nix-gc,
     service_catalog.nix-signing-key,
+    service_catalog.noble-ca-fabric,
+    service_catalog.noble-execd,
+    service_catalog.noble-iroh-store,
     service_catalog.noble-mantle-relocate,
+    service_catalog.noble-ouroboros,
     service_catalog.noble-qwen3-serve,
     service_catalog.onix-creds-agent,
     service_catalog.onixos-boot-bless,
@@ -5300,9 +5308,46 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let noble_runtime_wave35_wiring_tests =
+    let wave35_services = ["noble-execd", "noble-ca-fabric", "noble-iroh-store", "noble-ouroboros"] in
+    let aspen2_has_all =
+      wave35_services
+      |> std.array.all (fun s => std.array.elem s aspen2_host_instance_names)
+    in
+    let macpro_has_all =
+      wave35_services
+      |> std.array.all (fun s => std.array.elem s britton_mac_pro_host_instance_names)
+    in
+    let desktop_has_none =
+      wave35_services
+      |> std.array.all (fun s => !(std.array.elem s britton_desktop_host_instance_names))
+    in
+    let aspen3_has_none =
+      wave35_services
+      |> std.array.all (fun s => !(std.array.elem s aspen3_host_instance_names))
+    in
+    [
+      aspen2_has_all,
+      macpro_has_all,
+      desktop_has_none,
+      aspen3_has_none,
+      host_inventory.instances."noble-execd".service == "noble-execd",
+      host_inventory.instances."noble-ca-fabric".service == "noble-ca-fabric",
+      host_inventory.instances."noble-iroh-store".service == "noble-iroh-store",
+      host_inventory.instances."noble-ouroboros".service == "noble-ouroboros",
+      britton_mac_pro_host_inventory.instances."noble-execd".service == "noble-execd",
+      britton_mac_pro_host_inventory.instances."noble-ca-fabric".service == "noble-ca-fabric",
+      britton_mac_pro_host_inventory.instances."noble-iroh-store".service == "noble-iroh-store",
+      britton_mac_pro_host_inventory.instances."noble-ouroboros".service == "noble-ouroboros",
+      host_inventory.instances."noble-iroh-store".roles.host.settings.author_id == "aspen2",
+      britton_mac_pro_host_inventory.instances."noble-iroh-store".roles.host.settings.author_id == "britton-mac-pro",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
     binfmt_origin_bpf_wiring = binfmt_origin_bpf_wiring_tests,
+    noble_runtime_wave35_wiring = noble_runtime_wave35_wiring_tests,
     credential_source_adt = credential_source_adt_tests,
     ordered_map = ordered_map_tests,
     socket_mode = socket_mode_tests,
