@@ -341,15 +341,23 @@ def main [...seed_roots: string] {
       }
     }
     if ($stamper | is-not-empty) {
-      let stage_bins = (try { glob $"($stage)/bin/*" } catch { [] })
-      for sb in $stage_bins {
+      # Stamp BOTH executables (bin/*) AND shared libraries (lib/**/*.so*, lib64/**/*.so*)
+      # so Linux 7.3 BPF-LSM bprm_check_security + mmap_file(PROT_EXEC) enforce mode
+      # admits every newly relocated binary & DSO without manual re-stamping.
+      let stage_elfs = (
+        (try { glob $"($stage)/bin/*" } catch { [] })
+        | append (try { glob $"($stage)/lib/**/*" } catch { [] })
+        | append (try { glob $"($stage)/lib64/**/*" } catch { [] })
+        | uniq
+      )
+      for sb in $stage_elfs {
         let sb_type = (try { $sb | path type } catch { "" })
         if $sb_type != "file" { continue }
         let hdr = (try { open --raw $sb | bytes at 0..<4 } catch { 0x[] })
         if $hdr != 0x[7f 45 4c 46] { continue }
-        let bname = ($sb | path basename)
+        let rel_sub = ($sb | str replace $"($stage)/" "")
         let _ = (^$CHMOD_BIN u+w $sb | complete)
-        let sres = (^$stamper elf stamp-provenance $sb --store-path $"($dst)/bin/($bname)" --hw-kind apple_m1n1 | complete)
+        let sres = (^$stamper elf stamp-provenance $sb --store-path $"($dst)/($rel_sub)" --hw-kind apple_m1n1 | complete)
         if $sres.exit_code != 0 {
           let _ = (^$RM_BIN -rf $stage | complete)
           error make { msg: $"FAIL-CLOSED: mantle elf stamp-provenance failed on ($sb): ($sres.stderr | str trim)" }

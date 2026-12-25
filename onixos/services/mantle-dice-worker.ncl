@@ -357,6 +357,7 @@ def main [
                 RestrictSUIDSGID = "true",
                 RestrictRealtime = "true",
                 RestrictNamespaces = "true",
+                RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6",
                 SystemCallArchitectures = "native",
                 ReadWritePaths = ["/run/mantle-dice"],
                 UMask = "0022",

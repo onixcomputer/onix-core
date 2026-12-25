@@ -175,11 +175,90 @@ in
       settings = {
         bpf_object_path = "/var/lib/mantle-provenance/mantle_provenance_lsm.bpf.o",
         bpf_link_pin_path = "/sys/fs/bpf/mantle_provenance_lsm",
+        bpf_mmap_link_pin_path = "/sys/fs/bpf/mantle_provenance_mmap_lsm",
         stats_map_pin_path = "/sys/fs/bpf/mantle_provenance_stats",
         policy_map_pin_path = "/sys/fs/bpf/mantle_provenance_policy",
+        digests_map_pin_path = "/sys/fs/bpf/mantle_provenance_digests",
         loader_bin = "/var/lib/mantle-provenance/mantle-provenance-lsm-load",
         mode = "enforce",
+        mmap_mode = "enforce",
+        hw_mask = "tpm2",
+        require_allowlist = false,
         require_lsm = false,
+      },
+    },
+  },
+
+  # Future-of-All-OS 7-Leap upstream OnixResearch/onixos service modules on aspen2
+  onixos-ca-boot = {
+    service = "onixos-ca-boot",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        require_verified = false,
+      },
+    },
+  },
+
+  onixos-capability-enforcer = {
+    service = "onixos-capability-enforcer",
+    roles.default = {
+      machines = ["aspen2"],
+      settings = {
+        require_landlock = true,
+        fail_on_violation = false,
+        audited_units = [
+          "mantle-wasi-runner.service",
+          "mantle-hw-attest.service",
+          "mantle-dice-worker.service",
+          "onixos-ca-boot.service",
+          "onixos-capability-enforcer.service",
+          "onixos-planetary-node.service",
+          "onixos-zero-downtime.service",
+          "onixos-self-evolve.service",
+          "onixos-adopt-gate.service",
+        ],
+      },
+    },
+  },
+
+  onixos-planetary-node = {
+    service = "onixos-planetary-node",
+    roles.default = {
+      machines = ["aspen2"],
+      settings = {
+        iroh_endpoint_id = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa",
+        iroh_only = true,
+      },
+    },
+  },
+
+  onixos-zero-downtime = {
+    service = "onixos-zero-downtime",
+    roles.default = {
+      machines = ["aspen2"],
+      settings = {
+        require_boot_bless = true,
+        require_immutable_code_root = true,
+      },
+    },
+  },
+
+  onixos-self-evolve = {
+    service = "onixos-self-evolve",
+    roles.default = {
+      machines = ["aspen2"],
+      settings = {},
+    },
+  },
+
+  onixos-adopt-gate = {
+    service = "onixos-adopt-gate",
+    roles.default = {
+      machines = ["aspen2"],
+      settings = {
+        store_root = "/mantle/store",
+        require_mantle = true,
       },
     },
   },

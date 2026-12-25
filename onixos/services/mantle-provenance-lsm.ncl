@@ -27,6 +27,19 @@ fun onix =>
   let is_provenance_mode = fun s =>
     std.is_string s && (s == "audit" || s == "enforce")
   in
+  let is_hw_mask = fun s =>
+    std.is_string s
+    && std.string.length s > 0
+    && (
+      s == "any"
+      || s == "hw"
+      || s == "hardware"
+      || s == "tpm2"
+      || s == "apple_m1n1"
+      || s == "sw_ephemeral"
+      || std.string.is_match "^(tpm2|apple_m1n1|sw_ephemeral)(,(tpm2|apple_m1n1|sw_ephemeral))*$" s
+    )
+  in
   let _validate_settings_impl = fun value =>
     if !(is_bpf_object_path value.bpf_object_path) then
       'Error {
@@ -36,6 +49,10 @@ fun onix =>
       'Error {
         message = "mantle-provenance-lsm: bpf_link_pin_path '%{value.bpf_link_pin_path}' must be a clean path directly under '/sys/fs/bpf/'",
       }
+    else if !(is_bpf_pin_path value.bpf_mmap_link_pin_path) then
+      'Error {
+        message = "mantle-provenance-lsm: bpf_mmap_link_pin_path '%{value.bpf_mmap_link_pin_path}' must be a clean path directly under '/sys/fs/bpf/'",
+      }
     else if !(is_bpf_pin_path value.stats_map_pin_path) then
       'Error {
         message = "mantle-provenance-lsm: stats_map_pin_path '%{value.stats_map_pin_path}' must be a clean path directly under '/sys/fs/bpf/'",
@@ -44,11 +61,22 @@ fun onix =>
       'Error {
         message = "mantle-provenance-lsm: policy_map_pin_path '%{value.policy_map_pin_path}' must be a clean path directly under '/sys/fs/bpf/'",
       }
+    else if !(is_bpf_pin_path value.digests_map_pin_path) then
+      'Error {
+        message = "mantle-provenance-lsm: digests_map_pin_path '%{value.digests_map_pin_path}' must be a clean path directly under '/sys/fs/bpf/'",
+      }
     else if value.bpf_link_pin_path == value.stats_map_pin_path
       || value.bpf_link_pin_path == value.policy_map_pin_path
-      || value.stats_map_pin_path == value.policy_map_pin_path then
+      || value.bpf_link_pin_path == value.bpf_mmap_link_pin_path
+      || value.bpf_link_pin_path == value.digests_map_pin_path
+      || value.bpf_mmap_link_pin_path == value.stats_map_pin_path
+      || value.bpf_mmap_link_pin_path == value.policy_map_pin_path
+      || value.bpf_mmap_link_pin_path == value.digests_map_pin_path
+      || value.stats_map_pin_path == value.policy_map_pin_path
+      || value.stats_map_pin_path == value.digests_map_pin_path
+      || value.policy_map_pin_path == value.digests_map_pin_path then
       'Error {
-        message = "mantle-provenance-lsm: bpf_link_pin_path, stats_map_pin_path, and policy_map_pin_path must be distinct",
+        message = "mantle-provenance-lsm: all bpffs pin paths (bpf_link, bpf_mmap_link, stats_map, policy_map, digests_map) must be mutually distinct",
       }
     else if !(is_optional_abs_path value.loader_bin) then
       'Error {
@@ -58,6 +86,14 @@ fun onix =>
       'Error {
         message = "mantle-provenance-lsm: mode '%{value.mode}' must be 'audit' or 'enforce'",
       }
+    else if !(is_provenance_mode value.mmap_mode) then
+      'Error {
+        message = "mantle-provenance-lsm: mmap_mode '%{value.mmap_mode}' must be 'audit' or 'enforce'",
+      }
+    else if !(is_hw_mask value.hw_mask) then
+      'Error {
+        message = "mantle-provenance-lsm: hw_mask '%{value.hw_mask}' must be any|hw|tpm2|apple_m1n1|sw_ephemeral or comma-separated list",
+      }
     else
       'Ok
   in
@@ -65,6 +101,7 @@ fun onix =>
   let BpfPinPath = std.contract.from_predicate is_bpf_pin_path in
   let OptionalAbsPath = std.contract.from_predicate is_optional_abs_path in
   let ProvenanceMode = std.contract.from_predicate is_provenance_mode in
+  let HwMask = std.contract.from_predicate is_hw_mask in
   let SettingsConsistent = std.contract.from_validator _validate_settings_impl in
 
   let host_impl = fun args =>
@@ -76,17 +113,24 @@ fun onix =>
     let activator_rel = "mantle-provenance/activate-mantle-provenance-lsm.nu" in
     let activator_abs = "/etc/%{activator_rel}" in
     let require_lsm_lit = if cfg.require_lsm then "true" else "false" in
+    let require_allowlist_lit = if cfg.require_allowlist then "1" else "0" in
     let activator_script = m%"
 #!%{nu_bin}
-# Pure-Nushell activator for the Linux 7.3+ sleepable BPF LSM provenance gate.
+# Pure-Nushell activator for the Linux 7.3+ sleepable BPF LSM global execve +
+# mmap(PROT_EXEC) provenance gate (Leap 2).
 # Managed declaratively by OnixOS service `mantle-provenance-lsm`.
 
 const BPF_OBJECT_PATH = "%{cfg.bpf_object_path}"
 const BPF_LINK_PIN_PATH = "%{cfg.bpf_link_pin_path}"
+const BPF_MMAP_LINK_PIN_PATH = "%{cfg.bpf_mmap_link_pin_path}"
 const STATS_MAP_PIN_PATH = "%{cfg.stats_map_pin_path}"
 const POLICY_MAP_PIN_PATH = "%{cfg.policy_map_pin_path}"
+const DIGESTS_MAP_PIN_PATH = "%{cfg.digests_map_pin_path}"
 const LOADER_BIN = "%{cfg.loader_bin}"
 const MODE = "%{cfg.mode}"
+const MMAP_MODE = "%{cfg.mmap_mode}"
+const HW_MASK = "%{cfg.hw_mask}"
+const REQUIRE_ALLOWLIST = "%{require_allowlist_lit}"
 const REQUIRE_LSM = %{require_lsm_lit}
 const MOUNT_BIN = "%{mount_bin}"
 const MOUNTPOINT_BIN = "%{mountpoint_bin}"
@@ -132,27 +176,29 @@ def ensure-bpffs []: nothing -> nothing {
   }
 }
 
-def activate-lsm [reload: bool, mode: string]: nothing -> nothing {
+def activate-lsm [reload: bool, mode: string, mmap_mode: string, hw_mask: string]: nothing -> nothing {
   if ($LOADER_BIN | is-empty) or (not ($LOADER_BIN | path exists)) {
     fail-or-noop $"loader binary not staged at ($LOADER_BIN)"
   }
 
   let already_pinned = (
     ($BPF_LINK_PIN_PATH | path exists)
+    and ($BPF_MMAP_LINK_PIN_PATH | path exists)
     and ($STATS_MAP_PIN_PATH | path exists)
     and ($POLICY_MAP_PIN_PATH | path exists)
+    and ($DIGESTS_MAP_PIN_PATH | path exists)
   )
 
   if (not $reload) and $already_pinned {
     let upd = (
       try {
-        ^$LOADER_BIN --mode $mode --pin-policy $POLICY_MAP_PIN_PATH | complete
+        ^$LOADER_BIN --mode $mode --mmap-mode $mmap_mode --hw-mask $hw_mask --require-allowlist $REQUIRE_ALLOWLIST --pin-policy $POLICY_MAP_PIN_PATH --pin-digests $DIGESTS_MAP_PIN_PATH | complete
       } catch {
-        { exit_code: 1, stdout: "", stderr: "loader mode update failed" }
+        { exit_code: 1, stdout: "", stderr: "loader policy update failed" }
       }
     )
     if $upd.exit_code != 0 {
-      fail-or-noop $"failed to update pinned policy mode=($mode): ($upd.stderr | str trim)"
+      fail-or-noop $"failed to update pinned policy mode=($mode) mmap_mode=($mmap_mode) hw_mask=($hw_mask): ($upd.stderr | str trim)"
     }
     print ($upd.stdout | str trim)
     return
@@ -164,7 +210,7 @@ def activate-lsm [reload: bool, mode: string]: nothing -> nothing {
 
   let res = (
     try {
-      ^$LOADER_BIN --load --obj $BPF_OBJECT_PATH --pin-link $BPF_LINK_PIN_PATH --pin-stats $STATS_MAP_PIN_PATH --pin-policy $POLICY_MAP_PIN_PATH --mode $mode | complete
+      ^$LOADER_BIN --load --obj $BPF_OBJECT_PATH --pin-link $BPF_LINK_PIN_PATH --pin-mmap-link $BPF_MMAP_LINK_PIN_PATH --pin-stats $STATS_MAP_PIN_PATH --pin-policy $POLICY_MAP_PIN_PATH --pin-digests $DIGESTS_MAP_PIN_PATH --mode $mode --mmap-mode $mmap_mode --hw-mask $hw_mask --require-allowlist $REQUIRE_ALLOWLIST | complete
     } catch {
       { exit_code: 1, stdout: "", stderr: "loader execution failed" }
     }
@@ -176,9 +222,11 @@ def activate-lsm [reload: bool, mode: string]: nothing -> nothing {
 }
 
 def main [
-  --reload              # Force re-loading BPF LSM object and re-pinning link/maps
-  --stats               # Print live JSON telemetry counters from pinned maps
-  --mode: string = ""   # Optional override for policy mode ('audit' or 'enforce')
+  --reload                   # Force re-loading BPF LSM object and re-pinning links/maps
+  --stats                    # Print live JSON telemetry counters from pinned maps
+  --mode: string = ""        # Optional override for bprm policy mode ('audit' or 'enforce')
+  --mmap-mode: string = ""   # Optional override for mmap(PROT_EXEC) mode ('audit' or 'enforce')
+  --hw-mask: string = ""     # Optional override for hardware attestation bitmask
 ]: nothing -> nothing {
   if $stats {
     if ($LOADER_BIN | is-empty) or (not ($LOADER_BIN | path exists)) {
@@ -195,8 +243,14 @@ def main [
   }
 
   let effective_mode = if ($mode | is-not-empty) { $mode } else { $MODE }
+  let effective_mmap_mode = if ($mmap_mode | is-not-empty) { $mmap_mode } else { $MMAP_MODE }
+  let effective_hw_mask = if ($hw_mask | is-not-empty) { $hw_mask } else { $HW_MASK }
   if ($effective_mode != "audit") and ($effective_mode != "enforce") {
     print -e $"mantle-provenance-lsm: invalid --mode '($effective_mode)' (expected 'audit' or 'enforce')"
+    exit 2
+  }
+  if ($effective_mmap_mode != "audit") and ($effective_mmap_mode != "enforce") {
+    print -e $"mantle-provenance-lsm: invalid --mmap-mode '($effective_mmap_mode)' (expected 'audit' or 'enforce')"
     exit 2
   }
 
@@ -205,7 +259,7 @@ def main [
   }
 
   ensure-bpffs
-  activate-lsm $reload $effective_mode
+  activate-lsm $reload $effective_mode $effective_mmap_mode $effective_hw_mask
 }
 "% in
     {
@@ -221,7 +275,7 @@ def main [
         units."mantle-provenance-lsm.service" = {
           sections = {
             Unit = {
-              Description = "Linux 7.3+ sleepable BPF LSM execve provenance gate (mode=%{cfg.mode})",
+              Description = "Linux 7.3+ sleepable BPF LSM global execve + mmap(PROT_EXEC) provenance gate (mode=%{cfg.mode}, mmap=%{cfg.mmap_mode}, hw=%{cfg.hw_mask})",
               DefaultDependencies = "no",
               After = ["local-fs.target", "systemd-tmpfiles-setup.service", "binfmt-origin-bpf.service"],
               Before = ["basic.target", "multi-user.target"],
@@ -243,7 +297,7 @@ def main [
     interface = {
       manifest = {
         name = "onix-core/mantle-provenance-lsm",
-        description = "Declarative Linux 7.3+ sleepable BPF LSM bprm_check_security execve provenance gate for /mantle/store/ ELF64 binaries.",
+        description = "Declarative Linux 7.3+ sleepable BPF LSM bprm_check_security + mmap_file(PROT_EXEC) global provenance gate for /mantle/store/ ELF64 binaries and shared libraries.",
         categories = ["system", "security", "ebpf"],
       },
       portability = {
@@ -260,10 +314,15 @@ def main [
       roles.host = {
         bpf_object_path | BpfObjectPath | default = "/var/lib/mantle-provenance/mantle_provenance_lsm.bpf.o",
         bpf_link_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_lsm",
+        bpf_mmap_link_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_mmap_lsm",
         stats_map_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_stats",
         policy_map_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_policy",
+        digests_map_pin_path | BpfPinPath | default = "/sys/fs/bpf/mantle_provenance_digests",
         loader_bin | OptionalAbsPath | default = "/var/lib/mantle-provenance/mantle-provenance-lsm-load",
         mode | ProvenanceMode | default = "audit",
+        mmap_mode | ProvenanceMode | default = "audit",
+        hw_mask | HwMask | default = "any",
+        require_allowlist | Bool | default = false,
         require_lsm | Bool | default = false,
       },
     },
@@ -278,10 +337,15 @@ def main [
       let base_settings = {
         bpf_object_path | default = "/var/lib/mantle-provenance/mantle_provenance_lsm.bpf.o",
         bpf_link_pin_path | default = "/sys/fs/bpf/mantle_provenance_lsm",
+        bpf_mmap_link_pin_path | default = "/sys/fs/bpf/mantle_provenance_mmap_lsm",
         stats_map_pin_path | default = "/sys/fs/bpf/mantle_provenance_stats",
         policy_map_pin_path | default = "/sys/fs/bpf/mantle_provenance_policy",
+        digests_map_pin_path | default = "/sys/fs/bpf/mantle_provenance_digests",
         loader_bin | default = "/var/lib/mantle-provenance/mantle-provenance-lsm-load",
         mode | default = "audit",
+        mmap_mode | default = "audit",
+        hw_mask | default = "any",
+        require_allowlist | default = false,
         require_lsm | default = false,
       }
       in
@@ -307,7 +371,7 @@ def main [
               role_name = 'host,
               instance_name = "mantle-provenance-lsm",
               machine_name = "aspen2",
-              settings = base_settings & { mode = "enforce", require_lsm = true },
+              settings = base_settings & { mode = "enforce", mmap_mode = "enforce", hw_mask = "tpm2", require_lsm = true },
               packages = mock_pkgs,
             }
           )
@@ -323,14 +387,20 @@ def main [
         std.string.contains "--reload" svc.ExecReload,
         act.mode == "0755",
         std.string.contains "const MODE = \"audit\"" act.text,
+        std.string.contains "const MMAP_MODE = \"audit\"" act.text,
+        std.string.contains "const HW_MASK = \"any\"" act.text,
         std.string.contains "const REQUIRE_LSM = false" act.text,
         std.string.contains "/sys/fs/bpf/mantle_provenance_lsm" act.text,
+        std.string.contains "/sys/fs/bpf/mantle_provenance_mmap_lsm" act.text,
         std.string.contains "/sys/fs/bpf/mantle_provenance_stats" act.text,
         std.string.contains "/sys/fs/bpf/mantle_provenance_policy" act.text,
+        std.string.contains "/sys/fs/bpf/mantle_provenance_digests" act.text,
         std.string.contains "/sys/kernel/security/lsm" act.text,
         std.string.contains "bpf_dynptr_from_file" act.text,
         std.string.contains "--stats" act.text,
         std.string.contains "const MODE = \"enforce\"" act_enforce.text,
+        std.string.contains "const MMAP_MODE = \"enforce\"" act_enforce.text,
+        std.string.contains "const HW_MASK = \"tpm2\"" act_enforce.text,
         std.string.contains "const REQUIRE_LSM = true" act_enforce.text,
         std.array.elem "d /var/lib/mantle-provenance 0755 root root -" out_audit.host.tmpfiles,
         # Negative compile-time contract checks
@@ -338,10 +408,19 @@ def main [
           (_validate_settings_impl (base_settings & { mode = "permissive" }))
           "audit",
         onix.testing.assert_error_contains
+          (_validate_settings_impl (base_settings & { mmap_mode = "permissive" }))
+          "mmap_mode",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_settings & { hw_mask = "bogus_hw" }))
+          "hw_mask",
+        onix.testing.assert_error_contains
           (_validate_settings_impl (base_settings & { bpf_object_path = "/var/lib/mantle-provenance/bad.o" }))
           ".bpf.o",
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_settings & { bpf_link_pin_path = "/tmp/mantle_provenance_lsm" }))
+          "/sys/fs/bpf/",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_settings & { bpf_mmap_link_pin_path = "/tmp/mmap" }))
           "/sys/fs/bpf/",
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_settings & { stats_map_pin_path = "/var/run/stats" }))
