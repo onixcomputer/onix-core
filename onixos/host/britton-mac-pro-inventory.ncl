@@ -822,6 +822,8 @@ fun onix =>
             "onixos-zero-downtime.service",
             "onixos-self-evolve.service",
             "onixos-adopt-gate.service",
+            "onixos-noble-multikernel.service",
+            "onixos-aspen-noble-bridge.service",
           ],
         },
       },
@@ -864,6 +866,27 @@ fun onix =>
         settings = {
           store_root = "/mantle/store",
           require_mantle = true,
+        },
+      },
+    },
+
+    # Waves 2 & 4 Sovereign Noble Multikernel + Aspen-Noble Bridge upstream ServiceModules on britton-mac-pro
+    onixos-noble-multikernel = {
+      service = "onixos-noble-multikernel",
+      roles.default = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          require_verified = false,
+        },
+      },
+    },
+
+    onixos-aspen-noble-bridge = {
+      service = "onixos-aspen-noble-bridge",
+      roles.default = {
+        machines = ["britton-mac-pro"],
+        settings = {
+          require_live_daemons = false,
         },
       },
     },

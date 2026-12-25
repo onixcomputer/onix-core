@@ -217,6 +217,8 @@ in
           "onixos-zero-downtime.service",
           "onixos-self-evolve.service",
           "onixos-adopt-gate.service",
+          "onixos-noble-multikernel.service",
+          "onixos-aspen-noble-bridge.service",
         ],
       },
     },
@@ -259,6 +261,27 @@ in
       settings = {
         store_root = "/mantle/store",
         require_mantle = true,
+      },
+    },
+  },
+
+  # Waves 2 & 4 Sovereign Noble Multikernel + Aspen-Noble Bridge upstream ServiceModules on aspen2
+  onixos-noble-multikernel = {
+    service = "onixos-noble-multikernel",
+    roles.default = {
+      machines = ["aspen2"],
+      settings = {
+        require_verified = false,
+      },
+    },
+  },
+
+  onixos-aspen-noble-bridge = {
+    service = "onixos-aspen-noble-bridge",
+    roles.default = {
+      machines = ["aspen2"],
+      settings = {
+        require_live_daemons = false,
       },
     },
   },

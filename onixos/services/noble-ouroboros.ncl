@@ -148,7 +148,15 @@ def main [
 
   if $noble_bin.found {
     if $force_bootstrap or (not ($manifest_path | path exists)) {
-      let boot = (try { ^$noble_bin.path ouroboros bootstrap --store-dir $STORE_DIR --json | complete } catch { { exit_code: 1, stdout: "", stderr: "bootstrap exec failed" } })
+      let parent_dir = ($STORE_DIR | path dirname)
+      let has_kernels = ($"($parent_dir)/kernels" | path exists)
+      let boot = (try {
+        if $has_kernels {
+          ^$noble_bin.path ouroboros bootstrap --store-dir $STORE_DIR --repo-root $parent_dir --json | complete
+        } else {
+          ^$noble_bin.path ouroboros bootstrap --store-dir $STORE_DIR --json | complete
+        }
+      } catch { { exit_code: 1, stdout: "", stderr: "bootstrap exec failed" } })
       if $boot.exit_code == 0 {
         $bootstrap_ok = true
       } else {
