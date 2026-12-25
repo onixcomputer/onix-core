@@ -345,10 +345,15 @@ def main [...seed_roots: string] {
       for sb in $stage_bins {
         let sb_type = (try { $sb | path type } catch { "" })
         if $sb_type != "file" { continue }
-        let hdr = (try { open --raw $sb | bytes at 0..4 } catch { 0x[] })
+        let hdr = (try { open --raw $sb | bytes at 0..<4 } catch { 0x[] })
         if $hdr != 0x[7f 45 4c 46] { continue }
         let bname = ($sb | path basename)
-        let _ = (try { ^$stamper elf stamp-provenance $sb --store-path $"($dst)/bin/($bname)" --hw-kind apple_m1n1 | complete } catch { { exit_code: 1 } })
+        let _ = (^$CHMOD_BIN u+w $sb | complete)
+        let sres = (^$stamper elf stamp-provenance $sb --store-path $"($dst)/bin/($bname)" --hw-kind apple_m1n1 | complete)
+        if $sres.exit_code != 0 {
+          let _ = (^$RM_BIN -rf $stage | complete)
+          error make { msg: $"FAIL-CLOSED: mantle elf stamp-provenance failed on ($sb): ($sres.stderr | str trim)" }
+        }
       }
     }
 
@@ -533,6 +538,9 @@ def main [...seed_roots: string] {
         std.string.contains "make-relocatable" script.text,
         std.string.contains "noble.mantle-closure-receipt.v1" script.text,
         std.string.contains "FAIL-CLOSED" script.text,
+        std.string.contains "bytes at 0..<4" script.text,
+        !(std.string.contains "bytes at 0..4" script.text),
+        std.string.contains "FAIL-CLOSED: mantle elf stamp-provenance" script.text,
         std.string.contains "/etc/noble/relocate-mantle-closure.nu" svc.ExecStart,
         std.array.elem "noble-qwen3-serve.service" unit.Before,
       ]
