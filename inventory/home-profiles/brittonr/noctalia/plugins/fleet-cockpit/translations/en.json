@@ -12,6 +12,18 @@
       "label": "Deck command",
       "description": "onix-deck executable; left click runs it with --spawn while cards are waiting. Leave empty to always use the click command."
     },
+    "menu-command": {
+      "label": "Cockpit menu command",
+      "description": "onix-menu executable started on middle click or IPC 'menu'."
+    },
+    "theme-command": {
+      "label": "Theme picker command",
+      "description": "onix-theme executable invoked with 'pick' on IPC 'theme'."
+    },
+    "keys-command": {
+      "label": "Keybinds cheatsheet command",
+      "description": "onix-keys executable invoked on IPC 'keys'."
+    },
     "poll-interval": {
       "label": "Poll interval (seconds)"
     }

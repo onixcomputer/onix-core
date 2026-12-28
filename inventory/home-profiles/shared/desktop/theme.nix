@@ -73,6 +73,75 @@ let
         package = pkgs.papirus-icon-theme;
       };
     };
+
+    onix-obsidian = {
+      gtk.theme = {
+        name = "Adwaita-dark";
+        package = pkgs.gnome-themes-extra;
+      };
+      gtk.iconTheme = {
+        name = "Papirus-Dark";
+        package = pkgs.papirus-icon-theme;
+      };
+    };
+
+    catppuccin-mocha = {
+      gtk.theme = {
+        name = "catppuccin-mocha-mauve-standard";
+        package = pkgs.catppuccin-gtk.override {
+          variant = "mocha";
+          accents = [ "mauve" ];
+        };
+      };
+      gtk.iconTheme = {
+        name = "Papirus-Dark";
+        package = pkgs.papirus-icon-theme;
+      };
+    };
+
+    gruvbox-dark = {
+      gtk.theme = {
+        name = "Gruvbox-Dark";
+        package = pkgs.gruvbox-gtk-theme;
+      };
+      gtk.iconTheme = {
+        name = "Papirus-Dark";
+        package = pkgs.papirus-icon-theme;
+      };
+    };
+
+    nord = {
+      gtk.theme = {
+        name = "Nordic";
+        package = pkgs.nordic;
+      };
+      gtk.iconTheme = {
+        name = "Papirus-Dark";
+        package = pkgs.papirus-icon-theme;
+      };
+    };
+
+    kanagawa = {
+      gtk.theme = {
+        name = "Adwaita-dark";
+        package = pkgs.gnome-themes-extra;
+      };
+      gtk.iconTheme = {
+        name = "Papirus-Dark";
+        package = pkgs.papirus-icon-theme;
+      };
+    };
+
+    rose-pine = {
+      gtk.theme = {
+        name = "Adwaita-dark";
+        package = pkgs.gnome-themes-extra;
+      };
+      gtk.iconTheme = {
+        name = "Papirus-Dark";
+        package = pkgs.papirus-icon-theme;
+      };
+    };
   };
 
   # Merged theme: NCL data + package fields
@@ -126,7 +195,7 @@ in
           mkdir -p "$(dirname "$STATE_FILE")"
 
           ${
-            if activeThemeData.wallpapers.main == "wl-walls" then
+            if (activeThemeData.wallpapers.main or "wl-walls") == "wl-walls" then
               # wl-walls animated wallpaper — managed by noctalia plugin autoStart.
               # Write sentinel so restore-wallpaper knows not to set a static image.
               ''
@@ -144,7 +213,9 @@ in
         ''
       );
 
-      sessionVariables.GTK_THEME = (pkgData.gtk.theme or { }).name or "Adwaita-dark";
+      # Do not force GTK_THEME in sessionVariables: setting GTK_THEME overrides
+      # runtime `gsettings color-scheme` / `gtk-theme` switches from onix-theme
+      # and darkman. Initial defaults are provided by gtk.theme + dconf below.
     };
 
     systemd.user.services.apply-theme-wallpaper = mkIf config.theme.autoSetMatchingWallpaper {

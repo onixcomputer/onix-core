@@ -3,7 +3,7 @@
 # Provides theme.allData (lazy attrset mapping theme name → evaluated NCL data)
 # and theme.data (the active theme's data). Each theme is a separate thunk —
 # server machines only force the active theme (1 WASM call), desktop machines
-# force all themes for wallpaper symlinking (5 calls).
+# force all themes for wallpaper symlinking (11 calls).
 #
 # Desktop machines override theme.data via the full theme.nix module.
 # Server machines get the default (active theme NCL data) without the desktop
@@ -27,6 +27,12 @@ let
     "adwaita-light"
     "everblush"
     "solarized-dark"
+    "onix-obsidian"
+    "catppuccin-mocha"
+    "gruvbox-dark"
+    "nord"
+    "kanagawa"
+    "rose-pine"
   ];
 
   # Lazy: each value is a separate thunk, only forced on access.

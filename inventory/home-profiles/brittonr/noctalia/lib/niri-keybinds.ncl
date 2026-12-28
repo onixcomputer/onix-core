@@ -318,12 +318,17 @@ in
     { key = "%{mod}+Shift+%{wm.close}", spawn = ["record-stop"] },
   ],
 
-  # --- Cockpit: jump palette, capture, decision deck, flow shield ---
-  # (cockpit.nix, deck.nix). Mod+Slash sits next to the Mod+Shift+Slash hotkey
-  # overlay; Mod+C/Mod+Shift+C are otherwise unbound. Voice capture falls back
-  # to typing without Earwig. Mod+T is the theme toggle, so the deck takes the
-  # unbound Mod+D; Mod+Shift+F is unbound (Mod+F opens the file manager).
+  # --- Cockpit: command palette, keybinds cheatsheet, jump, capture, decision deck, flow shield ---
+  # (cockpit.nix, deck.nix). Mod+Alt+Space (command palette) and Mod+Alt+Slash
+  # (searchable keybinds cheatsheet, paired with Mod+Slash jump and Mod+Shift+Slash
+  # overlay) are unbound across niri-keybinds.ncl (including Continuity Mod+Alt+{H,P,N,V,C}
+  # and theme binds Mod+Shift+T / Mod+Alt+T) and safe with Earwig's bare Super+Alt
+  # hold-to-talk (a third key discards recording). Mod+C/Mod+Shift+C are unbound;
+  # voice capture falls back to typing without Earwig. Mod+T is the theme toggle,
+  # so the deck takes the unbound Mod+D; Mod+Shift+F toggles the flow shield.
   cockpit | Array SpawnBinding = [
+    { key = "%{mod}+Alt+Space", spawn = ["onix-menu"], comment = "OnixOS command palette" },
+    { key = "%{mod}+Alt+Slash", spawn = ["onix-keys"], comment = "Searchable Niri keybinds cheatsheet" },
     { key = "%{mod}+Slash", spawn = ["onix-jump"], comment = "Jump to window, session, repo or Kiln" },
     { key = "%{mod}+C", spawn = ["onix-voice-capture"], comment = "Start/stop voice capture" },
     { key = "%{mod}+Shift+C", spawn = ["onix-voice-capture", "--type"], comment = "Typed capture" },
@@ -334,13 +339,24 @@ in
   # --- Rex fleet (rex-niri) ---
   # Mod+Shift+Return is bound to local terminal-in-xcwd and Mod+Shift+R to
   # niri reload, so Rex takes the unbound Mod+Control+Return, Mod+R,
-  # Mod+Shift+A, Mod+Control+P, and Mod+Control+D chords.
+  # Mod+Shift+A, Mod+Control+P, Mod+Control+D, and Mod+Grave chords.
   rex | Array SpawnBinding = [
     { key = "%{mod}+Control+Return", spawn = ["rex-niri", "spawn-here"], comment = "New Rex tile on focused host + CWD" },
     { key = "%{mod}+R", spawn = ["rex-niri", "picker"], comment = "Rex fleet / pane / port picker" },
     { key = "%{mod}+Shift+A", spawn = ["rex-niri", "next-attention", "--pair"], comment = "Jump to next blocked/error Rex agent and pair onix-deck if cards wait" },
     { key = "%{mod}+Control+P", spawn = ["rex-niri", "pour", "--picker"], comment = "Live Pour focused Rex session to another host" },
     { key = "%{mod}+Control+D", spawn = ["rex-niri", "desk", "restore"], comment = "Restore Follow-Me Desk layout" },
+    { key = "%{mod}+Grave", spawn = ["rex-quick-toggle"], comment = "Persistent Quake / Quick-Terminal overlay" },
+  ],
+
+  # --- Continuity (Pixel / Mac Handoff, virtual-display apps, camera, clipboard ring) ---
+  # Uses Mod+Alt+* chords (zero collisions with vim/monitor/Rex/Herdr/cockpit/theme binds).
+  continuity | Array SpawnBinding = [
+    { key = "%{mod}+Alt+H", spawn = ["rex-niri", "handoff"], comment = "Continuity Handoff (Pixel / Mac)" },
+    { key = "%{mod}+Alt+P", spawn = ["rex-pixel-app", "--pick"], comment = "Continuity Pixel virtual-display app picker" },
+    { key = "%{mod}+Alt+N", spawn = ["rex-niri", "reply-notif"], comment = "Continuity mirrored notification reply" },
+    { key = "%{mod}+Alt+V", spawn = ["rex-niri", "clip-history"], comment = "Continuity universal clipboard ring" },
+    { key = "%{mod}+Alt+C", spawn = ["rex-pixel-camera"], comment = "Continuity Pixel camera" },
   ],
 
   # r[impl onix.aspen3.earwig.shortcuts]

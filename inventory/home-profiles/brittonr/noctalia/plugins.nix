@@ -16,6 +16,7 @@ let
   cockpit = config.onix.cockpit.packages;
   deck = config.onix.deck.packages;
   rexNiri = config.onix.rexNiri.packages;
+  onixThemePkg = config.onix.theme.package;
 
   localPlugins = pkgs.runCommand "noctalia-plugins-brittonr" { } ''
     cp -r ${./plugins} "$out"
@@ -23,7 +24,10 @@ let
     substituteInPlace "$out/fleet-cockpit/plugin.toml" \
       --replace-fail @fleetCockpitStatus@ ${lib.getExe cockpit.fleet-cockpit-status} \
       --replace-fail @onixJump@ ${lib.getExe cockpit.onix-jump} \
-      --replace-fail @onixDeck@ ${lib.getExe deck.onix-deck}
+      --replace-fail @onixDeck@ ${lib.getExe deck.onix-deck} \
+      --replace-fail @onixMenu@ ${lib.getExe cockpit.onix-menu} \
+      --replace-fail @onixTheme@ ${lib.getExe onixThemePkg} \
+      --replace-fail @onixKeys@ ${lib.getExe cockpit.onix-keys}
     substituteInPlace "$out/rex-fleet/plugin.toml" \
       --replace-fail @rexNiri@ ${lib.getExe' rexNiri.rex-niri "rex-niri"}
   '';

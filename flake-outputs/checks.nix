@@ -71,6 +71,7 @@ let
   onixosChecks = (import ./_onixos-checks.nix) innerArgs;
   airplayChecks = (import ./_airplay-checks.nix) innerArgs;
   desktopOpxyChecks = (import ./_desktop-opxy-checks.nix) innerArgs;
+  onixNiriCockpitChecks = (import ./_onix-niri-cockpit-checks.nix) innerArgs;
 
   packageChecks = lib.mapAttrs' (n: lib.nameValuePair "package-${n}") self'.packages;
   devShellChecks = lib.mapAttrs' (n: lib.nameValuePair "devShell-${n}") self'.devShells;
@@ -119,6 +120,7 @@ in
     // onixosChecks.checks
     // (airplayChecks.checks or { })
     // (desktopOpxyChecks.checks or { })
+    // (onixNiriCockpitChecks.checks or { })
     // packageChecks
     // devShellChecks;
 }

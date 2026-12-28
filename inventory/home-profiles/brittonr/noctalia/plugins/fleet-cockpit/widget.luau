@@ -175,6 +175,13 @@ function onClick()
   end
 end
 
+function onMiddleClick()
+  local command = cfgString("menuCommand")
+  if command ~= "" then
+    noctalia.runAsync({ command })
+  end
+end
+
 function onRightClick()
   refresh()
 end
@@ -182,6 +189,21 @@ end
 function onIpc(event: string, _payload: string?)
   if event == "refresh" then
     refresh()
+  elseif event == "menu" then
+    local command = cfgString("menuCommand")
+    if command ~= "" then
+      noctalia.runAsync({ command })
+    end
+  elseif event == "theme" then
+    local command = cfgString("themeCommand")
+    if command ~= "" then
+      noctalia.runAsync({ command, "pick" })
+    end
+  elseif event == "keys" then
+    local command = cfgString("keysCommand")
+    if command ~= "" then
+      noctalia.runAsync({ command })
+    end
   end
 end
 

@@ -1,19 +1,26 @@
 # Niri keybindings — thin stub over niri-keybinds.ncl.
 #
 # Binding definitions live in niri-keybinds.ncl.
-# This module resolves @placeholder@ tokens to store paths and
-# renders the structured bindings to a KDL string for niri.
+# This module applies host-effective filtering (e.g. Earwig dictation),
+# resolves @placeholder@ tokens to store paths (adapting terminal flags for
+# Rio vs Kitty), and renders either the KDL `binds { ... }` block (default
+# `format = "kdl"`) or the exact host-effective structured data/JSON
+# (`format = "data"` / `"json"`) for `onix-keys` so Niri KDL and the
+# cheatsheet can never drift.
 {
   inputs,
   config,
   pkgs,
   brightnessTarget ? "current",
   earwigPackage ? null,
+  format ? "kdl",
 }:
 let
-  plugins = inputs.self.packages.x86_64-linux.wasm-plugins;
+  plugins = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.wasm-plugins;
   wasm = import "${inputs.self}/lib/wasm.nix" { inherit plugins; };
   data = wasm.evalNickelFile ./niri-keybinds.ncl;
+
+  effectiveData = if earwigPackage != null then data else builtins.removeAttrs data [ "dictation" ];
 
   subs = {
     "@terminal@" = config.apps.terminal.command;
@@ -104,8 +111,7 @@ let
     in
     "${b.key} { ${rawStr}; }";
 
-  # Collect all binding groups and render
-  actionGroups = map (g: data.${g}) [
+  actionGroupNames = [
     "windowManagement"
     "focusNav"
     "moveNav"
@@ -117,7 +123,7 @@ let
     "captureActions"
   ];
 
-  spawnGroups = map (g: data.${g}) [
+  spawnGroupNames = [
     "windowManagementSpawn"
     "applications"
     "noctalia"
@@ -125,15 +131,26 @@ let
     "capture"
     "cockpit"
     "rex"
-  ];
+    "continuity"
+  ]
+  ++ pkgs.lib.optional (earwigPackage != null) "dictation";
 
-  rawGroups = map (g: data.${g}) [
+  rawGroupNames = [
     "resize"
   ];
 
+  renderedGroupNames = actionGroupNames ++ spawnGroupNames ++ rawGroupNames;
+  unrenderedGroups = builtins.filter (g: !(builtins.elem g renderedGroupNames)) (
+    builtins.attrNames effectiveData
+  );
+
+  # Collect all host-effective binding groups and render
+  actionGroups = map (g: effectiveData.${g}) actionGroupNames;
+  spawnGroups = map (g: effectiveData.${g}) spawnGroupNames;
+  rawGroups = map (g: effectiveData.${g}) rawGroupNames;
+
   allActions = builtins.concatLists actionGroups;
-  allSpawns =
-    builtins.concatLists spawnGroups ++ pkgs.lib.optionals (earwigPackage != null) data.dictation;
+  allSpawns = builtins.concatLists spawnGroups;
   allRaws = builtins.concatLists rawGroups;
 
   indent = "      ";
@@ -142,8 +159,17 @@ let
     ++ (map (b: "${indent}${renderSpawn b}") allSpawns)
     ++ (map (b: "${indent}${renderRaw b}") allRaws);
 in
-''
-    binds {
-  ${builtins.concatStringsSep "\n" lines}
-    }
-''
+assert pkgs.lib.assertMsg (unrenderedGroups == [ ])
+  "niri-keybinds.nix: unrendered groups in niri-keybinds.ncl: ${builtins.concatStringsSep ", " unrenderedGroups}";
+if format == "data" then
+  effectiveData
+else if format == "json" then
+  builtins.toJSON effectiveData
+else if format == "kdl" then
+  ''
+      binds {
+    ${builtins.concatStringsSep "\n" lines}
+      }
+  ''
+else
+  throw "niri-keybinds.nix: unknown format '${format}' (expected kdl, data, or json)"

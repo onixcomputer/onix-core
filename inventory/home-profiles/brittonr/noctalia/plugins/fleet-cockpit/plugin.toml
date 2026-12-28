@@ -31,6 +31,27 @@ description_key = "settings.deck-command.description"
 default         = "@onixDeck@"
 
 [[setting]]
+key             = "menuCommand"
+type            = "string"
+label_key       = "settings.menu-command.label"
+description_key = "settings.menu-command.description"
+default         = "@onixMenu@"
+
+[[setting]]
+key             = "themeCommand"
+type            = "string"
+label_key       = "settings.theme-command.label"
+description_key = "settings.theme-command.description"
+default         = "@onixTheme@"
+
+[[setting]]
+key             = "keysCommand"
+type            = "string"
+label_key       = "settings.keys-command.label"
+description_key = "settings.keys-command.description"
+default         = "@onixKeys@"
+
+[[setting]]
 key       = "pollInterval"
 type      = "int"
 label_key = "settings.poll-interval.label"
@@ -38,9 +59,9 @@ default   = 20
 min       = 5
 max       = 600
 
-# Left click opens onix-deck while cards wait (onix-jump otherwise), right
-# click refreshes.
-# IPC: noctalia msg plugin brittonr/fleet-cockpit:cockpit all refresh
+# Left click opens onix-deck while cards wait (onix-jump otherwise), middle
+# click opens onix-menu, right click refreshes.
+# IPC: noctalia msg plugin brittonr/fleet-cockpit:cockpit all <refresh|menu|theme|keys>
 [[widget]]
 id    = "cockpit"
 entry = "widget.luau"
