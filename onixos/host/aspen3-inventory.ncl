@@ -329,6 +329,20 @@ fun onix =>
       },
     },
 
+    mantle-home-aspen3 = {
+      service = "mantle-home",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          username = "brittonr",
+          manifest_path = "/etc/onix-desktop/home-manifest.json",
+          adopt_existing = true,
+          skip_hooks = true,
+          enable_doctor_timer = true,
+        },
+      },
+    },
+
     audio-pipewire = {
       service = "audio-pipewire",
       roles.host = {
