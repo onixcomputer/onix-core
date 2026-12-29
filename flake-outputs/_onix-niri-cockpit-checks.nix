@@ -3,6 +3,7 @@
 #   - Single authoritative `onix-theme` (`onix-theme.nix`) wired into `onix-menu` & `fleet-cockpit`
 #   - `onix-cockpit.ncl` manifest parity + 3 negative Nickel contract tests
 #   - `onix-menu` fake-PATH capability gating, `onix-theme toggle-mode` dispatch, Rio `-e` wrapping,
+#     `mantle-exec verify` `--store <dirname> ... <basename>` & honest `0 checked`/exit checks,
 #     fail-closed `run`, non-blocking `spawn-detached`, and unmatched fuzzel `--only-match` handling
 #   - `noctalia plugins lint` on `fleet-cockpit`
 #   - Exact set equality between `onix-keys --json` and rendered Niri KDL on BOTH `aspen3` and `britton-desktop`
@@ -215,6 +216,19 @@ let
     assert (($cockpit_native.categories | length) == 7) $"expected 7 cockpit categories, got ($cockpit_native.categories | length)"
     let declared_action_count = ($cockpit_native.categories | each {|c| $c.actions | length } | math sum)
     assert ($declared_action_count == 48) $"expected 48 declared actions, got ($declared_action_count)"
+    let theme_pick_action = (
+      $cockpit_native.categories
+      | each {|c| $c.actions }
+      | flatten
+      | where id == "appearance-theme-pick"
+      | first
+    )
+    for pack in ["op-xy", "op-1-field", "braun-tp1", "e-ink-focus", "kanagawa", "tokyo-night"] {
+      assert ($pack in $theme_pick_action.keywords) $"appearance-theme-pick missing live pack keyword ($pack)"
+    }
+    for static_only in ["obsidian", "catppuccin", "gruvbox", "nord"] {
+      assert (not ($static_only in $theme_pick_action.keywords)) $"appearance-theme-pick must not advertise static-only HM theme keyword ($static_only)"
+    }
 
     def assert-nickel-rejects [label: string, expr: string, expected_err: string] {
       let res = ($expr | ^nickel export --format json | complete)
@@ -480,6 +494,108 @@ let
     let elapsed_ms = (((date now) - $t0) / 1ms)
     assert ($spawn_res.exit_code == 0) $"spawn-detached sleep test failed: ($spawn_res.stderr)"
     assert ($elapsed_ms < 500) $"spawn-detached blocked for ($elapsed_ms)ms \(expected <500ms\)"
+
+    # 4b. Regression check for `onix-menu mantle-exec verify`: must pass `--store <dirname>` and `<basename>`
+    #     (never raw full path) to both `store info` and `store verify`, keep full `$store_path` for `verify <bin>`
+    #     and `sbom --lock`, and fail honestly on non-zero exit or vacuous `0 checked`.
+    let mock_store_dir = ($env.TMPDIR | path join "mock-mantle-user-store")
+    let mock_entry_name = "40f88b370240b22fb9a8855928ac3bf9-demo-pkg"
+    let mock_store_path = ($mock_store_dir | path join $mock_entry_name)
+    let mock_bin_dir = ($mock_store_path | path join "bin")
+    let mock_bin_path = ($mock_bin_dir | path join "demo-bin")
+    let mock_lock_path = ($mock_store_path | path join "Cargo.lock")
+    mkdir $mock_bin_dir
+    $"#!($env.NU_BIN) --no-config-file\n" | save --force $mock_bin_path
+    ^chmod +x $mock_bin_path
+    "version = 3\n" | save --force $mock_lock_path
+
+    let mock_mantle_dir = ($env.TMPDIR | path join "mock-mantle-bin")
+    mkdir $mock_mantle_dir
+    let mock_mantle_log = ($env.TMPDIR | path join "mock-mantle-calls.jsonl")
+    let mock_mantle = ($mock_mantle_dir | path join "mantle")
+    let mock_mantle_body = [
+      $"#!($env.NU_BIN) --no-config-file"
+      'def --wrapped main [...args] {'
+      ('  (($args | to json --raw) + "\n") | save --append ' + ($mock_mantle_log | to json))
+      '  if (($args | length) >= 5) and (($args | get 0) == "--store") and (($args | get 2) == "store") and (($args | get 3) == "info") {'
+      '    if (($env.MOCK_MANTLE_FAIL_INFO? | default "0") == "1") {'
+      '      print -e $"error: no PathInfo matching ($args | get 4)"'
+      '      exit 3'
+      '    }'
+      '    print $"store_path: ($args | get 4)"'
+      '    return'
+      '  }'
+      '  if (($args | length) >= 5) and (($args | get 0) == "--store") and (($args | get 2) == "store") and (($args | get 3) == "verify") {'
+      '    if (($env.MOCK_MANTLE_FAIL_VERIFY? | default "0") == "1") {'
+      '      print -e "1 checked, 1 mismatches"'
+      '      exit 1'
+      '    }'
+      '    if (($env.MOCK_MANTLE_ZERO_CHECKED? | default "0") == "1") {'
+      '      print -e "0 checked, 0 mismatches"'
+      '      return'
+      '    }'
+      '    print $"OK ($args | get 4)"'
+      '    print -e "1 checked, 0 mismatches"'
+      '    return'
+      '  }'
+      '  if (($args | length) >= 2) and (($args | first) == "verify") {'
+      '    print $"[OK] ($args | get 1)"'
+      '    return'
+      '  }'
+      '  if (($args | length) >= 1) and (($args | first) == "sbom") {'
+      '    print "{\"bomFormat\":\"CycloneDX\"}"'
+      '    return'
+      '  }'
+      '  print -e $"unexpected mock mantle args: ($args | to json --raw)"'
+      '  exit 98'
+      '}'
+    ] | str join "\n"
+    ($mock_mantle_body + "\n") | save --force $mock_mantle
+    ^chmod +x $mock_mantle
+
+    with-env { PATH: ([$mock_mantle_dir] | append $env.PATH) } {
+      "" | save --force $mock_mantle_log
+      let verify_ok = (^$env.ONIX_MENU_BIN mantle-exec verify demo-pkg $mock_store_path demo-bin | complete)
+      assert ($verify_ok.exit_code == 0) $"onix-menu mantle-exec verify failed on valid mock store: ($verify_ok.stderr)"
+      let verify_calls = (
+        open --raw $mock_mantle_log
+        | lines
+        | where {|l| ($l | str trim) | is-not-empty }
+        | each {|l| $l | from json }
+      )
+      assert (($verify_calls | length) == 4) $"expected 4 mock mantle calls, got ($verify_calls | length): ($verify_calls)"
+      assert (($verify_calls | get 0) == ["--store", $mock_store_dir, "store", "info", $mock_entry_name]) $"store info args mismatch: ($verify_calls | get 0)"
+      assert (not ($mock_store_path in ($verify_calls | get 0))) $"store info must not receive raw full store path: ($verify_calls | get 0)"
+      assert (($verify_calls | get 1) == ["--store", $mock_store_dir, "store", "verify", $mock_entry_name]) $"store verify args mismatch: ($verify_calls | get 1)"
+      assert (not ($mock_store_path in ($verify_calls | get 1))) $"store verify must not receive raw full store path: ($verify_calls | get 1)"
+      assert (($verify_calls | get 2) == ["verify", $mock_bin_path]) $"binary provenance verify args mismatch: ($verify_calls | get 2)"
+      assert (($verify_calls | get 3) == ["sbom", "--lock", $mock_lock_path, "--name", "demo-pkg"]) $"sbom args mismatch: ($verify_calls | get 3)"
+
+      "" | save --force $mock_mantle_log
+      let verify_zero = (
+        with-env { MOCK_MANTLE_ZERO_CHECKED: "1" } {
+          ^$env.ONIX_MENU_BIN mantle-exec verify demo-pkg $mock_store_path demo-bin | complete
+        }
+      )
+      assert ($verify_zero.exit_code != 0) "onix-menu mantle-exec verify must fail when store verify checks 0 entries"
+      assert ($verify_zero.stderr | str contains "checked 0 entries") $"expected 0-checked diagnostic on stderr, got: ($verify_zero.stderr)"
+
+      "" | save --force $mock_mantle_log
+      let verify_fail_info = (
+        with-env { MOCK_MANTLE_FAIL_INFO: "1" } {
+          ^$env.ONIX_MENU_BIN mantle-exec verify demo-pkg $mock_store_path demo-bin | complete
+        }
+      )
+      assert ($verify_fail_info.exit_code == 3) $"expected exit 3 when store info fails, got ($verify_fail_info.exit_code)"
+
+      "" | save --force $mock_mantle_log
+      let verify_fail_sver = (
+        with-env { MOCK_MANTLE_FAIL_VERIFY: "1" } {
+          ^$env.ONIX_MENU_BIN mantle-exec verify demo-pkg $mock_store_path demo-bin | complete
+        }
+      )
+      assert ($verify_fail_sver.exit_code == 1) $"expected exit 1 when store verify fails, got ($verify_fail_sver.exit_code)"
+    }
 
     # 5. Verify Noctalia fleet-cockpit plugin manifest + run `noctalia plugins lint`.
     let plugin_toml = (open --raw ($env.BRITTONR_PLUGIN_SOURCE | path join "fleet-cockpit" "plugin.toml"))

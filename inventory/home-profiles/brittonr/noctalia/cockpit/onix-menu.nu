@@ -1438,18 +1438,36 @@ def "main mantle-exec" [
       print $"=== Mantle Store Info & Provenance Verification: ($attr) ===\n"
       mut code = 0
       if ($store_path | is-not-empty) and ($store_path | path exists) {
-        print $"Store path: ($store_path)\n"
-        print "--- Store PathInfo (mantle store info) ---"
-        let info = (^mantle store info $store_path | complete)
+        let normalized_store_path = ($store_path | path expand --no-symlink)
+        let store_dir = ($normalized_store_path | path dirname)
+        let entry_name = ($normalized_store_path | path basename)
+        if ($store_dir | is-empty) or ($entry_name | is-empty) {
+          print -e $"Invalid store entry path: ($store_path)"
+          hold-prompt 2
+          exit 2
+        }
+
+        print $"Store path: ($store_path) \(store: ($store_dir), entry: ($entry_name)\)\n"
+        print $"--- Store PathInfo \(mantle --store ($store_dir) store info ($entry_name)\) ---"
+        let info = (^mantle --store $store_dir store info $entry_name | complete)
         if (($info.stdout | str trim) | is-not-empty) { print ($info.stdout | str trim) }
         if (($info.stderr | str trim) | is-not-empty) { print -e ($info.stderr | str trim) }
+        if $info.exit_code != 0 {
+          print -e $"Store PathInfo lookup failed \(exit ($info.exit_code)\) for '($entry_name)' in ($store_dir)."
+          if $code == 0 { $code = $info.exit_code }
+        }
 
-        if ($store_path | path type) == "dir" {
-          print "\n--- Store Verification (mantle store verify) ---"
-          let sver = (^mantle store verify $store_path | complete)
-          if (($sver.stdout | str trim) | is-not-empty) { print ($sver.stdout | str trim) }
-          if (($sver.stderr | str trim) | is-not-empty) { print -e ($sver.stderr | str trim) }
-          if $sver.exit_code != 0 { $code = $sver.exit_code }
+        print $"\n--- Store Verification \(mantle --store ($store_dir) store verify ($entry_name)\) ---"
+        let sver = (^mantle --store $store_dir store verify $entry_name | complete)
+        if (($sver.stdout | str trim) | is-not-empty) { print ($sver.stdout | str trim) }
+        if (($sver.stderr | str trim) | is-not-empty) { print -e ($sver.stderr | str trim) }
+        let sver_combined = $"($sver.stdout)\n($sver.stderr)"
+        if $sver.exit_code != 0 {
+          print -e $"Store verification failed \(exit ($sver.exit_code)\) for '($entry_name)' in ($store_dir)."
+          $code = $sver.exit_code
+        } else if ($sver_combined =~ '(?m)(?:^|[^0-9])0\s+checked\b') {
+          print -e $"Store verification checked 0 entries for '($entry_name)' in ($store_dir) \(no PathInfo verified\)."
+          if $code == 0 { $code = 1 }
         }
 
         let bin_path = (find-store-binary $store_path $binary)
@@ -1458,6 +1476,7 @@ def "main mantle-exec" [
           let ver = (^mantle verify $bin_path | complete)
           if (($ver.stdout | str trim) | is-not-empty) { print ($ver.stdout | str trim) }
           if (($ver.stderr | str trim) | is-not-empty) { print -e ($ver.stderr | str trim) }
+          if $ver.exit_code != 0 and $code == 0 { $code = $ver.exit_code }
         } else {
           print $"\n--- Binary Provenance ---\n\(no executable binary found under ($store_path)/bin\)"
         }
@@ -1475,6 +1494,7 @@ def "main mantle-exec" [
         print $"Run `mantle try ($attr)` to materialize and run it ephemerally."
       }
       hold-prompt $code
+      if $code != 0 { exit $code }
     }
     _ => {
       print -e $"Unknown mantle operation: ($op)"

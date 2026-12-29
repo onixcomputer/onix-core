@@ -676,7 +676,7 @@ let CockpitManifest = std.contract.Sequence [CockpitManifestRecord, CockpitManif
           mode = "exec",
           command = ["onix-theme", "pick"],
           requires_bin = ["onix-theme"],
-          keywords = ["palette", "colors", "obsidian", "catppuccin", "gruvbox", "nord", "kanagawa"],
+          keywords = ["palette", "colors", "op-xy", "op-1-field", "braun-tp1", "e-ink-focus", "kanagawa", "tokyo-night"],
         },
         {
           id = "appearance-theme-toggle",
