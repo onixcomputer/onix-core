@@ -5625,6 +5625,7 @@ fun onix =>
     aspen3_desktop_stack = aspen3_desktop_stack_tests,
     mantle_home_suite = (import "tests-mantle-home.ncl") onix,
     onix_desktop_suite = (import "tests-onix-desktop.ncl") onix,
+    wrappers_suite = (import "tests-wrappers.ncl") onix,
     llm_agents_mantle_recipes = llm_agents_mantle_recipes_tests,
     mantle_devshell_fleet = mantle_devshell_fleet_tests,
     mantle_fleet_mesh = mantle_fleet_mesh_tests,
