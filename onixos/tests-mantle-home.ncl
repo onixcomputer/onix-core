@@ -123,13 +123,24 @@ fun onix =>
         mantle_bin | force = "/mantle/store/abc123-mantle/bin/mantle",
         adopt_existing | force = false,
         skip_hooks | force = false,
+        skip_credentials | force = true,
+        after_units | force = ["home-manager-profile-alice.service", "home-manager-alice.service"],
         extra_mounts | force = ["/home/alice/.claude", "/nix/store", "/mnt/data"],
         doctor_interval | force = "30min",
-        aspen_vault_url | force = "https://[::1]:8443",
+        aspen_vault_iroh_addr = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@[::1]:8444",
+        aspen_vault_iroh_transport_json | force = "/etc/aspen-vault/custom-iroh.json",
+        aspen_vault_iroh_key_file = "/var/lib/aspen-vault/alice-iroh.key",
       }
       mock_mantle_pkgs
   in
   let custom_user_host = custom_user_res.host | onix.host.HostOutput in
+
+  # Evaluate aspen3's actual `mantle-home-aspen3` instance from `aspen3-inventory.ncl`.
+  let aspen3_mantle_inst = aspen3_inv.instances."mantle-home-aspen3" in
+  let aspen3_mantle_res =
+    eval_mantle_home aspen3_mantle_inst.roles.host.settings mock_mantle_pkgs
+  in
+  let aspen3_mantle_host = aspen3_mantle_res.host | onix.host.HostOutput in
 
   # Evaluate aspen3's shadow-safe `onix-desktop` instance alongside `greetd-niri`, `hm-aspen3`, and `mantle-home`.
   let aspen3_desktop_inst = aspen3_inv.instances."onix-desktop" in
@@ -182,28 +193,44 @@ fun onix =>
       aspen3_greetd_host,
       aspen3_hm_host,
       aspen3_desktop_host,
-      default_host,
+      aspen3_mantle_host,
     ]
   in
 
   let apply_unit = default_host.units."mantle-home-brittonr.service" in
   let doctor_svc = default_host.units."mantle-home-doctor-brittonr.service" in
   let doctor_tmr = default_host.units."mantle-home-doctor-brittonr.timer" in
+  let aspen3_apply_unit = aspen3_mantle_host.units."mantle-home-brittonr.service" in
 
   let validate_settings = mantle_home_mod._validate_settings in
+  let validate_cred = mantle_home_mod._validate_credential_spec in
   let plain_cfg = {
     username = "brittonr",
     manifest_path = "/etc/onix-desktop/home-manifest.json",
     mantle_bin = "/run/current-system/sw/bin/mantle",
     adopt_existing = true,
     skip_hooks = true,
+    skip_credentials = false,
+    after_units = [],
     extra_mounts = [],
     enable_doctor_timer = true,
     doctor_interval = "6h",
-    aspen_vault_url = "http://127.0.0.1:8443",
+    aspen_vault_iroh_transport_json = "/etc/aspen-vault/iroh-transport.json",
     extra_system_packages = [],
   }
   in
+  let valid_cred = {
+    provider = "aspen-vault-iroh",
+    scope = "machine:aspen3",
+    artifact = "swarm-news-client",
+    file = "swarm-news.key",
+    unit = "swarm-news.service",
+    runtime_rel_path = "swarm-news/swarm-news.key",
+  }
+  in
+  let default_units_json = std.serialize 'Json default_host.units in
+  let custom_units_json = std.serialize 'Json custom_user_host.units in
+  let aspen3_units_json = std.serialize 'Json aspen3_mantle_host.units in
   let has_nix_pkg = fun pkg_name =>
     pkg_name == "nix"
     || pkg_name == "nix-store"
@@ -288,6 +315,10 @@ fun onix =>
         "mantle-home-doctor-brittonr.service",
         "mantle-home-doctor-brittonr.timer",
       ],
+    !(std.string.contains "ASPEN_VAULT_URL" default_units_json),
+    !(std.string.contains "ASPEN_VAULT_URL" custom_units_json),
+    !(std.string.contains "ASPEN_VAULT_URL" aspen3_units_json),
+    !(std.string.contains "aspen-vault-socket" default_units_json),
     apply_unit.sections.Unit.After == ["local-fs.target", "aspen-vault.service"],
     apply_unit.sections.Unit.Wants == ["aspen-vault.service"],
     apply_unit.sections.Unit.Before == "systemd-user-sessions.service",
@@ -300,7 +331,10 @@ fun onix =>
       == [
         "HOME=/home/brittonr",
         "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+        "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/iroh-transport.json",
       ],
+    !(std.record.has_field "LoadCredential" apply_unit.sections.Service),
+    !(std.record.has_field "ReadOnlyPaths" apply_unit.sections.Service),
     apply_unit.sections.Service.ExecStart
       == "/run/current-system/sw/bin/mantle home apply --adopt --skip-hooks --json /etc/onix-desktop/home-manifest.json",
     apply_unit.sections.Service.TimeoutStartSec == "120",
@@ -317,8 +351,9 @@ fun onix =>
         "HOME=/home/brittonr",
         "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
         "XDG_RUNTIME_DIR=/run/user/%U",
-        "ASPEN_VAULT_URL=http://127.0.0.1:8443",
+        "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/iroh-transport.json",
       ],
+    !(std.record.has_field "LoadCredential" doctor_svc.sections.Service),
     doctor_svc.sections.Service.ExecStart == "/run/current-system/sw/bin/mantle home doctor --json",
 
     doctor_tmr.sections.Timer.OnBootSec == "5m",
@@ -326,7 +361,8 @@ fun onix =>
     doctor_tmr.sections.Timer.Persistent == "true",
     doctor_tmr.wanted_by == ["timers.target"],
 
-    # 4. Variant rendering (`adopt_existing = false`, `skip_hooks = false`, `enable_doctor_timer = false`, `extra_system_packages`, custom user)
+    # 4. Variant rendering (`adopt_existing = false`, `skip_hooks = false`, `skip_credentials`, `after_units`,
+    #    `aspen_vault_iroh_addr`, `aspen_vault_iroh_key_file`, `enable_doctor_timer = false`, `extra_system_packages`, custom user)
     no_adopt_host.units."mantle-home-brittonr.service".sections.Service.ExecStart
       == "/run/current-system/sw/bin/mantle home apply --skip-hooks --json /etc/onix-desktop/home-manifest.json",
     !(std.string.contains "--adopt" no_adopt_host.units."mantle-home-brittonr.service".sections.Service.ExecStart),
@@ -344,14 +380,27 @@ fun onix =>
     extra_pkgs_resolved_host.packages
       == [mock_mantle_pkgs."mantle-bin", mock_store "gawk"],
 
+    custom_user_host.units."mantle-home-alice.service".sections.Unit.After
+      == [
+        "local-fs.target",
+        "aspen-vault.service",
+        "home-manager-profile-alice.service",
+        "home-manager-alice.service",
+      ],
     custom_user_host.units."mantle-home-alice.service".sections.Service.User == "alice",
     custom_user_host.units."mantle-home-alice.service".sections.Service.Environment
       == [
         "HOME=/home/alice",
         "PATH=/etc/profiles/per-user/alice/bin:/run/current-system/sw/bin",
+        "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/custom-iroh.json",
+        "ASPEN_VAULT_IROH_ADDR=iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@[::1]:8444",
       ],
+    custom_user_host.units."mantle-home-alice.service".sections.Service.LoadCredential
+      == ["iroh-key:/var/lib/aspen-vault/alice-iroh.key"],
+    custom_user_host.units."mantle-home-alice.service".sections.Service.ReadOnlyPaths
+      == ["/var/lib/aspen-vault/alice-iroh.key"],
     custom_user_host.units."mantle-home-alice.service".sections.Service.ExecStart
-      == "/mantle/store/abc123-mantle/bin/mantle home apply --json /etc/mantle/alice-home.json",
+      == "/mantle/store/abc123-mantle/bin/mantle home apply --skip-credentials --json /etc/mantle/alice-home.json",
     custom_user_host.units."mantle-home-alice.service".sections.Unit.RequiresMountsFor
       == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /home/alice/.claude /home/alice/.gemini /home/alice/.omp /nix/store /mnt/data",
     custom_user_host.units."mantle-home-doctor-alice.service".sections.Unit.After
@@ -363,13 +412,18 @@ fun onix =>
         "HOME=/home/alice",
         "PATH=/etc/profiles/per-user/alice/bin:/run/current-system/sw/bin",
         "XDG_RUNTIME_DIR=/run/user/%U",
-        "ASPEN_VAULT_URL=https://[::1]:8443",
+        "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/custom-iroh.json",
+        "ASPEN_VAULT_IROH_ADDR=iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@[::1]:8444",
       ],
+    custom_user_host.units."mantle-home-doctor-alice.service".sections.Service.LoadCredential
+      == ["iroh-key:/var/lib/aspen-vault/alice-iroh.key"],
+    custom_user_host.units."mantle-home-doctor-alice.service".sections.Service.ReadOnlyPaths
+      == ["/var/lib/aspen-vault/alice-iroh.key"],
     custom_user_host.units."mantle-home-doctor-alice.service".sections.Service.ExecStart
       == "/mantle/store/abc123-mantle/bin/mantle home doctor --json",
     custom_user_host.units."mantle-home-doctor-alice.timer".sections.Timer.OnUnitActiveSec == "30min",
 
-    # 5. Positive settings validation across all supported duration suffixes, loopback vault URLs & store paths
+    # 5. Positive settings validation across all supported duration suffixes, Iroh endpoints, after_units & store paths
     onix.testing.assert_ok (validate_settings plain_cfg),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "30s" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "45sec" })),
@@ -378,12 +432,44 @@ fun onix =>
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "6h" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "12hr" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "1d" })),
-    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:8443" })),
-    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "https://127.0.0.1:8443" })),
-    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "http://[::1]:8443" })),
-    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "https://[::1]:65535" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@[::1]:65535" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/var/lib/aspen-vault/client.key" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { skip_credentials | force = true })),
+    onix.testing.assert_ok (
+      validate_settings (
+        plain_cfg
+        & {
+          after_units | force = [
+            "home-manager-profile-brittonr.service",
+            "home-manager-brittonr.service",
+            "network-online.target",
+            "home-brittonr.mount",
+            "onix-creds-agent.socket",
+            "watch.path",
+            "tick.timer",
+          ],
+        }
+      )
+    ),
     onix.testing.assert_ok (validate_settings (plain_cfg & { mantle_bin | force = "/mantle/store/abc-mantle/bin/mantle" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { mantle_bin | force = "/nix/store/63ihc2d5cl19sg3rpdr9rxnkxx8fh6l2-mantle-9c142f6f5-x86_64/bin/mantle" })),
+
+    # 5b. CredentialSpec positive & negative validation (`aspen-vault-iroh`, `shared` / `machine:<host>`)
+    onix.testing.assert_ok (validate_cred valid_cred),
+    onix.testing.assert_ok (validate_cred (valid_cred & { scope | force = "shared" })),
+    onix.testing.assert_ok (validate_cred (std.record.remove "runtime_rel_path" valid_cred)),
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { provider | force = "aspen-vault-socket" })) "aspen-vault-iroh",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { provider | force = "http://127.0.0.1:8443" })) "aspen-vault-iroh",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { scope | force = "user" })) "scope",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { scope | force = "machine:../evil" })) "scope",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { scope | force = "fleet:http" })) "scope",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { artifact | force = "bad/artifact" })) "artifact",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { file | force = ".local/share/onix/credentials/swarm-news.key" })) "file",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { file | force = "../secret.key" })) "file",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { unit | force = "bad/unit.service" })) "unit",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { runtime_rel_path | force = "/etc/shadow" })) "runtime_rel_path",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { runtime_rel_path | force = "../escape" })) "runtime_rel_path",
 
     # 6. Fail-closed negative validation tests
     # 6a. username
@@ -441,15 +527,21 @@ fun onix =>
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "" })) "doctor_interval",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "daily" })) "doctor_interval",
 
-    # 6f. aspen_vault_url (strict loopback only)
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://192.168.1.239:8443" })) "aspen_vault_url",
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "https://100.100.1.1:8443" })) "aspen_vault_url",
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://0.0.0.0:8443" })) "aspen_vault_url",
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://localhost:8443" })) "aspen_vault_url",
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:0" })) "aspen_vault_url",
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:70000" })) "aspen_vault_url",
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:8443/path" })) "aspen_vault_url",
-    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "ftp://127.0.0.1:8443" })) "aspen_vault_url",
+    # 6f. Iroh vault transport, addr, key_file, and after_units (strictly Iroh — HTTP forbidden!)
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url = "http://127.0.0.1:8443" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "http://127.0.0.1:8443" })) "aspen_vault_iroh_addr",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "https://127.0.0.1:8443" })) "aspen_vault_iroh_addr",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "iroh://shortid@192.168.1.132:8444" })) "aspen_vault_iroh_addr",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:0" })) "aspen_vault_iroh_addr",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:70000" })) "aspen_vault_iroh_addr",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_addr = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@localhost:8444" })) "aspen_vault_iroh_addr",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_transport_json | force = "/tmp/iroh.json" })) "aspen_vault_iroh_transport_json",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_transport_json | force = "/etc/../iroh.json" })) "aspen_vault_iroh_transport_json",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/tmp/key" })) "aspen_vault_iroh_key_file",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/run/secrets/key" })) "aspen_vault_iroh_key_file",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { after_units | force = ["bad-unit"] })) "after_units",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { after_units | force = ["../evil.service"] })) "after_units",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { after_units | force = ["foo bar.service"] })) "after_units",
 
     # 6g. extra_system_packages
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["nix"] })) "extra_system_packages",
@@ -494,7 +586,18 @@ fun onix =>
       |> std.array.all (fun pkg => std.record.has_field pkg aspen3_lock.packages),
     credentials.assert_zero_clan_vars aspen3_desktop_res.output,
 
-    # 8. Conflict-free merge across `greetd-niri`, `hm-aspen3`, shadow `onix-desktop`, and `mantle-home`
+    # 8. Conflict-free merge & boot ordering across `greetd-niri`, `hm-aspen3`, shadow `onix-desktop`, and `mantle-home-aspen3`
+    !(std.record.has_field "aspen_vault_url" aspen3_mantle_inst.roles.host.settings),
+    aspen3_mantle_inst.roles.host.settings.skip_credentials == true,
+    aspen3_mantle_inst.roles.host.settings.aspen_vault_iroh_transport_json == "/etc/aspen-vault/iroh-transport.json",
+    aspen3_apply_unit.sections.Unit.After
+      == [
+        "local-fs.target",
+        "aspen-vault.service",
+        "home-manager-profile-brittonr.service",
+        "home-manager-brittonr.service",
+      ],
+    std.string.contains "--skip-credentials" aspen3_apply_unit.sections.Service.ExecStart,
     std.record.has_field "greetd.service" merged_shadow_desktop.units,
     std.record.has_field "home-manager-brittonr.service" merged_shadow_desktop.units,
     std.record.has_field "mantle-home-brittonr.service" merged_shadow_desktop.units,
@@ -504,5 +607,9 @@ fun onix =>
     std.record.has_field "onix/niri-keybinds.json" merged_shadow_desktop.files,
     std.record.has_field "onix/design-tokens.json" merged_shadow_desktop.files,
     std.record.has_field "onix-desktop/home-manifest.json" merged_shadow_desktop.files,
+    !(std.record.has_field ".config/onix/cockpit-manifest.json" aspen3_desktop_home.files),
+    !(std.record.has_field ".config/onix/niri-keybinds.json" aspen3_desktop_home.files),
+    std.record.has_field ".config/onix/mantle-cockpit-manifest.json" aspen3_desktop_home.files,
+    std.record.has_field ".config/onix/mantle-niri-keybinds.json" aspen3_desktop_home.files,
   ]
   |> std.test.assert_all

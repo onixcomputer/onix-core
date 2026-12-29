@@ -1,8 +1,9 @@
 # Prebuilt SSOT Design-Token-Driven Wrapper Module: Helix (`hx`).
 #
 # Dynamically imports `design-tokens.ncl` (via `lib.ncl`) and `keymap.ncl` to
-# generate `config.toml` and `themes/onix.toml`, passing `--config ${CONFIG_DIR}/config.toml`
-# and `HELIX_CONFIG_DIR=${CONFIG_DIR}` with zero Nix and zero shell scripts.
+# generate `helix/config.toml` and `helix/themes/onix.toml`, passing
+# `--config ${CONFIG_DIR}/helix/config.toml` and `XDG_CONFIG_HOME=${CONFIG_DIR}`
+# with zero Nix and zero shell scripts.
 
 let lib = import "lib.ncl" in
 let keymap = import "../../inventory/home-profiles/brittonr/base/keymap.ncl" in
@@ -114,9 +115,10 @@ in
 fun opts =>
   let pack_id = lib.opt_or opts "pack" lib.default_pack in
   let pack = lib.resolve_pack pack_id in
+  let user = lib.opt_or opts "user" "brittonr" in
   let w_name = lib.opt_or opts "name" "helix" in
   let w_bin_name = lib.opt_or opts "bin_name" "hx" in
-  let w_executable = lib.opt_or opts "executable" "/run/current-system/sw/bin/hx" in
+  let w_executable = lib.opt_or opts "executable" "/etc/profiles/per-user/%{user}/bin/hx" in
   let theme_name = lib.opt_or opts "theme_name" "onix" in
   let extra_env = lib.opt_or opts "extra_env" {} in
   let extra_flags = lib.opt_or opts "extra_flags" [] in
@@ -124,14 +126,14 @@ fun opts =>
     name = w_name,
     bin_name = w_bin_name,
     executable = w_executable,
-    env = lib.merge_override_record { HELIX_CONFIG_DIR = "${CONFIG_DIR}" } extra_env,
-    flags = [lib.flag "config" ["--config", "${CONFIG_DIR}/config.toml"]] @ extra_flags,
+    env = lib.merge_override_record { XDG_CONFIG_HOME = "${CONFIG_DIR}" } extra_env,
+    flags = [lib.flag "config" ["--config", "${CONFIG_DIR}/helix/config.toml"]] @ extra_flags,
     config_files = {
-      "config.toml" = {
+      "helix/config.toml" = {
         content = render_config_toml pack theme_name,
         permissions = "0444",
       },
-      "themes/%{theme_name}.toml" = {
+      "helix/themes/%{theme_name}.toml" = {
         content = render_theme_toml pack,
         permissions = "0444",
       },

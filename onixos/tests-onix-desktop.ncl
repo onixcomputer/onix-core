@@ -131,8 +131,8 @@ fun onix =>
   let gated_home = std.deserialize 'Json gated_off.host.files."onix-desktop/home-manifest.json".text in
 
   # Parse `modules/onix-home/brittonr.ncl` embedded JSON files.
-  let bh_cockpit = std.deserialize 'Json brittonr_home.files.".config/onix/cockpit-manifest.json".content in
-  let bh_keybinds = std.deserialize 'Json brittonr_home.files.".config/onix/niri-keybinds.json".content in
+  let bh_cockpit = std.deserialize 'Json brittonr_home.files.".config/onix/mantle-cockpit-manifest.json".content in
+  let bh_keybinds = std.deserialize 'Json brittonr_home.files.".config/onix/mantle-niri-keybinds.json".content in
   let bh_desktop = std.deserialize 'Json brittonr_home.files.".config/onix/desktop-manifest.json".content in
   let bh_tokens = std.deserialize 'Json brittonr_home.files.".config/onix/design-tokens-catalog.json".content in
   let bh_helix = std.deserialize 'Json brittonr_home.files.".config/helix/onix-theme-meta.json".content in
@@ -181,11 +181,12 @@ fun onix =>
     },
     credentials = {
       swarm_news_key = {
-        provider = "aspen-vault-socket",
+        provider = "aspen-vault-iroh",
         unit = "swarm-news.service",
-        scope = "user",
+        scope = "machine:aspen3",
         artifact = "swarm-news-client",
-        file = ".local/share/onix/credentials/swarm-news.key",
+        file = "swarm-news.key",
+        runtime_rel_path = "swarm-news/swarm-news.key",
       },
     },
     reload_hooks = {
@@ -284,9 +285,11 @@ fun onix =>
     brittonr_home.packages == [],
     brittonr_home.preflight_workflow == "workflows/onix-desktop-verify.ncl",
 
-    # 7a. Immutable tier (4 files, zero drift vs SSOTs)
-    brittonr_home.files.".config/onix/cockpit-manifest.json".mode == "immutable",
-    brittonr_home.files.".config/onix/niri-keybinds.json".mode == "immutable",
+    # 7a. Immutable tier (4 files, zero drift vs SSOTs, zero overlap with HM-owned cockpit-manifest/niri-keybinds)
+    !(std.record.has_field ".config/onix/cockpit-manifest.json" brittonr_home.files),
+    !(std.record.has_field ".config/onix/niri-keybinds.json" brittonr_home.files),
+    brittonr_home.files.".config/onix/mantle-cockpit-manifest.json".mode == "immutable",
+    brittonr_home.files.".config/onix/mantle-niri-keybinds.json".mode == "immutable",
     brittonr_home.files.".config/onix/desktop-manifest.json".mode == "immutable",
     brittonr_home.files.".config/onix/design-tokens-catalog.json".mode == "immutable",
     count_actions bh_cockpit == 52,
@@ -320,13 +323,19 @@ fun onix =>
     brittonr_home.files.".config/onix/local-overrides.kdl".mode == "seeded",
     !(std.record.has_field "reload_hook" brittonr_home.files.".config/onix/local-overrides.kdl"),
 
-    # 7d. User units, aspen-vault-socket credentials, and pure-argv reload hooks
+    # 7d. User units, aspen-vault-iroh credentials (strictly tmpfs runtime_rel_path), and pure-argv reload hooks
     std.string.contains "PathChanged=%h/.config/niri/noctalia.kdl" brittonr_home.user_units."noctalia-niri-sync.path",
     std.string.contains "ConditionEnvironment=NIRI_SOCKET" brittonr_home.user_units."noctalia-niri-sync.service",
     std.string.contains "Environment=ONIX_DESKTOP_PROFILE=aspen3" brittonr_home.user_units."onix-theme-seed.service",
     std.string.contains "WantedBy=graphical-session-pre.target" brittonr_home.user_units."onix-theme-seed.service",
-    brittonr_home.credentials.swarm_news_key.provider == "aspen-vault-socket",
-    brittonr_home.credentials.kiln_client_token.provider == "aspen-vault-socket",
+    brittonr_home.credentials.swarm_news_key.provider == "aspen-vault-iroh",
+    brittonr_home.credentials.swarm_news_key.scope == "machine:aspen3",
+    brittonr_home.credentials.swarm_news_key.file == "swarm-news.key",
+    brittonr_home.credentials.swarm_news_key.runtime_rel_path == "swarm-news/swarm-news.key",
+    brittonr_home.credentials.kiln_client_token.provider == "aspen-vault-iroh",
+    brittonr_home.credentials.kiln_client_token.scope == "machine:aspen3",
+    brittonr_home.credentials.kiln_client_token.file == "kiln-client.token",
+    brittonr_home.credentials.kiln_client_token.runtime_rel_path == "kiln-fleet/kiln-client.token",
     brittonr_home.reload_hooks."niri-reload" == ["niri", "msg", "action", "load-config-file"],
     brittonr_home.reload_hooks."onix-theme-seed" == ["onix-theme", "seed", "--quiet"],
 
@@ -388,8 +397,23 @@ fun onix =>
         validate_home (
           minimal_valid_home
           & {
-            files | force = {
-              ".local/share/onix/credentials/swarm-news.key" = { mode = "immutable", content = "clash" },
+            credentials | force = {
+              cred_a = {
+                provider = "aspen-vault-iroh",
+                unit = "swarm-news.service",
+                scope = "machine:aspen3",
+                artifact = "swarm-news-client",
+                file = "swarm-news.key",
+                runtime_rel_path = "shared/secret.key",
+              },
+              cred_b = {
+                provider = "aspen-vault-iroh",
+                unit = "kiln-fleet-agent.service",
+                scope = "machine:aspen3",
+                artifact = "kiln-fleet-client",
+                file = "kiln-client.token",
+                runtime_rel_path = "shared/secret.key",
+              },
             },
           }
         )
@@ -493,9 +517,45 @@ fun onix =>
           & {
             credentials | force = {
               bad_cred = {
-                provider = "plaintext-env",
+                provider = "aspen-vault-socket",
+                unit = "swarm-news.service",
+                scope = "machine:aspen3",
+                artifact = "swarm-news-client",
+                file = "bad.key",
+              },
+            },
+          }
+        )
+      )
+      "aspen-vault-iroh",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            credentials | force = {
+              bad_scope = {
+                provider = "aspen-vault-iroh",
                 unit = "swarm-news.service",
                 scope = "user",
+                artifact = "swarm-news-client",
+                file = "bad.key",
+              },
+            },
+          }
+        )
+      )
+      "scope",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            credentials | force = {
+              bad_file = {
+                provider = "aspen-vault-iroh",
+                unit = "swarm-news.service",
+                scope = "machine:aspen3",
                 artifact = "swarm-news-client",
                 file = ".local/share/onix/credentials/bad.key",
               },
@@ -503,18 +563,26 @@ fun onix =>
           }
         )
       )
-      "aspen-vault-socket",
+      "safe single vault filename",
     onix.testing.assert_ok (
       validate_home (
         minimal_valid_home
         & {
           credentials | force = {
-            machine_scoped = {
-              provider = "aspen-vault-socket",
+            shared_scoped = {
+              provider = "aspen-vault-iroh",
               unit = "swarm-news.service",
-              scope = "machine:aspen3",
+              scope = "shared",
               artifact = "swarm-news-client",
-              file = ".local/share/onix/credentials/machine.key",
+              file = "machine.key",
+            },
+            machine_scoped = {
+              provider = "aspen-vault-iroh",
+              unit = "kiln-fleet-agent.service",
+              scope = "machine:aspen3",
+              artifact = "kiln-fleet-client",
+              file = "kiln.token",
+              runtime_rel_path = "kiln/kiln.token",
             },
           },
         }

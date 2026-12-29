@@ -3,10 +3,12 @@
 # Replaces `home-manager-profiles` on pure OnixOS hosts by invoking the Rust
 # `mantle` binary directly via systemd oneshot units — ZERO Nix binaries
 # (`nix`, `nix-store`, `home-manager`), ZERO bash/sh/Python wrapper scripts,
-# ZERO Clan `vars/`, ZERO plaintext secrets:
-#   - `mantle-home-<username>.service`        (`mantle home apply [--adopt] --json <manifest_path>`)
+# ZERO Clan `vars/`, ZERO HTTP vault URLs, ZERO plaintext secrets:
+#   - `mantle-home-<username>.service`        (`mantle home apply [--adopt] [--skip-hooks] [--skip-credentials] --json <manifest_path>`)
 #   - `mantle-home-doctor-<username>.service` (`mantle home doctor --json`, when `enable_doctor_timer = true`)
 #   - `mantle-home-doctor-<username>.timer`   (periodic drift check on `timers.target`)
+#   - Vault transport: Aspen Vault over Iroh QUIC ALPN `/onix/secrets/1`
+#     (`ASPEN_VAULT_IROH_TRANSPORT_JSON` + optional `ASPEN_VAULT_IROH_ADDR` + optional `LoadCredential=iroh-key:<path>`)
 fun onix =>
   let has_ctrl = fun s =>
     std.string.is_match "[\\x00-\\x1f\\x7f]" s
@@ -69,16 +71,66 @@ fun onix =>
   let is_valid_doctor_interval = fun v =>
     std.is_string v && std.string.is_match "^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" v
   in
-  let is_valid_aspen_vault_url = fun v =>
+  let is_valid_iroh_vault_addr = fun v =>
     if !(std.is_string v)
     || has_ctrl v
     || has_ws v
-    || !(std.string.is_match "^https?://(127\\.0\\.0\\.1|\\[::1\\]):[1-9][0-9]{0,4}$" v) then
+    || std.string.contains ".." v
+    || !(std.string.is_match "^iroh://[0-9a-f]{64}@([0-9.]+|\\[[0-9a-fA-F:]+\\]):[1-9][0-9]{0,4}$" v) then
       false
     else
       let port_str = std.array.last (std.string.split ":" v) in
       let port_num = std.string.to_number port_str in
       port_num >= 1 && port_num <= 65535
+  in
+  let is_valid_systemd_unit_name = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && std.string.length v <= 255
+    && !(has_ctrl v)
+    && !(has_ws v)
+    && !(std.string.contains ".." v)
+    && !(std.string.is_match "^[.-]" v)
+    && std.string.is_match "^[A-Za-z0-9._@-]+\\.(service|target|mount|socket|path|timer)$" v
+  in
+  let is_valid_vault_scope = fun v =>
+    std.is_string v
+    && !(has_ctrl v)
+    && !(has_ws v)
+    && !(std.string.contains ".." v)
+    && (
+      v == "shared"
+      || std.string.is_match "^machine:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" v
+    )
+  in
+  let is_valid_vault_segment = fun v =>
+    std.is_string v
+    && !(has_ctrl v)
+    && !(has_ws v)
+    && !(std.string.contains "/" v)
+    && !(std.string.contains ".." v)
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" v
+  in
+  let is_valid_vault_unit = fun v =>
+    std.is_string v
+    && !(has_ctrl v)
+    && !(has_ws v)
+    && !(std.string.contains "/" v)
+    && !(std.string.contains ".." v)
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
+  in
+  let is_safe_rel_path = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && !(has_ctrl v)
+    && !(has_ws v)
+    && std.string.substring 0 1 v != "/"
+    && !(std.string.contains "//" v)
+    && !(std.string.contains "\\" v)
+    && (
+      std.string.split "/" v
+      |> std.array.all (fun seg => seg != "" && seg != "." && seg != "..")
+    )
   in
   let is_forbidden_package_name = fun name =>
     name == "nix"
@@ -109,6 +161,15 @@ fun onix =>
     "password",
     "cookie",
     "api_key",
+  ]
+  in
+  let allowed_cred_fields = [
+    "provider",
+    "scope",
+    "artifact",
+    "file",
+    "unit",
+    "runtime_rel_path",
   ]
   in
 
@@ -162,13 +223,43 @@ fun onix =>
         |> std.contract.blame
     )
   in
-  let LoopbackVaultUrl =
+  let IrohVaultAddr =
     std.contract.custom (fun label value =>
-      if is_valid_aspen_vault_url value then
+      if is_valid_iroh_vault_addr value then
         'Ok value
       else
         label
-        |> std.contract.label.with_message "mantle-home: aspen_vault_url '%{std.to_string value}' must be a loopback http(s)://127.0.0.1:<port> or http(s)://[::1]:<port> URL"
+        |> std.contract.label.with_message "mantle-home: aspen_vault_iroh_addr '%{std.to_string value}' must be an Iroh endpoint iroh://<64-hex>@<ip>:<1..65535> (HTTP URLs forbidden)"
+        |> std.contract.blame
+    )
+  in
+  let TransportJsonPath =
+    std.contract.custom (fun label value =>
+      if is_valid_manifest_path value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: aspen_vault_iroh_transport_json '%{std.to_string value}' must be a clean absolute path without '..', control chars, /tmp, /var/tmp, or /run/secrets"
+        |> std.contract.blame
+    )
+  in
+  let IrohKeyFilePath =
+    std.contract.custom (fun label value =>
+      if is_valid_manifest_path value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: aspen_vault_iroh_key_file '%{std.to_string value}' must be a clean absolute path without '..', control chars, /tmp, /var/tmp, or /run/secrets"
+        |> std.contract.blame
+    )
+  in
+  let SystemdUnitName =
+    std.contract.custom (fun label value =>
+      if is_valid_systemd_unit_name value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: after_units entry '%{std.to_string value}' must match ^[A-Za-z0-9._@-]+\\.(service|target|mount|socket|path|timer)$ without '..'"
         |> std.contract.blame
     )
   in
@@ -183,6 +274,33 @@ fun onix =>
     )
   in
 
+  let _validate_credential_spec_impl = fun c =>
+    if !(std.is_record c) then
+      'Error { message = "mantle-home: credential spec must be a record" }
+    else
+      let unknown =
+        std.record.fields c
+        |> std.array.filter (fun k => !(std.array.elem k allowed_cred_fields))
+      in
+      if std.array.length unknown > 0 then
+        'Error { message = "mantle-home: credential spec has unknown field(s): %{std.string.join ", " unknown}" }
+      else if !(std.record.has_field "provider" c) || c.provider != "aspen-vault-iroh" then
+        'Error { message = "mantle-home: credential provider must be \"aspen-vault-iroh\" (aspen-vault-socket and HTTP URLs forbidden)" }
+      else if !(std.record.has_field "scope" c) || !(is_valid_vault_scope c.scope) then
+        'Error { message = "mantle-home: credential scope must be \"shared\" or \"machine:<host>\" (\"user\" forbidden)" }
+      else if !(std.record.has_field "artifact" c) || !(is_valid_vault_segment c.artifact) then
+        'Error { message = "mantle-home: credential artifact must be a safe single segment ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ without '/' or '..'" }
+      else if !(std.record.has_field "file" c) || !(is_valid_vault_segment c.file) then
+        'Error { message = "mantle-home: credential file must be a safe single vault filename segment ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ without '/' or '..'" }
+      else if !(std.record.has_field "unit" c) || !(is_valid_vault_unit c.unit) then
+        'Error { message = "mantle-home: credential unit must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..'" }
+      else if std.record.has_field "runtime_rel_path" c && !(is_safe_rel_path c.runtime_rel_path) then
+        'Error { message = "mantle-home: credential runtime_rel_path must be a clean relative path without leading '/' or '..'" }
+      else
+        'Ok
+  in
+  let CredentialSpec = std.contract.from_validator _validate_credential_spec_impl in
+
   let _validate_settings_impl = fun cfg =>
     if !(std.is_record cfg) then
       'Error { message = "mantle-home: settings must be a record" }
@@ -193,6 +311,8 @@ fun onix =>
       in
       if std.array.length present_forbidden > 0 then
         'Error { message = "mantle-home: rejects inline secret field(s): %{std.string.join ", " present_forbidden}" }
+      else if std.record.has_field "aspen_vault_url" cfg then
+        'Error { message = "mantle-home: HTTP aspen_vault_url is forbidden; use aspen_vault_iroh_transport_json / aspen_vault_iroh_addr (Iroh QUIC ALPN /onix/secrets/1)" }
       else if !(std.record.has_field "username" cfg) || !(is_unix_name cfg.username) then
         'Error { message = "mantle-home: username must be a valid Unix account name" }
       else if cfg.username == "root" then
@@ -205,6 +325,12 @@ fun onix =>
         'Error { message = "mantle-home: adopt_existing must be a Bool" }
       else if !(std.record.has_field "skip_hooks" cfg) || !(std.is_bool cfg.skip_hooks) then
         'Error { message = "mantle-home: skip_hooks must be a Bool" }
+      else if !(std.record.has_field "skip_credentials" cfg) || !(std.is_bool cfg.skip_credentials) then
+        'Error { message = "mantle-home: skip_credentials must be a Bool" }
+      else if !(std.record.has_field "after_units" cfg)
+      || !(std.is_array cfg.after_units)
+      || !(std.array.all is_valid_systemd_unit_name cfg.after_units) then
+        'Error { message = "mantle-home: after_units must be an array of safe systemd unit names matching ^[A-Za-z0-9._@-]+\\.(service|target|mount|socket|path|timer)$" }
       else if !(std.record.has_field "extra_mounts" cfg)
       || !(std.is_array cfg.extra_mounts)
       || !(std.array.all is_valid_mount_path cfg.extra_mounts) then
@@ -213,8 +339,15 @@ fun onix =>
         'Error { message = "mantle-home: enable_doctor_timer must be a Bool" }
       else if !(std.record.has_field "doctor_interval" cfg) || !(is_valid_doctor_interval cfg.doctor_interval) then
         'Error { message = "mantle-home: doctor_interval must match ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" }
-      else if !(std.record.has_field "aspen_vault_url" cfg) || !(is_valid_aspen_vault_url cfg.aspen_vault_url) then
-        'Error { message = "mantle-home: aspen_vault_url must be a loopback http(s)://127.0.0.1:<port> or http(s)://[::1]:<port> URL" }
+      else if !(std.record.has_field "aspen_vault_iroh_transport_json" cfg)
+      || !(is_valid_manifest_path cfg.aspen_vault_iroh_transport_json) then
+        'Error { message = "mantle-home: aspen_vault_iroh_transport_json must be a clean absolute path without '..', control chars, /tmp, /var/tmp, or /run/secrets" }
+      else if std.record.has_field "aspen_vault_iroh_addr" cfg
+      && !(is_valid_iroh_vault_addr cfg.aspen_vault_iroh_addr) then
+        'Error { message = "mantle-home: aspen_vault_iroh_addr must match ^iroh://[0-9a-f]{64}@([0-9.]+|\\[[0-9a-fA-F:]+\\]):[1-9][0-9]{0,4}$ with port 1..=65535 (HTTP URLs forbidden)" }
+      else if std.record.has_field "aspen_vault_iroh_key_file" cfg
+      && !(is_valid_manifest_path cfg.aspen_vault_iroh_key_file) then
+        'Error { message = "mantle-home: aspen_vault_iroh_key_file must be a clean absolute path without '..', control chars, /tmp, /var/tmp, or /run/secrets" }
       else if !(std.record.has_field "extra_system_packages" cfg)
       || !(std.is_array cfg.extra_system_packages)
       || !(std.array.all is_safe_package_key cfg.extra_system_packages) then
@@ -226,11 +359,13 @@ fun onix =>
 
   ({
     _validate_settings | not_exported = _validate_settings_impl,
+    _validate_credential_spec | not_exported = _validate_credential_spec_impl,
+    CredentialSpec | not_exported = CredentialSpec,
 
     interface = {
       manifest = {
         name = "onix-core/mantle-home",
-        description = "Native zero-Nix, zero-Home-Manager OnixOS home environment service invoking `mantle home apply` and periodic `mantle home doctor` directly without shell wrappers.",
+        description = "Native zero-Nix, zero-Home-Manager OnixOS home environment service invoking `mantle home apply` and periodic `mantle home doctor` directly over Iroh QUIC ALPN `/onix/secrets/1` without shell wrappers or HTTP.",
         categories = ["system", "home", "mantle", "onixos"],
       },
       portability = {
@@ -271,6 +406,16 @@ fun onix =>
             | Bool
             | default
             = true,
+          skip_credentials
+            | doc "Pass `--skip-credentials` to boot-time `mantle home apply` when running before an interactive `/run/user/<uid>` tmpfs session exists."
+            | Bool
+            | default
+            = false,
+          after_units
+            | doc "Additional safe systemd unit names appended to `Unit.After` on `mantle-home-<username>.service` (e.g. `home-manager-profile-<user>.service`, `home-manager-<user>.service`)."
+            | Array SystemdUnitName
+            | default
+            = [],
           extra_mounts
             | doc "Additional clean absolute mount paths appended to RequiresMountsFor (always includes /home/<user>, /home/<user>/.config, /home/<user>/.local/state, /home/<user>/.cache, /home/<user>/.claude, /home/<user>/.gemini, /home/<user>/.omp, and /nix/store)."
             | Array MountPath
@@ -286,11 +431,19 @@ fun onix =>
             | DoctorInterval
             | default
             = "6h",
-          aspen_vault_url
-            | doc "Loopback Aspen Vault endpoint exported as ASPEN_VAULT_URL to `mantle home doctor` (default matches aspen-vault.ncl HTTP loopback `http://127.0.0.1:8443`)."
-            | LoopbackVaultUrl
+          aspen_vault_iroh_addr
+            | doc "Optional explicit Aspen Vault Iroh QUIC endpoint (`iroh://<64-hex>@<ip>:<port>`) exported as ASPEN_VAULT_IROH_ADDR (HTTP URLs forbidden)."
+            | IrohVaultAddr
+            | optional,
+          aspen_vault_iroh_transport_json
+            | doc "Clean absolute path to Aspen Vault Iroh transport discovery JSON exported as ASPEN_VAULT_IROH_TRANSPORT_JSON."
+            | TransportJsonPath
             | default
-            = "http://127.0.0.1:8443",
+            = "/etc/aspen-vault/iroh-transport.json",
+          aspen_vault_iroh_key_file
+            | doc "Optional clean absolute path to Iroh client private key file wired via systemd `LoadCredential=iroh-key:<path>` and `ReadOnlyPaths=<path>` so systemd delivers it strictly via `%d/iroh-key` tmpfs."
+            | IrohKeyFilePath
+            | optional,
           extra_system_packages
             | doc "Optional catalog package keys merged into /run/current-system/sw/bin alongside Mantle home activation (forbids nix/nix-store)."
             | Array SafePackageKey
@@ -305,9 +458,12 @@ fun onix =>
       let manifest_path = "%{cfg.manifest_path}" in
       let mantle_bin = "%{cfg.mantle_bin}" in
       let doctor_interval = "%{cfg.doctor_interval}" in
-      let aspen_vault_url = "%{cfg.aspen_vault_url}" in
+      let iroh_transport_json = "%{cfg.aspen_vault_iroh_transport_json}" in
+      let has_iroh_addr = std.record.has_field "aspen_vault_iroh_addr" cfg in
+      let has_iroh_key = std.record.has_field "aspen_vault_iroh_key_file" cfg in
       let adopt_flag = if cfg.adopt_existing then "--adopt " else "" in
       let skip_hooks_flag = if cfg.skip_hooks then "--skip-hooks " else "" in
+      let skip_credentials_flag = if cfg.skip_credentials then "--skip-credentials " else "" in
       let default_mounts = [
         "/home/%{user_name}",
         "/home/%{user_name}/.config",
@@ -321,17 +477,40 @@ fun onix =>
       in
       let all_mounts = dedup (default_mounts @ cfg.extra_mounts) in
       let requires_mounts_for = std.string.join " " all_mounts in
-      let unit_env = [
-        "HOME=/home/%{user_name}",
-        "PATH=/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
-      ]
+      let apply_after = dedup (["local-fs.target", "aspen-vault.service"] @ cfg.after_units) in
+      let iroh_env =
+        ["ASPEN_VAULT_IROH_TRANSPORT_JSON=%{iroh_transport_json}"]
+        @ (
+          if has_iroh_addr then
+            ["ASPEN_VAULT_IROH_ADDR=%{cfg.aspen_vault_iroh_addr}"]
+          else
+            []
+        )
+      in
+      let unit_env =
+        [
+          "HOME=/home/%{user_name}",
+          "PATH=/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
+        ]
+        @ iroh_env
       in
       let doctor_env =
-        unit_env
-        @ [
+        [
+          "HOME=/home/%{user_name}",
+          "PATH=/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
           "XDG_RUNTIME_DIR=/run/user/%U",
-          "ASPEN_VAULT_URL=%{aspen_vault_url}",
         ]
+        @ iroh_env
+      in
+      let iroh_key_service_fields =
+        if has_iroh_key then
+          let key_file = "%{cfg.aspen_vault_iroh_key_file}" in
+          {
+            LoadCredential = ["iroh-key:%{key_file}"],
+            ReadOnlyPaths = [key_file],
+          }
+        else
+          {}
       in
       let base_packages =
         if std.record.has_field "mantle-bin" args.package_paths then
@@ -354,21 +533,23 @@ fun onix =>
           sections = {
             Unit = {
               Description = "Apply Mantle declarative home environment for %{user_name}",
-              After = ["local-fs.target", "aspen-vault.service"],
+              After = apply_after,
               Wants = ["aspen-vault.service"],
               Before = "systemd-user-sessions.service",
               RequiresMountsFor = requires_mounts_for,
             },
-            Service = {
-              Type = "oneshot",
-              RemainAfterExit = "yes",
-              User = user_name,
-              Environment = unit_env,
-              ExecStart = "%{mantle_bin} home apply %{adopt_flag}%{skip_hooks_flag}--json %{manifest_path}",
-              SyslogIdentifier = "mantle-home-%{user_name}",
-              TimeoutStartSec = "120",
-              X-StopIfChanged = "false",
-            },
+            Service =
+              {
+                Type = "oneshot",
+                RemainAfterExit = "yes",
+                User = user_name,
+                Environment = unit_env,
+                ExecStart = "%{mantle_bin} home apply %{adopt_flag}%{skip_hooks_flag}%{skip_credentials_flag}--json %{manifest_path}",
+                SyslogIdentifier = "mantle-home-%{user_name}",
+                TimeoutStartSec = "120",
+                X-StopIfChanged = "false",
+              }
+              & iroh_key_service_fields,
           },
           wanted_by = ["multi-user.target"],
         },
@@ -384,13 +565,15 @@ fun onix =>
                   After = ["mantle-home-%{user_name}.service"],
                   RequiresMountsFor = requires_mounts_for,
                 },
-                Service = {
-                  Type = "oneshot",
-                  User = user_name,
-                  Environment = doctor_env,
-                  ExecStart = "%{mantle_bin} home doctor --json",
-                  SyslogIdentifier = "mantle-home-doctor-%{user_name}",
-                },
+                Service =
+                  {
+                    Type = "oneshot",
+                    User = user_name,
+                    Environment = doctor_env,
+                    ExecStart = "%{mantle_bin} home doctor --json",
+                    SyslogIdentifier = "mantle-home-doctor-%{user_name}",
+                  }
+                  & iroh_key_service_fields,
               },
             },
             "mantle-home-doctor-%{user_name}.timer" = {
@@ -449,6 +632,21 @@ fun onix =>
             mock_pkgs
         ) | onix.host.HostOutput
       in
+      let iroh_full_out =
+        (
+          run_with_pkgs
+            {
+              skip_credentials | force = true,
+              after_units | force = [
+                "home-manager-profile-brittonr.service",
+                "home-manager-brittonr.service",
+              ],
+              aspen_vault_iroh_addr = "iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444",
+              aspen_vault_iroh_key_file = "/var/lib/aspen-vault/client-iroh.key",
+            }
+            mock_pkgs
+        ) | onix.host.HostOutput
+      in
       let with_extra_pkgs_resolved =
         (
           run_with_pkgs
@@ -462,11 +660,22 @@ fun onix =>
         mantle_bin = "/run/current-system/sw/bin/mantle",
         adopt_existing = true,
         skip_hooks = true,
+        skip_credentials = false,
+        after_units = [],
         extra_mounts = [],
         enable_doctor_timer = true,
         doctor_interval = "6h",
-        aspen_vault_url = "http://127.0.0.1:8443",
+        aspen_vault_iroh_transport_json = "/etc/aspen-vault/iroh-transport.json",
         extra_system_packages = [],
+      }
+      in
+      let valid_cred = {
+        provider = "aspen-vault-iroh",
+        scope = "machine:aspen3",
+        artifact = "swarm-news-client",
+        file = "swarm-news.key",
+        unit = "swarm-news.service",
+        runtime_rel_path = "swarm-news/swarm-news.key",
       }
       in
       let has_nix_pkg = fun pkg_name =>
@@ -480,6 +689,12 @@ fun onix =>
         default_out.files == {},
         default_out.units."mantle-home-brittonr.service".sections.Service.ExecStart
           == "/run/current-system/sw/bin/mantle home apply --adopt --skip-hooks --json /etc/onix-desktop/home-manifest.json",
+        default_out.units."mantle-home-brittonr.service".sections.Service.Environment
+          == [
+            "HOME=/home/brittonr",
+            "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+            "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/iroh-transport.json",
+          ],
         default_out.units."mantle-home-brittonr.service".sections.Unit.RequiresMountsFor
           == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /home/brittonr/.claude /home/brittonr/.gemini /home/brittonr/.omp /nix/store",
         default_out.units."mantle-home-brittonr.service".wanted_by == ["multi-user.target"],
@@ -490,12 +705,36 @@ fun onix =>
             "HOME=/home/brittonr",
             "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
             "XDG_RUNTIME_DIR=/run/user/%U",
-            "ASPEN_VAULT_URL=http://127.0.0.1:8443",
+            "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/iroh-transport.json",
           ],
         default_out.units."mantle-home-doctor-brittonr.service".sections.Service.ExecStart
           == "/run/current-system/sw/bin/mantle home doctor --json",
         default_out.units."mantle-home-doctor-brittonr.timer".sections.Timer.OnUnitActiveSec == "6h",
         default_out.units."mantle-home-doctor-brittonr.timer".wanted_by == ["timers.target"],
+        !(std.record.has_field "LoadCredential" default_out.units."mantle-home-brittonr.service".sections.Service),
+        iroh_full_out.units."mantle-home-brittonr.service".sections.Service.ExecStart
+          == "/run/current-system/sw/bin/mantle home apply --adopt --skip-hooks --skip-credentials --json /etc/onix-desktop/home-manifest.json",
+        iroh_full_out.units."mantle-home-brittonr.service".sections.Unit.After
+          == [
+            "local-fs.target",
+            "aspen-vault.service",
+            "home-manager-profile-brittonr.service",
+            "home-manager-brittonr.service",
+          ],
+        iroh_full_out.units."mantle-home-brittonr.service".sections.Service.LoadCredential
+          == ["iroh-key:/var/lib/aspen-vault/client-iroh.key"],
+        iroh_full_out.units."mantle-home-brittonr.service".sections.Service.ReadOnlyPaths
+          == ["/var/lib/aspen-vault/client-iroh.key"],
+        iroh_full_out.units."mantle-home-doctor-brittonr.service".sections.Service.LoadCredential
+          == ["iroh-key:/var/lib/aspen-vault/client-iroh.key"],
+        iroh_full_out.units."mantle-home-doctor-brittonr.service".sections.Service.ReadOnlyPaths
+          == ["/var/lib/aspen-vault/client-iroh.key"],
+        std.array.elem
+          "ASPEN_VAULT_IROH_ADDR=iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444"
+          iroh_full_out.units."mantle-home-brittonr.service".sections.Service.Environment,
+        std.array.elem
+          "ASPEN_VAULT_IROH_ADDR=iroh://3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b@192.168.1.132:8444"
+          iroh_full_out.units."mantle-home-doctor-brittonr.service".sections.Service.Environment,
         no_adopt_no_doc.units."mantle-home-brittonr.service".sections.Service.ExecStart
           == "/run/current-system/sw/bin/mantle home apply --json /etc/onix-desktop/home-manifest.json",
         !(std.record.has_field "mantle-home-doctor-brittonr.service" no_adopt_no_doc.units),
@@ -503,13 +742,17 @@ fun onix =>
         with_extra_pkgs_resolved.packages
           == [mock_pkgs."mantle-bin", "/nix/store/00000000000000000000000000000000-gawk"],
         onix.testing.assert_ok (_validate_settings_impl plain_cfg),
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { aspen_vault_url = "http://127.0.0.1:8443" })) "aspen_vault_url",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { aspen_vault_iroh_addr = "http://127.0.0.1:8443" })) "aspen_vault_iroh_addr",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { username | force = "root" })) "root forbidden",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { manifest_path | force = "/etc/../etc/shadow" })) "manifest_path",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { manifest_path | force = "/etc/%n/home.json" })) "manifest_path",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix" })) "mantle_bin",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { doctor_interval | force = "1w" })) "doctor_interval",
-        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { aspen_vault_url | force = "http://192.168.1.239:8443" })) "aspen_vault_url",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { extra_system_packages | force = ["nix"] })) "extra_system_packages",
+        onix.testing.assert_ok (_validate_credential_spec_impl valid_cred),
+        onix.testing.assert_error_contains (_validate_credential_spec_impl (valid_cred & { provider | force = "aspen-vault-socket" })) "aspen-vault-iroh",
+        onix.testing.assert_error_contains (_validate_credential_spec_impl (valid_cred & { scope | force = "user" })) "scope",
       ]
       |> std.test.assert_all,
   }

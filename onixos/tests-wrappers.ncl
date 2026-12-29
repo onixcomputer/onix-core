@@ -36,12 +36,18 @@ fun onix =>
       name = "demo-tool",
       bin_name = "demo-tool",
       executable = "/run/current-system/sw/bin/demo-tool",
+      argv0 = "demo-tool",
       env_keep = ["HOME"],
       env_unset = ["LEGACY_VAR"],
       env = {
         BASE_ONLY = "keep-me",
         SHARED_KEY = "from-base",
       },
+      env_default = {
+        DEFAULT_BASE = "base-val",
+        DEFAULT_SHARED = "from-base",
+      },
+      chdir = "${CONFIG_DIR}",
       path_prepend = ["/run/current-system/sw/bin"],
       path_append = ["/usr/local/bin"],
       flags = [
@@ -59,7 +65,7 @@ fun onix =>
         },
       },
       credentials = {
-        primary_cred = wrapper.vault_cred "fleet-demo" "primary-token" "DEMO_PRIMARY_TOKEN",
+        primary_cred = wrapper.vault_cred "shared" "fleet-demo" "primary.token" "demo-tool.service" "DEMO_PRIMARY_TOKEN",
       },
     }
   in
@@ -69,6 +75,7 @@ fun onix =>
       name = "demo-tool-composed",
       bin_name = "demo-tool-v2",
       executable = "/run/current-system/sw/bin/demo-tool-v2",
+      argv0 = "demo-tool-v2",
       clean_env = true,
       env_keep = ["HOME", "TERM"],
       env_unset = ["LEGACY_VAR", "DEBUG_LEAK"],
@@ -76,6 +83,11 @@ fun onix =>
         SHARED_KEY = "from-override",
         OVERRIDE_ONLY = "added",
       },
+      env_default = {
+        DEFAULT_SHARED = "from-override",
+        DEFAULT_OVERRIDE = "added-default",
+      },
+      chdir = "${CONFIG_DIR}/workdir",
       path_prepend = ["/run/current-system/sw/bin", "/opt/onix/bin"],
       path_append = ["/usr/local/bin", "/opt/extra/bin"],
       flags = [
@@ -94,10 +106,20 @@ fun onix =>
         },
       },
       credentials = {
-        secondary_cred = wrapper.vault_cred "fleet-demo" "secondary-token" "DEMO_SECONDARY_TOKEN",
+        secondary_cred = wrapper.vault_cred "machine:aspen3" "fleet-demo" "secondary.token" "demo-tool.service" "DEMO_SECONDARY_TOKEN",
       },
     }
   in
+
+  let curl_with_vault = curl_mod { with_vault_bearer = true } in
+  let curl_with_explicit_cred =
+    curl_mod {
+      bearer_credential = wrapper.vault_cred "machine:aspen3" "api-client" "bearer.tok" "api-client.service" "API_BEARER_TOKEN",
+    }
+  in
+  let alice_helix = helix_mod { user = "alice" } in
+  let alice_fuzzel = fuzzel_mod { user = "alice" } in
+  let alice_starship = starship_mod { user = "alice" } in
 
   # Post-"user-args" direct & transitive chains (HIGH-4 regression coverage)
   let post_user_args_wrap =
@@ -145,8 +167,8 @@ fun onix =>
       let spec = helix_mod { pack = pid } in
       let p = wlib.resolve_pack pid in
       (validate spec == 'Ok)
-      && std.string.contains p.surface.canvas spec.config_files."themes/onix.toml".content
-      && std.string.contains p.accent.primary spec.config_files."themes/onix.toml".content
+      && std.string.contains p.surface.canvas spec.config_files."helix/themes/onix.toml".content
+      && std.string.contains p.accent.primary spec.config_files."helix/themes/onix.toml".content
     )
   in
 
@@ -188,20 +210,26 @@ fun onix =>
     catalog_wrappers |> std.array.all (fun w => std.string.length (std.serialize 'Json w) > 50),
 
     # 2. Design-token SSOT verification across all 5 prebuilt wrappers
-    # 2a. Helix (op-1-field) + helix-default parity
+    # 2a. Helix (op-1-field) + helix-default parity (REAL XDG_CONFIG_HOME discovery, ZERO HELIX_CONFIG_DIR)
     catalog.helix == helix_default,
     catalog.helix.bin_name == "hx",
-    catalog.helix.env.HELIX_CONFIG_DIR == "${CONFIG_DIR}",
-    catalog.helix.flags == [wrapper.flag "config" ["--config", "${CONFIG_DIR}/config.toml"]],
-    std.record.has_field "config.toml" catalog.helix.config_files,
-    std.record.has_field "themes/onix.toml" catalog.helix.config_files,
-    std.string.contains "theme = \"onix\"" catalog.helix.config_files."config.toml".content,
-    std.string.contains op1_pack.surface.canvas catalog.helix.config_files."themes/onix.toml".content,
-    std.string.contains op1_pack.accent.primary catalog.helix.config_files."themes/onix.toml".content,
+    catalog.helix.executable == "/etc/profiles/per-user/brittonr/bin/hx",
+    alice_helix.executable == "/etc/profiles/per-user/alice/bin/hx",
+    catalog.helix.env.XDG_CONFIG_HOME == "${CONFIG_DIR}",
+    !(std.record.has_field "HELIX_CONFIG_DIR" catalog.helix.env),
+    !(std.string.contains "HELIX_CONFIG_DIR" catalog_json),
+    catalog.helix.flags == [wrapper.flag "config" ["--config", "${CONFIG_DIR}/helix/config.toml"]],
+    std.record.has_field "helix/config.toml" catalog.helix.config_files,
+    std.record.has_field "helix/themes/onix.toml" catalog.helix.config_files,
+    std.string.contains "theme = \"onix\"" catalog.helix.config_files."helix/config.toml".content,
+    std.string.contains op1_pack.surface.canvas catalog.helix.config_files."helix/themes/onix.toml".content,
+    std.string.contains op1_pack.accent.primary catalog.helix.config_files."helix/themes/onix.toml".content,
     all_packs_helix_valid,
 
     # 2b. Fuzzel (op-1-field)
     catalog.fuzzel.bin_name == "fuzzel",
+    catalog.fuzzel.executable == "/etc/profiles/per-user/brittonr/bin/fuzzel",
+    alice_fuzzel.executable == "/etc/profiles/per-user/alice/bin/fuzzel",
     catalog.fuzzel.flags == [wrapper.flag "config" ["--config", "${CONFIG_DIR}/fuzzel.ini"]],
     std.record.has_field "fuzzel.ini" catalog.fuzzel.config_files,
     std.string.contains (wlib.no_hash op1_pack.surface.panel) catalog.fuzzel.config_files."fuzzel.ini".content,
@@ -210,6 +238,7 @@ fun onix =>
 
     # 2c. btop (op-1-field)
     catalog.btop.bin_name == "btop",
+    catalog.btop.executable == "/run/current-system/sw/bin/btop",
     catalog.btop.env.XDG_CONFIG_HOME == "${CONFIG_DIR}",
     std.record.has_field "btop/btop.conf" catalog.btop.config_files,
     std.record.has_field "btop/themes/onix.theme" catalog.btop.config_files,
@@ -219,14 +248,17 @@ fun onix =>
 
     # 2d. Starship (op-1-field)
     catalog.starship.bin_name == "starship",
+    catalog.starship.executable == "/etc/profiles/per-user/brittonr/bin/starship",
+    alice_starship.executable == "/etc/profiles/per-user/alice/bin/starship",
     catalog.starship.env.STARSHIP_CONFIG == "${CONFIG_DIR}/starship.toml",
     std.record.has_field "starship.toml" catalog.starship.config_files,
     std.string.contains "palette = \"onix\"" catalog.starship.config_files."starship.toml".content,
     std.string.contains op1_pack.surface.canvas catalog.starship.config_files."starship.toml".content,
     std.string.contains op1_pack.accent.primary catalog.starship.config_files."starship.toml".content,
 
-    # 2e. curl (clean_env + DAG flags + aspen-vault-socket credential binding)
+    # 2e. curl (clean_env + DAG flags + optional aspen-vault-iroh credential binding)
     catalog.curl.bin_name == "curl",
+    catalog.curl.executable == "/run/current-system/sw/bin/curl",
     catalog.curl.clean_env == true,
     catalog.curl.env_keep == ["HOME", "TERM", "SSL_CERT_FILE"],
     std.array.length catalog.curl.flags == 3,
@@ -241,37 +273,51 @@ fun onix =>
     (std.array.at 2 catalog.curl.flags).before == [],
     (std.array.at 2 catalog.curl.flags).after == ["proto-https"],
     (std.array.at 2 catalog.curl.flags).args == ["--tlsv1.2"],
-    catalog.curl.credentials.http_bearer.provider == "aspen-vault-socket",
-    catalog.curl.credentials.http_bearer.scope == "fleet-http",
-    catalog.curl.credentials.http_bearer.artifact == "bearer-token",
-    catalog.curl.credentials.http_bearer.env_var == "ONIX_HTTP_TOKEN",
+    catalog.curl.credentials == {},
+    onix.testing.assert_ok (validate curl_with_vault),
+    curl_with_vault.credentials.http_bearer.provider == "aspen-vault-iroh",
+    curl_with_vault.credentials.http_bearer.scope == "shared",
+    curl_with_vault.credentials.http_bearer.artifact == "fleet-http",
+    curl_with_vault.credentials.http_bearer.file == "bearer-token",
+    curl_with_vault.credentials.http_bearer.unit == "onix-curl.service",
+    curl_with_vault.credentials.http_bearer.env_var == "ONIX_HTTP_TOKEN",
+    onix.testing.assert_ok (validate curl_with_explicit_cred),
+    curl_with_explicit_cred.credentials.http_bearer.provider == "aspen-vault-iroh",
+    curl_with_explicit_cred.credentials.http_bearer.scope == "machine:aspen3",
+    curl_with_explicit_cred.credentials.http_bearer.env_var == "API_BEARER_TOKEN",
 
     # 3. Algebraic `compose` & post-"user-args" DAG verification
-    # 3a. `catalog.helix_kanagawa` changes theme colors while preserving base flags & config.toml
+    # 3a. `catalog.helix_kanagawa` changes theme colors while preserving base flags & helix/config.toml
     catalog.helix_kanagawa.name == "helix-kanagawa",
     catalog.helix_kanagawa.bin_name == catalog.helix.bin_name,
     catalog.helix_kanagawa.executable == catalog.helix.executable,
     catalog.helix_kanagawa.flags == catalog.helix.flags,
-    catalog.helix_kanagawa.env.HELIX_CONFIG_DIR == "${CONFIG_DIR}",
+    catalog.helix_kanagawa.env.XDG_CONFIG_HOME == "${CONFIG_DIR}",
+    !(std.record.has_field "HELIX_CONFIG_DIR" catalog.helix_kanagawa.env),
     catalog.helix_kanagawa.env.ONIX_THEME_PACK == "kanagawa",
-    catalog.helix_kanagawa.config_files."config.toml" == catalog.helix.config_files."config.toml",
-    std.string.contains kanagawa_pack.surface.canvas catalog.helix_kanagawa.config_files."themes/onix.toml".content,
-    std.string.contains kanagawa_pack.accent.primary catalog.helix_kanagawa.config_files."themes/onix.toml".content,
-    !(std.string.contains op1_pack.surface.canvas catalog.helix_kanagawa.config_files."themes/onix.toml".content),
+    catalog.helix_kanagawa.config_files."helix/config.toml" == catalog.helix.config_files."helix/config.toml",
+    std.string.contains kanagawa_pack.surface.canvas catalog.helix_kanagawa.config_files."helix/themes/onix.toml".content,
+    std.string.contains kanagawa_pack.accent.primary catalog.helix_kanagawa.config_files."helix/themes/onix.toml".content,
+    !(std.string.contains op1_pack.surface.canvas catalog.helix_kanagawa.config_files."helix/themes/onix.toml".content),
 
-    # 3b. Full `compose` merging env, env_keep/unset dedup, path_prepend/append dedup,
+    # 3b. Full `compose` merging env, env_default, argv0, chdir, env_keep/unset dedup, path_prepend/append dedup,
     #     replacing same-id flag + appending new DAG node, merging config_files & credentials,
     #     and overriding executable/clean_env/bin_name
     onix.testing.assert_ok (validate composed_full),
     composed_full.name == "demo-tool-composed",
     composed_full.bin_name == "demo-tool-v2",
     composed_full.executable == "/run/current-system/sw/bin/demo-tool-v2",
+    composed_full.argv0 == "demo-tool-v2",
+    composed_full.chdir == "${CONFIG_DIR}/workdir",
     composed_full.clean_env == true,
     composed_full.env_keep == ["HOME", "TERM"],
     composed_full.env_unset == ["LEGACY_VAR", "DEBUG_LEAK"],
     composed_full.env.BASE_ONLY == "keep-me",
     composed_full.env.SHARED_KEY == "from-override",
     composed_full.env.OVERRIDE_ONLY == "added",
+    composed_full.env_default.DEFAULT_BASE == "base-val",
+    composed_full.env_default.DEFAULT_SHARED == "from-override",
+    composed_full.env_default.DEFAULT_OVERRIDE == "added-default",
     composed_full.path_prepend == ["/run/current-system/sw/bin", "/opt/onix/bin"],
     composed_full.path_append == ["/usr/local/bin", "/opt/extra/bin"],
     std.array.length composed_full.flags == 3,
@@ -284,7 +330,11 @@ fun onix =>
     composed_full.config_files."theme.toml".content == "accent = \"#7E9CD8\"\n",
     composed_full.config_files."theme.toml".permissions == "0400",
     composed_full.config_files."extra.toml".permissions == "0444",
+    composed_full.credentials.primary_cred.provider == "aspen-vault-iroh",
+    composed_full.credentials.primary_cred.scope == "shared",
     composed_full.credentials.primary_cred.env_var == "DEMO_PRIMARY_TOKEN",
+    composed_full.credentials.secondary_cred.provider == "aspen-vault-iroh",
+    composed_full.credentials.secondary_cred.scope == "machine:aspen3",
     composed_full.credentials.secondary_cred.env_var == "DEMO_SECONDARY_TOKEN",
 
     # 3c. Post-"user-args" flags (HIGH-4): direct, omitted `before`, and transitive chains via wrap & compose
@@ -550,7 +600,20 @@ fun onix =>
       )
       "invalid permissions",
 
-    # 4h. credentials token grammar (HIGH-3), duplicates/conflicts (MEDIUM-3), & zero plaintext secrets
+    # 4c2. argv0, env_default, chdir positive & negative validation
+    onix.testing.assert_ok (validate (plain_valid & { argv0 = "probe-alias", env_default = { PAGER = "less" }, chdir = "/tmp" })),
+    onix.testing.assert_ok (validate (plain_valid & { chdir = "${CONFIG_DIR}" })),
+    onix.testing.assert_ok (validate (plain_valid & { chdir = "${CONFIG_DIR}/sub/dir" })),
+    onix.testing.assert_ok (validate (plain_valid & { chdir = "/" })),
+    onix.testing.assert_error_contains (validate (plain_valid & { argv0 = "" })) "argv0",
+    onix.testing.assert_error_contains (validate (plain_valid & { argv0 = "bad\nargv0" })) "argv0",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { "1BAD" = "v" } })) "env_default",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { LD_PRELOAD = "/evil.so" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { chdir = "relative/path" })) "chdir",
+    onix.testing.assert_error_contains (validate (plain_valid & { chdir = "/tmp/../etc" })) "chdir",
+    onix.testing.assert_error_contains (validate (plain_valid & { chdir = "${CONFIG_DIR}/../escape" })) "chdir",
+
+    # 4h. credentials token grammar (`aspen-vault-iroh`, `shared` / `machine:<host>`), duplicates/conflicts, & zero plaintext secrets
     onix.testing.assert_error_contains
       (
         validate (
@@ -558,23 +621,44 @@ fun onix =>
           & {
             credentials | force = {
               bad_cred = {
-                provider = "plaintext-file",
-                scope = "fleet-http",
-                artifact = "bearer-token",
+                provider = "aspen-vault-socket",
+                scope = "shared",
+                artifact = "fleet-http",
+                file = "bearer-token",
+                unit = "onix-curl.service",
                 env_var = "TOKEN",
               },
             },
           }
         )
       )
-      "aspen-vault-socket",
+      "aspen-vault-iroh",
     onix.testing.assert_error_contains
       (
         validate (
           plain_valid
           & {
             credentials | force = {
-              slash_scope = wrapper.vault_cred "fleet/http" "bearer-token" "TOKEN",
+              http_cred = {
+                provider = "http://127.0.0.1:8443",
+                scope = "shared",
+                artifact = "fleet-http",
+                file = "bearer-token",
+                unit = "onix-curl.service",
+                env_var = "TOKEN",
+              },
+            },
+          }
+        )
+      )
+      "aspen-vault-iroh",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              user_scope = wrapper.vault_cred "user" "fleet-http" "bearer-token" "onix-curl.service" "TOKEN",
             },
           }
         )
@@ -586,7 +670,7 @@ fun onix =>
           plain_valid
           & {
             credentials | force = {
-              colon_scope = wrapper.vault_cred "fleet:http" "bearer-token" "TOKEN",
+              slash_scope = wrapper.vault_cred "machine:aspen3/sub" "fleet-http" "bearer-token" "onix-curl.service" "TOKEN",
             },
           }
         )
@@ -598,7 +682,19 @@ fun onix =>
           plain_valid
           & {
             credentials | force = {
-              _leading_key = wrapper.vault_cred "fleet-http" "bearer-token" "TOKEN",
+              colon_scope = wrapper.vault_cred "fleet:http" "fleet-http" "bearer-token" "onix-curl.service" "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid scope",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              _leading_key = wrapper.vault_cred "shared" "fleet-http" "bearer-token" "onix-curl.service" "TOKEN",
             },
           }
         )
@@ -610,7 +706,7 @@ fun onix =>
           plain_valid
           & {
             credentials | force = {
-              long_artifact = wrapper.vault_cred "fleet-http" token_129 "TOKEN",
+              long_artifact = wrapper.vault_cred "shared" token_129 "bearer-token" "onix-curl.service" "TOKEN",
             },
           }
         )
@@ -622,7 +718,31 @@ fun onix =>
           plain_valid
           & {
             credentials | force = {
-              bad_env = wrapper.vault_cred "fleet-http" "bearer-token" "1BAD_ENV",
+              slash_file = wrapper.vault_cred "shared" "fleet-http" "dir/bearer.tok" "onix-curl.service" "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid file",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              bad_unit = wrapper.vault_cred "shared" "fleet-http" "bearer.tok" "../evil.service" "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid unit",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              bad_env = wrapper.vault_cred "shared" "fleet-http" "bearer-token" "onix-curl.service" "1BAD_ENV",
             },
           }
         )
@@ -634,8 +754,20 @@ fun onix =>
           plain_valid
           & {
             credentials | force = {
-              cred_a = wrapper.vault_cred "fleet-http" "token-a" "SHARED_SECRET",
-              cred_b = wrapper.vault_cred "fleet-http" "token-b" "SHARED_SECRET",
+              forbidden_env = wrapper.vault_cred "shared" "fleet-http" "bearer-token" "onix-curl.service" "LD_PRELOAD",
+            },
+          }
+        )
+      )
+      "forbidden env_var",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              cred_a = wrapper.vault_cred "shared" "fleet-http" "token-a" "onix-curl.service" "SHARED_SECRET",
+              cred_b = wrapper.vault_cred "machine:aspen3" "fleet-http" "token-b" "onix-curl.service" "SHARED_SECRET",
             },
           }
         )
@@ -650,12 +782,27 @@ fun onix =>
               CONFLICT_TOKEN = "not-allowed",
             },
             credentials | force = {
-              cred_a = wrapper.vault_cred "fleet-http" "token-a" "CONFLICT_TOKEN",
+              cred_a = wrapper.vault_cred "shared" "fleet-http" "token-a" "onix-curl.service" "CONFLICT_TOKEN",
             },
           }
         )
       )
       "conflicts with static env",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            env_default = {
+              CONFLICT_DEFAULT = "not-allowed",
+            },
+            credentials | force = {
+              cred_a = wrapper.vault_cred "shared" "fleet-http" "token-a" "onix-curl.service" "CONFLICT_DEFAULT",
+            },
+          }
+        )
+      )
+      "conflicts with env_default",
     onix.testing.assert_error_contains
       (
         validate (

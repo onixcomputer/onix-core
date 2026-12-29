@@ -103,13 +103,31 @@ fun onix =>
     && !(std.string.contains ".." v)
     && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._-]*$" v
   in
-  let is_safe_scope = fun v =>
+  let is_valid_vault_scope = fun v =>
     std.is_string v
-    && std.string.length v > 0
     && !(has_ctrl v)
-    && !(std.string.is_match "^-" v)
+    && !(std.string.is_match "\\s" v)
     && !(std.string.contains ".." v)
-    && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._:-]*$" v
+    && (
+      v == "shared"
+      || std.string.is_match "^machine:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" v
+    )
+  in
+  let is_valid_vault_segment = fun v =>
+    std.is_string v
+    && !(has_ctrl v)
+    && !(std.string.is_match "\\s" v)
+    && !(std.string.contains "/" v)
+    && !(std.string.contains ".." v)
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" v
+  in
+  let is_valid_vault_unit = fun v =>
+    std.is_string v
+    && !(has_ctrl v)
+    && !(std.string.is_match "\\s" v)
+    && !(std.string.contains "/" v)
+    && !(std.string.contains ".." v)
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
   in
   let is_shell_exec = fun tok =>
     std.is_string tok && std.string.is_match "(?i)(^|/)(sh|bash|dash|zsh|ash|ksh|csh|tcsh)$" tok
@@ -262,7 +280,7 @@ fun onix =>
     "blake3",
   ]
   in
-  let allowed_cred_keys = ["provider", "unit", "scope", "artifact", "file"] in
+  let allowed_cred_keys = ["provider", "unit", "scope", "artifact", "file", "runtime_rel_path"] in
   let allowed_modes = ["immutable", "reactive", "seeded"] in
 
   let _validate_home_manifest_impl = fun m =>
@@ -421,30 +439,44 @@ fun onix =>
                 in
                 if std.array.length bad_keys > 0 then
                   ["credentials.'%{e.field}': unknown field(s): %{std.string.join ", " bad_keys}"]
-                else if !(std.record.has_field "provider" c) || c.provider != "aspen-vault-socket" then
-                  ["credentials.'%{e.field}': provider must be 'aspen-vault-socket'"]
-                else if !(std.record.has_field "unit" c) || !(is_valid_user_unit_name c.unit) then
-                  ["credentials.'%{e.field}': unit must be a valid systemd unit name"]
-                else if !(std.record.has_field "scope" c) || !(is_safe_scope c.scope) then
-                  ["credentials.'%{e.field}': scope must be a safe non-empty scope token"]
-                else if !(std.record.has_field "artifact" c) || !(is_safe_token c.artifact) then
-                  ["credentials.'%{e.field}': artifact must be a safe non-empty token"]
-                else if !(std.record.has_field "file" c) || !(is_safe_rel_path c.file) then
-                  ["credentials.'%{e.field}': file must be a clean relative path under $HOME"]
+                else if !(std.record.has_field "provider" c) || c.provider != "aspen-vault-iroh" then
+                  ["credentials.'%{e.field}': provider must be 'aspen-vault-iroh' (aspen-vault-socket and HTTP forbidden)"]
+                else if !(std.record.has_field "unit" c) || !(is_valid_vault_unit c.unit) then
+                  ["credentials.'%{e.field}': unit must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..'"]
+                else if !(std.record.has_field "scope" c) || !(is_valid_vault_scope c.scope) then
+                  ["credentials.'%{e.field}': scope must be 'shared' or 'machine:<host>' ('user' forbidden)"]
+                else if !(std.record.has_field "artifact" c) || !(is_valid_vault_segment c.artifact) then
+                  ["credentials.'%{e.field}': artifact must be a safe single segment without '/' or '..'"]
+                else if !(std.record.has_field "file" c) || !(is_valid_vault_segment c.file) then
+                  ["credentials.'%{e.field}': file must be a safe single vault filename segment without '/' or '..'"]
+                else if std.record.has_field "runtime_rel_path" c && !(is_safe_rel_path c.runtime_rel_path) then
+                  ["credentials.'%{e.field}': runtime_rel_path must be a clean relative path without leading '/' or '..'"]
                 else
                   []
             )
           in
-          let all_paths =
+          let all_home_paths =
             (std.record.fields files_map)
             @ (std.record.fields units_map |> std.array.map (fun u => ".config/systemd/user/%{u}"))
-            @ (
-              std.record.values creds_map
-              |> std.array.filter (fun c => std.is_record c && std.record.has_field "file" c && is_safe_rel_path c.file)
-              |> std.array.map (fun c => c.file)
+          in
+          let cred_runtime_paths =
+            std.record.values creds_map
+            |> std.array.filter_map (fun c =>
+              if std.is_record c then
+                if std.record.has_field "runtime_rel_path" c && is_safe_rel_path c.runtime_rel_path then
+                  'Some c.runtime_rel_path
+                else if std.record.has_field "artifact" c
+                && is_valid_vault_segment c.artifact
+                && std.record.has_field "file" c
+                && is_valid_vault_segment c.file then
+                  'Some "%{c.artifact}/%{c.file}"
+                else
+                  'None
+              else
+                'None
             )
           in
-          let overlap_errs = find_path_overlaps all_paths in
+          let overlap_errs = (find_path_overlaps all_home_paths) @ (find_path_overlaps cred_runtime_paths) in
           let all_errs = pkg_errs @ dup_pkg_errs @ hook_errs @ file_errs @ unit_errs @ cred_errs @ overlap_errs in
           if std.array.length all_errs > 0 then
             'Error { message = std.string.join "; " all_errs }
@@ -843,12 +875,12 @@ fun onix =>
         version = 1,
         user = session_user,
         files = {
-          ".config/onix/cockpit-manifest.json" = {
+          ".config/onix/mantle-cockpit-manifest.json" = {
             mode = "immutable",
             permissions = "0444",
             content = cockpit_json,
           },
-          ".config/onix/niri-keybinds.json" = {
+          ".config/onix/mantle-niri-keybinds.json" = {
             mode = "immutable",
             permissions = "0444",
             content = keybinds_json,
@@ -895,18 +927,20 @@ fun onix =>
         user_units = home_manifest_units,
         credentials = {
           swarm_news_key = {
-            provider = "aspen-vault-socket",
+            provider = "aspen-vault-iroh",
             unit = "swarm-news.service",
-            scope = "user",
+            scope = "machine:%{host_profile}",
             artifact = "swarm-news-client",
-            file = ".local/share/onix/credentials/swarm-news.key",
+            file = "swarm-news.key",
+            runtime_rel_path = "swarm-news/swarm-news.key",
           },
           kiln_client_token = {
-            provider = "aspen-vault-socket",
+            provider = "aspen-vault-iroh",
             unit = "kiln-fleet-agent.service",
-            scope = "user",
+            scope = "machine:%{host_profile}",
             artifact = "kiln-fleet-client",
-            file = ".local/share/onix/credentials/kiln-client.token",
+            file = "kiln-client.token",
+            runtime_rel_path = "kiln-fleet/kiln-client.token",
           },
         },
         reload_hooks = {

@@ -338,6 +338,12 @@ fun onix =>
           manifest_path = "/etc/onix-desktop/home-manifest.json",
           adopt_existing = true,
           skip_hooks = true,
+          skip_credentials = true,
+          after_units = [
+            "home-manager-profile-brittonr.service",
+            "home-manager-brittonr.service",
+          ],
+          aspen_vault_iroh_transport_json = "/etc/aspen-vault/iroh-transport.json",
           enable_doctor_timer = true,
         },
       },

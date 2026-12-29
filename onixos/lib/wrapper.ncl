@@ -11,7 +11,7 @@
 #   - `compose`               : algebraic composer `fun base override => ... | WrapperSpec`
 #   - `flag`                  : `fun id args => { id, args, before = ["user-args"], after = [] }`
 #   - `after_flag`            : `fun id after_ids args => { id, args, before = [], after = after_ids }`
-#   - `vault_cred`            : `fun scope artifact env_var => { provider = "aspen-vault-socket", ... }`
+#   - `vault_cred`            : `fun scope artifact file unit env_var => { provider = "aspen-vault-iroh", ... }`
 #   - `FlagNode`, `ConfigFile`, `Credential`, `defaults`
 
 let max_config_file_bytes = 2 * 1024 * 1024 in
@@ -25,10 +25,13 @@ let allowed_spec_fields = [
   "name",
   "bin_name",
   "executable",
+  "argv0",
   "clean_env",
   "env_keep",
   "env_unset",
   "env",
+  "env_default",
+  "chdir",
   "path_prepend",
   "path_append",
   "flags",
@@ -39,7 +42,7 @@ in
 
 let allowed_flag_fields = ["id", "args", "before", "after"] in
 let allowed_config_file_fields = ["content", "permissions"] in
-let allowed_cred_fields = ["provider", "scope", "artifact", "env_var"] in
+let allowed_cred_fields = ["provider", "scope", "artifact", "file", "unit", "env_var"] in
 
 let forbidden_secret_fields = [
   "secret",
@@ -160,9 +163,99 @@ let is_valid_octal_permissions = fun v =>
   && v != "0000"
 in
 
+let forbidden_env_vars = [
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "LD_AUDIT",
+  "LD_DEBUG",
+  "LD_DYNAMIC_WEAK",
+  "LD_ORIGIN_PATH",
+  "LD_PROFILE",
+  "LD_SHOW_AUXV",
+  "LD_USE_LOAD_BIAS",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "DYLD_FRAMEWORK_PATH",
+  "IFS",
+  "BASH_ENV",
+  "ENV",
+  "SHELLOPTS",
+  "BASHOPTS",
+  "PS4",
+  "PROMPT_COMMAND",
+  "GCONV_PATH",
+  "ASPEN_VAULT_IROH_ADDR",
+  "ASPEN_VAULT_IROH_KEY_FILE",
+  "ASPEN_VAULT_IROH_TRANSPORT_JSON",
+  "CREDENTIALS_DIRECTORY",
+]
+in
+
+let is_forbidden_env_var = fun v =>
+  std.array.elem v forbidden_env_vars
+  || std.string.is_match "^(LD_|DYLD_)" v
+in
+
+let is_forbidden_cred_env_var = fun v =>
+  is_forbidden_env_var v || v == "PATH"
+in
+
+let is_valid_argv0 = fun v =>
+  std.is_string v
+  && std.string.length v >= 1
+  && std.string.length v <= 256
+  && !(has_ctrl v)
+in
+
+let is_valid_chdir = fun v =>
+  if !(std.is_string v) || std.string.length v == 0 || std.string.length v > max_rel_path_bytes || has_ctrl v then
+    false
+  else if v == "/" || v == "${CONFIG_DIR}" then
+    true
+  else if std.string.length v > 14 && std.string.substring 0 14 v == "${CONFIG_DIR}/" then
+    let rel = std.string.substring 14 (std.string.length v) v in
+    is_valid_rel_config_path rel
+  else
+    is_valid_path_dir v
+in
+
 let is_valid_cred_key = is_safe_token in
-let is_valid_cred_scope = is_safe_token in
-let is_valid_cred_artifact = is_safe_token in
+
+let is_valid_cred_scope = fun v =>
+  std.is_string v
+  && !(has_ctrl v)
+  && !(std.string.is_match "\\s" v)
+  && !(std.string.contains ".." v)
+  && (
+    v == "shared"
+    || std.string.is_match "^machine:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" v
+  )
+in
+
+let is_valid_cred_segment = fun v =>
+  std.is_string v
+  && std.string.length v >= 1
+  && std.string.length v <= max_token_bytes
+  && !(has_ctrl v)
+  && !(std.string.is_match "\\s" v)
+  && !(std.string.contains "/" v)
+  && !(std.string.contains ".." v)
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" v
+in
+
+let is_valid_cred_artifact = is_valid_cred_segment in
+let is_valid_cred_file = is_valid_cred_segment in
+
+let is_valid_cred_unit = fun v =>
+  std.is_string v
+  && std.string.length v >= 1
+  && std.string.length v <= max_token_bytes
+  && !(has_ctrl v)
+  && !(std.string.is_match "\\s" v)
+  && !(std.string.contains "/" v)
+  && !(std.string.contains ".." v)
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
+in
 
 let dedup = fun arr =>
   std.array.fold_left
@@ -193,7 +286,7 @@ let validate_unknown_fields = fun context allowed obj =>
     if std.array.elem k allowed then
       []
     else if std.array.elem k forbidden_secret_fields then
-      ["%{context}: forbidden inline secret field '%{k}' (use credentials with aspen-vault-socket)"]
+      ["%{context}: forbidden inline secret field '%{k}' (use credentials with aspen-vault-iroh)"]
     else
       ["%{context}: unknown field '%{k}'"]
   )
@@ -244,6 +337,32 @@ let validate_env_record = fun env_rec =>
           []
         else
           ["env.'%{k}': value must be a NUL-free string"]
+      in
+      key_err @ val_err
+    )
+in
+
+let validate_env_default_record = fun env_rec =>
+  if !(std.is_record env_rec) then
+    ["env_default: must be a record mapping env var names to strings"]
+  else
+    std.record.fields env_rec
+    |> std.array.sort std.string.compare
+    |> std.array.flat_map (fun k =>
+      let v = std.record.get k env_rec in
+      let key_err =
+        if !(is_valid_env_name k) then
+          ["env_default.'%{k}': invalid env var name (must match ^[A-Za-z_][A-Za-z0-9_]*$)"]
+        else if is_forbidden_env_var k then
+          ["env_default.'%{k}': forbidden env var name"]
+        else
+          []
+      in
+      let val_err =
+        if is_valid_env_value v then
+          []
+        else
+          ["env_default.'%{k}': value must be a NUL-free string"]
       in
       key_err @ val_err
     )
@@ -480,9 +599,9 @@ let validate_config_files = fun cfgs =>
     per_file_errs @ overlap_errs
 in
 
-let validate_credentials = fun env_keys creds =>
+let validate_credentials = fun env_keys env_default_keys creds =>
   if !(std.is_record creds) then
-    ["credentials: must be a record mapping safe keys to aspen-vault-socket bindings"]
+    ["credentials: must be a record mapping safe keys to aspen-vault-iroh bindings"]
   else
     let sorted_keys = std.record.fields creds |> std.array.sort std.string.compare in
     let per_cred_errs =
@@ -503,8 +622,8 @@ let validate_credentials = fun env_keys creds =>
             let provider_err =
               if !(std.record.has_field "provider" entry) then
                 ["credentials.'%{key}': missing required field 'provider'"]
-              else if entry.provider != "aspen-vault-socket" then
-                ["credentials.'%{key}': provider must be \"aspen-vault-socket\", got '%{std.to_string entry.provider}'"]
+              else if entry.provider != "aspen-vault-iroh" then
+                ["credentials.'%{key}': provider must be \"aspen-vault-iroh\", got '%{std.to_string entry.provider}' (aspen-vault-socket and HTTP forbidden)"]
               else
                 []
             in
@@ -512,7 +631,7 @@ let validate_credentials = fun env_keys creds =>
               if !(std.record.has_field "scope" entry) then
                 ["credentials.'%{key}': missing required field 'scope'"]
               else if !(is_valid_cred_scope entry.scope) then
-                ["credentials.'%{key}': invalid scope '%{std.to_string entry.scope}' (must match ^[A-Za-z0-9][A-Za-z0-9._-]*$, len 1..=128, no '..')"]
+                ["credentials.'%{key}': invalid scope '%{std.to_string entry.scope}' (must be \"shared\" or \"machine:<host>\" without '..')"]
               else
                 []
             in
@@ -520,7 +639,23 @@ let validate_credentials = fun env_keys creds =>
               if !(std.record.has_field "artifact" entry) then
                 ["credentials.'%{key}': missing required field 'artifact'"]
               else if !(is_valid_cred_artifact entry.artifact) then
-                ["credentials.'%{key}': invalid artifact '%{std.to_string entry.artifact}' (must match ^[A-Za-z0-9][A-Za-z0-9._-]*$, len 1..=128, no '..')"]
+                ["credentials.'%{key}': invalid artifact '%{std.to_string entry.artifact}' (must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ without '/' or '..')"]
+              else
+                []
+            in
+            let file_err =
+              if !(std.record.has_field "file" entry) then
+                ["credentials.'%{key}': missing required field 'file'"]
+              else if !(is_valid_cred_file entry.file) then
+                ["credentials.'%{key}': invalid file '%{std.to_string entry.file}' (must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ without '/' or '..')"]
+              else
+                []
+            in
+            let unit_err =
+              if !(std.record.has_field "unit" entry) then
+                ["credentials.'%{key}': missing required field 'unit'"]
+              else if !(is_valid_cred_unit entry.unit) then
+                ["credentials.'%{key}': invalid unit '%{std.to_string entry.unit}' (must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..')"]
               else
                 []
             in
@@ -529,6 +664,8 @@ let validate_credentials = fun env_keys creds =>
                 ["credentials.'%{key}': missing required field 'env_var'"]
               else if !(is_valid_env_name entry.env_var) then
                 ["credentials.'%{key}': invalid env_var '%{std.to_string entry.env_var}' (must match ^[A-Za-z_][A-Za-z0-9_]*$, len 1..=128)"]
+              else if is_forbidden_cred_env_var entry.env_var then
+                ["credentials.'%{key}': forbidden env_var '%{entry.env_var}'"]
               else
                 []
             in
@@ -539,10 +676,16 @@ let validate_credentials = fun env_keys creds =>
                 && std.array.elem entry.env_var env_keys
               then
                 ["credentials.'%{key}': env_var '%{entry.env_var}' conflicts with static env['%{entry.env_var}']"]
+              else if
+                std.record.has_field "env_var" entry
+                && is_valid_env_name entry.env_var
+                && std.array.elem entry.env_var env_default_keys
+              then
+                ["credentials.'%{key}': env_var '%{entry.env_var}' conflicts with env_default['%{entry.env_var}']"]
               else
                 []
             in
-            unknown_errs @ provider_err @ scope_err @ artifact_err @ env_var_err @ env_conflict_err
+            unknown_errs @ provider_err @ scope_err @ artifact_err @ file_err @ unit_err @ env_var_err @ env_conflict_err
         in
         key_err @ entry_errs
       )
@@ -627,6 +770,12 @@ let _validate_wrapper_spec_impl = fun raw =>
       else
         []
     in
+    let argv0_err =
+      if std.record.has_field "argv0" raw && !(is_valid_argv0 raw.argv0) then
+        ["argv0: invalid argv0 '%{std.to_string raw.argv0}' (must be non-empty control-char-free string, len 1..=256)"]
+      else
+        []
+    in
     let clean_env_err =
       if std.record.has_field "clean_env" raw && !(std.is_bool raw.clean_env) then
         ["clean_env: must be a Bool"]
@@ -648,6 +797,18 @@ let _validate_wrapper_spec_impl = fun raw =>
     let env_errs =
       if std.record.has_field "env" raw then
         validate_env_record raw.env
+      else
+        []
+    in
+    let env_default_errs =
+      if std.record.has_field "env_default" raw then
+        validate_env_default_record raw.env_default
+      else
+        []
+    in
+    let chdir_err =
+      if std.record.has_field "chdir" raw && !(is_valid_chdir raw.chdir) then
+        ["chdir: invalid chdir path '%{std.to_string raw.chdir}' (must be clean absolute path or ${CONFIG_DIR}[/<rel>] without '..' or control chars)"]
       else
         []
     in
@@ -681,9 +842,15 @@ let _validate_wrapper_spec_impl = fun raw =>
       else
         []
     in
+    let env_default_keys =
+      if std.record.has_field "env_default" raw && std.is_record raw.env_default then
+        std.record.fields raw.env_default
+      else
+        []
+    in
     let creds_errs =
       if std.record.has_field "credentials" raw then
-        validate_credentials env_keys raw.credentials
+        validate_credentials env_keys env_default_keys raw.credentials
       else
         []
     in
@@ -694,10 +861,13 @@ let _validate_wrapper_spec_impl = fun raw =>
       @ name_err
       @ bin_name_err
       @ exec_err
+      @ argv0_err
       @ clean_env_err
       @ env_keep_errs
       @ env_unset_errs
       @ env_errs
+      @ env_default_errs
+      @ chdir_err
       @ path_prepend_errs
       @ path_append_errs
       @ flags_errs
@@ -731,6 +901,8 @@ let _Credential = {
   provider | String,
   scope | String,
   artifact | String,
+  file | String,
+  unit | String,
   env_var | String,
 }
 in
@@ -741,10 +913,13 @@ let _WrapperSpecRecord = {
   name | String,
   bin_name | String,
   executable | String,
+  argv0 | String | optional,
   clean_env | Bool | default = false,
   env_keep | Array String | default = [],
   env_unset | Array String | default = [],
   env | { _ : String } | default = {},
+  env_default | { _ : String } | default = {},
+  chdir | String | optional,
   path_prepend | Array String | default = [],
   path_append | Array String | default = [],
   flags | Array _FlagNode | default = [],
@@ -771,6 +946,7 @@ let _defaults = {
   env_keep | default = [],
   env_unset | default = [],
   env | default = {},
+  env_default | default = {},
   path_prepend | default = [],
   path_append | default = [],
   flags | default = [],
@@ -862,7 +1038,7 @@ let _compose_raw_impl = fun base override =>
     |> std.array.filter (fun kv => !(std.array.elem kv.field allowed_spec_fields))
   in
   let extra_fields = base_extra_fields @ override_extra_fields in
-  let merged = {
+  let merged_base = {
     schema = field_or override "schema" (field_or base "schema" "mantle.wrapper.v1"),
     version = field_or override "version" (field_or base "version" 1),
     name = field_or override "name" (field_or base "name" ""),
@@ -872,6 +1048,7 @@ let _compose_raw_impl = fun base override =>
     env_keep = dedup ((field_or base "env_keep" []) @ (field_or override "env_keep" [])),
     env_unset = dedup ((field_or base "env_unset" []) @ (field_or override "env_unset" [])),
     env = merge_override_record (field_or base "env" {}) (field_or override "env" {}),
+    env_default = merge_override_record (field_or base "env_default" {}) (field_or override "env_default" {}),
     path_prepend = dedup ((field_or base "path_prepend" []) @ (field_or override "path_prepend" [])),
     path_append = dedup ((field_or base "path_append" []) @ (field_or override "path_append" [])),
     flags = merge_flags (field_or base "flags" []) (field_or override "flags" []),
@@ -881,6 +1058,30 @@ let _compose_raw_impl = fun base override =>
       ),
     credentials = merge_override_record (field_or base "credentials" {}) (field_or override "credentials" {}),
   }
+  in
+  let optional_fields =
+    (
+      if std.record.has_field "argv0" override then
+        [{ field = "argv0", value = override.argv0 }]
+      else if std.record.has_field "argv0" base then
+        [{ field = "argv0", value = base.argv0 }]
+      else
+        []
+    )
+    @ (
+      if std.record.has_field "chdir" override then
+        [{ field = "chdir", value = override.chdir }]
+      else if std.record.has_field "chdir" base then
+        [{ field = "chdir", value = base.chdir }]
+      else
+        []
+    )
+  in
+  let merged =
+    if std.array.length optional_fields == 0 then
+      merged_base
+    else
+      std.record.from_array (std.record.to_array merged_base @ optional_fields)
   in
   if std.array.length extra_fields == 0 then
     merged
@@ -910,11 +1111,13 @@ let _after_flag = fun f_id f_after f_args =>
   }
 in
 
-let _vault_cred = fun c_scope c_artifact c_env_var =>
+let _vault_cred = fun c_scope c_artifact c_file c_unit c_env_var =>
   {
-    provider = "aspen-vault-socket",
+    provider = "aspen-vault-iroh",
     scope = c_scope,
     artifact = c_artifact,
+    file = c_file,
+    unit = c_unit,
     env_var = c_env_var,
   }
 in

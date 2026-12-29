@@ -28,7 +28,7 @@ let kanagawa_helix = helix_mod { pack = "kanagawa" } in
         ONIX_THEME_PACK = "kanagawa",
       },
       config_files = {
-        "themes/onix.toml" = kanagawa_helix.config_files."themes/onix.toml",
+        "helix/themes/onix.toml" = kanagawa_helix.config_files."helix/themes/onix.toml",
       },
     },
 }

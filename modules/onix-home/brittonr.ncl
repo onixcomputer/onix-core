@@ -99,13 +99,33 @@ let is_safe_token = fun v =>
   && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._-]*$" v
 in
 
-let is_safe_scope = fun v =>
+let is_valid_vault_scope = fun v =>
   std.is_string v
-  && std.string.length v > 0
   && !(has_ctrl v)
-  && !(std.string.is_match "^-" v)
+  && !(std.string.is_match "\\s" v)
   && !(std.string.contains ".." v)
-  && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._:-]*$" v
+  && (
+    v == "shared"
+    || std.string.is_match "^machine:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" v
+  )
+in
+
+let is_valid_vault_segment = fun v =>
+  std.is_string v
+  && !(has_ctrl v)
+  && !(std.string.is_match "\\s" v)
+  && !(std.string.contains "/" v)
+  && !(std.string.contains ".." v)
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" v
+in
+
+let is_valid_vault_unit = fun v =>
+  std.is_string v
+  && !(has_ctrl v)
+  && !(std.string.is_match "\\s" v)
+  && !(std.string.contains "/" v)
+  && !(std.string.contains ".." v)
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
 in
 
 let is_shell_exec = fun tok =>
@@ -342,29 +362,38 @@ let SafeToken =
   )
 in
 
-let SafeScope =
+let VaultScope =
   std.contract.from_validator (fun v =>
-    if is_safe_scope v then
+    if is_valid_vault_scope v then
       'Ok
     else
-      'Error { message = "expected safe scope token (':' allowed, e.g. 'machine:aspen3') without whitespace, '/', '..', or leading '-'" }
+      'Error { message = "credential scope must be \"shared\" or \"machine:<host>\" (\"user\" forbidden)" }
   )
 in
 
-let UnitFileName =
+let VaultSegment =
   std.contract.from_validator (fun v =>
-    if is_valid_unit_name v then
+    if is_valid_vault_segment v then
       'Ok
     else
-      'Error { message = "unit name must match *.service, *.path, or *.timer without traversal" }
+      'Error { message = "expected safe single vault segment ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ without '/' or '..'" }
   )
 in
 
-let AspenVaultSocketProvider =
+let VaultUnit =
+  std.contract.from_validator (fun v =>
+    if is_valid_vault_unit v then
+      'Ok
+    else
+      'Error { message = "credential unit must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..'" }
+  )
+in
+
+let AspenVaultIrohProvider =
   std.contract.from_validator (match {
-    "aspen-vault-socket" => 'Ok,
-    v if std.is_string v => 'Error { message = "credential provider must be \"aspen-vault-socket\", got \"%{v}\"" },
-    _ => 'Error { message = "credential provider must be \"aspen-vault-socket\"" },
+    "aspen-vault-iroh" => 'Ok,
+    v if std.is_string v => 'Error { message = "credential provider must be \"aspen-vault-iroh\", got \"%{v}\" (aspen-vault-socket and HTTP forbidden)" },
+    _ => 'Error { message = "credential provider must be \"aspen-vault-iroh\"" },
   }
   )
 in
@@ -413,11 +442,12 @@ in
 let HomeFile = std.contract.Sequence [HomeFileRecord, HomeFileInvariant] in
 
 let CredentialEntry = {
-  provider | AspenVaultSocketProvider,
-  unit | UnitFileName,
-  scope | SafeScope,
-  artifact | SafeToken,
-  file | SafeRelPath,
+  provider | AspenVaultIrohProvider,
+  unit | VaultUnit,
+  scope | VaultScope,
+  artifact | VaultSegment,
+  file | VaultSegment,
+  runtime_rel_path | SafeRelPath | optional,
 }
 in
 
@@ -497,11 +527,18 @@ let HomeManifestInvariant =
     let unit_paths =
       unit_keys |> std.array.map (fun u => ".config/systemd/user/%{u}")
     in
-    let cred_paths =
-      cred_entries |> std.array.map (fun e => e.value.file)
+    let cred_runtime_paths =
+      cred_entries
+      |> std.array.map (fun e =>
+        if std.record.has_field "runtime_rel_path" e.value then
+          e.value.runtime_rel_path
+        else
+          "%{e.value.artifact}/%{e.value.file}"
+      )
     in
     let overlap_errors =
-      check_path_overlaps (file_keys @ unit_paths @ cred_paths)
+      (check_path_overlaps (file_keys @ unit_paths))
+      @ (check_path_overlaps cred_runtime_paths)
     in
     let errors =
       dup_pkg_names
@@ -787,13 +824,15 @@ in
   packages = [],
 
   files = {
-    # Tier 1: immutable (declarative SSOT JSON projections, read-only)
-    ".config/onix/cockpit-manifest.json" = {
+    # Tier 1: immutable (declarative SSOT JSON projections, read-only;
+    # prefixed with `mantle-` for cockpit-manifest & niri-keybinds so
+    # hm-aspen3 and mantle-home-aspen3 own strictly disjoint file sets)
+    ".config/onix/mantle-cockpit-manifest.json" = {
       mode = "immutable",
       permissions = "0444",
       content = std.serialize 'Json cockpit_manifest,
     },
-    ".config/onix/niri-keybinds.json" = {
+    ".config/onix/mantle-niri-keybinds.json" = {
       mode = "immutable",
       permissions = "0444",
       content = std.serialize 'Json niri_keybinds,
@@ -850,18 +889,20 @@ in
 
   credentials = {
     swarm_news_key = {
-      provider = "aspen-vault-socket",
+      provider = "aspen-vault-iroh",
       unit = "swarm-news.service",
-      scope = "user",
+      scope = "machine:aspen3",
       artifact = "swarm-news-client",
-      file = ".local/share/onix/credentials/swarm-news.key",
+      file = "swarm-news.key",
+      runtime_rel_path = "swarm-news/swarm-news.key",
     },
     kiln_client_token = {
-      provider = "aspen-vault-socket",
+      provider = "aspen-vault-iroh",
       unit = "kiln-fleet-agent.service",
-      scope = "user",
+      scope = "machine:aspen3",
       artifact = "kiln-fleet-client",
-      file = ".local/share/onix/credentials/kiln-client.token",
+      file = "kiln-client.token",
+      runtime_rel_path = "kiln-fleet/kiln-client.token",
     },
   },
 
