@@ -827,91 +827,123 @@ fun onix =>
         )
       in
 
+      let is_package_placeholder = fun v =>
+        std.is_string v && std.string.is_match "^__onix_package:[A-Za-z0-9._+-]+$" v
+      in
+      let pkg_for_validation = fun v =>
+        if is_package_placeholder v then
+          "/nix/store/00000000000000000000000000000000-placeholder"
+        else
+          v
+      in
+      let home_manifest_base = {
+        schema = "mantle.home-manifest.v1",
+        version = 1,
+        user = session_user,
+        files = {
+          ".config/onix/cockpit-manifest.json" = {
+            mode = "immutable",
+            permissions = "0444",
+            content = cockpit_json,
+          },
+          ".config/onix/niri-keybinds.json" = {
+            mode = "immutable",
+            permissions = "0444",
+            content = keybinds_json,
+          },
+          ".config/onix/desktop-manifest.json" = {
+            mode = "immutable",
+            permissions = "0444",
+            content = desktop_json,
+          },
+          ".config/onix/design-tokens-catalog.json" = {
+            mode = "immutable",
+            permissions = "0444",
+            content = tokens_json,
+          },
+          ".config/niri/onix-desktop-bindings.kdl" = {
+            mode = "reactive",
+            permissions = "0644",
+            reload_hook = "niri-reload",
+            content = niri_bindings_kdl,
+          },
+          ".config/fuzzel/onix-cockpit.ini" = {
+            mode = "reactive",
+            permissions = "0644",
+            reload_hook = "onix-theme-seed",
+            content = fuzzel_ini,
+          },
+          ".config/helix/onix-theme-meta.json" = {
+            mode = "reactive",
+            permissions = "0644",
+            reload_hook = "onix-theme-seed",
+            content = helix_theme_meta_json,
+          },
+          ".config/onix-theme/preferences.json" = {
+            mode = "seeded",
+            permissions = "0644",
+            content = seeded_preferences_json,
+          },
+          ".config/onix/local-overrides.kdl" = {
+            mode = "seeded",
+            permissions = "0644",
+            content = seeded_local_overrides_kdl,
+          },
+        },
+        user_units = home_manifest_units,
+        credentials = {
+          swarm_news_key = {
+            provider = "aspen-vault-socket",
+            unit = "swarm-news.service",
+            scope = "user",
+            artifact = "swarm-news-client",
+            file = ".local/share/onix/credentials/swarm-news.key",
+          },
+          kiln_client_token = {
+            provider = "aspen-vault-socket",
+            unit = "kiln-fleet-agent.service",
+            scope = "user",
+            artifact = "kiln-fleet-client",
+            file = ".local/share/onix/credentials/kiln-client.token",
+          },
+        },
+        reload_hooks = {
+          "niri-reload" = ["niri", "msg", "action", "load-config-file"],
+          "onix-theme-seed" = ["onix-theme", "seed", "--quiet"],
+        },
+        # Omit `preflight_workflow` from the host-built `/etc/onix-desktop/home-manifest.json`
+        # projection so `mantle home apply /etc/onix-desktop/home-manifest.json` works cleanly
+        # on deployed hosts without an `onix-core` repo checkout.
+      }
+      in
+      # Validate eagerly with resolved store-path stand-ins when `onix build` lowers
+      # `args.package_paths.*` as `__onix_package:<name>` placeholders (which
+      # `onixos_host::resolve_text` substitutes with pinned catalog store paths).
+      let _validated_home_manifest =
+        (
+          home_manifest_base
+          & {
+            packages = [
+              { name = "niri", store_path = pkg_for_validation niri_pkg },
+              { name = "nushell", store_path = pkg_for_validation nushell_pkg },
+              { name = "jq", store_path = pkg_for_validation jq_pkg },
+            ],
+          }
+        ) | HomeManifestValid
+      in
       let home_manifest_projection =
-        {
-          schema = "mantle.home-manifest.v1",
-          version = 1,
-          user = session_user,
-          packages = [
-            { name = "niri", store_path = niri_pkg },
-            { name = "nushell", store_path = nushell_pkg },
-            { name = "jq", store_path = jq_pkg },
-          ],
-          files = {
-            ".config/onix/cockpit-manifest.json" = {
-              mode = "immutable",
-              permissions = "0444",
-              content = cockpit_json,
-            },
-            ".config/onix/niri-keybinds.json" = {
-              mode = "immutable",
-              permissions = "0444",
-              content = keybinds_json,
-            },
-            ".config/onix/desktop-manifest.json" = {
-              mode = "immutable",
-              permissions = "0444",
-              content = desktop_json,
-            },
-            ".config/onix/design-tokens-catalog.json" = {
-              mode = "immutable",
-              permissions = "0444",
-              content = tokens_json,
-            },
-            ".config/niri/onix-desktop-bindings.kdl" = {
-              mode = "reactive",
-              permissions = "0644",
-              reload_hook = "niri-reload",
-              content = niri_bindings_kdl,
-            },
-            ".config/fuzzel/onix-cockpit.ini" = {
-              mode = "reactive",
-              permissions = "0644",
-              reload_hook = "onix-theme-seed",
-              content = fuzzel_ini,
-            },
-            ".config/helix/onix-theme-meta.json" = {
-              mode = "reactive",
-              permissions = "0644",
-              reload_hook = "onix-theme-seed",
-              content = helix_theme_meta_json,
-            },
-            ".config/onix-theme/preferences.json" = {
-              mode = "seeded",
-              permissions = "0644",
-              content = seeded_preferences_json,
-            },
-            ".config/onix/local-overrides.kdl" = {
-              mode = "seeded",
-              permissions = "0644",
-              content = seeded_local_overrides_kdl,
-            },
-          },
-          user_units = home_manifest_units,
-          credentials = {
-            swarm_news_key = {
-              provider = "aspen-vault-socket",
-              unit = "swarm-news.service",
-              scope = "user",
-              artifact = "swarm-news-client",
-              file = ".local/share/onix/credentials/swarm-news.key",
-            },
-            kiln_client_token = {
-              provider = "aspen-vault-socket",
-              unit = "kiln-fleet-agent.service",
-              scope = "user",
-              artifact = "kiln-fleet-client",
-              file = ".local/share/onix/credentials/kiln-client.token",
-            },
-          },
-          reload_hooks = {
-            "niri-reload" = ["niri", "msg", "action", "load-config-file"],
-            "onix-theme-seed" = ["onix-theme", "seed", "--quiet"],
-          },
-          # Omit `preflight_workflow` from the host-built `/etc/onix-desktop/home-manifest.json`
-          # projection so `mantle home apply /etc/onix-desktop/home-manifest.json` works cleanly
-          # on deployed hosts without an `onix-core` repo checkout.
-        } | HomeManifestValid
+        std.seq
+          _validated_home_manifest
+          (
+            home_manifest_base
+            & {
+              packages = [
+                { name = "niri", store_path = niri_pkg },
+                { name = "nushell", store_path = nushell_pkg },
+                { name = "jq", store_path = jq_pkg },
+              ],
+            }
+          )
       in
 
       {

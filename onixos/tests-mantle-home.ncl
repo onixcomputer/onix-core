@@ -1,0 +1,458 @@
+# Standalone Pure-Nickel Test Suite for:
+#   - `onixos/services/mantle-home.ncl` (Native Zero-Nix, Zero-HM OnixOS Home Service)
+#   - Shadow-safe `onix-desktop` wiring in `onixos/host/aspen3-inventory.ncl`
+#
+# Evaluate against OnixOS `lib/onix.ncl` with:
+#   mantle eval --import-path <onixos>/lib --import-path . ...
+fun onix =>
+  let credentials = import "lib/credentials.ncl" in
+  let mantle_home_mod = (import "services/mantle-home.ncl") onix in
+  let onix_desktop_mod = (import "services/onix-desktop.ncl") onix in
+  let greetd_niri_mod = (import "services/greetd-niri.ncl") onix in
+  let hm_profiles_mod = (import "services/home-manager-profiles.ncl") onix in
+  let aspen3_inv = ((import "host/aspen3-inventory.ncl") onix) | onix.Inventory in
+  let aspen3_lock = import "host/aspen3-catalog.lock.ncl" in
+
+  let mock_store = fun name => "/nix/store/00000000000000000000000000000000-%{name}" in
+  let mock_mantle_pkgs = {
+    "mantle-bin" = mock_store "mantle-bin",
+  }
+  in
+  let mock_desktop_pkgs = {
+    jq = mock_store "jq",
+    niri = mock_store "niri",
+    nushell = mock_store "nushell",
+  }
+  in
+  let mock_greetd_pkgs = {
+    fontconfig = mock_store "fontconfig",
+    "fontconfig-data" = mock_store "fontconfig-data",
+    greetd = mock_store "greetd",
+    niri = mock_store "niri",
+    polkit = mock_store "polkit",
+    tuigreet = mock_store "tuigreet",
+    "xdg-desktop-portal" = mock_store "xdg-desktop-portal",
+    "xdg-desktop-portal-gtk" = mock_store "xdg-desktop-portal-gtk",
+    "xdg-utils" = mock_store "xdg-utils",
+    "xwayland-satellite" = mock_store "xwayland-satellite",
+  }
+  in
+  let mock_hm_pkgs = {
+    bash = mock_store "bash",
+    coreutils = mock_store "coreutils",
+    systemd = mock_store "systemd",
+    "home-manager-activation" = mock_store "home-manager-activation",
+    "home-manager-profile" = mock_store "home-manager-profile",
+    gawk = mock_store "gawk",
+  }
+  in
+  let mock_host_base =
+    {
+      runtime = {
+        bash = mock_store "bash",
+        coreutils = mock_store "coreutils",
+        findutils = mock_store "findutils",
+        gnugrep = mock_store "gnugrep",
+        gnused = mock_store "gnused",
+        util_linux = mock_store "util-linux",
+        util_linux_mount = mock_store "util-linux-mount",
+        util_linux_login = mock_store "util-linux-login",
+        kmod = mock_store "kmod",
+        systemd = mock_store "systemd",
+        switch_to_configuration = mock_store "switch-to-configuration",
+        busybox_static = mock_store "busybox-static",
+        initrd_fsck = mock_store "initrd-fsck",
+        linux_pam = mock_store "linux-pam",
+      },
+      boot = {
+        root_device = "zroot/root",
+        root_fs_type = "zfs",
+      },
+    } | onix.host.HostOutput
+  in
+
+  let eval_mantle_home = fun overrides pkgs =>
+    let res =
+      mantle_home_mod.impl (
+        onix.testing.mock_args {
+          service = "mantle-home",
+          role_name = 'host,
+          instance_name = "mantle-home",
+          machine_name = "aspen3",
+          settings = mantle_home_mod.interface.roles.host & overrides,
+          packages = pkgs,
+        }
+      )
+    in
+    {
+      output = res.output,
+      intent = onix.testing.normalized_intent res.output,
+      host = res.output.host,
+    }
+  in
+
+  let default_res = eval_mantle_home {} mock_mantle_pkgs in
+  let default_host = default_res.host | onix.host.HostOutput in
+
+  let no_adopt_res = eval_mantle_home { adopt_existing | force = false } mock_mantle_pkgs in
+  let no_adopt_host = no_adopt_res.host | onix.host.HostOutput in
+
+  let no_doctor_res = eval_mantle_home { enable_doctor_timer | force = false } mock_mantle_pkgs in
+  let no_doctor_host = no_doctor_res.host | onix.host.HostOutput in
+
+  let extra_pkgs_unresolved =
+    eval_mantle_home { extra_system_packages | force = ["gawk", "ripgrep"] } mock_mantle_pkgs
+  in
+  let extra_pkgs_resolved_host =
+    (
+      eval_mantle_home
+        { extra_system_packages | force = ["mantle-bin", "gawk"] }
+        (mock_mantle_pkgs & { gawk = mock_store "gawk" })
+    ).host
+    | onix.host.HostOutput
+  in
+
+  let custom_user_res =
+    eval_mantle_home
+      {
+        username | force = "alice",
+        manifest_path | force = "/etc/mantle/alice-home.json",
+        mantle_bin | force = "/mantle/store/abc123-mantle/bin/mantle",
+        adopt_existing | force = false,
+        extra_mounts | force = ["/home/alice/.claude", "/nix/store", "/mnt/data"],
+        doctor_interval | force = "30min",
+      }
+      mock_mantle_pkgs
+  in
+  let custom_user_host = custom_user_res.host | onix.host.HostOutput in
+
+  # Evaluate aspen3's shadow-safe `onix-desktop` instance alongside `greetd-niri`, `hm-aspen3`, and `mantle-home`.
+  let aspen3_desktop_inst = aspen3_inv.instances."onix-desktop" in
+  let aspen3_desktop_res =
+    onix_desktop_mod.impl (
+      onix.testing.mock_args {
+        service = "onix-desktop",
+        role_name = 'host,
+        instance_name = "onix-desktop",
+        machine_name = "aspen3",
+        settings = onix_desktop_mod.interface.roles.host & aspen3_desktop_inst.roles.host.settings,
+        packages = mock_desktop_pkgs,
+      }
+    )
+  in
+  let aspen3_desktop_host = aspen3_desktop_res.output.host | onix.host.HostOutput in
+  let aspen3_greetd_host =
+    (
+      greetd_niri_mod.impl (
+        onix.testing.mock_args {
+          service = "greetd-niri",
+          role_name = 'host,
+          instance_name = "greetd-niri",
+          machine_name = "aspen3",
+          settings = greetd_niri_mod.interface.roles.host & aspen3_inv.instances."greetd-niri".roles.host.settings,
+          packages = mock_greetd_pkgs,
+        }
+      )
+    ).output.host
+    | onix.host.HostOutput
+  in
+  let aspen3_hm_host =
+    (
+      hm_profiles_mod.impl (
+        onix.testing.mock_args {
+          service = "home-manager-profiles",
+          role_name = 'default,
+          instance_name = "hm-aspen3",
+          machine_name = "aspen3",
+          settings = hm_profiles_mod.interface.roles.default & aspen3_inv.instances."hm-aspen3".roles.default.settings,
+          packages = mock_hm_pkgs,
+        }
+      )
+    ).output.host
+    | onix.host.HostOutput
+  in
+  let merged_shadow_desktop =
+    onix.host.merge [
+      mock_host_base,
+      aspen3_greetd_host,
+      aspen3_hm_host,
+      aspen3_desktop_host,
+      default_host,
+    ]
+  in
+
+  let apply_unit = default_host.units."mantle-home-brittonr.service" in
+  let doctor_svc = default_host.units."mantle-home-doctor-brittonr.service" in
+  let doctor_tmr = default_host.units."mantle-home-doctor-brittonr.timer" in
+
+  let validate_settings = mantle_home_mod._validate_settings in
+  let plain_cfg = {
+    username = "brittonr",
+    manifest_path = "/etc/onix-desktop/home-manifest.json",
+    mantle_bin = "/run/current-system/sw/bin/mantle",
+    adopt_existing = true,
+    extra_mounts = [],
+    enable_doctor_timer = true,
+    doctor_interval = "6h",
+    extra_system_packages = [],
+  }
+  in
+  let has_nix_pkg = fun pkg_name =>
+    pkg_name == "nix"
+    || pkg_name == "nix-store"
+    || std.string.is_match "(?i)^nix($|[-_])|[-_]nix$" pkg_name
+    || std.string.is_match "(?i)^home-manager($|[-_])" pkg_name
+  in
+  let all_unit_execs =
+    default_host.units
+    |> std.record.values
+    |> std.array.filter_map (fun u =>
+      if std.record.has_field "sections" u
+      && std.record.has_field "Service" u.sections
+      && std.record.has_field "ExecStart" u.sections.Service then
+        'Some u.sections.Service.ExecStart
+      else
+        'None
+    )
+  in
+  let has_forbidden_wrapper = fun cmd =>
+    std.string.contains "bash" cmd
+    || std.string.contains "/bin/sh" cmd
+    || std.string.contains "sh -c" cmd
+    || std.string.contains "python" cmd
+    || std.string.contains "home-manager" cmd
+    || std.string.contains "nix-env" cmd
+  in
+  let aspen3_desktop_tokens =
+    std.deserialize 'Json aspen3_desktop_host.files."onix/design-tokens.json".text
+  in
+  let aspen3_desktop_home =
+    std.deserialize 'Json aspen3_desktop_host.files."onix-desktop/home-manifest.json".text
+  in
+  # Verify `onix-desktop.impl` lowers cleanly with `__onix_package:*` placeholders
+  # (used by `onix build --backend mantle` before `onixos_host::resolve_text`),
+  # while `_validate_home_manifest` remains strictly fail-closed on unresolved placeholders.
+  let aspen3_desktop_placeholder_host =
+    (
+      onix_desktop_mod.impl (
+        onix.testing.mock_args {
+          service = "onix-desktop",
+          role_name = 'host,
+          instance_name = "onix-desktop",
+          machine_name = "aspen3",
+          settings = onix_desktop_mod.interface.roles.host & aspen3_desktop_inst.roles.host.settings,
+          packages = {
+            jq = "__onix_package:jq",
+            niri = "__onix_package:niri",
+            nushell = "__onix_package:nushell",
+          },
+        }
+      )
+    ).output.host
+  in
+  let aspen3_desktop_placeholder_home =
+    std.deserialize 'Json aspen3_desktop_placeholder_host.files."onix-desktop/home-manifest.json".text
+  in
+
+  [
+    # 1. Service module inline tests, contract compliance, zero Nix packages, catalog parity
+    mantle_home_mod.tests,
+    onix.testing.assert_namespace default_res.intent "host",
+    !(std.array.any has_nix_pkg mantle_home_mod.interface.packages),
+    mantle_home_mod.interface.packages
+      |> std.array.all (fun pkg => std.record.has_field pkg aspen3_lock.packages),
+    default_host.packages == [mock_mantle_pkgs."mantle-bin"],
+
+    # 2. Zero bash/sh/Python scripts and zero Clan vars
+    default_host.files == {},
+    no_adopt_host.files == {},
+    no_doctor_host.files == {},
+    custom_user_host.files == {},
+    !(std.array.any has_forbidden_wrapper all_unit_execs),
+    credentials.assert_zero_clan_vars default_res.output,
+    credentials.assert_zero_clan_vars no_adopt_res.output,
+    credentials.assert_zero_clan_vars no_doctor_res.output,
+    credentials.assert_zero_clan_vars custom_user_res.output,
+
+    # 3. Default unit rendering (`mantle-home-brittonr.service`, doctor service & timer)
+    (std.record.fields default_host.units |> std.array.sort std.string.compare)
+      == [
+        "mantle-home-brittonr.service",
+        "mantle-home-doctor-brittonr.service",
+        "mantle-home-doctor-brittonr.timer",
+      ],
+    apply_unit.sections.Unit.After == ["local-fs.target", "aspen-vault.service"],
+    apply_unit.sections.Unit.Wants == ["aspen-vault.service"],
+    apply_unit.sections.Unit.Before == "systemd-user-sessions.service",
+    apply_unit.sections.Unit.RequiresMountsFor
+      == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /nix/store",
+    apply_unit.sections.Service.Type == "oneshot",
+    apply_unit.sections.Service.RemainAfterExit == "yes",
+    apply_unit.sections.Service.User == "brittonr",
+    apply_unit.sections.Service.Environment
+      == [
+        "HOME=/home/brittonr",
+        "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+      ],
+    apply_unit.sections.Service.ExecStart
+      == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+    apply_unit.sections.Service.TimeoutStartSec == "120",
+    apply_unit.sections.Service."X-StopIfChanged" == "false",
+    apply_unit.wanted_by == ["multi-user.target"],
+
+    doctor_svc.sections.Unit.After == ["mantle-home-brittonr.service"],
+    doctor_svc.sections.Service.Type == "oneshot",
+    doctor_svc.sections.Service.User == "brittonr",
+    doctor_svc.sections.Service.Environment
+      == [
+        "HOME=/home/brittonr",
+        "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+      ],
+    doctor_svc.sections.Service.ExecStart == "/run/current-system/sw/bin/mantle home doctor --json",
+
+    doctor_tmr.sections.Timer.OnBootSec == "5m",
+    doctor_tmr.sections.Timer.OnUnitActiveSec == "6h",
+    doctor_tmr.sections.Timer.Persistent == "true",
+    doctor_tmr.wanted_by == ["timers.target"],
+
+    # 4. Variant rendering (`adopt_existing = false`, `enable_doctor_timer = false`, `extra_system_packages`, custom user)
+    no_adopt_host.units."mantle-home-brittonr.service".sections.Service.ExecStart
+      == "/run/current-system/sw/bin/mantle home apply --json /etc/onix-desktop/home-manifest.json",
+    !(std.string.contains "--adopt" no_adopt_host.units."mantle-home-brittonr.service".sections.Service.ExecStart),
+
+    std.record.fields no_doctor_host.units == ["mantle-home-brittonr.service"],
+    !(std.record.has_field "mantle-home-doctor-brittonr.service" no_doctor_host.units),
+    !(std.record.has_field "mantle-home-doctor-brittonr.timer" no_doctor_host.units),
+
+    extra_pkgs_unresolved.host.packages
+      == [mock_mantle_pkgs."mantle-bin", "__onix_package:gawk", "__onix_package:ripgrep"],
+    extra_pkgs_resolved_host.packages
+      == [mock_mantle_pkgs."mantle-bin", mock_store "gawk"],
+
+    custom_user_host.units."mantle-home-alice.service".sections.Service.User == "alice",
+    custom_user_host.units."mantle-home-alice.service".sections.Service.Environment
+      == [
+        "HOME=/home/alice",
+        "PATH=/etc/profiles/per-user/alice/bin:/run/current-system/sw/bin",
+      ],
+    custom_user_host.units."mantle-home-alice.service".sections.Service.ExecStart
+      == "/mantle/store/abc123-mantle/bin/mantle home apply --json /etc/mantle/alice-home.json",
+    custom_user_host.units."mantle-home-alice.service".sections.Unit.RequiresMountsFor
+      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /nix/store /home/alice/.claude /mnt/data",
+    custom_user_host.units."mantle-home-doctor-alice.service".sections.Unit.After
+      == ["mantle-home-alice.service"],
+    custom_user_host.units."mantle-home-doctor-alice.service".sections.Service.ExecStart
+      == "/mantle/store/abc123-mantle/bin/mantle home doctor --json",
+    custom_user_host.units."mantle-home-doctor-alice.timer".sections.Timer.OnUnitActiveSec == "30min",
+
+    # 5. Positive settings validation across all supported duration suffixes & store paths
+    onix.testing.assert_ok (validate_settings plain_cfg),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "30s" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "45sec" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "10m" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "15min" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "6h" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "12hr" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "1d" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { mantle_bin | force = "/mantle/store/abc-mantle/bin/mantle" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { mantle_bin | force = "/nix/store/63ihc2d5cl19sg3rpdr9rxnkxx8fh6l2-mantle-9c142f6f5-x86_64/bin/mantle" })),
+
+    # 6. Fail-closed negative validation tests
+    # 6a. username
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "root" })) "root forbidden",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "" })) "username",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "../evil" })) "username",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "BrittonR" })) "username",
+
+    # 6b. manifest_path
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/../shadow" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "etc/onix-desktop/home-manifest.json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/tmp/home-manifest.json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/var/tmp/home-manifest.json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/run/secrets/home-manifest.json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/home\nmanifest.json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/home.json/" })) "manifest_path",
+
+    # 6c. mantle_bin
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix-store" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/usr/bin/nixos-rebuild" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/home-manager" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/bin/bash" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/bin/sh" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/usr/bin/python3" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/../bin/mantle" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/tmp/mantle" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/var/tmp/mantle" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/nix/store/00000000000000000000000000000000-nix-2.24/bin/mantle" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "mantle" })) "mantle_bin",
+
+    # 6d. extra_mounts
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["home/brittonr"] })) "extra_mounts",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/../etc"] })) "extra_mounts",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/brittonr/my dir"] })) "extra_mounts",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/run/secrets"] })) "extra_mounts",
+
+    # 6e. doctor_interval
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "1w" })) "doctor_interval",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "0h" })) "doctor_interval",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "-5m" })) "doctor_interval",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "6hours" })) "doctor_interval",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "" })) "doctor_interval",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "daily" })) "doctor_interval",
+
+    # 6f. extra_system_packages
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["nix"] })) "extra_system_packages",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["nix-store"] })) "extra_system_packages",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["nix-eval-jobs"] })) "extra_system_packages",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["home-manager"] })) "extra_system_packages",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["../gawk"] })) "extra_system_packages",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["bad/pkg"] })) "extra_system_packages",
+
+    # 6g. inline secrets forbidden
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { token = "inline-secret" })) "inline secret",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { password = "inline-password" })) "inline secret",
+
+    # 7. Shadow-safe `onix-desktop` wiring in `aspen3-inventory.ncl` & conflict-free merge
+    std.record.has_field "onix-desktop" aspen3_inv.instances,
+    aspen3_desktop_inst.service == "onix-desktop",
+    aspen3_desktop_inst.roles.host.machines == ["aspen3"],
+    aspen3_desktop_inst.roles.host.settings.session_user == "brittonr",
+    aspen3_desktop_inst.roles.host.settings.host_profile == "aspen3",
+    aspen3_desktop_inst.roles.host.settings.default_pack == "op-1-field",
+    aspen3_desktop_inst.roles.host.settings.enable_noctalia_sync == false,
+    aspen3_desktop_inst.roles.host.settings.enable_theme_seed == false,
+    std.record.fields aspen3_desktop_host.user_units == [],
+    std.record.has_field "onix/cockpit-manifest.json" aspen3_desktop_host.files,
+    std.record.has_field "onix/niri-keybinds.json" aspen3_desktop_host.files,
+    std.record.has_field "onix/design-tokens.json" aspen3_desktop_host.files,
+    std.record.has_field "onix-desktop/home-manifest.json" aspen3_desktop_host.files,
+    aspen3_desktop_tokens.defaultPack == "op-1-field",
+    aspen3_desktop_home.schema == "mantle.home-manifest.v1",
+    aspen3_desktop_home.user == "brittonr",
+    onix.testing.assert_ok (onix_desktop_mod._validate_home_manifest aspen3_desktop_home),
+    aspen3_desktop_placeholder_home.packages
+      == [
+        { name = "niri", store_path = "__onix_package:niri" },
+        { name = "nushell", store_path = "__onix_package:nushell" },
+        { name = "jq", store_path = "__onix_package:jq" },
+      ],
+    onix.testing.assert_error_contains
+      (onix_desktop_mod._validate_home_manifest aspen3_desktop_placeholder_home)
+      "invalid store_path",
+    onix_desktop_mod.interface.packages
+      |> std.array.all (fun pkg => std.record.has_field pkg aspen3_lock.packages),
+    credentials.assert_zero_clan_vars aspen3_desktop_res.output,
+
+    # 8. Conflict-free merge across `greetd-niri`, `hm-aspen3`, shadow `onix-desktop`, and `mantle-home`
+    std.record.has_field "greetd.service" merged_shadow_desktop.units,
+    std.record.has_field "home-manager-brittonr.service" merged_shadow_desktop.units,
+    std.record.has_field "mantle-home-brittonr.service" merged_shadow_desktop.units,
+    std.record.has_field "mantle-home-doctor-brittonr.service" merged_shadow_desktop.units,
+    std.record.has_field "mantle-home-doctor-brittonr.timer" merged_shadow_desktop.units,
+    std.record.has_field "onix/cockpit-manifest.json" merged_shadow_desktop.files,
+    std.record.has_field "onix/niri-keybinds.json" merged_shadow_desktop.files,
+    std.record.has_field "onix/design-tokens.json" merged_shadow_desktop.files,
+    std.record.has_field "onix-desktop/home-manifest.json" merged_shadow_desktop.files,
+  ]
+  |> std.test.assert_all

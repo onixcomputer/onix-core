@@ -311,6 +311,24 @@ fun onix =>
       },
     },
 
+    # Shadow-safe native OnixOS desktop SSOT publisher alongside `hm-aspen3`:
+    # materializes `/etc/onix/{cockpit-manifest,niri-keybinds,design-tokens}.json`
+    # and `/etc/onix-desktop/home-manifest.json` while keeping user units disabled
+    # so Home Manager's user units do not collide before cutover to `mantle-home`.
+    onix-desktop = {
+      service = "onix-desktop",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          session_user = "brittonr",
+          host_profile = "aspen3",
+          default_pack = "op-1-field",
+          enable_noctalia_sync = false,
+          enable_theme_seed = false,
+        },
+      },
+    },
+
     audio-pipewire = {
       service = "audio-pipewire",
       roles.host = {

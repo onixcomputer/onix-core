@@ -1,0 +1,455 @@
+# Native Zero-Nix, Zero-Home-Manager OnixOS `systemd-host` Mantle Home Service.
+#
+# Replaces `home-manager-profiles` on pure OnixOS hosts by invoking the Rust
+# `mantle` binary directly via systemd oneshot units — ZERO Nix binaries
+# (`nix`, `nix-store`, `home-manager`), ZERO bash/sh/Python wrapper scripts,
+# ZERO Clan `vars/`, ZERO plaintext secrets:
+#   - `mantle-home-<username>.service`        (`mantle home apply [--adopt] --json <manifest_path>`)
+#   - `mantle-home-doctor-<username>.service` (`mantle home doctor --json`, when `enable_doctor_timer = true`)
+#   - `mantle-home-doctor-<username>.timer`   (periodic drift check on `timers.target`)
+fun onix =>
+  let has_ctrl = fun s =>
+    std.string.is_match "[\\x00-\\x1f\\x7f]" s
+  in
+  let has_ws = fun s =>
+    std.string.is_match "\\s" s
+  in
+  let is_unix_name = fun v =>
+    std.is_string v && std.string.is_match "^[a-z_][a-z0-9_-]*$" v
+  in
+  let is_unprivileged_unix_name = fun v =>
+    is_unix_name v && v != "root"
+  in
+  let is_clean_abs_path = fun v =>
+    std.is_string v
+    && std.string.length v > 1
+    && !(has_ctrl v)
+    && !(has_ws v)
+    && std.string.substring 0 1 v == "/"
+    && !(std.string.is_match "/$" v)
+    && !(std.string.contains "//" v)
+    && !(std.string.contains "\\" v)
+    && (
+      let rest = std.string.substring 1 (std.string.length v) v in
+      std.string.split "/" rest
+      |> std.array.all (fun seg => seg != "" && seg != "." && seg != "..")
+    )
+  in
+  let is_tmp_or_secret_path = fun v =>
+    v == "/tmp"
+    || std.string.is_match "^/tmp/" v
+    || v == "/var/tmp"
+    || std.string.is_match "^/var/tmp/" v
+    || v == "/run/secrets"
+    || std.string.is_match "^/run/secrets/" v
+  in
+  let is_valid_manifest_path = fun v =>
+    is_clean_abs_path v && !(is_tmp_or_secret_path v)
+  in
+  let is_valid_mount_path = fun v =>
+    is_clean_abs_path v
+    && !(v == "/run/secrets" || std.string.is_match "^/run/secrets/" v)
+  in
+  let is_forbidden_exec_basename = fun base =>
+    std.string.is_match "(?i)^nix" base
+    || std.string.is_match "(?i)^home-manager($|[-_.])" base
+    || std.string.is_match "(?i)^(sh|bash|dash|zsh|ash|ksh|csh|tcsh|busybox|toybox)$" base
+    || std.string.is_match "(?i)^python([0-9.]*)$" base
+  in
+  let is_forbidden_store_pkg_path = fun v =>
+    std.string.is_match "^/(nix|mantle)/store/[A-Za-z0-9]+-nix($|[-_.])" v
+    || std.string.is_match "^/(nix|mantle)/store/[A-Za-z0-9]+-home-manager($|[-_.])" v
+  in
+  let is_valid_mantle_bin = fun v =>
+    if !(is_clean_abs_path v) || is_tmp_or_secret_path v || is_forbidden_store_pkg_path v then
+      false
+    else
+      let basename = std.array.last (std.string.split "/" v) in
+      !(is_forbidden_exec_basename basename)
+  in
+  let is_valid_doctor_interval = fun v =>
+    std.is_string v && std.string.is_match "^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" v
+  in
+  let is_forbidden_package_name = fun name =>
+    name == "nix"
+    || name == "nix-store"
+    || std.string.is_match "(?i)^nix($|[-_])|[-_]nix$" name
+    || std.string.is_match "(?i)^home-manager($|[-_])" name
+  in
+  let is_safe_package_key = fun name =>
+    std.is_string name
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]*$" name
+    && !(std.string.contains ".." name)
+    && !(has_ctrl name)
+    && !(has_ws name)
+    && !(is_forbidden_package_name name)
+  in
+  let dedup = fun arr =>
+    std.array.fold_left
+      (fun acc item => if std.array.elem item acc then acc else acc @ [item])
+      []
+      arr
+  in
+
+  let forbidden_secret_fields = [
+    "private_key",
+    "signing_key",
+    "secret_key",
+    "token",
+    "password",
+    "cookie",
+    "api_key",
+  ]
+  in
+
+  let UnprivilegedUnixName =
+    std.contract.custom (fun label value =>
+      if is_unprivileged_unix_name value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: username '%{std.to_string value}' must be a valid unprivileged Unix account name (root forbidden)"
+        |> std.contract.blame
+    )
+  in
+  let ManifestPath =
+    std.contract.custom (fun label value =>
+      if is_valid_manifest_path value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: manifest_path '%{std.to_string value}' must be a clean absolute path without '..', control chars, /tmp, /var/tmp, or /run/secrets"
+        |> std.contract.blame
+    )
+  in
+  let MantleBinPath =
+    std.contract.custom (fun label value =>
+      if is_valid_mantle_bin value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: mantle_bin '%{std.to_string value}' must be a clean absolute non-Nix, non-shell executable path outside /tmp and /var/tmp"
+        |> std.contract.blame
+    )
+  in
+  let MountPath =
+    std.contract.custom (fun label value =>
+      if is_valid_mount_path value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: mount path '%{std.to_string value}' must be a clean absolute path without '..', whitespace, or control chars"
+        |> std.contract.blame
+    )
+  in
+  let DoctorInterval =
+    std.contract.custom (fun label value =>
+      if is_valid_doctor_interval value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: doctor_interval '%{std.to_string value}' must match ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$"
+        |> std.contract.blame
+    )
+  in
+  let SafePackageKey =
+    std.contract.custom (fun label value =>
+      if is_safe_package_key value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: package key '%{std.to_string value}' must be a safe zero-Nix package name"
+        |> std.contract.blame
+    )
+  in
+
+  let _validate_settings_impl = fun cfg =>
+    if !(std.is_record cfg) then
+      'Error { message = "mantle-home: settings must be a record" }
+    else
+      let present_forbidden =
+        forbidden_secret_fields
+        |> std.array.filter (fun f => std.record.has_field f cfg)
+      in
+      if std.array.length present_forbidden > 0 then
+        'Error { message = "mantle-home: rejects inline secret field(s): %{std.string.join ", " present_forbidden}" }
+      else if !(std.record.has_field "username" cfg) || !(is_unix_name cfg.username) then
+        'Error { message = "mantle-home: username must be a valid Unix account name" }
+      else if cfg.username == "root" then
+        'Error { message = "mantle-home: username must be an unprivileged account (root forbidden)" }
+      else if !(std.record.has_field "manifest_path" cfg) || !(is_valid_manifest_path cfg.manifest_path) then
+        'Error { message = "mantle-home: manifest_path must be a clean absolute path rejecting '..', control chars, /tmp, and /var/tmp" }
+      else if !(std.record.has_field "mantle_bin" cfg) || !(is_valid_mantle_bin cfg.mantle_bin) then
+        'Error { message = "mantle-home: mantle_bin must be a safe absolute executable path rejecting '..', nix*, shells, and /tmp" }
+      else if !(std.record.has_field "adopt_existing" cfg) || !(std.is_bool cfg.adopt_existing) then
+        'Error { message = "mantle-home: adopt_existing must be a Bool" }
+      else if !(std.record.has_field "extra_mounts" cfg)
+      || !(std.is_array cfg.extra_mounts)
+      || !(std.array.all is_valid_mount_path cfg.extra_mounts) then
+        'Error { message = "mantle-home: extra_mounts must be an array of clean absolute paths without '..'" }
+      else if !(std.record.has_field "enable_doctor_timer" cfg) || !(std.is_bool cfg.enable_doctor_timer) then
+        'Error { message = "mantle-home: enable_doctor_timer must be a Bool" }
+      else if !(std.record.has_field "doctor_interval" cfg) || !(is_valid_doctor_interval cfg.doctor_interval) then
+        'Error { message = "mantle-home: doctor_interval must match ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" }
+      else if !(std.record.has_field "extra_system_packages" cfg)
+      || !(std.is_array cfg.extra_system_packages)
+      || !(std.array.all is_safe_package_key cfg.extra_system_packages) then
+        'Error { message = "mantle-home: extra_system_packages must be an array of safe zero-Nix package keys (nix/nix-store forbidden)" }
+      else
+        'Ok
+  in
+  let SettingsConsistent = std.contract.from_validator _validate_settings_impl in
+
+  ({
+    _validate_settings | not_exported = _validate_settings_impl,
+
+    interface = {
+      manifest = {
+        name = "onix-core/mantle-home",
+        description = "Native zero-Nix, zero-Home-Manager OnixOS home environment service invoking `mantle home apply` and periodic `mantle home doctor` directly without shell wrappers.",
+        categories = ["system", "home", "mantle", "onixos"],
+      },
+      portability = {
+        status = 'platform_specific,
+        platform_leaves = [
+          {
+            namespace = "host",
+            targets = ["onixos"],
+            rationale = "Emits native zero-Nix OnixOS systemd oneshot apply and periodic doctor units invoking `mantle home` directly.",
+          },
+        ],
+      },
+      packages = ["mantle-bin"],
+      roles.host =
+        {
+          username
+            | doc "Unprivileged Unix user receiving the Mantle home environment (root forbidden)."
+            | UnprivilegedUnixName
+            | default
+            = "brittonr",
+          manifest_path
+            | doc "Clean absolute path to the `mantle.home-manifest.v1` JSON manifest (rejects '..', control chars, /tmp, /var/tmp)."
+            | ManifestPath
+            | default
+            = "/etc/onix-desktop/home-manifest.json",
+          mantle_bin
+            | doc "Safe absolute path to the `mantle` binary (rejects '..', nix*, shells, Python, /tmp, /var/tmp)."
+            | MantleBinPath
+            | default
+            = "/run/current-system/sw/bin/mantle",
+          adopt_existing
+            | doc "Pass `--adopt` to `mantle home apply` for clean cutover from Home Manager."
+            | Bool
+            | default
+            = true,
+          extra_mounts
+            | doc "Additional clean absolute mount paths appended to RequiresMountsFor (always includes /home/<user>, /home/<user>/.config, /home/<user>/.local/state, /home/<user>/.cache, and /nix/store)."
+            | Array MountPath
+            | default
+            = [],
+          enable_doctor_timer
+            | doc "Emit periodic `mantle-home-doctor-<username>.service` and `.timer` units."
+            | Bool
+            | default
+            = true,
+          doctor_interval
+            | doc "Systemd OnUnitActiveSec duration for `mantle home doctor` (matches ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$)."
+            | DoctorInterval
+            | default
+            = "6h",
+          extra_system_packages
+            | doc "Optional catalog package keys merged into /run/current-system/sw/bin alongside Mantle home activation (forbids nix/nix-store)."
+            | Array SafePackageKey
+            | default
+            = [],
+        } | SettingsConsistent,
+    },
+
+    impl = fun args =>
+      let cfg = args.settings | SettingsConsistent in
+      let user_name = "%{cfg.username}" in
+      let manifest_path = "%{cfg.manifest_path}" in
+      let mantle_bin = "%{cfg.mantle_bin}" in
+      let doctor_interval = "%{cfg.doctor_interval}" in
+      let adopt_flag = if cfg.adopt_existing then "--adopt " else "" in
+      let default_mounts = [
+        "/home/%{user_name}",
+        "/home/%{user_name}/.config",
+        "/home/%{user_name}/.local/state",
+        "/home/%{user_name}/.cache",
+        "/nix/store",
+      ]
+      in
+      let all_mounts = dedup (default_mounts @ cfg.extra_mounts) in
+      let requires_mounts_for = std.string.join " " all_mounts in
+      let unit_env = [
+        "HOME=/home/%{user_name}",
+        "PATH=/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
+      ]
+      in
+      let base_packages =
+        if std.record.has_field "mantle-bin" args.package_paths then
+          [args.package_paths."mantle-bin"]
+        else
+          []
+      in
+      let extra_host_packages =
+        cfg.extra_system_packages
+        |> std.array.map (fun name =>
+          if std.record.has_field name args.package_paths then
+            std.record.get name args.package_paths
+          else
+            "__onix_package:%{name}"
+        )
+      in
+      let resolved_packages = dedup (base_packages @ extra_host_packages) in
+      let apply_units = {
+        "mantle-home-%{user_name}.service" = {
+          sections = {
+            Unit = {
+              Description = "Apply Mantle declarative home environment for %{user_name}",
+              After = ["local-fs.target", "aspen-vault.service"],
+              Wants = ["aspen-vault.service"],
+              Before = "systemd-user-sessions.service",
+              RequiresMountsFor = requires_mounts_for,
+            },
+            Service = {
+              Type = "oneshot",
+              RemainAfterExit = "yes",
+              User = user_name,
+              Environment = unit_env,
+              ExecStart = "%{mantle_bin} home apply %{adopt_flag}--json %{manifest_path}",
+              SyslogIdentifier = "mantle-home-%{user_name}",
+              TimeoutStartSec = "120",
+              X-StopIfChanged = "false",
+            },
+          },
+          wanted_by = ["multi-user.target"],
+        },
+      }
+      in
+      let doctor_units =
+        if cfg.enable_doctor_timer then
+          {
+            "mantle-home-doctor-%{user_name}.service" = {
+              sections = {
+                Unit = {
+                  Description = "Verify Mantle home environment health for %{user_name}",
+                  After = ["mantle-home-%{user_name}.service"],
+                },
+                Service = {
+                  Type = "oneshot",
+                  User = user_name,
+                  Environment = unit_env,
+                  ExecStart = "%{mantle_bin} home doctor --json",
+                  SyslogIdentifier = "mantle-home-doctor-%{user_name}",
+                },
+              },
+            },
+            "mantle-home-doctor-%{user_name}.timer" = {
+              sections = {
+                Unit = {
+                  Description = "Periodic Mantle home drift check for %{user_name}",
+                },
+                Timer = {
+                  OnBootSec = "5m",
+                  OnUnitActiveSec = doctor_interval,
+                  Persistent = "true",
+                },
+              },
+              wanted_by = ["timers.target"],
+            },
+          }
+        else
+          {}
+      in
+      {
+        output.host = {
+          packages = resolved_packages,
+          units = apply_units & doctor_units,
+        },
+      },
+
+    tests | not_exported =
+      let defaults = interface.roles.host in
+      let mock_pkgs = {
+        "mantle-bin" = "/nix/store/00000000000000000000000000000000-mantle-bin",
+      }
+      in
+      let run_with_pkgs = fun overrides pkgs =>
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "mantle-home",
+              role_name = 'host,
+              instance_name = "mantle-home",
+              machine_name = "aspen3",
+              settings = defaults & overrides,
+              packages = pkgs,
+            }
+          )
+        ).output.host
+      in
+      let default_out = (run_with_pkgs {} mock_pkgs) | onix.host.HostOutput in
+      let no_adopt_no_doc =
+        (
+          run_with_pkgs
+            {
+              adopt_existing | force = false,
+              enable_doctor_timer | force = false,
+            }
+            mock_pkgs
+        ) | onix.host.HostOutput
+      in
+      let with_extra_pkgs_resolved =
+        (
+          run_with_pkgs
+            { extra_system_packages | force = ["gawk"] }
+            (mock_pkgs & { gawk = "/nix/store/00000000000000000000000000000000-gawk" })
+        ) | onix.host.HostOutput
+      in
+      let plain_cfg = {
+        username = "brittonr",
+        manifest_path = "/etc/onix-desktop/home-manifest.json",
+        mantle_bin = "/run/current-system/sw/bin/mantle",
+        adopt_existing = true,
+        extra_mounts = [],
+        enable_doctor_timer = true,
+        doctor_interval = "6h",
+        extra_system_packages = [],
+      }
+      in
+      let has_nix_pkg = fun pkg_name =>
+        pkg_name == "nix"
+        || pkg_name == "nix-store"
+        || std.string.is_match "^nix($|[-_])|[-_]nix$" pkg_name
+      in
+      [
+        !(std.array.any has_nix_pkg interface.packages),
+        default_out.packages == [mock_pkgs."mantle-bin"],
+        default_out.files == {},
+        default_out.units."mantle-home-brittonr.service".sections.Service.ExecStart
+          == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+        default_out.units."mantle-home-brittonr.service".sections.Unit.RequiresMountsFor
+          == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /nix/store",
+        default_out.units."mantle-home-brittonr.service".wanted_by == ["multi-user.target"],
+        default_out.units."mantle-home-doctor-brittonr.service".sections.Service.ExecStart
+          == "/run/current-system/sw/bin/mantle home doctor --json",
+        default_out.units."mantle-home-doctor-brittonr.timer".sections.Timer.OnUnitActiveSec == "6h",
+        default_out.units."mantle-home-doctor-brittonr.timer".wanted_by == ["timers.target"],
+        no_adopt_no_doc.units."mantle-home-brittonr.service".sections.Service.ExecStart
+          == "/run/current-system/sw/bin/mantle home apply --json /etc/onix-desktop/home-manifest.json",
+        !(std.record.has_field "mantle-home-doctor-brittonr.service" no_adopt_no_doc.units),
+        !(std.record.has_field "mantle-home-doctor-brittonr.timer" no_adopt_no_doc.units),
+        with_extra_pkgs_resolved.packages
+          == [mock_pkgs."mantle-bin", "/nix/store/00000000000000000000000000000000-gawk"],
+        onix.testing.assert_ok (_validate_settings_impl plain_cfg),
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { username | force = "root" })) "root forbidden",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { manifest_path | force = "/etc/../etc/shadow" })) "manifest_path",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix" })) "mantle_bin",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { doctor_interval | force = "1w" })) "doctor_interval",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { extra_system_packages | force = ["nix"] })) "extra_system_packages",
+      ]
+      |> std.test.assert_all,
+  }
+  ) | onix.ServiceModule
