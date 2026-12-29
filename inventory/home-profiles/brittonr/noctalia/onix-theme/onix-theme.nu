@@ -354,7 +354,7 @@ def with-state-lock [paths: record, action: closure]: nothing -> nothing {
   if not $acquired {
     # Break stale lock if older than 10s so crashed callers cannot wedge theme switching.
     let stale = (try {
-      let mtime = (ls -d $lock_dir | first | get modified)
+      let mtime = (ls -D $lock_dir | first | get modified)
       ((date now) - $mtime) > 10sec
     } catch { false })
     if $stale {

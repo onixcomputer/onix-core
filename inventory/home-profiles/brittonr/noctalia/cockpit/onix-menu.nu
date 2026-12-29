@@ -1368,7 +1368,7 @@ def builtin-mantle-workflows []: nothing -> nothing {
   let checks_file = (repo-project-checks-file $repo)
   if ($workflows | is-empty) {
     if ($checks_file | is-not-empty) {
-      let inner = ((self-argv) | append ["workflow-exec", "project-checks", $repo, ""])
+      let inner = ((self-argv) | append ["workflow-exec", "--", "project-checks", $repo, ""])
       spawn-detached (terminal-wrap-argv $inner)
       return
     }
@@ -1720,7 +1720,7 @@ def builtin-fleet-live-picker []: nothing -> nothing {
           if (has-bin "rex-niri") {
             spawn-detached ["rex-niri", "open", $host]
           } else if (has-bin "rex-attach") {
-            spawn-detached ["rex-attach", $host]
+            spawn-detached (terminal-wrap-argv ["rex-attach", "--host", $host])
           } else {
             let inner = ((self-argv) | append ["fleet-exec", "--", "rex-host", $host])
             spawn-detached (terminal-wrap-argv $inner)
@@ -1850,7 +1850,7 @@ def infer-repo-slug [repo_path: string, rel_name: string]: nothing -> string {
 }
 
 def detect-devshell-mode [dir: string]: nothing -> string {
-  if (
+  if (has-bin "mantle") and (
     (($dir | path join "mantle-project.ncl") | path exists)
     or (($dir | path join "crunch.ncl") | path exists)
     or (($dir | path join ".mantle" "devshell-lock") | path exists)
@@ -1860,7 +1860,7 @@ def detect-devshell-mode [dir: string]: nothing -> string {
   if (($dir | path join "mantle.devshell.ncl") | path exists) and (($dir | path join "scripts" "mantle_shell.nu") | path exists) {
     return "mantle-shell-script"
   }
-  if (($dir | path join "flake.nix") | path exists) and (has-bin "mantle") {
+  if (has-bin "mantle") and (($dir | path join "flake.nix") | path exists) {
     return "mantle-develop"
   }
   ""
@@ -1961,7 +1961,7 @@ def builtin-project-worktree-launch []: nothing -> nothing {
     }
     let custom_git_root = ($env.ONIX_GIT_ROOT? | default "" | str trim)
     let gc_argv = if ($custom_git_root | is-not-empty) {
-      ["onix-worktree-gc", "--roots", $custom_git_root, "new", $org_repo, $slug, "--json"]
+      ["onix-worktree-gc", "new", $org_repo, $slug, "--roots", $repo.path, "--json"]
     } else {
       ["onix-worktree-gc", "new", $org_repo, $slug, "--json"]
     }
@@ -2688,8 +2688,10 @@ def "main project-exec" [
         print -e $"Missing devshell script: ($script)"
         2
       } else {
+        let env_shell = ($env.SHELL? | default "" | str trim)
+        let sh_bin = if ($env_shell | is-not-empty) { $env_shell } else { "nu" }
         try {
-          ^nu $script
+          ^nu $script --exec $sh_bin
           0
         } catch {|err|
           print -e $"mantle_shell.nu failed: ($err.msg)"
