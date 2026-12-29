@@ -35,6 +35,12 @@ let
     else
       null;
 
+  niriPkg =
+    if (inputs ? niri) && (inputs.niri.packages ? ${pkgs.stdenv.hostPlatform.system}) then
+      inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri
+    else
+      null;
+
   cockpitManifestData = wasm.evalNickelFile ./cockpit/onix-cockpit.ncl;
   cockpitManifestJson = pkgs.writeText "onix-cockpit-manifest.json" (
     builtins.toJSON cockpitManifestData
@@ -125,12 +131,17 @@ let
       "--suffix"
       "PATH"
       ":"
-      (lib.makeBinPath [
-        pkgs.fuzzel
-        pkgs.libnotify
-        pkgs.util-linux
-        pkgs.wl-clipboard
-      ])
+      (lib.makeBinPath (
+        [
+          pkgs.coreutils
+          pkgs.fuzzel
+          pkgs.libnotify
+          pkgs.systemd
+          pkgs.util-linux
+          pkgs.wl-clipboard
+        ]
+        ++ lib.optional (niriPkg != null) niriPkg
+      ))
     ];
   } ./cockpit/onix-keys.nu;
 
@@ -151,22 +162,26 @@ let
       "--suffix"
       "PATH"
       ":"
-      (lib.makeBinPath [
-        pkgs.coreutils
-        pkgs.fuzzel
-        pkgs.git
-        pkgs.jq
-        pkgs.libnotify
-        pkgs.procps
-        pkgs.util-linux
-        pkgs.wl-clipboard
-        config.onix.theme.package
-        onix-keys
-        onix-jump
-        onix-voice-capture
-        config.onix.deck.packages.onix-deck
-        config.onix.deck.packages.onix-flow
-      ])
+      (lib.makeBinPath (
+        [
+          pkgs.coreutils
+          pkgs.fuzzel
+          pkgs.git
+          pkgs.jq
+          pkgs.libnotify
+          pkgs.procps
+          pkgs.systemd
+          pkgs.util-linux
+          pkgs.wl-clipboard
+          config.onix.theme.package
+          onix-keys
+          onix-jump
+          onix-voice-capture
+          config.onix.deck.packages.onix-deck
+          config.onix.deck.packages.onix-flow
+        ]
+        ++ lib.optional (niriPkg != null) niriPkg
+      ))
     ];
   } ./cockpit/onix-menu.nu;
 in

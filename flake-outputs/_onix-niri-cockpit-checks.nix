@@ -159,6 +159,10 @@ let
   themesSourceDir = ../inventory/home-profiles/shared/desktop/themes;
   cockpitNcl = ../inventory/home-profiles/brittonr/noctalia/cockpit/onix-cockpit.ncl;
   onixDesktopNcl = "${self}/modules/onix-desktop/onix-desktop.ncl";
+  onixDesktopWorkflowNcl = "${self}/workflows/onix-desktop-verify.ncl";
+  onixMenuNu = ../inventory/home-profiles/brittonr/noctalia/cockpit/onix-menu.nu;
+  onixKeysNu = ../inventory/home-profiles/brittonr/noctalia/cockpit/onix-keys.nu;
+  onixThemeNu = ../inventory/home-profiles/brittonr/noctalia/onix-theme/onix-theme.nu;
 
   aspen3NiriActivationFile = pkgs.writeText "aspen3-niri-activation" aspen3Home.home.activation.installNiriConfig.data;
   desktopNiriActivationFile = pkgs.writeText "desktop-niri-activation" desktopHome.home.activation.installNiriConfig.data;
@@ -232,13 +236,33 @@ let
       assert ($pack in $theme_pick_action.keywords) $"appearance-theme-pick missing unified live pack keyword ($pack)"
     }
 
-    # 2b. Validate Mantle-native zero-Nix desktop manifest (`modules/onix-desktop/onix-desktop.ncl`).
+    # 2b. Validate Mantle-native zero-Nix desktop manifest (`modules/onix-desktop/onix-desktop.ncl`)
+    #     and Lattice verification workflow (`workflows/onix-desktop-verify.ncl`), plus fail-closed
+    #     Nushell `--ide-check` on all 3 scripts (`onix-menu.nu`, `onix-keys.nu`, `onix-theme.nu`).
     let desktop_manifest = (^nickel export --format json $env.ONIX_DESKTOP_NCL | from json)
     assert ($desktop_manifest.schema == "onix.desktop.mantle.v1") $"unexpected onix-desktop schema: ($desktop_manifest.schema)"
     assert ($desktop_manifest.zero_nix == true) "onix-desktop.ncl must declare zero_nix = true"
     assert ($desktop_manifest.themes.pack_count == 11) $"expected 11 unified packs in onix-desktop.ncl, got ($desktop_manifest.themes.pack_count)"
     assert ($desktop_manifest.cockpit.action_count == 52) $"expected 52 cockpit actions in onix-desktop.ncl, got ($desktop_manifest.cockpit.action_count)"
     assert (($desktop_manifest.checks | columns | length) == 6) $"expected 6 colocated checks in onix-desktop.ncl, got ($desktop_manifest.checks | columns | length)"
+
+    let desktop_wf = (^nickel export --format json $env.ONIX_DESKTOP_WORKFLOW_NCL | from json)
+    assert ($desktop_wf.meta.name == "onix-desktop-verify") $"unexpected workflow name: ($desktop_wf.meta.name)"
+    assert (($desktop_wf.nodes | length) == 8) $"expected 8 nodes in onix-desktop-verify.ncl, got ($desktop_wf.nodes | length)"
+    assert (($desktop_wf.edges | length) == 7) $"expected 7 edges in onix-desktop-verify.ncl, got ($desktop_wf.edges | length)"
+    let merge_cfg = ($desktop_wf.configs | where kind == "merge" | first)
+    assert ($merge_cfg.merge_policy == "all") $"expected merge_policy == 'all', got ($merge_cfg.merge_policy)"
+    assert (($merge_cfg.merge_required_inputs | length) == 7) $"expected 7 merge inputs, got ($merge_cfg.merge_required_inputs | length)"
+
+    for nu_script in [$env.ONIX_MENU_NU, $env.ONIX_KEYS_NU, $env.ONIX_THEME_NU] {
+      assert ($nu_script | path exists) $"missing Nushell script: ($nu_script)"
+      let chk = (^$env.NU_BIN --no-config-file --ide-check 10 $nu_script | complete)
+      assert ($chk.exit_code == 0) $"nu --ide-check failed on ($nu_script): ($chk.stderr)"
+      let rows = ($chk.stdout | lines | where {|l| ($l | str trim | is-not-empty) } | each {|l| $l | from json })
+      assert (($rows | is-not-empty)) $"nu --ide-check returned empty NDJSON for ($nu_script)"
+      let diags = ($rows | where type == "diagnostic")
+      assert (($diags | is-empty)) $"nu --ide-check diagnostics in ($nu_script): ($diags | to json)"
+    }
 
     def assert-nickel-rejects [label: string, expr: string, expected_err: string] {
       let res = ($expr | ^nickel export --format json | complete)
@@ -430,11 +454,35 @@ let
       ^chmod +x $stub
     }
 
-    with-env { PATH: ([$fake_aspen3_bin] | append $env.PATH) } {
+    # Provide deterministic mock hardware/flow probes for non-vacuous --live badge assertions.
+    let mock_power = ($fake_aspen3_bin | path join "powerprofilesctl")
+    let mock_power_body = [
+      $"#!($env.NU_BIN) --no-config-file"
+      'def --wrapped main [...args] {'
+      '  if (($args | get -o 0 | default "") == "get") { print "performance" }'
+      '}'
+    ] | str join "\n"
+    ($mock_power_body + "\n") | save --force $mock_power
+    ^chmod +x $mock_power
+    let mock_flow_state = ($env.TMPDIR | path join "mock-onix-flow-state.json")
+    { active: true } | to json | save --force $mock_flow_state
+    let mock_tablet_state = ($env.TMPDIR | path join "mock-tablet-state")
+    "tablet\n" | save --force $mock_tablet_state
+
+    with-env {
+      PATH: ([$fake_aspen3_bin] | append $env.PATH)
+      ONIX_FLOW_STATE: $mock_flow_state
+      ONIX_TABLET_MODE_STATE: $mock_tablet_state
+    } {
       let menu_aspen3 = (^$env.ONIX_MENU_BIN list --json --live --host aspen3 | from json)
       let aspen3_ids = ($menu_aspen3.actions | get id)
       assert (($aspen3_ids | length) >= 49) $"expected >=49 actions on aspen3 with full host PATH, got ($aspen3_ids | length)"
       assert (($menu_aspen3 | columns) | any {|c| $c == "live_badges" }) "onix-menu list --live --json must emit live_badges"
+      assert ($menu_aspen3.live_badges.hw-power-profile == "performance") $"expected live_badges.hw-power-profile='performance', got ($menu_aspen3.live_badges.hw-power-profile)"
+      assert ($menu_aspen3.live_badges.fleet-onix-flow == "shield:on") $"expected live_badges.fleet-onix-flow='shield:on', got ($menu_aspen3.live_badges.fleet-onix-flow)"
+      assert ($menu_aspen3.live_badges.hw-tablet-osk | str starts-with "tablet") $"expected live_badges.hw-tablet-osk to start with 'tablet', got ($menu_aspen3.live_badges.hw-tablet-osk)"
+      let power_act = ($menu_aspen3.actions | where id == "hw-power-profile" | first)
+      assert ($power_act.label | str contains "[performance]") $"expected annotated power label, got ($power_act.label)"
       for required_id in [
         "mantle-search" "mantle-workflows" "fleet-live-picker" "project-worktree-launch"
         "fleet-kiln-claims" "system-deploy-dry-run" "vm-cloud-hypervisor"
@@ -611,6 +659,54 @@ let
       assert ($verify_fail_sver.exit_code == 1) $"expected exit 1 when store verify fails, got ($verify_fail_sver.exit_code)"
     }
 
+    # 4c. Regression check for `onix-menu workflow-exec` and `fleet-exec lattice-query` (verifies
+    #     required `<QUERY_NAME>` positional arg `"status"` and `--` leading-dash safety).
+    let mock_exec_dir = ($env.TMPDIR | path join "mock-exec-bin")
+    mkdir $mock_exec_dir
+    let mock_wf_repo = ($env.TMPDIR | path join "mock-wf-repo")
+    mkdir $mock_wf_repo
+    let mock_wf_log = ($env.TMPDIR | path join "mock-wf-calls.jsonl")
+    let mock_lattice_log = ($env.TMPDIR | path join "mock-lattice-calls.jsonl")
+
+    let mock_wf_mantle = ($mock_exec_dir | path join "mantle")
+    let mock_wf_mantle_body = [
+      $"#!($env.NU_BIN) --no-config-file"
+      'def --wrapped main [...args] {'
+      ('  (($args | to json --raw) + "\n") | save --append ' + ($mock_wf_log | to json))
+      '  print "{\"passed\":true}"'
+      '}'
+    ] | str join "\n"
+    ($mock_wf_mantle_body + "\n") | save --force $mock_wf_mantle
+    ^chmod +x $mock_wf_mantle
+
+    let mock_lattice = ($mock_exec_dir | path join "lattice")
+    let mock_lattice_body = [
+      $"#!($env.NU_BIN) --no-config-file"
+      'def --wrapped main [...args] {'
+      ('  (($args | to json --raw) + "\n") | save --append ' + ($mock_lattice_log | to json))
+      '  print "{\"status\":\"succeeded\"}"'
+      '}'
+    ] | str join "\n"
+    ($mock_lattice_body + "\n") | save --force $mock_lattice
+    ^chmod +x $mock_lattice
+
+    with-env { PATH: ([$mock_exec_dir] | append $env.PATH) } {
+      "" | save --force $mock_wf_log
+      let wf_res = (^$env.ONIX_MENU_BIN workflow-exec -- check $mock_wf_repo onix-desktop-verify | complete)
+      assert ($wf_res.exit_code == 0) $"onix-menu workflow-exec check failed: ($wf_res.stderr)"
+      let wf_calls = (open --raw $mock_wf_log | lines | where {|l| ($l | str trim | is-not-empty) } | each {|l| $l | from json })
+      assert (($wf_calls | first) == ["workflow", "check", "onix-desktop-verify", "--json"]) $"unexpected workflow-exec args: ($wf_calls)"
+
+      "" | save --force $mock_lattice_log
+      let lq_res = (^$env.ONIX_MENU_BIN fleet-exec -- lattice-query 42 status | complete)
+      assert ($lq_res.exit_code == 0) $"onix-menu fleet-exec lattice-query failed: ($lq_res.stderr)"
+      let lq_calls = (open --raw $mock_lattice_log | lines | where {|l| ($l | str trim | is-not-empty) } | each {|l| $l | from json })
+      assert (($lq_calls | first) == ["runs", "query", "42", "status"]) $"expected lattice runs query 42 status, got ($lq_calls)"
+
+      let bad_dash = (^$env.ONIX_MENU_BIN fleet-exec -- lattice-query --evil status | complete)
+      assert ($bad_dash.exit_code == 2) $"expected exit 2 for leading-dash run id via --, got ($bad_dash.exit_code)"
+    }
+
     # 5. Verify Noctalia fleet-cockpit plugin manifest + run `noctalia plugins lint`.
     let plugin_toml = (open --raw ($env.BRITTONR_PLUGIN_SOURCE | path join "fleet-cockpit" "plugin.toml"))
     assert (not ($plugin_toml =~ '@[A-Za-z0-9_-]+@')) "fleet-cockpit/plugin.toml contains unexpanded @placeholder@"
@@ -740,6 +836,10 @@ let
     assert ($plan_action.mode == "niri-action") $"expected Mod+Q mode='niri-action', got ($plan_action.mode)"
     assert ($plan_action.argv == ["niri", "msg", "action", "close-window"]) $"unexpected Mod+Q argv: ($plan_action.argv)"
 
+    let plan_resize = (^$env.ASPEN3_KEYS_BIN --execute "Mod+Minus" --dry-run | from json)
+    assert ($plan_resize.mode == "niri-action") $"expected Mod+Minus resize mode='niri-action', got ($plan_resize.mode)"
+    assert ($plan_resize.argv == ["niri", "msg", "action", "set-column-width", "--", "-10%"]) $"unexpected Mod+Minus resize argv: ($plan_resize.argv)"
+
     let fallback_kb_json = ($env.TMPDIR | path join "onix-keys-fallback-fixture.json")
     {
       windowManagement: [
@@ -798,6 +898,10 @@ in
             THEMES_SOURCE_DIR = themesSourceDir;
             COCKPIT_NCL = cockpitNcl;
             ONIX_DESKTOP_NCL = onixDesktopNcl;
+            ONIX_DESKTOP_WORKFLOW_NCL = onixDesktopWorkflowNcl;
+            ONIX_MENU_NU = onixMenuNu;
+            ONIX_KEYS_NU = onixKeysNu;
+            ONIX_THEME_NU = onixThemeNu;
             COCKPIT_MANIFEST_JSON = aspen3Home.xdg.configFile."onix/cockpit-manifest.json".source;
             ONIX_THEME_BIN = lib.getExe aspen3Home.onix.theme.package;
             ONIX_MENU_BIN = lib.getExe aspen3Home.onix.cockpit.packages.onix-menu;

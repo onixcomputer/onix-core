@@ -312,7 +312,7 @@ def has-bin [name: string]: nothing -> bool {
 
 def copy-chord-and-notify [entry: record, extra_note: string = ""]: nothing -> nothing {
   if (has-bin "wl-copy") {
-    try { $entry.chord | ^wl-copy }
+    try { $entry.chord | ^wl-copy o> /dev/null e> /dev/null }
   }
   if (has-bin "notify-send") {
     let body = if ($extra_note | is-not-empty) {
@@ -324,13 +324,22 @@ def copy-chord-and-notify [entry: record, extra_note: string = ""]: nothing -> n
   }
 }
 
+def run-niri-bounded [niri_exe: string, args: list<string>]: nothing -> record {
+  if (has-bin "timeout") {
+    ^timeout 1 $niri_exe ...$args | complete
+  } else {
+    ^$niri_exe ...$args | complete
+  }
+}
+
 def spawn-detached [argv: list<string>]: nothing -> nothing {
   if ($argv | is-empty) {
     return
   }
 
   if (($env.NIRI_SOCKET? | default "") | is-not-empty) and (has-bin "niri") {
-    let res = (^niri msg action spawn -- ...$argv | complete)
+    let niri_exe = (resolve-external-bin "niri")
+    let res = (run-niri-bounded $niri_exe (["msg", "action", "spawn", "--"] | append $argv))
     if $res.exit_code == 0 {
       return
     }
@@ -355,32 +364,87 @@ def spawn-detached [argv: list<string>]: nothing -> nothing {
   ^$cmd ...$args
 }
 
+const ALLOWLISTED_RAW_NIRI_ACTIONS = [
+  "set-column-width",
+  "set-window-height",
+]
+
+def tokenize-kdl-args [raw_text: string]: nothing -> list<string> {
+  let text = ($raw_text | str replace -a "%%" "%" | str trim)
+  if ($text | is-empty) {
+    return []
+  }
+  mut tokens = []
+  mut cur = ""
+  mut in_quotes = false
+  mut escaped = false
+  mut has_token = false
+
+  for ch in ($text | split chars) {
+    if $escaped {
+      $cur = $"($cur)($ch)"
+      $escaped = false
+      $has_token = true
+      continue
+    }
+    if $in_quotes {
+      if $ch == "\\" {
+        $escaped = true
+      } else if $ch == '"' {
+        $in_quotes = false
+      } else {
+        $cur = $"($cur)($ch)"
+      }
+      $has_token = true
+      continue
+    }
+    if $ch == '"' {
+      $in_quotes = true
+      $has_token = true
+    } else if ($ch =~ '^\s$') {
+      if $has_token {
+        $tokens = ($tokens | append $cur)
+        $cur = ""
+        $has_token = false
+      }
+    } else {
+      $cur = $"($cur)($ch)"
+      $has_token = true
+    }
+  }
+  if $has_token {
+    $tokens = ($tokens | append $cur)
+  }
+  $tokens
+}
+
+def build-niri-action-plan [entry: record, action_tokens: list<string>, arg_tokens: list<string>]: nothing -> record {
+  let needs_sep = ($arg_tokens | any {|tok| $tok | str starts-with "-" })
+  let argv = if $needs_sep {
+    ["niri", "msg", "action"] | append $action_tokens | append ["--"] | append $arg_tokens
+  } else {
+    ["niri", "msg", "action"] | append $action_tokens | append $arg_tokens
+  }
+  let niri_bin = (resolve-external-bin "niri")
+  {
+    chord: $entry.chord
+    category: $entry.category
+    kind: $entry.kind
+    summary: $entry.summary
+    mode: "niri-action"
+    executable: (if ($niri_bin | is-not-empty) { $niri_bin } else { "niri" })
+    executable_found: ($niri_bin | is-not-empty)
+    argv: $argv
+    reason: ""
+  }
+}
+
 def plan-binding-execution [entry: record]: nothing -> record {
   match $entry.kind {
     "action" => {
-      let action_tokens = (
-        $entry.action_name
-        | split row -r '\s+'
-        | where {|t| $t | is-not-empty }
-      )
-      let arg_tokens = (
-        $entry.action_args
-        | split row -r '\s+'
-        | where {|t| $t | is-not-empty }
-      )
-      let argv = (["niri", "msg", "action"] | append $action_tokens | append $arg_tokens)
-      let niri_bin = (resolve-external-bin "niri")
-      {
-        chord: $entry.chord
-        category: $entry.category
-        kind: "action"
-        summary: $entry.summary
-        mode: "niri-action"
-        executable: (if ($niri_bin | is-not-empty) { $niri_bin } else { "niri" })
-        executable_found: ($niri_bin | is-not-empty)
-        argv: $argv
-        reason: ""
-      }
+      let action_tokens = (tokenize-kdl-args $entry.action_name)
+      let arg_tokens = (tokenize-kdl-args $entry.action_args)
+      build-niri-action-plan $entry $action_tokens $arg_tokens
     }
     "spawn" => {
       let raw_argv = ($entry.spawn_argv? | default [])
@@ -446,6 +510,33 @@ def plan-binding-execution [entry: record]: nothing -> record {
         reason: ""
       }
     }
+    "raw" => {
+      let raw_text = ($entry.raw_kdl? | default "" | str trim)
+      let safe_single = (
+        ($raw_text | is-not-empty)
+        and (not ($raw_text | str contains ";"))
+        and (not ($raw_text | str contains "{"))
+        and (not ($raw_text | str contains "}"))
+      )
+      if $safe_single {
+        let tokens = (tokenize-kdl-args $raw_text)
+        let head = ($tokens | get -o 0 | default "")
+        if ($head in $ALLOWLISTED_RAW_NIRI_ACTIONS) {
+          return (build-niri-action-plan $entry [$head] ($tokens | skip 1))
+        }
+      }
+      {
+        chord: $entry.chord
+        category: $entry.category
+        kind: $entry.kind
+        summary: $entry.summary
+        mode: "copy-fallback"
+        executable: ""
+        executable_found: false
+        argv: []
+        reason: "raw KDL binding falls back to copying chord (no shell execution)"
+      }
+    }
     _ => {
       {
         chord: $entry.chord
@@ -476,7 +567,7 @@ def execute-binding [entry: record, dry_run: bool = false]: nothing -> nothing {
         return
       }
       let action_args = ($plan.argv | skip 1)
-      let res = (^$plan.executable ...$action_args | complete)
+      let res = (run-niri-bounded $plan.executable $action_args)
       if $res.exit_code != 0 {
         let err = ($res.stderr | str trim)
         let note = if ($err | is-not-empty) { $"niri action failed: ($err)" } else { "niri action failed" }
@@ -556,6 +647,9 @@ def show-fuzzel [entries: list<record>, direct_run: bool, copy_only: bool]: noth
       ^notify-send -a "Keybinds" -u low "Keybinds" "No matching keybindings found"
     }
     return
+  }
+  if not (has-bin "fuzzel") {
+    error make { msg: "fuzzel not found in PATH; use --json, --table, or --execute <chord>" }
   }
 
   let rows = (

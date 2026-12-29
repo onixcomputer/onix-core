@@ -328,13 +328,54 @@ def atomic-write-file [target: string, mode: string, content: string]: nothing -
   mkdir $dir
   let tmp = ($dir | path join $".($base).tmp.(random chars --length 10)")
   try {
-    "" | save -f $tmp
+    "" | save $tmp
     ^chmod $mode $tmp
     $content | save -f $tmp
     ^mv -f $tmp $target
   } catch {|err|
     try { rm -f $tmp }
     error make { msg: $"failed to write ($target): ($err.msg)" }
+  }
+}
+
+def with-state-lock [paths: record, action: closure]: nothing -> nothing {
+  let state_dir = ($paths.state_file | path dirname)
+  mkdir $state_dir
+  let lock_dir = ($state_dir | path join ".apply.lock")
+  mut acquired = false
+  for _ in 0..50 {
+    let mk = (^mkdir $lock_dir | complete)
+    if $mk.exit_code == 0 {
+      $acquired = true
+      break
+    }
+    sleep 100ms
+  }
+  if not $acquired {
+    # Break stale lock if older than 10s so crashed callers cannot wedge theme switching.
+    let stale = (try {
+      let mtime = (ls -d $lock_dir | first | get modified)
+      ((date now) - $mtime) > 10sec
+    } catch { false })
+    if $stale {
+      try { rm -rf $lock_dir }
+      let retry = (^mkdir $lock_dir | complete)
+      if $retry.exit_code == 0 {
+        $acquired = true
+      }
+    }
+  }
+  let has_lock = $acquired
+  try {
+    do $action
+  } catch {|err|
+    if $has_lock {
+      try { rm -rf $lock_dir }
+    }
+    error make { msg: $err.msg }
+  }
+  if $has_lock {
+    try { rm -rf $lock_dir }
   }
 }
 
@@ -381,30 +422,33 @@ def current-uid []: nothing -> string {
   ""
 }
 
-def update-niri [paths: record, pack_dir: string, density: string]: nothing -> nothing {
+def render-niri-theme-kdl [niri_src: string, density: string]: nothing -> string {
   let niri_gaps = match $density {
     "compact" => 4
     "studio" => 8
     "zen" => 16
     _ => 8
   }
+  let rendered = (
+    open --raw $niri_src
+    | lines
+    | each {|line|
+      if ($line =~ '^\s*gaps\s+[0-9]+') {
+        $line | str replace -r '^\s*gaps\s+[0-9]+' $"    gaps ($niri_gaps)"
+      } else {
+        $line
+      }
+    }
+    | str join "\n"
+  )
+  $"($rendered)\n"
+}
 
+def update-niri [paths: record, pack_dir: string, density: string]: nothing -> nothing {
   let niri_src = ($pack_dir | path join "niri-theme.kdl")
   let niri_dst = ($paths.config_home | path join "niri" "onix-theme.kdl")
   if ($niri_src | path exists) {
-    let rendered = (
-      open --raw $niri_src
-      | lines
-      | each {|line|
-        if ($line =~ '^\s*gaps\s+[0-9]+') {
-          $line | str replace -r '^\s*gaps\s+[0-9]+' $"    gaps ($niri_gaps)"
-        } else {
-          $line
-        }
-      }
-      | str join "\n"
-    )
-    atomic-write-file $niri_dst "644" $"($rendered)\n"
+    atomic-write-file $niri_dst "644" (render-niri-theme-kdl $niri_src $density)
   }
 
   if ((env-or "NIRI_SOCKET" "") | is-not-empty) and (has-bin "niri") {
@@ -648,6 +692,42 @@ def do-apply [
 ]: nothing -> nothing {
   let paths = (env-paths)
   let catalog = (load-catalog $paths)
+
+  # Validate explicit caller arguments before acquiring the state lock so
+  # `die-usage` (exit 2) never leaks `.apply.lock`.
+  if ($req_pack | is-not-empty) and (not (is-valid-pack $catalog $req_pack)) {
+    let allowed = ($catalog.pack_order | str join " ")
+    die-usage $"invalid pack '($req_pack)' \(allowed: ($allowed)\)"
+  }
+  if ($req_mode | is-not-empty) and (not (is-valid-mode $req_mode)) {
+    die-usage $"invalid mode '($req_mode)' \(allowed: dark, light\)"
+  }
+  if ($req_density | is-not-empty) and (not (is-valid-density $req_density)) {
+    die-usage $"invalid density '($req_density)' \(allowed: compact, studio, zen\)"
+  }
+  if ($req_shader | is-not-empty) and (not (is-valid-shader $req_shader)) {
+    die-usage $"invalid shader '($req_shader)' \(allowed: none, subtle-grain, crt-lottes\)"
+  }
+  if not (is-valid-source $req_source) {
+    die-usage $"invalid source '($req_source)' \(allowed: [a-z0-9_-], 1..32 chars, no leading '-'\)"
+  }
+
+  with-state-lock $paths {
+    do-apply-unlocked $paths $catalog $req_pack $req_mode $req_density $req_shader $req_source $notify $quiet
+  }
+}
+
+def do-apply-unlocked [
+  paths: record
+  catalog: record
+  req_pack: string
+  req_mode: string
+  req_density: string
+  req_shader: string
+  req_source: string
+  notify: bool
+  quiet: bool
+]: nothing -> nothing {
   let cur = (read-state $paths $catalog)
 
   let pack = if ($req_pack | is-not-empty) { $req_pack } else { $cur.pack }
@@ -683,7 +763,7 @@ def do-apply [
 
   let pack_dir = (resolve-pack-dir $paths $pack)
   if ($pack_dir | is-empty) {
-    die-err $"theme pack '($pack)' not found in '($paths.themes_user_dir)'"
+    error make { msg: $"theme pack '($pack)' not found in '($paths.themes_user_dir)'" }
   }
 
   let now_ts = ((date now | into int) // 1_000_000_000)
@@ -889,7 +969,7 @@ def "main seed" [
   let pack = $cur.pack
   let pack_dir = (resolve-pack-dir $paths $pack)
   if ($pack_dir | is-empty) {
-    die-err $"theme pack '($pack)' not found in '($paths.themes_user_dir)'"
+    error make { msg: $"theme pack '($pack)' not found in '($paths.themes_user_dir)'" }
   }
 
   mkdir $paths.current_dir
@@ -906,7 +986,7 @@ def "main seed" [
   let niri_dst = ($paths.config_home | path join "niri" "onix-theme.kdl")
   let niri_src = ($pack_dir | path join "niri-theme.kdl")
   if (not ($niri_dst | path exists)) and ($niri_src | path exists) {
-    atomic-copy-file $niri_src $niri_dst "644"
+    atomic-write-file $niri_dst "644" (render-niri-theme-kdl $niri_src $cur.density)
   }
 
   let fuzzel_dst = ($paths.config_home | path join "fuzzel" "fuzzel.ini")
