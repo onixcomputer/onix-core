@@ -30,7 +30,7 @@ fun onix =>
   in
   let is_valid_systemd_duration = fun v =>
     std.is_string v
-    && std.string.is_match "^[1-9][0-9]*(us|usec|ms|msec|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours|d|day|days|w|week|weeks)$" v
+    && std.string.is_match "^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" v
   in
   let is_valid_state_root = fun v =>
     disk_headroom.is_safe_absolute_path v
@@ -596,12 +596,19 @@ fun onix =>
           # mantle-lazy-store.service mounts FUSE3 /mantle/lazy-store cleanly without
           # crash-looping.
 
+          def is-valid-store-basename [base: string]: nothing -> bool {
+            ($base =~ '^[0-9a-df-np-sv-z]{32}-[A-Za-z0-9+._?=-]+$')
+          }
+
           def filter-valid-store-paths [paths: list<any>, mantle_store_dir: string]: nothing -> list<string> {
             let prefix = $"($mantle_store_dir)/"
+            let placeholder = $"($mantle_store_dir)/mantle-current"
             $paths
             | each { |p| $p | into string | str trim }
             | where { |s|
-                ((not ($s | str contains "..")) and (($s | str starts-with $prefix) or ($s | str starts-with "/nix/store/")))
+                let valid_prefix = (($s | str starts-with $prefix) or ($s | str starts-with "/nix/store/"))
+                let base = ($s | path basename)
+                (not ($s | str contains "..")) and $valid_prefix and (($s == $placeholder) or (is-valid-store-basename $base))
               }
             | uniq
           }
@@ -640,7 +647,7 @@ fun onix =>
             | each { |p| $p | into string | str trim }
             | where { |p|
                 let base = ($p | path basename)
-                (not ($base | str starts-with ".")) and ($p | path exists)
+                (not ($base | str starts-with ".")) and ($p | path exists) and (is-valid-store-basename $base)
               }
             | sort
             | uniq
@@ -760,16 +767,29 @@ fun onix =>
 
             let all_nix_paths = ($selected_paths | all { |p| $p | str starts-with "/nix/store/" })
             let effective_store_dir = if $all_nix_paths { "/nix/store" } else { $mantle_store_dir }
+            let effective_state_dir = if $all_nix_paths { ($state_root | path join "lazy-nix-state") } else { $unified_state_dir }
+
+            let live_subs = (
+              $selected_subs
+              | where { |sub|
+                  let url = $"($sub | str trim --right --char '/')/nix-cache-info"
+                  try { ((http get --max-time 2sec $url | into string) | str contains "StoreDir:") } catch { false }
+                }
+            )
+            if ($live_subs | is-empty) {
+              print $"mantle-lazy-store: no Nix binary-cache substituter responding to /nix-cache-info among ($selected_subs | str join ', '); exiting cleanly"
+              return
+            }
 
             mut args = [
-              "--state-dir" $unified_state_dir
+              "--state-dir" $effective_state_dir
               "--store-prefix" $effective_store_dir
               "--store" $effective_store_dir
               "store" "lazy-mount"
               "--mountpoint" $lazy_mount_dir
               "--trusted-public-key" "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
             ]
-            for sub in $selected_subs {
+            for sub in $live_subs {
               $args = ($args | append ["--substituter" $sub])
             }
             $args = ($args | append $selected_paths)
