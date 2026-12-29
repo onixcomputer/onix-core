@@ -97,6 +97,9 @@ fun onix =>
   let no_adopt_res = eval_mantle_home { adopt_existing | force = false } mock_mantle_pkgs in
   let no_adopt_host = no_adopt_res.host | onix.host.HostOutput in
 
+  let hooks_enabled_res = eval_mantle_home { skip_hooks | force = false } mock_mantle_pkgs in
+  let hooks_enabled_host = hooks_enabled_res.host | onix.host.HostOutput in
+
   let no_doctor_res = eval_mantle_home { enable_doctor_timer | force = false } mock_mantle_pkgs in
   let no_doctor_host = no_doctor_res.host | onix.host.HostOutput in
 
@@ -119,8 +122,10 @@ fun onix =>
         manifest_path | force = "/etc/mantle/alice-home.json",
         mantle_bin | force = "/mantle/store/abc123-mantle/bin/mantle",
         adopt_existing | force = false,
+        skip_hooks | force = false,
         extra_mounts | force = ["/home/alice/.claude", "/nix/store", "/mnt/data"],
         doctor_interval | force = "30min",
+        aspen_vault_url | force = "https://[::1]:8443",
       }
       mock_mantle_pkgs
   in
@@ -191,9 +196,11 @@ fun onix =>
     manifest_path = "/etc/onix-desktop/home-manifest.json",
     mantle_bin = "/run/current-system/sw/bin/mantle",
     adopt_existing = true,
+    skip_hooks = true,
     extra_mounts = [],
     enable_doctor_timer = true,
     doctor_interval = "6h",
+    aspen_vault_url = "http://127.0.0.1:8443",
     extra_system_packages = [],
   }
   in
@@ -285,7 +292,7 @@ fun onix =>
     apply_unit.sections.Unit.Wants == ["aspen-vault.service"],
     apply_unit.sections.Unit.Before == "systemd-user-sessions.service",
     apply_unit.sections.Unit.RequiresMountsFor
-      == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /nix/store",
+      == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /home/brittonr/.claude /home/brittonr/.gemini /home/brittonr/.omp /nix/store",
     apply_unit.sections.Service.Type == "oneshot",
     apply_unit.sections.Service.RemainAfterExit == "yes",
     apply_unit.sections.Service.User == "brittonr",
@@ -295,18 +302,22 @@ fun onix =>
         "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
       ],
     apply_unit.sections.Service.ExecStart
-      == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+      == "/run/current-system/sw/bin/mantle home apply --adopt --skip-hooks --json /etc/onix-desktop/home-manifest.json",
     apply_unit.sections.Service.TimeoutStartSec == "120",
     apply_unit.sections.Service."X-StopIfChanged" == "false",
     apply_unit.wanted_by == ["multi-user.target"],
 
     doctor_svc.sections.Unit.After == ["mantle-home-brittonr.service"],
+    doctor_svc.sections.Unit.RequiresMountsFor
+      == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /home/brittonr/.claude /home/brittonr/.gemini /home/brittonr/.omp /nix/store",
     doctor_svc.sections.Service.Type == "oneshot",
     doctor_svc.sections.Service.User == "brittonr",
     doctor_svc.sections.Service.Environment
       == [
         "HOME=/home/brittonr",
         "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+        "XDG_RUNTIME_DIR=/run/user/%U",
+        "ASPEN_VAULT_URL=http://127.0.0.1:8443",
       ],
     doctor_svc.sections.Service.ExecStart == "/run/current-system/sw/bin/mantle home doctor --json",
 
@@ -315,10 +326,14 @@ fun onix =>
     doctor_tmr.sections.Timer.Persistent == "true",
     doctor_tmr.wanted_by == ["timers.target"],
 
-    # 4. Variant rendering (`adopt_existing = false`, `enable_doctor_timer = false`, `extra_system_packages`, custom user)
+    # 4. Variant rendering (`adopt_existing = false`, `skip_hooks = false`, `enable_doctor_timer = false`, `extra_system_packages`, custom user)
     no_adopt_host.units."mantle-home-brittonr.service".sections.Service.ExecStart
-      == "/run/current-system/sw/bin/mantle home apply --json /etc/onix-desktop/home-manifest.json",
+      == "/run/current-system/sw/bin/mantle home apply --skip-hooks --json /etc/onix-desktop/home-manifest.json",
     !(std.string.contains "--adopt" no_adopt_host.units."mantle-home-brittonr.service".sections.Service.ExecStart),
+
+    hooks_enabled_host.units."mantle-home-brittonr.service".sections.Service.ExecStart
+      == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+    !(std.string.contains "--skip-hooks" hooks_enabled_host.units."mantle-home-brittonr.service".sections.Service.ExecStart),
 
     std.record.fields no_doctor_host.units == ["mantle-home-brittonr.service"],
     !(std.record.has_field "mantle-home-doctor-brittonr.service" no_doctor_host.units),
@@ -338,14 +353,23 @@ fun onix =>
     custom_user_host.units."mantle-home-alice.service".sections.Service.ExecStart
       == "/mantle/store/abc123-mantle/bin/mantle home apply --json /etc/mantle/alice-home.json",
     custom_user_host.units."mantle-home-alice.service".sections.Unit.RequiresMountsFor
-      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /nix/store /home/alice/.claude /mnt/data",
+      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /home/alice/.claude /home/alice/.gemini /home/alice/.omp /nix/store /mnt/data",
     custom_user_host.units."mantle-home-doctor-alice.service".sections.Unit.After
       == ["mantle-home-alice.service"],
+    custom_user_host.units."mantle-home-doctor-alice.service".sections.Unit.RequiresMountsFor
+      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /home/alice/.claude /home/alice/.gemini /home/alice/.omp /nix/store /mnt/data",
+    custom_user_host.units."mantle-home-doctor-alice.service".sections.Service.Environment
+      == [
+        "HOME=/home/alice",
+        "PATH=/etc/profiles/per-user/alice/bin:/run/current-system/sw/bin",
+        "XDG_RUNTIME_DIR=/run/user/%U",
+        "ASPEN_VAULT_URL=https://[::1]:8443",
+      ],
     custom_user_host.units."mantle-home-doctor-alice.service".sections.Service.ExecStart
       == "/mantle/store/abc123-mantle/bin/mantle home doctor --json",
     custom_user_host.units."mantle-home-doctor-alice.timer".sections.Timer.OnUnitActiveSec == "30min",
 
-    # 5. Positive settings validation across all supported duration suffixes & store paths
+    # 5. Positive settings validation across all supported duration suffixes, loopback vault URLs & store paths
     onix.testing.assert_ok (validate_settings plain_cfg),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "30s" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "45sec" })),
@@ -354,6 +378,10 @@ fun onix =>
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "6h" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "12hr" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { doctor_interval | force = "1d" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:8443" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "https://127.0.0.1:8443" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "http://[::1]:8443" })),
+    onix.testing.assert_ok (validate_settings (plain_cfg & { aspen_vault_url | force = "https://[::1]:65535" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { mantle_bin | force = "/mantle/store/abc-mantle/bin/mantle" })),
     onix.testing.assert_ok (validate_settings (plain_cfg & { mantle_bin | force = "/nix/store/63ihc2d5cl19sg3rpdr9rxnkxx8fh6l2-mantle-9c142f6f5-x86_64/bin/mantle" })),
 
@@ -364,7 +392,7 @@ fun onix =>
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "../evil" })) "username",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "BrittonR" })) "username",
 
-    # 6b. manifest_path
+    # 6b. manifest_path (including systemd special chars %, $, ", ')
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/../shadow" })) "manifest_path",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "etc/onix-desktop/home-manifest.json" })) "manifest_path",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/tmp/home-manifest.json" })) "manifest_path",
@@ -372,8 +400,12 @@ fun onix =>
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/run/secrets/home-manifest.json" })) "manifest_path",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/home\nmanifest.json" })) "manifest_path",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/home.json/" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/%n.json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/$HOME.json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/\"quoted\".json" })) "manifest_path",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { manifest_path | force = "/etc/onix-desktop/'quoted'.json" })) "manifest_path",
 
-    # 6c. mantle_bin
+    # 6c. mantle_bin (including systemd special chars %, $, ", ')
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix" })) "mantle_bin",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix-store" })) "mantle_bin",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/usr/bin/nixos-rebuild" })) "mantle_bin",
@@ -386,12 +418,20 @@ fun onix =>
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/var/tmp/mantle" })) "mantle_bin",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/nix/store/00000000000000000000000000000000-nix-2.24/bin/mantle" })) "mantle_bin",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "mantle" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/%n" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/$BIN" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/\"mantle\"" })) "mantle_bin",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/'mantle'" })) "mantle_bin",
 
-    # 6d. extra_mounts
+    # 6d. extra_mounts (including systemd special chars %, $, ", ')
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["home/brittonr"] })) "extra_mounts",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/../etc"] })) "extra_mounts",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/brittonr/my dir"] })) "extra_mounts",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/run/secrets"] })) "extra_mounts",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/%u"] })) "extra_mounts",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/$USER"] })) "extra_mounts",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/\"brittonr\""] })) "extra_mounts",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_mounts | force = ["/home/'brittonr'"] })) "extra_mounts",
 
     # 6e. doctor_interval
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "1w" })) "doctor_interval",
@@ -401,7 +441,17 @@ fun onix =>
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "" })) "doctor_interval",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { doctor_interval | force = "daily" })) "doctor_interval",
 
-    # 6f. extra_system_packages
+    # 6f. aspen_vault_url (strict loopback only)
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://192.168.1.239:8443" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "https://100.100.1.1:8443" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://0.0.0.0:8443" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://localhost:8443" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:0" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:70000" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "http://127.0.0.1:8443/path" })) "aspen_vault_url",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_url | force = "ftp://127.0.0.1:8443" })) "aspen_vault_url",
+
+    # 6g. extra_system_packages
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["nix"] })) "extra_system_packages",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["nix-store"] })) "extra_system_packages",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { extra_system_packages | force = ["nix-eval-jobs"] })) "extra_system_packages",

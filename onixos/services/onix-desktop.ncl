@@ -73,6 +73,11 @@ fun onix =>
       || std.string.is_match "^/nix/store/[A-Za-z0-9._+-]+(/[A-Za-z0-9._+@-]+)*$" v
     )
   in
+  let is_package_placeholder = fun v =>
+    std.is_string v
+    && std.string.is_match "^__onix_package:[A-Za-z0-9][A-Za-z0-9._+-]*$" v
+    && !(std.string.contains ".." v)
+  in
   let is_valid_permissions = fun v =>
     (std.is_string v && std.string.is_match "^0[0-7]{3}$" v && v != "0000")
     || (std.is_number v && v % 1 == 0 && v >= 1 && v <= 511)
@@ -827,9 +832,6 @@ fun onix =>
         )
       in
 
-      let is_package_placeholder = fun v =>
-        std.is_string v && std.string.is_match "^__onix_package:[A-Za-z0-9._+-]+$" v
-      in
       let pkg_for_validation = fun v =>
         if is_package_placeholder v then
           "/nix/store/00000000000000000000000000000000-placeholder"
@@ -1070,6 +1072,13 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { host_profile | force = "aspen1" }))
           "host_profile",
+
+        # Lowering package placeholder guard (NIT-3)
+        is_package_placeholder "__onix_package:niri",
+        is_package_placeholder "__onix_package:mantle-bin",
+        !(is_package_placeholder "__onix_package:.."),
+        !(is_package_placeholder "__onix_package:foo..bar"),
+        !(is_package_placeholder "__onix_package:-leading-dash"),
       ]
       |> std.test.assert_all,
   }

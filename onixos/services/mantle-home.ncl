@@ -25,10 +25,9 @@ fun onix =>
     && std.string.length v > 1
     && !(has_ctrl v)
     && !(has_ws v)
-    && std.string.substring 0 1 v == "/"
+    && std.string.is_match "^/[A-Za-z0-9._+:@/-]+$" v
     && !(std.string.is_match "/$" v)
     && !(std.string.contains "//" v)
-    && !(std.string.contains "\\" v)
     && (
       let rest = std.string.substring 1 (std.string.length v) v in
       std.string.split "/" rest
@@ -69,6 +68,17 @@ fun onix =>
   in
   let is_valid_doctor_interval = fun v =>
     std.is_string v && std.string.is_match "^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" v
+  in
+  let is_valid_aspen_vault_url = fun v =>
+    if !(std.is_string v)
+    || has_ctrl v
+    || has_ws v
+    || !(std.string.is_match "^https?://(127\\.0\\.0\\.1|\\[::1\\]):[1-9][0-9]{0,4}$" v) then
+      false
+    else
+      let port_str = std.array.last (std.string.split ":" v) in
+      let port_num = std.string.to_number port_str in
+      port_num >= 1 && port_num <= 65535
   in
   let is_forbidden_package_name = fun name =>
     name == "nix"
@@ -152,6 +162,16 @@ fun onix =>
         |> std.contract.blame
     )
   in
+  let LoopbackVaultUrl =
+    std.contract.custom (fun label value =>
+      if is_valid_aspen_vault_url value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "mantle-home: aspen_vault_url '%{std.to_string value}' must be a loopback http(s)://127.0.0.1:<port> or http(s)://[::1]:<port> URL"
+        |> std.contract.blame
+    )
+  in
   let SafePackageKey =
     std.contract.custom (fun label value =>
       if is_safe_package_key value then
@@ -183,14 +203,18 @@ fun onix =>
         'Error { message = "mantle-home: mantle_bin must be a safe absolute executable path rejecting '..', nix*, shells, and /tmp" }
       else if !(std.record.has_field "adopt_existing" cfg) || !(std.is_bool cfg.adopt_existing) then
         'Error { message = "mantle-home: adopt_existing must be a Bool" }
+      else if !(std.record.has_field "skip_hooks" cfg) || !(std.is_bool cfg.skip_hooks) then
+        'Error { message = "mantle-home: skip_hooks must be a Bool" }
       else if !(std.record.has_field "extra_mounts" cfg)
       || !(std.is_array cfg.extra_mounts)
       || !(std.array.all is_valid_mount_path cfg.extra_mounts) then
-        'Error { message = "mantle-home: extra_mounts must be an array of clean absolute paths without '..'" }
+        'Error { message = "mantle-home: extra_mounts must be an array of clean absolute paths without '..' or systemd metacharacters" }
       else if !(std.record.has_field "enable_doctor_timer" cfg) || !(std.is_bool cfg.enable_doctor_timer) then
         'Error { message = "mantle-home: enable_doctor_timer must be a Bool" }
       else if !(std.record.has_field "doctor_interval" cfg) || !(is_valid_doctor_interval cfg.doctor_interval) then
         'Error { message = "mantle-home: doctor_interval must match ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" }
+      else if !(std.record.has_field "aspen_vault_url" cfg) || !(is_valid_aspen_vault_url cfg.aspen_vault_url) then
+        'Error { message = "mantle-home: aspen_vault_url must be a loopback http(s)://127.0.0.1:<port> or http(s)://[::1]:<port> URL" }
       else if !(std.record.has_field "extra_system_packages" cfg)
       || !(std.is_array cfg.extra_system_packages)
       || !(std.array.all is_safe_package_key cfg.extra_system_packages) then
@@ -242,8 +266,13 @@ fun onix =>
             | Bool
             | default
             = true,
+          skip_hooks
+            | doc "Pass `--skip-hooks` to boot-time `mantle home apply` so Wayland/Niri reactive reload hooks do not fail and roll back before a graphical session exists."
+            | Bool
+            | default
+            = true,
           extra_mounts
-            | doc "Additional clean absolute mount paths appended to RequiresMountsFor (always includes /home/<user>, /home/<user>/.config, /home/<user>/.local/state, /home/<user>/.cache, and /nix/store)."
+            | doc "Additional clean absolute mount paths appended to RequiresMountsFor (always includes /home/<user>, /home/<user>/.config, /home/<user>/.local/state, /home/<user>/.cache, /home/<user>/.claude, /home/<user>/.gemini, /home/<user>/.omp, and /nix/store)."
             | Array MountPath
             | default
             = [],
@@ -257,6 +286,11 @@ fun onix =>
             | DoctorInterval
             | default
             = "6h",
+          aspen_vault_url
+            | doc "Loopback Aspen Vault endpoint exported as ASPEN_VAULT_URL to `mantle home doctor` (default matches aspen-vault.ncl HTTP loopback `http://127.0.0.1:8443`)."
+            | LoopbackVaultUrl
+            | default
+            = "http://127.0.0.1:8443",
           extra_system_packages
             | doc "Optional catalog package keys merged into /run/current-system/sw/bin alongside Mantle home activation (forbids nix/nix-store)."
             | Array SafePackageKey
@@ -271,12 +305,17 @@ fun onix =>
       let manifest_path = "%{cfg.manifest_path}" in
       let mantle_bin = "%{cfg.mantle_bin}" in
       let doctor_interval = "%{cfg.doctor_interval}" in
+      let aspen_vault_url = "%{cfg.aspen_vault_url}" in
       let adopt_flag = if cfg.adopt_existing then "--adopt " else "" in
+      let skip_hooks_flag = if cfg.skip_hooks then "--skip-hooks " else "" in
       let default_mounts = [
         "/home/%{user_name}",
         "/home/%{user_name}/.config",
         "/home/%{user_name}/.local/state",
         "/home/%{user_name}/.cache",
+        "/home/%{user_name}/.claude",
+        "/home/%{user_name}/.gemini",
+        "/home/%{user_name}/.omp",
         "/nix/store",
       ]
       in
@@ -286,6 +325,13 @@ fun onix =>
         "HOME=/home/%{user_name}",
         "PATH=/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
       ]
+      in
+      let doctor_env =
+        unit_env
+        @ [
+          "XDG_RUNTIME_DIR=/run/user/%U",
+          "ASPEN_VAULT_URL=%{aspen_vault_url}",
+        ]
       in
       let base_packages =
         if std.record.has_field "mantle-bin" args.package_paths then
@@ -318,7 +364,7 @@ fun onix =>
               RemainAfterExit = "yes",
               User = user_name,
               Environment = unit_env,
-              ExecStart = "%{mantle_bin} home apply %{adopt_flag}--json %{manifest_path}",
+              ExecStart = "%{mantle_bin} home apply %{adopt_flag}%{skip_hooks_flag}--json %{manifest_path}",
               SyslogIdentifier = "mantle-home-%{user_name}",
               TimeoutStartSec = "120",
               X-StopIfChanged = "false",
@@ -336,11 +382,12 @@ fun onix =>
                 Unit = {
                   Description = "Verify Mantle home environment health for %{user_name}",
                   After = ["mantle-home-%{user_name}.service"],
+                  RequiresMountsFor = requires_mounts_for,
                 },
                 Service = {
                   Type = "oneshot",
                   User = user_name,
-                  Environment = unit_env,
+                  Environment = doctor_env,
                   ExecStart = "%{mantle_bin} home doctor --json",
                   SyslogIdentifier = "mantle-home-doctor-%{user_name}",
                 },
@@ -396,6 +443,7 @@ fun onix =>
           run_with_pkgs
             {
               adopt_existing | force = false,
+              skip_hooks | force = false,
               enable_doctor_timer | force = false,
             }
             mock_pkgs
@@ -413,9 +461,11 @@ fun onix =>
         manifest_path = "/etc/onix-desktop/home-manifest.json",
         mantle_bin = "/run/current-system/sw/bin/mantle",
         adopt_existing = true,
+        skip_hooks = true,
         extra_mounts = [],
         enable_doctor_timer = true,
         doctor_interval = "6h",
+        aspen_vault_url = "http://127.0.0.1:8443",
         extra_system_packages = [],
       }
       in
@@ -429,10 +479,19 @@ fun onix =>
         default_out.packages == [mock_pkgs."mantle-bin"],
         default_out.files == {},
         default_out.units."mantle-home-brittonr.service".sections.Service.ExecStart
-          == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+          == "/run/current-system/sw/bin/mantle home apply --adopt --skip-hooks --json /etc/onix-desktop/home-manifest.json",
         default_out.units."mantle-home-brittonr.service".sections.Unit.RequiresMountsFor
-          == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /nix/store",
+          == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /home/brittonr/.claude /home/brittonr/.gemini /home/brittonr/.omp /nix/store",
         default_out.units."mantle-home-brittonr.service".wanted_by == ["multi-user.target"],
+        default_out.units."mantle-home-doctor-brittonr.service".sections.Unit.RequiresMountsFor
+          == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /home/brittonr/.claude /home/brittonr/.gemini /home/brittonr/.omp /nix/store",
+        default_out.units."mantle-home-doctor-brittonr.service".sections.Service.Environment
+          == [
+            "HOME=/home/brittonr",
+            "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+            "XDG_RUNTIME_DIR=/run/user/%U",
+            "ASPEN_VAULT_URL=http://127.0.0.1:8443",
+          ],
         default_out.units."mantle-home-doctor-brittonr.service".sections.Service.ExecStart
           == "/run/current-system/sw/bin/mantle home doctor --json",
         default_out.units."mantle-home-doctor-brittonr.timer".sections.Timer.OnUnitActiveSec == "6h",
@@ -446,8 +505,10 @@ fun onix =>
         onix.testing.assert_ok (_validate_settings_impl plain_cfg),
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { username | force = "root" })) "root forbidden",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { manifest_path | force = "/etc/../etc/shadow" })) "manifest_path",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { manifest_path | force = "/etc/%n/home.json" })) "manifest_path",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix" })) "mantle_bin",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { doctor_interval | force = "1w" })) "doctor_interval",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { aspen_vault_url | force = "http://192.168.1.239:8443" })) "aspen_vault_url",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { extra_system_packages | force = ["nix"] })) "extra_system_packages",
       ]
       |> std.test.assert_all,
