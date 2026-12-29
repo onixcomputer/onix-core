@@ -47,6 +47,15 @@ fun onix =>
   let is_valid_manifest_path = fun v =>
     is_clean_abs_path v && !(is_tmp_or_secret_path v)
   in
+  let is_immutable_store_path = fun v =>
+    v == "/nix/store"
+    || std.string.is_match "^/nix/store/" v
+    || v == "/mantle/store"
+    || std.string.is_match "^/mantle/store/" v
+  in
+  let is_valid_iroh_key_file = fun v =>
+    is_valid_manifest_path v && !(is_immutable_store_path v)
+  in
   let is_valid_mount_path = fun v =>
     is_clean_abs_path v
     && !(v == "/run/secrets" || std.string.is_match "^/run/secrets/" v)
@@ -117,19 +126,21 @@ fun onix =>
     && !(has_ws v)
     && !(std.string.contains "/" v)
     && !(std.string.contains ".." v)
-    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$" v
   in
   let is_safe_rel_path = fun v =>
     std.is_string v
     && std.string.length v > 0
+    && std.string.length v <= 1024
     && !(has_ctrl v)
     && !(has_ws v)
     && std.string.substring 0 1 v != "/"
     && !(std.string.contains "//" v)
     && !(std.string.contains "\\" v)
     && (
-      std.string.split "/" v
-      |> std.array.all (fun seg => seg != "" && seg != "." && seg != "..")
+      let segs = std.string.split "/" v in
+      std.array.length segs <= 32
+      && (segs |> std.array.all (fun seg => seg != "" && seg != "." && seg != ".."))
     )
   in
   let is_forbidden_package_name = fun name =>
@@ -245,11 +256,11 @@ fun onix =>
   in
   let IrohKeyFilePath =
     std.contract.custom (fun label value =>
-      if is_valid_manifest_path value then
+      if is_valid_iroh_key_file value then
         'Ok value
       else
         label
-        |> std.contract.label.with_message "mantle-home: aspen_vault_iroh_key_file '%{std.to_string value}' must be a clean absolute path without '..', control chars, /tmp, /var/tmp, or /run/secrets"
+        |> std.contract.label.with_message "mantle-home: aspen_vault_iroh_key_file '%{std.to_string value}' must be a clean absolute path outside /tmp, /var/tmp, /run/secrets, /nix/store, and /mantle/store"
         |> std.contract.blame
     )
   in
@@ -293,9 +304,9 @@ fun onix =>
       else if !(std.record.has_field "file" c) || !(is_valid_vault_segment c.file) then
         'Error { message = "mantle-home: credential file must be a safe single vault filename segment ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ without '/' or '..'" }
       else if !(std.record.has_field "unit" c) || !(is_valid_vault_unit c.unit) then
-        'Error { message = "mantle-home: credential unit must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..'" }
+        'Error { message = "mantle-home: credential unit must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$ without '/', ':', or '..'" }
       else if std.record.has_field "runtime_rel_path" c && !(is_safe_rel_path c.runtime_rel_path) then
-        'Error { message = "mantle-home: credential runtime_rel_path must be a clean relative path without leading '/' or '..'" }
+        'Error { message = "mantle-home: credential runtime_rel_path must be a clean relative path without leading '/' or '..' (<= 1024 bytes, <= 32 segments)" }
       else
         'Ok
   in
@@ -346,8 +357,8 @@ fun onix =>
       && !(is_valid_iroh_vault_addr cfg.aspen_vault_iroh_addr) then
         'Error { message = "mantle-home: aspen_vault_iroh_addr must match ^iroh://[0-9a-f]{64}@([0-9.]+|\\[[0-9a-fA-F:]+\\]):[1-9][0-9]{0,4}$ with port 1..=65535 (HTTP URLs forbidden)" }
       else if std.record.has_field "aspen_vault_iroh_key_file" cfg
-      && !(is_valid_manifest_path cfg.aspen_vault_iroh_key_file) then
-        'Error { message = "mantle-home: aspen_vault_iroh_key_file must be a clean absolute path without '..', control chars, /tmp, /var/tmp, or /run/secrets" }
+      && !(is_valid_iroh_key_file cfg.aspen_vault_iroh_key_file) then
+        'Error { message = "mantle-home: aspen_vault_iroh_key_file must be a clean absolute path outside /tmp, /var/tmp, /run/secrets, /nix/store, and /mantle/store" }
       else if !(std.record.has_field "extra_system_packages" cfg)
       || !(std.is_array cfg.extra_system_packages)
       || !(std.array.all is_safe_package_key cfg.extra_system_packages) then

@@ -468,8 +468,38 @@ fun onix =>
     onix.testing.assert_error_contains (validate_cred (valid_cred & { file | force = ".local/share/onix/credentials/swarm-news.key" })) "file",
     onix.testing.assert_error_contains (validate_cred (valid_cred & { file | force = "../secret.key" })) "file",
     onix.testing.assert_error_contains (validate_cred (valid_cred & { unit | force = "bad/unit.service" })) "unit",
+    onix.testing.assert_error_contains (validate_cred (valid_cred & { unit | force = "foo:bar.service" })) "unit",
     onix.testing.assert_error_contains (validate_cred (valid_cred & { runtime_rel_path | force = "/etc/shadow" })) "runtime_rel_path",
     onix.testing.assert_error_contains (validate_cred (valid_cred & { runtime_rel_path | force = "../escape" })) "runtime_rel_path",
+    onix.testing.assert_ok (
+      validate_cred (
+        valid_cred
+        & {
+          runtime_rel_path | force = std.array.generate (fun _ => "d") 32 |> std.string.join "/",
+        }
+      )
+    ),
+    onix.testing.assert_error_contains
+      (
+        validate_cred (
+          valid_cred
+          & {
+            runtime_rel_path | force = std.array.generate (fun _ => "d") 33 |> std.string.join "/",
+          }
+        )
+      )
+      "runtime_rel_path",
+    onix.testing.assert_error_contains
+      (
+        validate_cred (
+          valid_cred
+          & {
+            runtime_rel_path | force =
+              "%{std.array.generate (fun _ => "a") 512 |> std.string.join ""}/%{std.array.generate (fun _ => "b") 512 |> std.string.join ""}",
+          }
+        )
+      )
+      "runtime_rel_path",
 
     # 6. Fail-closed negative validation tests
     # 6a. username
@@ -539,6 +569,10 @@ fun onix =>
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_transport_json | force = "/etc/../iroh.json" })) "aspen_vault_iroh_transport_json",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/tmp/key" })) "aspen_vault_iroh_key_file",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/run/secrets/key" })) "aspen_vault_iroh_key_file",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/nix/store" })) "aspen_vault_iroh_key_file",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/nix/store/00000000000000000000000000000000-secret/iroh.key" })) "aspen_vault_iroh_key_file",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/mantle/store" })) "aspen_vault_iroh_key_file",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { aspen_vault_iroh_key_file = "/mantle/store/00000000000000000000000000000000-secret/iroh.key" })) "aspen_vault_iroh_key_file",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { after_units | force = ["bad-unit"] })) "after_units",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { after_units | force = ["../evil.service"] })) "after_units",
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { after_units | force = ["foo bar.service"] })) "after_units",

@@ -85,15 +85,20 @@ fun onix =>
   let is_blake3_hex = fun v =>
     std.is_string v && std.string.is_match "^[0-9a-f]{64}$" v
   in
+  let is_valid_runtime_rel_path = fun v =>
+    is_safe_rel_path v
+    && std.string.length v <= 1024
+    && std.array.length (std.string.split "/" v) <= 32
+  in
   let is_valid_user_unit_name = fun v =>
     std.is_string v
     && std.string.length v > 0
-    && std.string.length v <= 255
+    && std.string.length v <= 128
     && !(has_ctrl v)
     && !(std.string.is_match "^[.-]" v)
     && !(std.string.contains ".." v)
     && !(std.string.contains "/" v)
-    && std.string.is_match "^[A-Za-z0-9:_@.-]+\\.(service|path|timer)$" v
+    && std.string.is_match "^[A-Za-z0-9_@.-]+\\.(service|path|timer)$" v
   in
   let is_safe_token = fun v =>
     std.is_string v
@@ -127,7 +132,7 @@ fun onix =>
     && !(std.string.is_match "\\s" v)
     && !(std.string.contains "/" v)
     && !(std.string.contains ".." v)
-    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$" v
   in
   let is_shell_exec = fun tok =>
     std.is_string tok && std.string.is_match "(?i)(^|/)(sh|bash|dash|zsh|ash|ksh|csh|tcsh)$" tok
@@ -442,15 +447,15 @@ fun onix =>
                 else if !(std.record.has_field "provider" c) || c.provider != "aspen-vault-iroh" then
                   ["credentials.'%{e.field}': provider must be 'aspen-vault-iroh' (aspen-vault-socket and HTTP forbidden)"]
                 else if !(std.record.has_field "unit" c) || !(is_valid_vault_unit c.unit) then
-                  ["credentials.'%{e.field}': unit must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..'"]
+                  ["credentials.'%{e.field}': unit must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$ without '/', ':', or '..'"]
                 else if !(std.record.has_field "scope" c) || !(is_valid_vault_scope c.scope) then
                   ["credentials.'%{e.field}': scope must be 'shared' or 'machine:<host>' ('user' forbidden)"]
                 else if !(std.record.has_field "artifact" c) || !(is_valid_vault_segment c.artifact) then
                   ["credentials.'%{e.field}': artifact must be a safe single segment without '/' or '..'"]
                 else if !(std.record.has_field "file" c) || !(is_valid_vault_segment c.file) then
                   ["credentials.'%{e.field}': file must be a safe single vault filename segment without '/' or '..'"]
-                else if std.record.has_field "runtime_rel_path" c && !(is_safe_rel_path c.runtime_rel_path) then
-                  ["credentials.'%{e.field}': runtime_rel_path must be a clean relative path without leading '/' or '..'"]
+                else if std.record.has_field "runtime_rel_path" c && !(is_valid_runtime_rel_path c.runtime_rel_path) then
+                  ["credentials.'%{e.field}': runtime_rel_path must be a clean relative path without leading '/' or '..' (<= 1024 bytes, <= 32 segments)"]
                 else
                   []
             )
@@ -463,7 +468,7 @@ fun onix =>
             std.record.values creds_map
             |> std.array.filter_map (fun c =>
               if std.is_record c then
-                if std.record.has_field "runtime_rel_path" c && is_safe_rel_path c.runtime_rel_path then
+                if std.record.has_field "runtime_rel_path" c && is_valid_runtime_rel_path c.runtime_rel_path then
                   'Some c.runtime_rel_path
                 else if std.record.has_field "artifact" c
                 && is_valid_vault_segment c.artifact

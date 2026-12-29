@@ -600,8 +600,18 @@ fun onix =>
       )
       "invalid permissions",
 
-    # 4c2. argv0, env_default, chdir positive & negative validation
-    onix.testing.assert_ok (validate (plain_valid & { argv0 = "probe-alias", env_default = { PAGER = "less" }, chdir = "/tmp" })),
+    # 4c2. argv0, env_default, chdir positive & negative validation (MEDIUM-D parity)
+    onix.testing.assert_ok (
+      validate (
+        plain_valid
+        & {
+          argv0 = "probe-alias",
+          env = { MODE_STATIC = "desk-mode", CACHE_STATIC = "disk-cache" },
+          env_default = { PAGER = "less", MODE = "desk-mode", CACHE = "disk-cache", JOB = "task-runner" },
+          chdir = "/tmp",
+        }
+      )
+    ),
     onix.testing.assert_ok (validate (plain_valid & { chdir = "${CONFIG_DIR}" })),
     onix.testing.assert_ok (validate (plain_valid & { chdir = "${CONFIG_DIR}/sub/dir" })),
     onix.testing.assert_ok (validate (plain_valid & { chdir = "/" })),
@@ -609,6 +619,19 @@ fun onix =>
     onix.testing.assert_error_contains (validate (plain_valid & { argv0 = "bad\nargv0" })) "argv0",
     onix.testing.assert_error_contains (validate (plain_valid & { env_default = { "1BAD" = "v" } })) "env_default",
     onix.testing.assert_error_contains (validate (plain_valid & { env_default = { LD_PRELOAD = "/evil.so" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { ld_preload = "/evil.so" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { aspen_vault_iroh_addr = "iroh://x" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { credentials_directory = "/tmp" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { env = { ld_preload = "/evil.so" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { env = { ASPEN_VAULT_IROH_KEY_FILE = "/tmp/k" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { env = { PATH = "/tmp" } })) "forbidden env var",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { API = "sk-live-1234567890" } })) "forbidden inline secret marker",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { API = "sk-proj-abcdef" } })) "forbidden inline secret marker",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { API = "sk-ant-api03-xyz" } })) "forbidden inline secret marker",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { KEY = "-----BEGIN PRIVATE KEY-----" } })) "forbidden inline secret marker",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { GH = "ghp_1234567890" } })) "forbidden inline secret marker",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_default = { GH = "github_pat_123456" } })) "forbidden inline secret marker",
+    onix.testing.assert_error_contains (validate (plain_valid & { env = { AWS = "AKIAIOSFODNN7EXAMPLE" } })) "forbidden inline secret marker",
     onix.testing.assert_error_contains (validate (plain_valid & { chdir = "relative/path" })) "chdir",
     onix.testing.assert_error_contains (validate (plain_valid & { chdir = "/tmp/../etc" })) "chdir",
     onix.testing.assert_error_contains (validate (plain_valid & { chdir = "${CONFIG_DIR}/../escape" })) "chdir",
@@ -742,6 +765,18 @@ fun onix =>
           plain_valid
           & {
             credentials | force = {
+              colon_unit = wrapper.vault_cred "shared" "fleet-http" "bearer.tok" "foo:bar.service" "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid unit",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
               bad_env = wrapper.vault_cred "shared" "fleet-http" "bearer-token" "onix-curl.service" "1BAD_ENV",
             },
           }
@@ -755,6 +790,18 @@ fun onix =>
           & {
             credentials | force = {
               forbidden_env = wrapper.vault_cred "shared" "fleet-http" "bearer-token" "onix-curl.service" "LD_PRELOAD",
+            },
+          }
+        )
+      )
+      "forbidden env_var",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              forbidden_env_ci = wrapper.vault_cred "shared" "fleet-http" "bearer-token" "onix-curl.service" "aspen_vault_iroh_addr",
             },
           }
         )

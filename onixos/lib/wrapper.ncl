@@ -164,18 +164,7 @@ let is_valid_octal_permissions = fun v =>
 in
 
 let forbidden_env_vars = [
-  "LD_PRELOAD",
-  "LD_LIBRARY_PATH",
-  "LD_AUDIT",
-  "LD_DEBUG",
-  "LD_DYNAMIC_WEAK",
-  "LD_ORIGIN_PATH",
-  "LD_PROFILE",
-  "LD_SHOW_AUXV",
-  "LD_USE_LOAD_BIAS",
-  "DYLD_INSERT_LIBRARIES",
-  "DYLD_LIBRARY_PATH",
-  "DYLD_FRAMEWORK_PATH",
+  "PATH",
   "IFS",
   "BASH_ENV",
   "ENV",
@@ -184,20 +173,30 @@ let forbidden_env_vars = [
   "PS4",
   "PROMPT_COMMAND",
   "GCONV_PATH",
-  "ASPEN_VAULT_IROH_ADDR",
-  "ASPEN_VAULT_IROH_KEY_FILE",
-  "ASPEN_VAULT_IROH_TRANSPORT_JSON",
   "CREDENTIALS_DIRECTORY",
 ]
 in
 
-let is_forbidden_env_var = fun v =>
-  std.array.elem v forbidden_env_vars
-  || std.string.is_match "^(LD_|DYLD_)" v
+let forbidden_secret_markers = [
+  "sk-live-",
+  "sk-proj-",
+  "sk-ant-",
+  "-----BEGIN ",
+  "ghp_",
+  "github_pat_",
+  "AKIA",
+]
 in
 
-let is_forbidden_cred_env_var = fun v =>
-  is_forbidden_env_var v || v == "PATH"
+let is_forbidden_env_var = fun v =>
+  let upper = std.string.uppercase v in
+  std.array.elem upper forbidden_env_vars
+  || std.string.is_match "^(LD_|DYLD_|ASPEN_VAULT_IROH_)" upper
+in
+
+let has_forbidden_secret_marker = fun v =>
+  std.is_string v
+  && std.array.any (fun marker => std.string.contains marker v) forbidden_secret_markers
 in
 
 let is_valid_argv0 = fun v =>
@@ -254,7 +253,7 @@ let is_valid_cred_unit = fun v =>
   && !(std.string.is_match "\\s" v)
   && !(std.string.contains "/" v)
   && !(std.string.contains ".." v)
-  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$" v
 in
 
 let dedup = fun arr =>
@@ -318,33 +317,9 @@ let validate_path_dir_list = fun field_name arr =>
     )
 in
 
-let validate_env_record = fun env_rec =>
+let validate_env_map = fun field_name env_rec =>
   if !(std.is_record env_rec) then
-    ["env: must be a record mapping env var names to strings"]
-  else
-    std.record.fields env_rec
-    |> std.array.sort std.string.compare
-    |> std.array.flat_map (fun k =>
-      let v = std.record.get k env_rec in
-      let key_err =
-        if is_valid_env_name k then
-          []
-        else
-          ["env.'%{k}': invalid env var name (must match ^[A-Za-z_][A-Za-z0-9_]*$)"]
-      in
-      let val_err =
-        if is_valid_env_value v then
-          []
-        else
-          ["env.'%{k}': value must be a NUL-free string"]
-      in
-      key_err @ val_err
-    )
-in
-
-let validate_env_default_record = fun env_rec =>
-  if !(std.is_record env_rec) then
-    ["env_default: must be a record mapping env var names to strings"]
+    ["%{field_name}: must be a record mapping env var names to strings"]
   else
     std.record.fields env_rec
     |> std.array.sort std.string.compare
@@ -352,21 +327,26 @@ let validate_env_default_record = fun env_rec =>
       let v = std.record.get k env_rec in
       let key_err =
         if !(is_valid_env_name k) then
-          ["env_default.'%{k}': invalid env var name (must match ^[A-Za-z_][A-Za-z0-9_]*$)"]
+          ["%{field_name}.'%{k}': invalid env var name (must match ^[A-Za-z_][A-Za-z0-9_]*$)"]
         else if is_forbidden_env_var k then
-          ["env_default.'%{k}': forbidden env var name"]
+          ["%{field_name}.'%{k}': forbidden env var name"]
         else
           []
       in
       let val_err =
-        if is_valid_env_value v then
-          []
+        if !(is_valid_env_value v) then
+          ["%{field_name}.'%{k}': value must be a NUL-free string"]
+        else if has_forbidden_secret_marker v then
+          ["%{field_name}.'%{k}': value contains forbidden inline secret marker (use credentials with aspen-vault-iroh)"]
         else
-          ["env_default.'%{k}': value must be a NUL-free string"]
+          []
       in
       key_err @ val_err
     )
 in
+
+let validate_env_record = validate_env_map "env" in
+let validate_env_default_record = validate_env_map "env_default" in
 
 let validate_flags = fun flags =>
   if !(std.is_array flags) then
@@ -655,7 +635,7 @@ let validate_credentials = fun env_keys env_default_keys creds =>
               if !(std.record.has_field "unit" entry) then
                 ["credentials.'%{key}': missing required field 'unit'"]
               else if !(is_valid_cred_unit entry.unit) then
-                ["credentials.'%{key}': invalid unit '%{std.to_string entry.unit}' (must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..')"]
+                ["credentials.'%{key}': invalid unit '%{std.to_string entry.unit}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$ without '/', ':', or '..')"]
               else
                 []
             in
@@ -664,7 +644,7 @@ let validate_credentials = fun env_keys env_default_keys creds =>
                 ["credentials.'%{key}': missing required field 'env_var'"]
               else if !(is_valid_env_name entry.env_var) then
                 ["credentials.'%{key}': invalid env_var '%{std.to_string entry.env_var}' (must match ^[A-Za-z_][A-Za-z0-9_]*$, len 1..=128)"]
-              else if is_forbidden_cred_env_var entry.env_var then
+              else if is_forbidden_env_var entry.env_var then
                 ["credentials.'%{key}': forbidden env_var '%{entry.env_var}'"]
               else
                 []

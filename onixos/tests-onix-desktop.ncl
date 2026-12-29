@@ -564,10 +564,82 @@ fun onix =>
         )
       )
       "safe single vault filename",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            credentials | force = {
+              bad_unit_colon = {
+                provider = "aspen-vault-iroh",
+                unit = "foo:bar.service",
+                scope = "machine:aspen3",
+                artifact = "swarm-news-client",
+                file = "bad.key",
+              },
+            },
+          }
+        )
+      )
+      "unit",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            credentials | force = {
+              deep_rel = {
+                provider = "aspen-vault-iroh",
+                unit = "swarm-news.service",
+                scope = "machine:aspen3",
+                artifact = "swarm-news-client",
+                file = "bad.key",
+                runtime_rel_path = std.array.generate (fun _ => "d") 33 |> std.string.join "/",
+              },
+            },
+          }
+        )
+      )
+      "runtime_rel_path",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            credentials | force = {
+              long_rel = {
+                provider = "aspen-vault-iroh",
+                unit = "swarm-news.service",
+                scope = "machine:aspen3",
+                artifact = "swarm-news-client",
+                file = "bad.key",
+                runtime_rel_path =
+                  "%{std.array.generate (fun _ => "a") 512 |> std.string.join ""}/%{std.array.generate (fun _ => "b") 512 |> std.string.join ""}",
+              },
+            },
+          }
+        )
+      )
+      "runtime_rel_path",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            user_units | force = {
+              "%{std.array.generate (fun _ => "u") 121 |> std.string.join ""}.service" = "[Unit]\nDescription=too long\n",
+            },
+          }
+        )
+      )
+      "unit name",
     onix.testing.assert_ok (
       validate_home (
         minimal_valid_home
         & {
+          user_units | force = {
+            "%{std.array.generate (fun _ => "u") 120 |> std.string.join ""}.service" = "[Unit]\nDescription=max len 128\n",
+          },
           credentials | force = {
             shared_scoped = {
               provider = "aspen-vault-iroh",
@@ -575,6 +647,7 @@ fun onix =>
               scope = "shared",
               artifact = "swarm-news-client",
               file = "machine.key",
+              runtime_rel_path = std.array.generate (fun _ => "d") 32 |> std.string.join "/",
             },
             machine_scoped = {
               provider = "aspen-vault-iroh",

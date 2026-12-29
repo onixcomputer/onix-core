@@ -79,15 +79,21 @@ let is_blake3_hex = fun v =>
   std.is_string v && std.string.is_match "^[0-9a-f]{64}$" v
 in
 
+let is_valid_runtime_rel_path = fun v =>
+  is_safe_rel_path v
+  && std.string.length v <= 1024
+  && std.array.length (std.string.split "/" v) <= 32
+in
+
 let is_valid_unit_name = fun v =>
   std.is_string v
   && std.string.length v > 0
-  && std.string.length v <= 255
+  && std.string.length v <= 128
   && !(has_ctrl v)
   && !(std.string.is_match "^[.-]" v)
   && !(std.string.contains ".." v)
   && !(std.string.contains "/" v)
-  && std.string.is_match "^[A-Za-z0-9:_@.-]+\\.(service|path|timer)$" v
+  && std.string.is_match "^[A-Za-z0-9_@.-]+\\.(service|path|timer)$" v
 in
 
 let is_safe_token = fun v =>
@@ -125,7 +131,7 @@ let is_valid_vault_unit = fun v =>
   && !(std.string.is_match "\\s" v)
   && !(std.string.contains "/" v)
   && !(std.string.contains ".." v)
-  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" v
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$" v
 in
 
 let is_shell_exec = fun tok =>
@@ -380,12 +386,21 @@ let VaultSegment =
   )
 in
 
+let RuntimeRelPath =
+  std.contract.from_validator (fun v =>
+    if is_valid_runtime_rel_path v then
+      'Ok
+    else
+      'Error { message = "runtime_rel_path must be a clean relative path without leading '/' or '..' (<= 1024 bytes, <= 32 segments)" }
+  )
+in
+
 let VaultUnit =
   std.contract.from_validator (fun v =>
     if is_valid_vault_unit v then
       'Ok
     else
-      'Error { message = "credential unit must match ^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$ without '/' or '..'" }
+      'Error { message = "credential unit must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$ without '/', ':', or '..'" }
   )
 in
 
@@ -447,7 +462,7 @@ let CredentialEntry = {
   scope | VaultScope,
   artifact | VaultSegment,
   file | VaultSegment,
-  runtime_rel_path | SafeRelPath | optional,
+  runtime_rel_path | RuntimeRelPath | optional,
 }
 in
 
