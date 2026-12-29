@@ -18,6 +18,19 @@ fun onix =>
 
   let validate = wrapper._validate_wrapper_spec in
 
+  let repeat_str = fun chunk count =>
+    std.array.generate (fun _ => chunk) count
+    |> std.string.join ""
+  in
+
+  let env_name_128 = repeat_str "A" 128 in
+  let env_name_129 = repeat_str "A" 129 in
+  let token_129 = repeat_str "a" 129 in
+  let rel_path_600 = "%{repeat_str "a" 300}/%{repeat_str "b" 299}" in
+  let rel_path_1025 = "%{repeat_str "a" 512}/%{repeat_str "b" 512}" in
+  let rel_path_depth_32 = std.array.generate (fun _ => "d") 32 |> std.string.join "/" in
+  let rel_path_depth_33 = std.array.generate (fun _ => "d") 33 |> std.string.join "/" in
+
   let valid_base =
     wrapper.wrap {
       name = "demo-tool",
@@ -46,7 +59,7 @@ fun onix =>
         },
       },
       credentials = {
-        primary_cred = wrapper.vault_cred "fleet/demo" "primary-token" "DEMO_PRIMARY_TOKEN",
+        primary_cred = wrapper.vault_cred "fleet-demo" "primary-token" "DEMO_PRIMARY_TOKEN",
       },
     }
   in
@@ -81,8 +94,32 @@ fun onix =>
         },
       },
       credentials = {
-        secondary_cred = wrapper.vault_cred "fleet/demo" "secondary-token" "DEMO_SECONDARY_TOKEN",
+        secondary_cred = wrapper.vault_cred "fleet-demo" "secondary-token" "DEMO_SECONDARY_TOKEN",
       },
+    }
+  in
+
+  # Post-"user-args" direct & transitive chains (HIGH-4 regression coverage)
+  let post_user_args_wrap =
+    wrapper.wrap {
+      name = "post-args-demo",
+      bin_name = "post-args-demo",
+      executable = "/run/current-system/sw/bin/demo",
+      flags = [
+        wrapper.flag "head" ["--head"],
+        { id = "tail-omitted-before", args = ["--tail-1"], after = ["user-args"] },
+        wrapper.after_flag "tail-helper" ["user-args"] ["--tail-2"],
+        wrapper.after_flag "tail-transitive" ["tail-helper"] ["--tail-3"],
+      ],
+    }
+  in
+
+  let post_user_args_composed =
+    wrapper.compose post_user_args_wrap {
+      name = "post-args-composed",
+      flags = [
+        wrapper.after_flag "tail-final" ["tail-transitive"] ["--tail-4"],
+      ],
     }
   in
 
@@ -194,19 +231,22 @@ fun onix =>
     catalog.curl.env_keep == ["HOME", "TERM", "SSL_CERT_FILE"],
     std.array.length catalog.curl.flags == 3,
     (std.array.at 0 catalog.curl.flags).id == "fail-with-body",
+    (std.array.at 0 catalog.curl.flags).before == ["user-args"],
     (std.array.at 0 catalog.curl.flags).args == ["--fail-with-body"],
     (std.array.at 1 catalog.curl.flags).id == "proto-https",
+    (std.array.at 1 catalog.curl.flags).before == [],
     (std.array.at 1 catalog.curl.flags).after == ["fail-with-body"],
     (std.array.at 1 catalog.curl.flags).args == ["--proto", "=https"],
     (std.array.at 2 catalog.curl.flags).id == "tls-min",
+    (std.array.at 2 catalog.curl.flags).before == [],
     (std.array.at 2 catalog.curl.flags).after == ["proto-https"],
     (std.array.at 2 catalog.curl.flags).args == ["--tlsv1.2"],
     catalog.curl.credentials.http_bearer.provider == "aspen-vault-socket",
-    catalog.curl.credentials.http_bearer.scope == "fleet/http",
+    catalog.curl.credentials.http_bearer.scope == "fleet-http",
     catalog.curl.credentials.http_bearer.artifact == "bearer-token",
     catalog.curl.credentials.http_bearer.env_var == "ONIX_HTTP_TOKEN",
 
-    # 3. Algebraic `compose` verification
+    # 3. Algebraic `compose` & post-"user-args" DAG verification
     # 3a. `catalog.helix_kanagawa` changes theme colors while preserving base flags & config.toml
     catalog.helix_kanagawa.name == "helix-kanagawa",
     catalog.helix_kanagawa.bin_name == catalog.helix.bin_name,
@@ -247,6 +287,40 @@ fun onix =>
     composed_full.credentials.primary_cred.env_var == "DEMO_PRIMARY_TOKEN",
     composed_full.credentials.secondary_cred.env_var == "DEMO_SECONDARY_TOKEN",
 
+    # 3c. Post-"user-args" flags (HIGH-4): direct, omitted `before`, and transitive chains via wrap & compose
+    onix.testing.assert_ok (validate post_user_args_wrap),
+    onix.testing.assert_ok (validate post_user_args_composed),
+    (std.array.at 1 post_user_args_wrap.flags).before == [],
+    (std.array.at 1 post_user_args_wrap.flags).after == ["user-args"],
+    (std.array.at 2 post_user_args_wrap.flags).before == [],
+    (std.array.at 3 post_user_args_wrap.flags).after == ["tail-helper"],
+    std.array.length post_user_args_composed.flags == 5,
+    (std.array.at 4 post_user_args_composed.flags).id == "tail-final",
+    (std.array.at 4 post_user_args_composed.flags).before == [],
+
+    # 3d. Boundary acceptance tests matching mantle-wrap-core (LOW-3)
+    onix.testing.assert_ok (validate (plain_valid & { env_keep | force = [env_name_128] })),
+    onix.testing.assert_ok (
+      validate (
+        plain_valid
+        & {
+          config_files | force = {
+            "%{rel_path_600}" = { content = "ok", permissions = "0444" },
+          },
+        }
+      )
+    ),
+    onix.testing.assert_ok (
+      validate (
+        plain_valid
+        & {
+          config_files | force = {
+            "%{rel_path_depth_32}" = { content = "ok", permissions = "0444" },
+          },
+        }
+      )
+    ),
+
     # 4. Fail-closed validation rejection tests
     # 4a. schema & version
     onix.testing.assert_error_contains (validate (plain_valid & { schema | force = "mantle.wrapper.v2" })) "schema",
@@ -264,17 +338,19 @@ fun onix =>
     onix.testing.assert_error_contains (validate (plain_valid & { executable | force = "/usr/bin/../sh" })) "executable",
     onix.testing.assert_error_contains (validate (plain_valid & { executable | force = "/usr/bin/my\nbin" })) "executable",
 
-    # 4d. env / env_keep / env_unset
+    # 4d. env / env_keep / env_unset (including 128-byte cap from LOW-3)
     onix.testing.assert_error_contains (validate (plain_valid & { env | force = { "1BAD" = "val" } })) "1BAD",
     onix.testing.assert_error_contains (validate (plain_valid & { env_keep | force = ["1BAD"] })) "env_keep",
+    onix.testing.assert_error_contains (validate (plain_valid & { env_keep | force = [env_name_129] })) "env_keep",
     onix.testing.assert_error_contains (validate (plain_valid & { env_unset | force = ["BAD-KEY"] })) "env_unset",
+    onix.testing.assert_error_contains (validate (plain_valid & { env | force = { "%{env_name_129}" = "val" } })) "invalid env var name",
 
     # 4e. path_prepend / path_append
     onix.testing.assert_error_contains (validate (plain_valid & { path_prepend | force = ["/usr/bin:/tmp/evil"] })) "path_prepend",
     onix.testing.assert_error_contains (validate (plain_valid & { path_prepend | force = ["/usr/../etc"] })) "path_prepend",
     onix.testing.assert_error_contains (validate (plain_valid & { path_append | force = ["relative/bin"] })) "path_append",
 
-    # 4f. flags DAG invariants (duplicate id, dangling after/before, self-loop, cycle, empty args)
+    # 4f. flags DAG invariants (duplicate id, dangling after/before, self-loop, cycles, empty args)
     onix.testing.assert_error_contains
       (
         validate (
@@ -330,7 +406,7 @@ fun onix =>
           plain_valid
           & {
             flags | force = [
-              { id = "loop", args = ["--a"], before = ["user-args"], after = ["loop"] },
+              { id = "loop", args = ["--a"], before = [], after = ["loop"] },
             ],
           }
         )
@@ -367,6 +443,19 @@ fun onix =>
           plain_valid
           & {
             flags | force = [
+              wrapper.after_flag "tail" ["user-args"] ["--tail"],
+              { id = "bad-back", args = ["--bad"], before = ["user-args"], after = ["tail"] },
+            ],
+          }
+        )
+      )
+      "cycle detected",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            flags | force = [
               wrapper.flag "empty" [],
             ],
           }
@@ -374,7 +463,7 @@ fun onix =>
       )
       "non-empty",
 
-    # 4g. config_files paths & permissions
+    # 4g. config_files paths, depth/length bounds, overlap (MEDIUM-3 / LOW-3), & permissions
     onix.testing.assert_error_contains
       (
         validate (
@@ -405,6 +494,43 @@ fun onix =>
           plain_valid
           & {
             config_files | force = {
+              "%{rel_path_1025}" = { content = "too-long", permissions = "0444" },
+            },
+          }
+        )
+      )
+      "invalid relative path",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            config_files | force = {
+              "%{rel_path_depth_33}" = { content = "too-deep", permissions = "0444" },
+            },
+          }
+        )
+      )
+      "invalid relative path",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            config_files | force = {
+              "sub" = { content = "file", permissions = "0444" },
+              "sub/child" = { content = "child", permissions = "0444" },
+            },
+          }
+        )
+      )
+      "overlapping file/directory prefix paths",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            config_files | force = {
               "ok.conf" = { content = "ok", permissions = "0000" },
             },
           }
@@ -424,7 +550,7 @@ fun onix =>
       )
       "invalid permissions",
 
-    # 4h. credentials provider & zero plaintext secrets
+    # 4h. credentials token grammar (HIGH-3), duplicates/conflicts (MEDIUM-3), & zero plaintext secrets
     onix.testing.assert_error_contains
       (
         validate (
@@ -433,7 +559,7 @@ fun onix =>
             credentials | force = {
               bad_cred = {
                 provider = "plaintext-file",
-                scope = "fleet/http",
+                scope = "fleet-http",
                 artifact = "bearer-token",
                 env_var = "TOKEN",
               },
@@ -448,7 +574,55 @@ fun onix =>
           plain_valid
           & {
             credentials | force = {
-              bad_env = wrapper.vault_cred "fleet/http" "bearer-token" "1BAD_ENV",
+              slash_scope = wrapper.vault_cred "fleet/http" "bearer-token" "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid scope",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              colon_scope = wrapper.vault_cred "fleet:http" "bearer-token" "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid scope",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              _leading_key = wrapper.vault_cred "fleet-http" "bearer-token" "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid credential key",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              long_artifact = wrapper.vault_cred "fleet-http" token_129 "TOKEN",
+            },
+          }
+        )
+      )
+      "invalid artifact",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            credentials | force = {
+              bad_env = wrapper.vault_cred "fleet-http" "bearer-token" "1BAD_ENV",
             },
           }
         )
@@ -459,11 +633,47 @@ fun onix =>
         validate (
           plain_valid
           & {
+            credentials | force = {
+              cred_a = wrapper.vault_cred "fleet-http" "token-a" "SHARED_SECRET",
+              cred_b = wrapper.vault_cred "fleet-http" "token-b" "SHARED_SECRET",
+            },
+          }
+        )
+      )
+      "duplicate env_var",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
+            env | force = {
+              CONFLICT_TOKEN = "not-allowed",
+            },
+            credentials | force = {
+              cred_a = wrapper.vault_cred "fleet-http" "token-a" "CONFLICT_TOKEN",
+            },
+          }
+        )
+      )
+      "conflicts with static env",
+    onix.testing.assert_error_contains
+      (
+        validate (
+          plain_valid
+          & {
             token = "inline-secret-forbidden",
           }
         )
       )
       "forbidden inline secret",
+
+    # 4i. compose preserves & rejects unknown / forbidden fields on unvalidated `base` (LOW-3)
+    onix.testing.assert_error_contains
+      (validate (wrapper._compose_raw (plain_valid & { bogus_base = true }) {}))
+      "unknown field 'bogus_base'",
+    onix.testing.assert_error_contains
+      (validate (wrapper._compose_raw (plain_valid & { secret = "leak-from-base" }) {}))
+      "forbidden inline secret field 'secret'",
 
     # 5. Zero Nix packages/paths, zero bash/sh/Python scripts, zero Clan vars, zero plaintext secrets
     has_no_forbidden_nix_or_shell catalog_json,
