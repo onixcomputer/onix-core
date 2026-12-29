@@ -39,8 +39,8 @@ in
     onix-taste
   ];
 
-  xdg.configFile."onix/workflows/ambient/taste-distill.ncl".source =
-    "${inputs.self}/workflows/ambient/taste-distill.ncl";
+  xdg.configFile."onix/workflows/ambient/taste-distill.ncl".text =
+    builtins.readFile "${inputs.self}/workflows/ambient/taste-distill.ncl";
 
   systemd.user = lib.mkIf isLinux {
     services.onix-taste-distill = {

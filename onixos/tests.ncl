@@ -2943,7 +2943,7 @@ fun onix =>
       std.record.has_field "diffutils" lock.packages,
       # Option A zero-Nix Home Manager desktop bridge + gawk pinned & wired on aspen3
       lock.packages.gawk.store_path == "/nix/store/h96s16mjssibkvk62pvmfm3lwfc3wnwp-gawk-5.4.1",
-      lock.packages."home-manager-activation".store_path == "/nix/store/l91sa1vh4ifv5qzp10wicjdxnnxbin2n-onixos-home-manager-activation",
+      lock.packages."home-manager-activation".store_path == "/nix/store/blysg042ns5cv64kvbn3sxq6f0pg6bwc-onixos-home-manager-activation",
       lock.packages."home-manager-profile".store_path == "/nix/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment",
       std.record.has_field "home-manager-profile-brittonr.service" aspen3_audit.merged_output.units,
       std.record.has_field "home-manager-brittonr.service" aspen3_audit.merged_output.units,
