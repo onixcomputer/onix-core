@@ -2,6 +2,7 @@
 # live hot-reload CLI (`onix-theme`), and initial XDG seeding.
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -22,25 +23,42 @@ let
     ln -s ${dt.catalogJson} "$out/catalog.json"
   '';
 
-  onixTheme = pkgs.writeShellApplication {
-    name = "onix-theme";
-    runtimeInputs = [
+  niriPkg =
+    if (inputs ? niri) && (inputs.niri.packages ? ${pkgs.stdenv.hostPlatform.system}) then
+      inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri
+    else
+      null;
+  noctaliaPkg = config.programs.noctalia.package or null;
+
+  runtimePath = lib.makeBinPath (
+    [
       pkgs.coreutils
       pkgs.curl
       pkgs.dconf
       pkgs.fuzzel
-      pkgs.gawk
       pkgs.glib
-      pkgs.gnused
-      pkgs.jq
       pkgs.libnotify
       pkgs.procps
+    ]
+    ++ lib.optional (niriPkg != null) niriPkg
+    ++ lib.optional (noctaliaPkg != null) noctaliaPkg
+  );
+
+  onixTheme = pkgs.writers.writeNuBin "onix-theme" {
+    makeWrapperArgs = [
+      "--set-default"
+      "ONIX_THEMES_STORE_DIR"
+      "${themesStoreDir}"
+      "--suffix"
+      "PATH"
+      ":"
+      runtimePath
+      "--suffix"
+      "XDG_DATA_DIRS"
+      ":"
+      (pkgs.glib.getSchemaDataDirPath pkgs.gsettings-desktop-schemas)
     ];
-    text = ''
-      export ONIX_THEMES_STORE_DIR="''${ONIX_THEMES_STORE_DIR:-${themesStoreDir}}"
-      ${builtins.readFile ./onix-theme/onix-theme.sh}
-    '';
-  };
+  } ./onix-theme/onix-theme.nu;
 
   packDataFiles = lib.listToAttrs (
     lib.concatMap (pack: [

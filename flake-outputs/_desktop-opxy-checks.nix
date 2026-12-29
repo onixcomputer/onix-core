@@ -21,6 +21,11 @@ let
     "e-ink-focus"
     "kanagawa"
     "tokyo-night"
+    "onix-obsidian"
+    "catppuccin-mocha"
+    "gruvbox-dark"
+    "nord"
+    "rose-pine"
   ];
 
   expectedRioShaderFiles = [
@@ -60,6 +65,20 @@ let
 
   aspen3UiAuditScript = ../tests/desktop-ui/aspen3-ui-audit.sh;
   desktopVisualAuditJava = ../tests/desktop-ui/DesktopVisualAudit.java;
+  onixThemeNuScript = ../inventory/home-profiles/brittonr/noctalia/onix-theme/onix-theme.nu;
+  legacyOnixThemeShPresent = builtins.pathExists ../inventory/home-profiles/brittonr/noctalia/onix-theme/onix-theme.sh;
+  mockFuzzel = pkgs.writers.writeNu "mock-fuzzel" ''
+    def --wrapped main [...args: string] {
+      if not ("--only-match" in $args) {
+        print -e "mock fuzzel: missing --only-match"
+        exit 9
+      }
+      let reply = ($env.MOCK_FUZZEL_REPLY? | default "")
+      if ($reply | is-not-empty) {
+        print $reply
+      }
+    }
+  '';
 
   mkHostCheck =
     hostName:
@@ -94,9 +113,9 @@ let
         rule: (rule.workspace or "") == "1" && (rule.appId or "") == terminalApp.appId
       ) windowRuleAssignments;
 
-      onixThemePkg = lib.findFirst (
-        p: (p.pname or (p.name or "")) == "onix-theme"
-      ) null (hm.home.packages or [ ]);
+      onixThemePkg = lib.findFirst (p: (p.pname or (p.name or "")) == "onix-theme") null (
+        hm.home.packages or [ ]
+      );
       rexNiriPkg = hm.onix.rexNiri.packages.rex-niri;
       hasAllThemeBundles = lib.all (
         pack:
@@ -106,10 +125,10 @@ let
         && (hm.xdg.configFile ? "rio/themes/${pack}.toml")
       ) expectedThemePacks;
       hasThemeCatalog = hm.xdg.dataFile ? "onix-themes/catalog.json";
-      hasAllRioShaders = lib.all (
-        shaderRel: hm.xdg.configFile ? "${shaderRel}"
-      ) expectedRioShaderFiles;
-      defaultNiriThemeKdl = "${hm.onix.designTokens.bundles.${hm.onix.designTokens.defaultPack}}/niri-theme.kdl";
+      hasAllRioShaders = lib.all (shaderRel: hm.xdg.configFile ? "${shaderRel}") expectedRioShaderFiles;
+      defaultNiriThemeKdl = "${
+        hm.onix.designTokens.bundles.${hm.onix.designTokens.defaultPack}
+      }/niri-theme.kdl";
       niriPkg = self.inputs.niri.packages.${system}.niri;
 
       assertions = [
@@ -183,9 +202,7 @@ let
         }
         {
           name = "${hostName}: flush top bar (margin_edge == 0) enforces radius == 0 to avoid corner ears";
-          condition =
-            (noctaliaBarMain.margin_edge or 0) != 0
-            || (noctaliaBarMain.radius or (-1)) == 0;
+          condition = (noctaliaBarMain.margin_edge or 0) != 0 || (noctaliaBarMain.radius or (-1)) == 0;
         }
         {
           name = "${hostName}: bar.main.end stays <= 12 widgets and drops cpu/ram/disk";
@@ -204,8 +221,12 @@ let
           condition = onixThemePkg != null;
         }
         {
-          name = "${hostName}: all 6 Onix design-token bundles, palettes, Rio themes, and wallpapers are wired";
+          name = "${hostName}: all 11 Onix design-token bundles, palettes, Rio themes, and wallpapers are wired";
           condition = hasAllThemeBundles && hasThemeCatalog;
+        }
+        {
+          name = "${hostName}: legacy bash onix-theme.sh has been removed";
+          condition = !legacyOnixThemeShPresent;
         }
         {
           name = "${hostName}: Rio WebGPU .slangp/.slang shader presets are installed";
@@ -242,9 +263,12 @@ in
         {
           nativeBuildInputs = [
             pkgs.bash
+            pkgs.file
             pkgs.gnugrep
             pkgs.gnused
             pkgs.jdk21_headless
+            pkgs.jq
+            pkgs.nushell
             pkgs.python3
           ];
         }
@@ -257,6 +281,14 @@ in
           cp ${lib.escapeShellArg desktopVisualAuditJava} "$audit_tmp/DesktopVisualAudit.java"
           javac -Xlint:all -Werror -d "$audit_tmp" "$audit_tmp/DesktopVisualAudit.java"
           rm -rf "$audit_tmp"
+
+          # 0b. Verify pure Nushell onix-theme.nu passes `nu --no-config-file --ide-check 10` with 0 diagnostics
+          nu_diags="$(nu --no-config-file --ide-check 10 ${lib.escapeShellArg onixThemeNuScript} | jq -sc '[.[] | select(.type == "diagnostic")] | length')"
+          if [ "$nu_diags" != "0" ]; then
+            echo "onix-theme.nu reported $nu_diags Nushell IDE diagnostics:" >&2
+            nu --no-config-file --ide-check 10 ${lib.escapeShellArg onixThemeNuScript} | jq -c 'select(.type == "diagnostic")' >&2
+            exit 1
+          fi
 
           ${lib.optionalString (failedAssertions != [ ]) ''
             echo "Desktop OP-XY configuration checks failed:" >&2
@@ -411,14 +443,123 @@ in
             ${lib.getExe host.niriPkg} validate -c "$niri_val_dir/config.kdl"
             rm -rf "$niri_val_dir"
 
-            # 6. onix-theme CLI builds cleanly (including shellcheck) and responds to list/status
-            test -x ${lib.escapeShellArg "${host.onixThemePkg}/bin/onix-theme"}
+            # 6. onix-theme CLI is a compiled ELF binary wrapper (writeNuBin, zero bash!) and passes full 11-pack CLI checks
+            onix_theme_bin=${lib.escapeShellArg "${host.onixThemePkg}/bin/onix-theme"}
+            onix_theme_wrapped=${lib.escapeShellArg "${host.onixThemePkg}/bin/.onix-theme-wrapped"}
+            test -x "$onix_theme_bin"
+            file -b "$onix_theme_bin" | grep -Fq "ELF" || {
+              echo "${host.hostName}: onix-theme must be a compiled ELF binary wrapper (writeNuBin), got: $(file -b "$onix_theme_bin")" >&2
+              exit 1
+            }
+            test -x "$onix_theme_wrapped" || {
+              echo "${host.hostName}: missing writeNuBin wrapped target at $onix_theme_wrapped" >&2
+              exit 1
+            }
+            head -n 1 "$onix_theme_wrapped" | grep -Eq 'bin/nu --no-config-file' || {
+              echo "${host.hostName}: .onix-theme-wrapped must execute via nushell (zero bash), got: $(head -n 1 "$onix_theme_wrapped")" >&2
+              exit 1
+            }
             sandbox_dir="$(mktemp -d)"
-            HOME="$sandbox_dir/home" \
-              XDG_CONFIG_HOME="$sandbox_dir/config" \
-              XDG_DATA_HOME="$sandbox_dir/data" \
-              XDG_STATE_HOME="$sandbox_dir/state" \
-              ${lib.escapeShellArg "${host.onixThemePkg}/bin/onix-theme"} list >/dev/null
+            mkdir -p "$sandbox_dir/home" "$sandbox_dir/config/rio" "$sandbox_dir/data" "$sandbox_dir/state" "$sandbox_dir/mock-bin"
+            cp "$rio_config" "$sandbox_dir/config/rio/config.toml"
+            chmod 644 "$sandbox_dir/config/rio/config.toml"
+
+            run_onix_theme() {
+              HOME="$sandbox_dir/home" \
+                XDG_CONFIG_HOME="$sandbox_dir/config" \
+                XDG_DATA_HOME="$sandbox_dir/data" \
+                XDG_STATE_HOME="$sandbox_dir/state" \
+                "$onix_theme_bin" "$@"
+            }
+
+            # 6a. list (text + --json) reports all 11 unified theme packs
+            list_text="$(run_onix_theme list)"
+            for pack in ${lib.escapeShellArgs expectedThemePacks}; do
+              printf '%s\n' "$list_text" | grep -Fq "$pack" || {
+                echo "${host.hostName}: onix-theme list missing pack $pack" >&2
+                exit 1
+              }
+            done
+            run_onix_theme list --json | jq -e '
+              type == "array"
+              and length == 11
+              and ([.[].id] == ["op-xy","op-1-field","braun-tp1","e-ink-focus","kanagawa","tokyo-night","onix-obsidian","catppuccin-mocha","gruvbox-dark","nord","rose-pine"])
+            ' >/dev/null || {
+              echo "${host.hostName}: onix-theme list --json failed 11-pack contract" >&2
+              exit 1
+            }
+
+            # 6b. status --json matches canonical rex-niri / onix-flow schema with all 11 available_packs
+            run_onix_theme status --json | jq -e '
+              .pack == "op-xy"
+              and .mode == "dark"
+              and .density == "studio"
+              and .shader == "none"
+              and .source == "default"
+              and .updated_at == 0
+              and (.available_packs | length == 11)
+              and (.available_packs | index("onix-obsidian") != null)
+              and (.available_packs | index("rose-pine") != null)
+            ' >/dev/null || {
+              echo "${host.hostName}: onix-theme status --json schema mismatch" >&2
+              exit 1
+            }
+
+            # 6c. seed + apply new curated pack + Rio shader + Niri KDL + 0600 state.json + toggle-mode + next
+            run_onix_theme seed --quiet
+            test -L "$sandbox_dir/config/onix-theme/current"
+            test -f "$sandbox_dir/config/niri/onix-theme.kdl"
+            test -L "$sandbox_dir/config/fuzzel/fuzzel.ini"
+
+            apply_out="$(run_onix_theme apply --pack onix-obsidian --density compact --shader subtle-grain --source test --no-notify-daemon)"
+            printf '%s\n' "$apply_out" | grep -Fq "applied pack=onix-obsidian mode=dark density=compact shader=subtle-grain source=test" || {
+              echo "${host.hostName}: unexpected onix-theme apply output: $apply_out" >&2
+              exit 1
+            }
+            state_mode="$(stat -c '%a' "$sandbox_dir/state/onix-theme/state.json")"
+            [ "$state_mode" = "600" ] || {
+              echo "${host.hostName}: expected state.json mode 600, got $state_mode" >&2
+              exit 1
+            }
+            grep -Fq "gaps 4" "$sandbox_dir/config/niri/onix-theme.kdl"
+            grep -Fq "#FF5A1F" "$sandbox_dir/config/niri/onix-theme.kdl"
+            grep -Fq 'backend = "Webgpu"' "$sandbox_dir/config/rio/config.toml"
+            grep -Fq 'subtle-grain.slangp' "$sandbox_dir/config/rio/config.toml"
+            grep -Fq 'background = "#0A0A0C"' "$sandbox_dir/config/rio/config.toml"
+            grep -Fq 'margin = [8]' "$sandbox_dir/config/rio/config.toml"
+            grep -Fq 'size = 11' "$sandbox_dir/config/rio/config.toml"
+
+            run_onix_theme toggle-mode --no-notify-daemon --quiet
+            run_onix_theme status --json | jq -e '.pack == "op-1-field" and .mode == "light" and .density == "compact" and .shader == "subtle-grain"' >/dev/null
+            run_onix_theme toggle --no-notify-daemon --quiet
+            run_onix_theme status --json | jq -e '.pack == "op-xy" and .mode == "dark"' >/dev/null
+
+            run_onix_theme shader none --no-notify-daemon --quiet
+            grep -Fq 'backend = "Vulkan"' "$sandbox_dir/config/rio/config.toml"
+            if grep -Eq '^[[:space:]]*filters[[:space:]]*=' "$sandbox_dir/config/rio/config.toml"; then
+              echo "${host.hostName}: rio/config.toml still has filters after shader none" >&2
+              exit 1
+            fi
+
+            run_onix_theme next --no-notify-daemon --quiet
+            run_onix_theme status --json | jq -e '.pack == "op-1-field"' >/dev/null
+
+            # 6d. pick uses fuzzel --only-match and never crashes on unmatched Enter ("zzz")
+            ln -sf ${lib.escapeShellArg mockFuzzel} "$sandbox_dir/mock-bin/fuzzel"
+            PATH="$sandbox_dir/mock-bin:$PATH" MOCK_FUZZEL_REPLY="zzz" run_onix_theme pick --quiet
+            run_onix_theme status --json | jq -e '.pack == "op-1-field"' >/dev/null
+            PATH="$sandbox_dir/mock-bin:$PATH" MOCK_FUZZEL_REPLY="8" run_onix_theme pick --quiet
+            run_onix_theme status --json | jq -e '.pack == "catppuccin-mocha" and .mode == "dark"' >/dev/null
+
+            # 6e. invalid pack fails closed with exit 2
+            set +e
+            run_onix_theme apply --pack invalid-pack --no-notify-daemon >/dev/null 2>&1
+            bad_rc=$?
+            set -e
+            [ "$bad_rc" -eq 2 ] || {
+              echo "${host.hostName}: expected exit 2 for invalid pack, got $bad_rc" >&2
+              exit 1
+            }
             rm -rf "$sandbox_dir"
 
             # 7. rex-niri wrapper defaults REX_NIRI_TERMINAL to the host's apps.terminal.command

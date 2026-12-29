@@ -158,6 +158,7 @@ let
   niriPackage = self.inputs.niri.packages.${system}.niri;
   themesSourceDir = ../inventory/home-profiles/shared/desktop/themes;
   cockpitNcl = ../inventory/home-profiles/brittonr/noctalia/cockpit/onix-cockpit.ncl;
+  onixDesktopNcl = "${self}/modules/onix-desktop/onix-desktop.ncl";
 
   aspen3NiriActivationFile = pkgs.writeText "aspen3-niri-activation" aspen3Home.home.activation.installNiriConfig.data;
   desktopNiriActivationFile = pkgs.writeText "desktop-niri-activation" desktopHome.home.activation.installNiriConfig.data;
@@ -215,7 +216,7 @@ let
     assert ($cockpit_native.mantle_ready == true) "cockpit manifest must be mantle_ready"
     assert (($cockpit_native.categories | length) == 7) $"expected 7 cockpit categories, got ($cockpit_native.categories | length)"
     let declared_action_count = ($cockpit_native.categories | each {|c| $c.actions | length } | math sum)
-    assert ($declared_action_count == 48) $"expected 48 declared actions, got ($declared_action_count)"
+    assert ($declared_action_count == 52) $"expected 52 declared actions, got ($declared_action_count)"
     let theme_pick_action = (
       $cockpit_native.categories
       | each {|c| $c.actions }
@@ -223,12 +224,21 @@ let
       | where id == "appearance-theme-pick"
       | first
     )
-    for pack in ["op-xy", "op-1-field", "braun-tp1", "e-ink-focus", "kanagawa", "tokyo-night"] {
-      assert ($pack in $theme_pick_action.keywords) $"appearance-theme-pick missing live pack keyword ($pack)"
+    let all_live_packs = [
+      "op-xy" "op-1-field" "braun-tp1" "e-ink-focus" "kanagawa" "tokyo-night"
+      "onix-obsidian" "catppuccin-mocha" "gruvbox-dark" "nord" "rose-pine"
+    ]
+    for pack in $all_live_packs {
+      assert ($pack in $theme_pick_action.keywords) $"appearance-theme-pick missing unified live pack keyword ($pack)"
     }
-    for static_only in ["obsidian", "catppuccin", "gruvbox", "nord"] {
-      assert (not ($static_only in $theme_pick_action.keywords)) $"appearance-theme-pick must not advertise static-only HM theme keyword ($static_only)"
-    }
+
+    # 2b. Validate Mantle-native zero-Nix desktop manifest (`modules/onix-desktop/onix-desktop.ncl`).
+    let desktop_manifest = (^nickel export --format json $env.ONIX_DESKTOP_NCL | from json)
+    assert ($desktop_manifest.schema == "onix.desktop.mantle.v1") $"unexpected onix-desktop schema: ($desktop_manifest.schema)"
+    assert ($desktop_manifest.zero_nix == true) "onix-desktop.ncl must declare zero_nix = true"
+    assert ($desktop_manifest.themes.pack_count == 11) $"expected 11 unified packs in onix-desktop.ncl, got ($desktop_manifest.themes.pack_count)"
+    assert ($desktop_manifest.cockpit.action_count == 52) $"expected 52 cockpit actions in onix-desktop.ncl, got ($desktop_manifest.cockpit.action_count)"
+    assert (($desktop_manifest.checks | columns | length) == 6) $"expected 6 colocated checks in onix-desktop.ncl, got ($desktop_manifest.checks | columns | length)"
 
     def assert-nickel-rejects [label: string, expr: string, expected_err: string] {
       let res = ($expr | ^nickel export --format json | complete)
@@ -399,17 +409,18 @@ let
       assert (($got_rio_args | skip 2) == ["run", "rio-btop", "--inline"]) $"expected rio wrapper trailing args ['run', 'rio-btop', '--inline'], got ($got_rio_args)"
     }
 
-    # 4. Exercise onix-menu with realistic fake PATH capability gating, fail-closed `run`, and non-blocking `spawn-detached`.
+    # 4. Exercise onix-menu with realistic fake PATH capability gating, --live hardware badges,
+    #    fail-closed `run`, and non-blocking `spawn-detached`.
     let menu_all = (^$env.ONIX_MENU_BIN list --json --all | from json)
     assert ($menu_all.schema == "onix.cockpit.manifest.v1") "onix-menu schema mismatch"
     assert (($menu_all.categories | length) == 7) $"onix-menu expected 7 categories, got ($menu_all.categories | length)"
-    assert (($menu_all.actions | length) == 48) $"onix-menu --all expected 48 actions, got ($menu_all.actions | length)"
+    assert (($menu_all.actions | length) == 52) $"onix-menu --all expected 52 actions, got ($menu_all.actions | length)"
 
     let fake_aspen3_bin = ($env.TMPDIR | path join "fake-aspen3-bin")
     mkdir $fake_aspen3_bin
     for bin_name in [
       "mantle" "kiln-fleet" "lattice" "cairn" "swarm-news" "herdr-app" "rex-rune"
-      "radicle-desktop" "onix-deploy" "systemctl" "journalctl" "noctalia"
+      "radicle-desktop" "onix-deploy" "systemctl" "journalctl" "noctalia" "git"
       "cloud-hypervisor" "molten" "c0sd" "gammastep" "wl-walls-ctl" "onix-osk"
       "powerprofilesctl" "onix-sketch-swarm" "bluetui" "impala" "pwvucontrol"
       "screenshot-region" "screenshot-screen-edit" "record-region" "record-stop"
@@ -420,13 +431,16 @@ let
     }
 
     with-env { PATH: ([$fake_aspen3_bin] | append $env.PATH) } {
-      let menu_aspen3 = (^$env.ONIX_MENU_BIN list --json --host aspen3 | from json)
+      let menu_aspen3 = (^$env.ONIX_MENU_BIN list --json --live --host aspen3 | from json)
       let aspen3_ids = ($menu_aspen3.actions | get id)
-      assert (($aspen3_ids | length) >= 45) $"expected >=45 actions on aspen3 with full host PATH, got ($aspen3_ids | length)"
+      assert (($aspen3_ids | length) >= 49) $"expected >=49 actions on aspen3 with full host PATH, got ($aspen3_ids | length)"
+      assert (($menu_aspen3 | columns) | any {|c| $c == "live_badges" }) "onix-menu list --live --json must emit live_badges"
       for required_id in [
-        "mantle-search" "fleet-kiln-claims" "system-deploy-dry-run" "vm-cloud-hypervisor"
+        "mantle-search" "mantle-workflows" "fleet-live-picker" "project-worktree-launch"
+        "fleet-kiln-claims" "system-deploy-dry-run" "vm-cloud-hypervisor"
         "vm-c0sd-status" "hw-egpu-status" "hw-egpu-rescan" "hw-tablet-osk"
-        "hw-power-profile" "hw-sketch-to-swarm" "appearance-theme-pick" "keybinds-cheatsheet"
+        "hw-power-profile" "hw-sketch-to-swarm" "appearance-theme-pick"
+        "capture-hub" "keybinds-cheatsheet"
       ] {
         assert ($required_id in $aspen3_ids) $"aspen3 with host PATH must expose ($required_id)"
       }
@@ -716,6 +730,32 @@ let
     let aspen3_chord_count = (check-host-niri-and-keys "aspen3" $aspen3_niri_cfg $env.ASPEN3_KEYS_BIN true)
     let desktop_chord_count = (check-host-niri-and-keys "britton-desktop" $desktop_niri_cfg $env.DESKTOP_KEYS_BIN false)
 
+    # 7. Verify actionable onix-keys --execute <chord> --dry-run (spawn, niri-action, and safe copy-fallback).
+    let plan_spawn = (^$env.ASPEN3_KEYS_BIN --execute "Mod+Alt+Space" --dry-run | from json)
+    assert ($plan_spawn.dry_run == true) "onix-keys --execute --dry-run must report dry_run = true"
+    assert ($plan_spawn.mode == "spawn") $"expected Mod+Alt+Space mode='spawn', got ($plan_spawn.mode)"
+    assert (($plan_spawn.argv | first | path basename) == "onix-menu") $"expected Mod+Alt+Space argv head onix-menu, got ($plan_spawn.argv)"
+
+    let plan_action = (^$env.ASPEN3_KEYS_BIN --execute "Mod+Q" --dry-run | from json)
+    assert ($plan_action.mode == "niri-action") $"expected Mod+Q mode='niri-action', got ($plan_action.mode)"
+    assert ($plan_action.argv == ["niri", "msg", "action", "close-window"]) $"unexpected Mod+Q argv: ($plan_action.argv)"
+
+    let fallback_kb_json = ($env.TMPDIR | path join "onix-keys-fallback-fixture.json")
+    {
+      windowManagement: [
+        { key: "Mod+F1", spawn: ["sh", "-c", "echo unsafe"], comment: "Shell wrapped" }
+        { key: "Mod+F2", raw: "Mod+F2 { do-something; }", comment: "Raw KDL" }
+      ]
+    } | to json | save --force $fallback_kb_json
+    with-env { ONIX_NIRI_KEYBINDS_JSON: $fallback_kb_json } {
+      let plan_sh = (^$env.ASPEN3_KEYS_BIN --execute "Mod+F1" --dry-run | from json)
+      assert ($plan_sh.mode == "copy-fallback") $"sh -c binding must fall back to copy, got ($plan_sh.mode)"
+      assert (($plan_sh.argv | is-empty)) $"sh -c copy-fallback must have empty argv, got ($plan_sh.argv)"
+      let plan_raw = (^$env.ASPEN3_KEYS_BIN --execute "Mod+F2" --dry-run | from json)
+      assert ($plan_raw.mode == "copy-fallback") $"raw binding must fall back to copy, got ($plan_raw.mode)"
+      assert (($plan_raw.argv | is-empty)) $"raw copy-fallback must have empty argv, got ($plan_raw.argv)"
+    }
+
     let summary = {
       status: "ok"
       themes_verified: ($expected_themes | length)
@@ -757,6 +797,7 @@ in
             NIRI_BIN = lib.getExe niriPackage;
             THEMES_SOURCE_DIR = themesSourceDir;
             COCKPIT_NCL = cockpitNcl;
+            ONIX_DESKTOP_NCL = onixDesktopNcl;
             COCKPIT_MANIFEST_JSON = aspen3Home.xdg.configFile."onix/cockpit-manifest.json".source;
             ONIX_THEME_BIN = lib.getExe aspen3Home.onix.theme.package;
             ONIX_MENU_BIN = lib.getExe aspen3Home.onix.cockpit.packages.onix-menu;

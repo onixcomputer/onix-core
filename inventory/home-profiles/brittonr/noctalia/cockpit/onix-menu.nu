@@ -9,7 +9,7 @@
 # Usage:
 #   onix-menu                      Interactive hierarchical fuzzel palette
 #   onix-menu --flat               Interactive flat fuzzy search across all actions
-#   onix-menu list [--json] [--all] [--category <id>] [--host <name>]
+#   onix-menu list [--json] [--all] [--live] [--category <id>] [--host <name>]
 #   onix-menu category <id>        Jump directly into one category menu
 #   onix-menu run <action-id> [--inline] [--force]
 
@@ -192,6 +192,153 @@ def flatten-actions [categories: list<record>]: nothing -> list<record> {
   $out
 }
 
+# --- Bounded command helper & live hardware status badges ---
+
+def run-bounded [timeout_secs: string, argv: list<string>]: nothing -> record {
+  if ($argv | is-empty) {
+    return { stdout: "", stderr: "", exit_code: 1 }
+  }
+  let cmd = ($argv | first)
+  let args = ($argv | skip 1)
+  try {
+    if (has-bin "timeout") {
+      ^timeout --kill-after=0.2 $timeout_secs $cmd ...$args | complete
+    } else {
+      ^$cmd ...$args | complete
+    }
+  } catch {|err|
+    { stdout: "", stderr: $err.msg, exit_code: 1 }
+  }
+}
+
+def probe-power-profile []: nothing -> string {
+  if not (has-bin "powerprofilesctl") {
+    return ""
+  }
+  let res = (run-bounded "0.8" ["powerprofilesctl", "get"])
+  if $res.exit_code == 0 {
+    $res.stdout | str trim | lines | get -o 0 | default "" | str trim
+  } else {
+    ""
+  }
+}
+
+def probe-tablet-osk []: nothing -> string {
+  if (has-bin "pgrep") {
+    let pg = (run-bounded "0.5" ["pgrep", "-x", "onix-osk"])
+    if $pg.exit_code == 0 {
+      return "on"
+    }
+  }
+  let has_user_bus = ((($env.DBUS_SESSION_BUS_ADDRESS? | default "") | is-not-empty) or (($env.XDG_RUNTIME_DIR? | default "") | is-not-empty))
+  if (has-bin "systemctl") and $has_user_bus {
+    let sc = (run-bounded "0.5" ["systemctl", "--user", "is-active", "onix-osk.service"])
+    if $sc.exit_code == 0 and (($sc.stdout | str trim) == "active") {
+      return "on"
+    }
+  }
+  "off"
+}
+
+def probe-egpu-status []: nothing -> string {
+  let pci_dir = ($env.ONIX_PCI_DEVICES_DIR? | default "/sys/bus/pci/devices" | str trim)
+  if not ($pci_dir | path exists) {
+    return "detached"
+  }
+  let entries = (try { ls $pci_dir } catch { [] })
+  for dev in $entries {
+    let vendor_file = ($dev.name | path join "vendor")
+    if ($vendor_file | path exists) {
+      let vendor = (try { open --raw $vendor_file | str trim | str lowercase } catch { "" })
+      if $vendor == "0x10de" {
+        return "attached"
+      }
+    }
+  }
+  "detached"
+}
+
+def probe-amd-npu []: nothing -> string {
+  let dev_node = ($env.ONIX_NPU_DEV? | default "/dev/accel/accel0" | str trim)
+  let mod_dir = ($env.ONIX_NPU_MODULE_DIR? | default "/sys/module/amdxdna" | str trim)
+  if ($dev_node | path exists) {
+    return "ready"
+  }
+  if ($mod_dir | path exists) {
+    let initstate = ($mod_dir | path join "initstate")
+    if ($initstate | path exists) {
+      let state = (try { open --raw $initstate | str trim } catch { "" })
+      if $state == "live" {
+        return "ready"
+      }
+    } else {
+      return "ready"
+    }
+  }
+  "absent"
+}
+
+def probe-flow-shield []: nothing -> string {
+  let state_home = ($env.XDG_STATE_HOME? | default ($env.HOME | path join ".local" "state"))
+  let state_file = ($env.ONIX_FLOW_STATE? | default ($state_home | path join "onix-flow" "state.json") | str trim)
+  if not ($state_file | path exists) {
+    return ""
+  }
+  let parsed = (try { open --raw $state_file | from json } catch { null })
+  if $parsed == null {
+    return ""
+  }
+  let is_active = ($parsed.active? | default false)
+  if not $is_active {
+    return "shield:off"
+  }
+  let until_raw = ($parsed.until? | default "")
+  if ($until_raw | is-not-empty) {
+    let not_expired = (try { ($until_raw | into datetime) > (date now) } catch { true })
+    if not $not_expired {
+      return "shield:off"
+    }
+  }
+  "shield:on"
+}
+
+def hardware-live-badges []: nothing -> record {
+  let power = (probe-power-profile)
+  let osk = (probe-tablet-osk)
+  let egpu = (probe-egpu-status)
+  let npu = (probe-amd-npu)
+  let flow = (probe-flow-shield)
+  {
+    hw-power-profile: $power
+    hw-tablet-osk: $osk
+    hw-egpu-status: $egpu
+    hw-amd-npu: $npu
+    fleet-onix-flow: $flow
+    fleet-flow-toggle: $flow
+  }
+}
+
+def apply-live-badges [categories: list<record>, badges: record]: nothing -> list<record> {
+  $categories
+  | each {|cat|
+      let annotated = (
+        $cat.actions
+        | each {|act|
+            let badge = ($badges | get -o $act.id | default "")
+            if ($badge | is-not-empty) {
+              $act | merge {
+                label: $"($act.label) [($badge)]"
+                live_badge: $badge
+              }
+            } else {
+              $act
+            }
+          }
+      )
+      $cat | merge { actions: $annotated }
+    }
+}
+
 # --- UI, notifications, and process spawning ---
 
 def notify [title: string, body: string, urgency: string = "low"]: nothing -> nothing {
@@ -364,6 +511,47 @@ def terminal-wrap-argv [inner_argv: list<string>]: nothing -> list<string> {
     "kitty" | "foot" | "footclient" => ($term_argv | append ["--"] | append $inner_argv)
     "rio" | "ghostty" | "alacritty" | "xterm" | "urxvt" => ($term_argv | append ["-e"] | append $inner_argv)
     _ => ($term_argv | append ["--"] | append $inner_argv)
+  }
+}
+
+def terminal-wrap-dir-argv [dir: string, inner_argv: list<string> = []]: nothing -> list<string> {
+  let term_argv = (resolve-terminal-argv)
+  let base = ($term_argv | first | path basename)
+  let extra = ($term_argv | skip 1)
+  let has_inner = ($inner_argv | is-not-empty)
+  match $base {
+    "rio" => {
+      let with_dir = ($term_argv | append ["--working-dir", $dir])
+      if $has_inner { $with_dir | append ["-e"] | append $inner_argv } else { $with_dir }
+    }
+    "wezterm" | "wezterm-gui" => {
+      let with_start = if ("start" in $extra) { $term_argv } else { $term_argv | append ["start"] }
+      let with_dir = ($with_start | append ["--cwd", $dir])
+      if $has_inner { $with_dir | append ["--"] | append $inner_argv } else { $with_dir }
+    }
+    "kitty" => {
+      let with_dir = ($term_argv | append ["--directory", $dir])
+      if $has_inner { $with_dir | append ["--"] | append $inner_argv } else { $with_dir }
+    }
+    "ghostty" => {
+      let with_dir = ($term_argv | append [$"--working-directory=($dir)"])
+      if $has_inner { $with_dir | append ["-e"] | append $inner_argv } else { $with_dir }
+    }
+    "foot" | "footclient" => {
+      let with_dir = ($term_argv | append ["--working-directory", $dir])
+      if $has_inner { $with_dir | append ["--"] | append $inner_argv } else { $with_dir }
+    }
+    "alacritty" => {
+      let with_dir = ($term_argv | append ["--working-directory", $dir])
+      if $has_inner { $with_dir | append ["-e"] | append $inner_argv } else { $with_dir }
+    }
+    _ => {
+      if $has_inner {
+        terminal-wrap-argv $inner_argv
+      } else {
+        $term_argv
+      }
+    }
   }
 }
 
@@ -1001,6 +1189,872 @@ def builtin-keybinds-cheatsheet []: nothing -> nothing {
   }
 }
 
+# --- Repository & worktree discovery (bounded depth <= 3) ---
+
+def list-nonhidden-subdirs [dir: string]: nothing -> list<string> {
+  if not ($dir | path exists) {
+    return []
+  }
+  try {
+    ls --short-names $dir
+    | where type == "dir"
+    | where {|e| not ($e.name | str starts-with ".") }
+    | each {|e| $dir | path join $e.name }
+  } catch {
+    []
+  }
+}
+
+def is-git-repo-dir [dir: string]: nothing -> bool {
+  ($dir | path join ".git") | path exists
+}
+
+def scan-git-repos [root?: string]: nothing -> list<record> {
+  let git_root = (
+    if ($root | is-not-empty) {
+      $root | path expand
+    } else {
+      $env.ONIX_GIT_ROOT? | default ($env.HOME | path join "git") | str trim | path expand
+    }
+  )
+  if not ($git_root | path exists) {
+    return []
+  }
+
+  mut repos = []
+  for d1 in (list-nonhidden-subdirs $git_root) {
+    if (is-git-repo-dir $d1) {
+      $repos = ($repos | append $d1)
+      continue
+    }
+    for d2 in (list-nonhidden-subdirs $d1) {
+      if (is-git-repo-dir $d2) {
+        $repos = ($repos | append $d2)
+        continue
+      }
+      for d3 in (list-nonhidden-subdirs $d2) {
+        if (is-git-repo-dir $d3) {
+          $repos = ($repos | append $d3)
+        }
+      }
+    }
+  }
+
+  $repos
+  | uniq
+  | each {|p|
+      let rel = (try { $p | path relative-to $git_root } catch { $p | path basename })
+      {
+        name: $rel
+        path: $p
+      }
+    }
+  | sort-by name
+}
+
+# --- Interactive Mantle Workflow sub-menu ---
+
+def repo-has-workflows [dir: string]: nothing -> bool {
+  if not ($dir | path exists) {
+    return false
+  }
+  let wf_dir = ($dir | path join "workflows")
+  if ($wf_dir | path exists) {
+    let direct = (try { glob ($wf_dir | path join "*.ncl") } catch { [] })
+    if ($direct | is-not-empty) {
+      return true
+    }
+    let nested = (try { glob ($wf_dir | path join "**" "*.ncl") } catch { [] })
+    if ($nested | is-not-empty) {
+      return true
+    }
+  }
+  let eval_wf_dir = ($dir | path join "evals" "workflows")
+  if ($eval_wf_dir | path exists) {
+    let eval_hits = (try { glob ($eval_wf_dir | path join "*.ncl") } catch { [] })
+    if ($eval_hits | is-not-empty) {
+      return true
+    }
+  }
+  let root_wf = (try { glob ($dir | path join "*.workflow.ncl") } catch { [] })
+  ($root_wf | is-not-empty)
+}
+
+def repo-project-checks-file [repo: string]: nothing -> string {
+  let primary = ($repo | path join "mantle.ncl")
+  if ($primary | path exists) {
+    return $primary
+  }
+  let desktop = ($repo | path join "modules" "onix-desktop" "onix-desktop.ncl")
+  if ($desktop | path exists) {
+    return $desktop
+  }
+  ""
+}
+
+def query-mantle-workflows [repo: string]: nothing -> list<record> {
+  let res = (run-bounded "5" ["mantle", "workflow", "list", "--root", $repo, "--json"])
+  if $res.exit_code != 0 or (($res.stdout | str trim) | is-empty) {
+    return []
+  }
+  let parsed = (try { $res.stdout | from json } catch { null })
+  if $parsed == null {
+    return []
+  }
+  let wf_list = ($parsed.workflows? | default [])
+  $wf_list
+  | each {|w|
+      {
+        name: ($w.name? | default "" | into string)
+        path: ($w.path? | default "" | into string)
+        source: ($w.source? | default "workflows" | into string)
+        description: ($w.description? | default "" | into string)
+      }
+    }
+  | where {|w| $w.name | is-not-empty }
+}
+
+def builtin-mantle-workflows []: nothing -> nothing {
+  mut repo = ""
+  let env_root = ($env.ONIX_WORKFLOW_ROOT? | default "" | str trim)
+  if ($env_root | is-not-empty) and ($env_root | path exists) {
+    $repo = ($env_root | path expand)
+  } else if (repo-has-workflows $env.PWD) {
+    $repo = $env.PWD
+  } else {
+    let candidates = (scan-git-repos | where {|r| repo-has-workflows $r.path })
+    if ($candidates | is-empty) {
+      if ((repo-project-checks-file $env.PWD) | is-not-empty) {
+        $repo = $env.PWD
+      } else {
+        notify "Mantle Workflows" "No repos with workflows/*.ncl, evals/workflows/*.ncl, or *.workflow.ncl found" "low"
+        return
+      }
+    } else if ($candidates | length) == 1 {
+      $repo = ($candidates | first | get path)
+    } else {
+      let repo_rows = (
+        $candidates
+        | each {|r|
+            let title = (pad-right $"󰙅  ($r.name)" 32)
+            {
+              display: $"($title) — ($r.path)"
+              search: $"($r.name) ($r.path)"
+            }
+          }
+      )
+      let r_idx = (fuzzel-pick-searchable $repo_rows "workflow repo › " 100 16)
+      if ($r_idx | is-empty) {
+        return
+      }
+      $repo = ($candidates | get $r_idx | get path)
+    }
+  }
+
+  let workflows = (query-mantle-workflows $repo)
+  let checks_file = (repo-project-checks-file $repo)
+  if ($workflows | is-empty) {
+    if ($checks_file | is-not-empty) {
+      let inner = ((self-argv) | append ["workflow-exec", "project-checks", $repo, ""])
+      spawn-detached (terminal-wrap-argv $inner)
+      return
+    }
+    notify "Mantle Workflows" $"No workflows discovered in ($repo)" "low"
+    return
+  }
+
+  let wf_rows = (
+    $workflows
+    | each {|w|
+        let src = (pad-right $"[($w.source)]" 16)
+        let nm = (pad-right $w.name 30)
+        let flat_desc = ($w.description | str replace -ra '\s+' ' ' | str trim)
+        let short_desc = if ($flat_desc | str length -g) > 90 {
+          $"($flat_desc | str substring 0..87)..."
+        } else {
+          $flat_desc
+        }
+        {
+          display: $"($src) ($nm) ($short_desc)"
+          search: $"($w.name) ($w.path) ($w.source) ($flat_desc)"
+        }
+      }
+  )
+
+  let wf_idx = (fuzzel-pick-searchable $wf_rows $"workflows \(($repo | path basename)\) › " 110 18)
+  if ($wf_idx | is-empty) {
+    return
+  }
+
+  let wf = ($workflows | get $wf_idx)
+  let ops = [
+    { op: "check", label: $"󰄬  check           — Validate & lint ($wf.name) \(mantle workflow check --json\)" }
+    { op: "run", label: $"󰐊  run             — Execute ($wf.name) in terminal \(--allow-local-effects --progress text\)" }
+    { op: "project-checks", label: $"󰙅  project-checks  — Project colocated checks DAG \(mantle workflow project-checks --json\)" }
+  ]
+
+  let op_idx = (fuzzel-pick ($ops | get label) $"($wf.name) › " 96 5)
+  if ($op_idx | is-empty) {
+    return
+  }
+
+  let chosen = ($ops | get $op_idx)
+  let inner = ((self-argv) | append ["workflow-exec", $chosen.op, $repo, $wf.name])
+  spawn-detached (terminal-wrap-argv $inner)
+}
+
+# --- Interactive Live Fleet / Kiln / Lattice Picker ---
+
+def copy-to-clipboard [text: string, title: string, detail: string]: nothing -> nothing {
+  if (has-bin "wl-copy") {
+    try { $text | ^wl-copy }
+  }
+  notify $title $detail "low"
+}
+
+def claim-scope-summary [claim: record]: nothing -> string {
+  let scopes = ($claim.scopes? | default [])
+  if ($scopes | is-not-empty) {
+    let kind = ($scopes | describe)
+    if ($kind | str starts-with "list") {
+      return ($scopes | each {|s| $s | into string } | str join ", ")
+    }
+  }
+  let scope = ($claim.scope? | default "" | into string | str trim)
+  let target = ($claim.target? | default ($claim.repo? | default ($claim.repository? | default "")) | into string | str trim)
+  if ($target | is-not-empty) and ($scope | is-not-empty) {
+    if ($scope | str contains $target) { $scope } else { $"($target) ($scope)" }
+  } else if ($scope | is-not-empty) {
+    $scope
+  } else if ($target | is-not-empty) {
+    $target
+  } else {
+    ($claim.id? | default ($claim.claim_id? | default "claim") | into string)
+  }
+}
+
+def query-kiln-claims []: nothing -> list<record> {
+  if not (has-bin "kiln-fleet") {
+    return []
+  }
+  let res = (run-bounded "2" ["kiln-fleet", "claims"])
+  if $res.exit_code != 0 or (($res.stdout | str trim) | is-empty) {
+    return []
+  }
+  let parsed = (try { $res.stdout | from json } catch { null })
+  if $parsed == null {
+    return []
+  }
+  let kind = ($parsed | describe)
+  let rows = if ($kind | str starts-with "list") or ($kind | str starts-with "table") {
+    $parsed
+  } else {
+    $parsed.claims? | default []
+  }
+  $rows
+  | each {|c|
+      let id = ($c.id? | default ($c.claim_id? | default "") | into string)
+      let scope = (claim-scope-summary $c)
+      let holder = ($c.holder? | default ($c.session? | default ($c.tool? | default "unknown")) | into string)
+      let purpose = ($c.purpose? | default "" | into string | str replace -ra '\s+' ' ' | str trim)
+      let tag = (pad-right "[claim]" 10)
+      let sc_pad = (pad-right $scope 30)
+      let extra = if ($purpose | is-not-empty) { $"($holder) — ($purpose)" } else { $holder }
+      {
+        kind: "claim"
+        target: (if ($id | is-not-empty) { $id } else { $scope })
+        copy_text: (if ($id | is-not-empty) { $id } else { $scope })
+        display: $"($tag) ($sc_pad) ($extra)"
+        search: $"claim ($id) ($scope) ($holder) ($purpose)"
+        data: $c
+      }
+    }
+}
+
+def normalize-machine-entries [rows: list<record>]: nothing -> list<record> {
+  $rows
+  | each {|m|
+      let name = ($m.machine? | default ($m.name? | default ($m.host? | default "unknown")) | into string)
+      let health = ($m.health? | default ($m.status? | default ($m.state? | default "unknown")) | into string)
+      let state = ($m.state? | default "" | into string)
+      let draining = ($m.draining? | default false)
+      let drain_tag = if $draining { " draining" } else { "" }
+      let active_count = (try { $m.active_attempts? | default [] | length } catch { 0 })
+      let detail = if ($m.ready_work? != null) {
+        $"claims=($m.claims? | default 0) ready=($m.ready_work? | default 0) attempts=($m.attempts? | default 0)"
+      } else {
+        $"state=($state) active=($active_count)($drain_tag)"
+      }
+      let tag = (pad-right "[machine]" 10)
+      let nm_pad = (pad-right $name 22)
+      let hl_pad = (pad-right $"[($health)]" 14)
+      {
+        kind: "machine"
+        target: $name
+        copy_text: $name
+        display: $"($tag) ($nm_pad) ($hl_pad) ($detail)"
+        search: $"machine host ($name) ($health) ($state) ($detail)"
+        data: $m
+      }
+    }
+}
+
+def extract-machines-list [parsed: any]: nothing -> list<record> {
+  if $parsed == null {
+    return []
+  }
+  let kind = ($parsed | describe)
+  if ($kind | str starts-with "list") or ($kind | str starts-with "table") {
+    return $parsed
+  }
+  let m = ($parsed.machines? | default null)
+  if $m == null {
+    return []
+  }
+  let mkind = ($m | describe)
+  if ($mkind | str starts-with "list") or ($mkind | str starts-with "table") {
+    return $m
+  }
+  let nested = ($m.machines? | default null)
+  if $nested != null {
+    let nkind = ($nested | describe)
+    if ($nkind | str starts-with "list") or ($nkind | str starts-with "table") {
+      return $nested
+    }
+  }
+  []
+}
+
+def query-kiln-machines []: nothing -> list<record> {
+  if not (has-bin "kiln-fleet") {
+    return []
+  }
+  let m_res = (run-bounded "1.5" ["kiln-fleet", "machines"])
+  if $m_res.exit_code == 0 and (($m_res.stdout | str trim) | is-not-empty) {
+    let parsed = (try { $m_res.stdout | from json } catch { null })
+    let list = (extract-machines-list $parsed)
+    if ($list | is-not-empty) {
+      return (normalize-machine-entries $list)
+    }
+  }
+
+  let s_res = (run-bounded "2" ["kiln-fleet", "snapshot"])
+  if $s_res.exit_code == 0 and (($s_res.stdout | str trim) | is-not-empty) {
+    let parsed = (try { $s_res.stdout | from json } catch { null })
+    let list = (extract-machines-list $parsed)
+    if ($list | is-not-empty) {
+      return (normalize-machine-entries $list)
+    }
+  }
+
+  let st_res = (run-bounded "1.5" ["kiln-fleet", "status", "--format", "json"])
+  if $st_res.exit_code == 0 and (($st_res.stdout | str trim) | is-not-empty) {
+    let parsed = (try { $st_res.stdout | from json } catch { null })
+    if $parsed != null and (($parsed.machine? | default "") | is-not-empty) {
+      return (normalize-machine-entries [{
+        machine: $parsed.machine
+        health: "available"
+        state: "reporting"
+        claims: ($parsed.claims? | default 0)
+        ready_work: ($parsed.ready_work? | default 0)
+        attempts: ($parsed.attempts? | default 0)
+        open_decisions: ($parsed.open_decisions? | default 0)
+      }])
+    }
+  }
+
+  []
+}
+
+def format-lattice-run-item [run_id: string, wf_name: string, status: string, raw: record]: nothing -> record {
+  let tag = (pad-right "[lattice]" 10)
+  let id_pad = (pad-right $"#($run_id)" 8)
+  let wf_pad = (pad-right $wf_name 36)
+  {
+    kind: "lattice"
+    target: $run_id
+    copy_text: $run_id
+    display: $"($tag) ($id_pad) ($wf_pad) [($status)]"
+    search: $"lattice run ($run_id) ($wf_name) ($status)"
+    data: $raw
+  }
+}
+
+def query-lattice-runs []: nothing -> list<record> {
+  if not (has-bin "lattice") {
+    return []
+  }
+  let j_res = (run-bounded "2" ["lattice", "runs", "list", "--output", "json"])
+  if $j_res.exit_code == 0 and (($j_res.stdout | str trim) | is-not-empty) {
+    let parsed = (try { $j_res.stdout | from json } catch { null })
+    if $parsed != null {
+      let kind = ($parsed | describe)
+      if ($kind | str starts-with "list") or ($kind | str starts-with "table") {
+        return (
+          $parsed
+          | sort-by {|r| try { $r.run_id | into int } catch { 0 } } --reverse
+          | first 25
+          | each {|r|
+              let rid = ($r.run_id? | default "" | into string)
+              let wf = ($r.workflow_name? | default "unknown" | into string)
+              let st = ($r.status? | default "unknown" | into string)
+              format-lattice-run-item $rid $wf $st $r
+            }
+        )
+      }
+    }
+  }
+
+  let t_res = (run-bounded "2" ["lattice", "runs", "list"])
+  if $t_res.exit_code == 0 and (($t_res.stdout | str trim) | is-not-empty) {
+    return (
+      $t_res.stdout
+      | lines
+      | each {|line| $line | str trim }
+      | where {|line| $line | is-not-empty }
+      | reverse
+      | first 25
+      | each {|line|
+          let parsed = ($line | parse -r '^run\s+(?P<id>\S+)\s*\|\s*(?P<wf>[^|]+)\|\s*(?P<status>[^|]+)')
+          if ($parsed | is-not-empty) {
+            let row = ($parsed | first)
+            let rid = ($row.id | str trim)
+            let wf = ($row.wf | str trim)
+            let st = ($row.status | str trim)
+            format-lattice-run-item $rid $wf $st { run_id: $rid, workflow_name: $wf, status: $st }
+          } else {
+            format-lattice-run-item "" $line "raw" { line: $line }
+          }
+        }
+      | where {|item| ($item.target | is-not-empty) or ($item.display | is-not-empty) }
+    )
+  }
+
+  []
+}
+
+def collect-fleet-live-items []: nothing -> list<record> {
+  let claims = (query-kiln-claims)
+  let machines = (query-kiln-machines)
+  let runs = (query-lattice-runs)
+  $claims | append $machines | append $runs
+}
+
+def builtin-fleet-live-picker []: nothing -> nothing {
+  let items = (collect-fleet-live-items)
+  if ($items | is-empty) {
+    notify "Fleet Live Picker" "No live Kiln claims, machines, or Lattice runs available" "low"
+    return
+  }
+
+  let rows = ($items | each {|it| { display: $it.display, search: $it.search } })
+  let picked_idx = (fuzzel-pick-searchable $rows "fleet live › " 110 20)
+  if ($picked_idx | is-empty) {
+    return
+  }
+
+  let item = ($items | get $picked_idx)
+  match $item.kind {
+    "claim" => {
+      let ops = [
+        { op: "inspect", label: $"󰋼  Inspect claim details in terminal \(($item.target)\)" }
+        { op: "fleet", label: "󰒋  Open full Kiln fleet status & snapshot" }
+        { op: "copy", label: $"󰆏  Copy claim identifier \(($item.copy_text)\)" }
+      ]
+      let op_idx = (fuzzel-pick ($ops | get label) "claim › " 86 5)
+      if ($op_idx | is-empty) {
+        return
+      }
+      match ($ops | get $op_idx | get op) {
+        "inspect" => {
+          let inner = ((self-argv) | append ["fleet-exec", "inspect-claim", $item.target])
+          spawn-detached (terminal-wrap-argv $inner)
+        }
+        "fleet" => {
+          let inner = ((self-argv) | append ["run", "fleet-kiln-machines", "--inline"])
+          spawn-detached (terminal-wrap-argv $inner)
+        }
+        "copy" => {
+          copy-to-clipboard $item.copy_text "Kiln Claim" $"Copied: ($item.copy_text)"
+        }
+      }
+    }
+    "machine" => {
+      let host = $item.target
+      mut ops = []
+      if (has-bin "rex-niri") or (has-bin "rex") {
+        $ops = ($ops | append { op: "rex", label: $"󰘳  Jump to ($host) via Rex" })
+      }
+      if (has-bin "herdr-app") or (has-bin "herdr") {
+        $ops = ($ops | append { op: "herdr", label: $"󰆍  Jump to ($host) via Herdr" })
+      }
+      $ops = ($ops | append { op: "inspect", label: $"󰋼  Inspect ($host) Kiln status in terminal" })
+      $ops = ($ops | append { op: "copy", label: $"󰆏  Copy hostname \(($host)\)" })
+
+      let op_idx = (fuzzel-pick ($ops | get label) $"machine ($host) › " 86 6)
+      if ($op_idx | is-empty) {
+        return
+      }
+      match ($ops | get $op_idx | get op) {
+        "rex" => {
+          if (has-bin "rex-niri") {
+            spawn-detached ["rex-niri", "open", $host]
+          } else {
+            spawn-detached (terminal-wrap-argv ["rex", "-S", $host])
+          }
+        }
+        "herdr" => {
+          if (has-bin "herdr-app") {
+            spawn-detached ["herdr-app"]
+          } else {
+            let inner = ((self-argv) | append ["fleet-exec", "herdr-machine", $host])
+            spawn-detached (terminal-wrap-argv $inner)
+          }
+        }
+        "inspect" => {
+          let inner = ((self-argv) | append ["fleet-exec", "inspect-machine", $host])
+          spawn-detached (terminal-wrap-argv $inner)
+        }
+        "copy" => {
+          copy-to-clipboard $host "Fleet Machine" $"Copied hostname: ($host)"
+        }
+      }
+    }
+    "lattice" => {
+      let rid = $item.target
+      let ops = [
+        { op: "show", label: $"󰋼  Inspect run evidence \(lattice runs show ($rid)\)" }
+        { op: "query", label: $"󰍉  Query run status \(lattice runs query ($rid)\)" }
+        { op: "copy", label: $"󰆏  Copy run ID \(($rid)\)" }
+      ]
+      let op_idx = (fuzzel-pick ($ops | get label) $"lattice #($rid) › " 86 5)
+      if ($op_idx | is-empty) {
+        return
+      }
+      match ($ops | get $op_idx | get op) {
+        "show" => {
+          let inner = ((self-argv) | append ["fleet-exec", "lattice-show", $rid])
+          spawn-detached (terminal-wrap-argv $inner)
+        }
+        "query" => {
+          let inner = ((self-argv) | append ["fleet-exec", "lattice-query", $rid])
+          spawn-detached (terminal-wrap-argv $inner)
+        }
+        "copy" => {
+          copy-to-clipboard $rid "Lattice Run" $"Copied run ID: ($rid)"
+        }
+      }
+    }
+  }
+}
+
+# --- Project & Worktree Launcher ---
+
+def parse-git-worktrees [stdout: string]: nothing -> list<record> {
+  mut out = []
+  mut cur_path = ""
+  mut cur_head = ""
+  mut cur_branch = ""
+  mut cur_detached = false
+  mut cur_bare = false
+
+  for raw_line in ($stdout | lines) {
+    let line = ($raw_line | str trim)
+    if ($line | is-empty) {
+      if ($cur_path | is-not-empty) {
+        $out = ($out | append {
+          path: $cur_path
+          head: $cur_head
+          branch: $cur_branch
+          detached: $cur_detached
+          bare: $cur_bare
+        })
+        $cur_path = ""
+        $cur_head = ""
+        $cur_branch = ""
+        $cur_detached = false
+        $cur_bare = false
+      }
+      continue
+    }
+
+    if ($line | str starts-with "worktree ") {
+      $cur_path = ($line | str substring 9.. | str trim)
+    } else if ($line | str starts-with "HEAD ") {
+      $cur_head = ($line | str substring 5.. | str trim)
+    } else if ($line | str starts-with "branch ") {
+      $cur_branch = ($line | str substring 7.. | str replace "refs/heads/" "" | str trim)
+    } else if $line == "detached" {
+      $cur_detached = true
+    } else if $line == "bare" {
+      $cur_bare = true
+    }
+  }
+
+  if ($cur_path | is-not-empty) {
+    $out = ($out | append {
+      path: $cur_path
+      head: $cur_head
+      branch: $cur_branch
+      detached: $cur_detached
+      bare: $cur_bare
+    })
+  }
+  $out
+}
+
+def infer-repo-slug [repo_path: string, rel_name: string]: nothing -> string {
+  let rem = (run-bounded "1.5" ["git", "-C", $repo_path, "remote", "get-url", "origin"])
+  if $rem.exit_code == 0 {
+    let url = ($rem.stdout | str trim)
+    let parsed = ($url | parse -r '(?P<org>[^/:]+)/(?P<repo>[^/]+?)(?:\.git)?$')
+    if ($parsed | is-not-empty) {
+      let row = ($parsed | first)
+      return $"($row.org)/($row.repo)"
+    }
+  }
+  let parts = ($rel_name | split row "/" | where {|p| $p | is-not-empty })
+  if ($parts | length) >= 2 {
+    let tail = ($parts | last 2)
+    $"($tail | get 0)/($tail | get 1)"
+  } else {
+    $rel_name
+  }
+}
+
+def builtin-project-worktree-launch []: nothing -> nothing {
+  let repos = (scan-git-repos)
+  if ($repos | is-empty) {
+    notify "Project Launcher" "No git repositories found under ~/git" "low"
+    return
+  }
+
+  let repo_rows = (
+    $repos
+    | each {|r|
+        let has_mantle = ((($r.path | path join "mantle.devshell.ncl") | path exists) or (($r.path | path join "mantle.ncl") | path exists))
+        let badge = if $has_mantle { " [mantle]" } else { "" }
+        let title = (pad-right $"󰊢  ($r.name)($badge)" 40)
+        {
+          display: $"($title) — ($r.path)"
+          search: $"($r.name) ($r.path) ($badge)"
+        }
+      }
+  )
+
+  let repo_idx = (fuzzel-pick-searchable $repo_rows "project › " 106 18)
+  if ($repo_idx | is-empty) {
+    return
+  }
+
+  let repo = ($repos | get $repo_idx)
+  let wt_res = (run-bounded "2" ["git", "-C", $repo.path, "worktree", "list", "--porcelain"])
+  let parsed_wts = if $wt_res.exit_code == 0 {
+    parse-git-worktrees $wt_res.stdout
+  } else {
+    []
+  }
+  let worktrees = if ($parsed_wts | is-not-empty) {
+    $parsed_wts
+  } else {
+    [{ path: $repo.path, head: "", branch: "HEAD", detached: false, bare: false }]
+  }
+
+  let wt_rows = (
+    $worktrees
+    | each {|w|
+        let label = if ($w.branch | is-not-empty) {
+          $w.branch
+        } else if $w.detached {
+          let short_head = if ($w.head | str length -g) > 8 {
+            $w.head | str substring 0..7
+          } else {
+            $w.head
+          }
+          $"detached@($short_head)"
+        } else if $w.bare {
+          "(bare)"
+        } else {
+          "HEAD"
+        }
+        let col = (pad-right $"󰘬  ($label)" 32)
+        {
+          display: $"($col) — ($w.path)"
+          search: $"($label) ($w.path) ($w.head)"
+        }
+      }
+    | append {
+        display: "󰐕  + Create new worktree (onix-worktree-gc new)"
+        search: "create new worktree onix-worktree-gc add"
+      }
+  )
+
+  let wt_idx = (fuzzel-pick-searchable $wt_rows $"worktree \(($repo.name)\) › " 110 16)
+  if ($wt_idx | is-empty) {
+    return
+  }
+
+  mut target_dir = ""
+  if $wt_idx < ($worktrees | length) {
+    $target_dir = ($worktrees | get $wt_idx | get path)
+  } else {
+    if not (has-bin "onix-worktree-gc") {
+      notify "Worktree Launcher" "onix-worktree-gc is not installed in PATH" "normal"
+      return
+    }
+    let slug = (fuzzel-prompt-text "worktree slug › " "e.g. feat-cockpit-ux")
+    if ($slug | is-empty) {
+      return
+    }
+    if not ($slug =~ '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
+      notify "Worktree Launcher" $"Invalid worktree slug: ($slug)" "normal"
+      return
+    }
+    let org_repo = (infer-repo-slug $repo.path $repo.name)
+    let create_res = (run-bounded "15" ["onix-worktree-gc", "new", $org_repo, $slug, "--json"])
+    if $create_res.exit_code != 0 {
+      notify "Worktree Launcher" $"onix-worktree-gc new failed: ($create_res.stderr | str trim)" "normal"
+      return
+    }
+    let created = (try { $create_res.stdout | from json } catch { null })
+    let created_path = if $created != null {
+      $created.worktree_path? | default ($created.path? | default "") | into string | str trim
+    } else {
+      ""
+    }
+    if ($created_path | is-empty) or (not ($created_path | path exists)) {
+      notify "Worktree Launcher" $"Worktree created but path could not be resolved from output" "normal"
+      return
+    }
+    $target_dir = $created_path
+  }
+
+  let has_devshell = (
+    (($target_dir | path join "mantle.devshell.ncl") | path exists)
+    or (($target_dir | path join "mantle.ncl") | path exists)
+  )
+  if $has_devshell and (has-bin "mantle") {
+    let launch_modes = [
+      $"󰆍  Open terminal in ($target_dir | path basename)"
+      $"󰏗  Open terminal with mantle develop \(($target_dir | path basename)\)"
+    ]
+    let mode_idx = (fuzzel-pick $launch_modes "launch › " 86 4)
+    if ($mode_idx | is-empty) {
+      return
+    }
+    if $mode_idx == 1 {
+      spawn-detached (terminal-wrap-dir-argv $target_dir ["mantle", "develop"])
+      return
+    }
+  }
+
+  spawn-detached (terminal-wrap-dir-argv $target_dir)
+}
+
+# --- Unified 2-Keystroke Capture Sub-Menu ---
+
+def builtin-capture-hub []: nothing -> nothing {
+  mut items = []
+
+  if (has-bin "onix-screenshot") {
+    $items = ($items | append {
+      label: "󰹑  Region Screenshot"
+      desc: "Select a screen region and annotate with Satty"
+      argv: ["onix-screenshot"]
+      keywords: "region screenshot snip slurp grim satty"
+    })
+  } else if (has-bin "screenshot-region") {
+    $items = ($items | append {
+      label: "󰹑  Region Screenshot"
+      desc: "Select a screen region and annotate with Satty"
+      argv: ["screenshot-region"]
+      keywords: "region screenshot snip slurp grim satty"
+    })
+  }
+
+  if (has-bin "screenshot-screen-edit") {
+    $items = ($items | append {
+      label: "󰍹  Screen + Edit"
+      desc: "Capture full screen and open in Satty editor"
+      argv: ["screenshot-screen-edit"]
+      keywords: "screen fullscreen edit annotate satty"
+    })
+  }
+
+  if (has-bin "onix-sketch-swarm") {
+    $items = ($items | append {
+      label: "󰏪  Sketch to Swarm"
+      desc: "Capture tablet sketch + voice intent into Cairn change"
+      argv: ["onix-sketch-swarm", "--region", "--voice"]
+      keywords: "sketch swarm pen tablet rnote cairn"
+    })
+  } else if (has-bin "sketch-to-swarm") {
+    $items = ($items | append {
+      label: "󰏪  Sketch to Swarm"
+      desc: "Capture tablet sketch + voice intent into Cairn change"
+      argv: ["sketch-to-swarm"]
+      keywords: "sketch swarm pen tablet rnote cairn"
+    })
+  }
+
+  if (has-bin "onix-voice-capture") {
+    $items = ($items | append {
+      label: "󰍬  Voice Dictate"
+      desc: "Start/stop Earwig dictation (onix-voice-capture)"
+      argv: ["onix-voice-capture"]
+      keywords: "voice dictate speech earwig mic note"
+    })
+    $items = ($items | append {
+      label: "󰏫  Type Note"
+      desc: "Type a quick note to clipboard, Mneme, or Swarm"
+      argv: ["onix-voice-capture", "--type"]
+      keywords: "type note text mneme inbox"
+    })
+  }
+
+  if (has-bin "record-region") {
+    $items = ($items | append {
+      label: "󰑋  Record Region"
+      desc: "Select a screen region and start video recording"
+      argv: ["record-region"]
+      keywords: "record video screencast region start"
+    })
+  }
+
+  if (has-bin "record-stop") {
+    $items = ($items | append {
+      label: "󰓛  Stop Recording"
+      desc: "Stop active screen recording and finalize video"
+      argv: ["record-stop"]
+      keywords: "stop recording video screencast finish"
+    })
+  }
+
+  if ($items | is-empty) {
+    notify "Capture Hub" "No screenshot, voice, sketch, or recording helpers found in PATH" "low"
+    return
+  }
+
+  let rows = (
+    $items
+    | each {|it|
+        let title = (pad-right $it.label 28)
+        let disp = $"($title) — ($it.desc)"
+        {
+          display: $disp
+          search: $"($disp) ($it.keywords)"
+        }
+      }
+  )
+
+  let picked_idx = (fuzzel-pick-searchable $rows "capture › " 92 10)
+  if ($picked_idx | is-empty) {
+    return
+  }
+
+  spawn-detached ($items | get $picked_idx | get argv)
+}
+
 # --- Action execution dispatcher ---
 
 def execute-builtin-inline [name: string, hold: bool]: nothing -> nothing {
@@ -1069,6 +2123,10 @@ def execute-action [action: record, current_host: string, inline: bool, force: b
 
     match $handler {
       "mantle-search" => { builtin-mantle-search }
+      "mantle-workflows" => { builtin-mantle-workflows }
+      "fleet-live-picker" => { builtin-fleet-live-picker }
+      "project-worktree-launch" => { builtin-project-worktree-launch }
+      "capture-hub" => { builtin-capture-hub }
       "onix-deploy-dry-run" => { launch-deploy-flow "dry-run" $current_host $inline }
       "onix-deploy-smoke" => { launch-deploy-flow "smoke" $current_host $inline }
       "session-lock" => { builtin-session-lock }
@@ -1212,7 +2270,8 @@ def main [
 ] {
   let manifest = (load-manifest)
   let host = (resolve-hostname $host)
-  let categories = (filter-manifest $manifest $host false)
+  let badges = (hardware-live-badges)
+  let categories = (apply-live-badges (filter-manifest $manifest $host false) $badges)
   let prompt = ($manifest.prompt? | default "onix › ")
 
   if $flat {
@@ -1226,12 +2285,19 @@ def main [
 def "main list" [
   --json (-j)              # Emit structured JSON with categories and filtered actions
   --all (-a)               # Include host/capability-gated actions that are unavailable here
+  --live (-l)              # Probe live hardware/flow status badges and annotate action labels inline
   --category (-c): string  # Filter to a single category id
   --host: string           # Override detected hostname for capability filtering
 ] {
   let manifest = (load-manifest)
   let host = (resolve-hostname $host)
   mut categories = (filter-manifest $manifest $host $all)
+  mut live_badges = {}
+
+  if $live {
+    $live_badges = (hardware-live-badges)
+    $categories = (apply-live-badges $categories $live_badges)
+  }
 
   if ($category | is-not-empty) {
     let target = ($category | str lowercase)
@@ -1241,12 +2307,17 @@ def "main list" [
   let actions = (flatten-actions $categories)
 
   if $json {
-    let payload = {
+    let base_payload = {
       schema: ($manifest.schema? | default "onix.cockpit.manifest.v1")
       version: ($manifest.version? | default 1)
       host: $host
       categories: $categories
       actions: $actions
+    }
+    let payload = if $live {
+      $base_payload | merge { live_badges: $live_badges }
+    } else {
+      $base_payload
     }
     print ($payload | to json)
   } else {
@@ -1261,7 +2332,8 @@ def "main category" [
 ] {
   let manifest = (load-manifest)
   let host = (resolve-hostname $host)
-  let categories = (filter-manifest $manifest $host false)
+  let badges = (hardware-live-badges)
+  let categories = (apply-live-badges (filter-manifest $manifest $host false) $badges)
   let target = ($id | str lowercase)
   let matches = ($categories | where {|c| ($c.id | str lowercase) == $target })
 
@@ -1521,4 +2593,128 @@ def "main deploy-exec" [
     ["onix-deploy"] | append $base_args | append ["--smoke-only"]
   }
   run-argv-inline $argv true
+}
+
+# Internal terminal runner for interactive Mantle workflow check / run / project-checks
+def "main workflow-exec" [
+  op: string              # Operation: check, run, or project-checks
+  repo: string            # Repository root path
+  workflow: string = ""   # Workflow name or relative path
+] {
+  if not ($repo | path exists) {
+    print -e $"Repository path not found: ($repo)"
+    hold-prompt 2
+    exit 2
+  }
+  cd $repo
+
+  match $op {
+    "check" => {
+      if ($workflow | is-empty) or ($workflow | str starts-with "-") {
+        print -e $"Invalid workflow name for check: ($workflow)"
+        hold-prompt 2
+        exit 2
+      }
+      run-argv-inline ["mantle", "workflow", "check", $workflow, "--json"] true
+    }
+    "run" => {
+      if ($workflow | is-empty) or ($workflow | str starts-with "-") {
+        print -e $"Invalid workflow name for run: ($workflow)"
+        hold-prompt 2
+        exit 2
+      }
+      run-argv-inline ["mantle", "workflow", "run", $workflow, "--allow-local-effects", "--progress", "text"] true
+    }
+    "project-checks" => {
+      let checks_file = (repo-project-checks-file $repo)
+      let argv = if ($checks_file | is-not-empty) and (($checks_file | path basename) != "mantle.ncl") {
+        ["mantle", "workflow", "project-checks", "--file", $checks_file, "--json"]
+      } else {
+        ["mantle", "workflow", "project-checks", "--json"]
+      }
+      run-argv-inline $argv true
+    }
+    _ => {
+      print -e $"Unknown workflow operation: ($op)"
+      hold-prompt 2
+      exit 2
+    }
+  }
+}
+
+# Internal terminal runner for live Fleet / Kiln / Lattice inspection actions
+def "main fleet-exec" [
+  op: string              # Operation: inspect-claim, inspect-machine, lattice-show, lattice-query, herdr-machine
+  target: string = ""     # Claim ID, hostname, or Lattice run ID
+] {
+  match $op {
+    "inspect-claim" => {
+      print $"=== Kiln Claim Details \(($target)\) ==="
+      let res = (run-bounded "4" ["kiln-fleet", "claims"])
+      if $res.exit_code == 0 {
+        let parsed = (try { $res.stdout | from json } catch { null })
+        if $parsed != null {
+          let rows = if (($parsed | describe) | str starts-with "list") { $parsed } else { $parsed.claims? | default [] }
+          let matching = ($rows | where {|c| (($c.id? | default ($c.claim_id? | default "") | into string) == $target) or ((claim-scope-summary $c) == $target) })
+          if ($matching | is-not-empty) {
+            print ($matching | to json)
+          } else {
+            print ($res.stdout | str trim)
+          }
+        } else {
+          print ($res.stdout | str trim)
+        }
+      } else {
+        print -e ($res.stderr | str trim)
+      }
+      hold-prompt $res.exit_code
+    }
+    "inspect-machine" => {
+      print $"=== Fleet Machine Status: ($target) ==="
+      let machines = (query-kiln-machines | where {|m| $m.target == $target })
+      if ($machines | is-not-empty) {
+        print ($machines | first | get data | to json)
+      } else {
+        let st = (run-bounded "3" ["kiln-fleet", "status", "--format", "json"])
+        if $st.exit_code == 0 { print ($st.stdout | str trim) } else { print -e ($st.stderr | str trim) }
+      }
+      print "\n=== Kiln Rollout Status ==="
+      let ro = (run-bounded "3" ["kiln-fleet", "rollout-status"])
+      if $ro.exit_code == 0 and (($ro.stdout | str trim) | is-not-empty) {
+        print ($ro.stdout | str trim)
+      } else {
+        print "(no active rollouts)"
+      }
+      hold-prompt 0
+    }
+    "lattice-show" => {
+      if ($target | is-empty) or ($target | str starts-with "-") {
+        print -e $"Invalid Lattice run ID: ($target)"
+        hold-prompt 2
+        exit 2
+      }
+      run-argv-inline ["lattice", "runs", "show", $target] true
+    }
+    "lattice-query" => {
+      if ($target | is-empty) or ($target | str starts-with "-") {
+        print -e $"Invalid Lattice run ID: ($target)"
+        hold-prompt 2
+        exit 2
+      }
+      run-argv-inline ["lattice", "runs", "query", $target] true
+    }
+    "herdr-machine" => {
+      if ($target | is-empty) or ($target | str starts-with "-") {
+        print -e $"Invalid Herdr machine target: ($target)"
+        hold-prompt 2
+        exit 2
+      }
+      run-argv-inline ["herdr", "--machine", $target, "workspace", "list"] true
+    }
+    _ => {
+      print -e $"Unknown fleet-exec operation: ($op)"
+      hold-prompt 2
+      exit 2
+    }
+  }
 }

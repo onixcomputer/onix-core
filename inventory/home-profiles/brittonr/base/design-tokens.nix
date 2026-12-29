@@ -58,7 +58,9 @@ let
                 </pattern>
                 <radialGradient id="oled-vignette" gradientUnits="userSpaceOnUse" cx="1920" cy="993.6" r="2312.5">
                   <stop offset="0%" stop-color="${wp.baseColor}" stop-opacity="0"/>
-                  <stop offset="56%" stop-color="${wp.baseColor}" stop-opacity="${toString (wp.vignetteOpacity * 0.1875)}"/>
+                  <stop offset="56%" stop-color="${wp.baseColor}" stop-opacity="${
+                    toString (wp.vignetteOpacity * 0.1875)
+                  }"/>
                   <stop offset="100%" stop-color="${wp.baseColor}" stop-opacity="${toString wp.vignetteOpacity}"/>
                 </radialGradient>
               </defs>
@@ -80,7 +82,9 @@ let
                 </pattern>
                 <radialGradient id="etched-vignette" gradientUnits="userSpaceOnUse" cx="1920" cy="1080" r="2380">
                   <stop offset="0%" stop-color="${shadowColor}" stop-opacity="0"/>
-                  <stop offset="68%" stop-color="${shadowColor}" stop-opacity="${toString (wp.vignetteOpacity * 0.25)}"/>
+                  <stop offset="68%" stop-color="${shadowColor}" stop-opacity="${
+                    toString (wp.vignetteOpacity * 0.25)
+                  }"/>
                   <stop offset="100%" stop-color="${shadowColor}" stop-opacity="${toString wp.vignetteOpacity}"/>
                 </radialGradient>
               </defs>
@@ -108,7 +112,9 @@ let
                 </pattern>
                 <radialGradient id="micro-vignette" gradientUnits="userSpaceOnUse" cx="1920" cy="993.6" r="2312.5">
                   <stop offset="0%" stop-color="${shadowColor}" stop-opacity="0"/>
-                  <stop offset="58%" stop-color="${shadowColor}" stop-opacity="${toString (wp.vignetteOpacity * 0.25)}"/>
+                  <stop offset="58%" stop-color="${shadowColor}" stop-opacity="${
+                    toString (wp.vignetteOpacity * 0.25)
+                  }"/>
                   <stop offset="100%" stop-color="${shadowColor}" stop-opacity="${toString wp.vignetteOpacity}"/>
                 </radialGradient>
               </defs>
@@ -127,7 +133,9 @@ let
                 </pattern>
                 <radialGradient id="paper-vignette" gradientUnits="userSpaceOnUse" cx="1920" cy="1080" r="2420">
                   <stop offset="0%" stop-color="${shadowColor}" stop-opacity="0"/>
-                  <stop offset="72%" stop-color="${shadowColor}" stop-opacity="${toString (wp.vignetteOpacity * 0.25)}"/>
+                  <stop offset="72%" stop-color="${shadowColor}" stop-opacity="${
+                    toString (wp.vignetteOpacity * 0.25)
+                  }"/>
                   <stop offset="100%" stop-color="${shadowColor}" stop-opacity="${toString wp.vignetteOpacity}"/>
                 </radialGradient>
               </defs>
@@ -260,24 +268,22 @@ let
     light-white = "${p.ansi16.lightWhite}"
   '';
 
-  renderNiriRexRule =
-    prefix: hex:
-    ''
-      window-rule {
-          match app-id=r#"^rex\.${prefix}\."#
-          focus-ring {
-              active-color "${hex}"
-          }
-          border {
-              active-color "${hex}"
-              inactive-color "${hex}66"
-          }
-          tab-indicator {
-              active-color "${hex}"
-              inactive-color "${hex}66"
-          }
-      }
-    '';
+  renderNiriRexRule = prefix: hex: ''
+    window-rule {
+        match app-id=r#"^rex\.${prefix}\."#
+        focus-ring {
+            active-color "${hex}"
+        }
+        border {
+            active-color "${hex}"
+            inactive-color "${hex}66"
+        }
+        tab-indicator {
+            active-color "${hex}"
+            inactive-color "${hex}66"
+        }
+    }
+  '';
 
   mkNiriThemeKdl =
     p:
@@ -582,7 +588,7 @@ in
       type = lib.types.path;
       readOnly = true;
       default = catalogJsonFile;
-      description = "Store path to the full canonical JSON catalog of all 6 design-token packs.";
+      description = "Store path to the full canonical JSON catalog of all 11 unified design-token packs.";
     };
   };
 }

@@ -6,10 +6,14 @@
 # evaluation of the sibling `../lib/niri-keybinds.ncl` for standalone usage.
 #
 # Usage:
-#   onix-keys                  Interactive searchable fuzzel cheatsheet
-#   onix-keys --json           Structured JSON array of {category, chord, kind, summary}
-#   onix-keys --table          Formatted Nushell table for terminal viewing
-#   onix-keys --category <str> Filter by category name (case-insensitive substring)
+#   onix-keys                      Interactive searchable fuzzel cheatsheet (Run now / Copy chord)
+#   onix-keys --run                Interactive fuzzel picker that executes the selected binding immediately
+#   onix-keys --copy               Interactive fuzzel picker that copies the selected chord only
+#   onix-keys --execute <chord> [--dry-run]
+#                                  Execute (or dry-run resolve argv for) a specific keybind chord
+#   onix-keys --json               Structured JSON array of {category, chord, kind, summary}
+#   onix-keys --table              Formatted Nushell table for terminal viewing
+#   onix-keys --category <str>     Filter by category name (case-insensitive substring)
 
 const SELF_DIR = (path self | path dirname)
 
@@ -201,7 +205,8 @@ def normalize-binding [category: string, binding: record]: nothing -> record {
   let cols = ($binding | columns)
 
   if ("action" in $cols) {
-    let base = ($binding.action | str replace -a "-" " " | str capitalize)
+    let action_name = ($binding.action | str trim)
+    let base = ($action_name | str replace -a "-" " " | str capitalize)
     let args = ($binding.args? | default "" | str trim)
     let action_text = if ($args | is-not-empty) { $"($base) ($args)" } else { $base }
     let summary = if ($comment | is-not-empty) {
@@ -214,6 +219,10 @@ def normalize-binding [category: string, binding: record]: nothing -> record {
       chord: $chord
       kind: "action"
       summary: $summary
+      action_name: $action_name
+      action_args: $args
+      spawn_argv: []
+      raw_kdl: ""
     }
   } else if ("spawn" in $cols) {
     let expanded = ($binding.spawn | each {|tok| expand-placeholders $tok })
@@ -229,6 +238,10 @@ def normalize-binding [category: string, binding: record]: nothing -> record {
       chord: $chord
       kind: "spawn"
       summary: $summary
+      action_name: ""
+      action_args: ""
+      spawn_argv: $expanded
+      raw_kdl: ""
     }
   } else if ("raw" in $cols) {
     let clean = (
@@ -251,6 +264,10 @@ def normalize-binding [category: string, binding: record]: nothing -> record {
       chord: $chord
       kind: "raw"
       summary: $summary
+      action_name: ""
+      action_args: ""
+      spawn_argv: []
+      raw_kdl: $clean
     }
   } else {
     {
@@ -258,6 +275,224 @@ def normalize-binding [category: string, binding: record]: nothing -> record {
       chord: $chord
       kind: "unknown"
       summary: (if ($comment | is-not-empty) { $comment } else { "(unspecified binding)" })
+      action_name: ""
+      action_args: ""
+      spawn_argv: []
+      raw_kdl: ""
+    }
+  }
+}
+
+def public-entries [entries: list<record>]: nothing -> list<record> {
+  $entries | each {|e|
+    {
+      category: $e.category
+      chord: $e.chord
+      kind: $e.kind
+      summary: $e.summary
+    }
+  }
+}
+
+def resolve-external-bin [name: string]: nothing -> string {
+  if ($name | is-empty) {
+    return ""
+  }
+  let found = (which -a $name | where type == "external")
+  if ($found | is-not-empty) {
+    $found | first | get path
+  } else {
+    ""
+  }
+}
+
+def has-bin [name: string]: nothing -> bool {
+  (resolve-external-bin $name) | is-not-empty
+}
+
+def copy-chord-and-notify [entry: record, extra_note: string = ""]: nothing -> nothing {
+  if (has-bin "wl-copy") {
+    try { $entry.chord | ^wl-copy }
+  }
+  if (has-bin "notify-send") {
+    let body = if ($extra_note | is-not-empty) {
+      $"($entry.category): ($entry.summary) — ($extra_note)"
+    } else {
+      $"($entry.category): ($entry.summary)"
+    }
+    ^notify-send -a "Keybinds" -u low $"($entry.chord)" $body
+  }
+}
+
+def spawn-detached [argv: list<string>]: nothing -> nothing {
+  if ($argv | is-empty) {
+    return
+  }
+
+  if (($env.NIRI_SOCKET? | default "") | is-not-empty) and (has-bin "niri") {
+    let res = (^niri msg action spawn -- ...$argv | complete)
+    if $res.exit_code == 0 {
+      return
+    }
+  }
+
+  if (($env.DBUS_SESSION_BUS_ADDRESS? | default "") | is-not-empty) and (has-bin "systemd-run") {
+    let res = (^systemd-run --user --quiet --collect -- ...$argv | complete)
+    if $res.exit_code == 0 {
+      return
+    }
+  }
+
+  if (has-bin "setsid") {
+    try {
+      ^setsid -f ...$argv o> /dev/null e> /dev/null
+    }
+    return
+  }
+
+  let cmd = ($argv | first)
+  let args = ($argv | skip 1)
+  ^$cmd ...$args
+}
+
+def plan-binding-execution [entry: record]: nothing -> record {
+  match $entry.kind {
+    "action" => {
+      let action_tokens = (
+        $entry.action_name
+        | split row -r '\s+'
+        | where {|t| $t | is-not-empty }
+      )
+      let arg_tokens = (
+        $entry.action_args
+        | split row -r '\s+'
+        | where {|t| $t | is-not-empty }
+      )
+      let argv = (["niri", "msg", "action"] | append $action_tokens | append $arg_tokens)
+      let niri_bin = (resolve-external-bin "niri")
+      {
+        chord: $entry.chord
+        category: $entry.category
+        kind: "action"
+        summary: $entry.summary
+        mode: "niri-action"
+        executable: (if ($niri_bin | is-not-empty) { $niri_bin } else { "niri" })
+        executable_found: ($niri_bin | is-not-empty)
+        argv: $argv
+        reason: ""
+      }
+    }
+    "spawn" => {
+      let raw_argv = ($entry.spawn_argv? | default [])
+      if ($raw_argv | is-empty) {
+        return {
+          chord: $entry.chord
+          category: $entry.category
+          kind: "spawn"
+          summary: $entry.summary
+          mode: "copy-fallback"
+          executable: ""
+          executable_found: false
+          argv: []
+          reason: "empty spawn command; copied chord instead"
+        }
+      }
+
+      let raw_head = ($raw_argv | first)
+      let raw_second = ($raw_argv | get -o 1 | default "")
+      let head_base = ($raw_head | path basename)
+      if ($head_base in ["sh", "bash"]) and ($raw_second == "-c") {
+        return {
+          chord: $entry.chord
+          category: $entry.category
+          kind: "spawn"
+          summary: $entry.summary
+          mode: "copy-fallback"
+          executable: ""
+          executable_found: false
+          argv: []
+          reason: "shell-wrapped binding falls back to copy (no sh -c execution)"
+        }
+      }
+
+      let adapted = if ($head_base == "rio") and (($raw_argv | length) > 1) and (not ($raw_second in ["-e", "--command", "--working-dir"])) {
+        [$raw_head, "-e"] | append ($raw_argv | skip 1)
+      } else {
+        $raw_argv
+      }
+
+      let cmd = ($adapted | first)
+      let rest = ($adapted | skip 1)
+      let resolved_pair = if ($cmd | str contains "/") {
+        { path: $cmd, found: ($cmd | path exists) }
+      } else {
+        let found_bin = (resolve-external-bin $cmd)
+        if ($found_bin | is-not-empty) {
+          { path: $found_bin, found: true }
+        } else {
+          { path: $cmd, found: false }
+        }
+      }
+
+      {
+        chord: $entry.chord
+        category: $entry.category
+        kind: "spawn"
+        summary: $entry.summary
+        mode: "spawn"
+        executable: $resolved_pair.path
+        executable_found: $resolved_pair.found
+        argv: ([$resolved_pair.path] | append $rest)
+        reason: ""
+      }
+    }
+    _ => {
+      {
+        chord: $entry.chord
+        category: $entry.category
+        kind: $entry.kind
+        summary: $entry.summary
+        mode: "copy-fallback"
+        executable: ""
+        executable_found: false
+        argv: []
+        reason: "raw KDL binding falls back to copying chord (no shell execution)"
+      }
+    }
+  }
+}
+
+def execute-binding [entry: record, dry_run: bool = false]: nothing -> nothing {
+  let plan = (plan-binding-execution $entry)
+  if $dry_run {
+    print ($plan | merge { dry_run: true } | to json)
+    return
+  }
+
+  match $plan.mode {
+    "niri-action" => {
+      if not $plan.executable_found {
+        copy-chord-and-notify $entry "niri not found in PATH; copied chord instead"
+        return
+      }
+      let action_args = ($plan.argv | skip 1)
+      let res = (^$plan.executable ...$action_args | complete)
+      if $res.exit_code != 0 {
+        let err = ($res.stderr | str trim)
+        let note = if ($err | is-not-empty) { $"niri action failed: ($err)" } else { "niri action failed" }
+        copy-chord-and-notify $entry $note
+      }
+    }
+    "spawn" => {
+      if not $plan.executable_found {
+        copy-chord-and-notify $entry $"executable '($plan.executable)' not found in PATH; copied chord instead"
+        return
+      }
+      spawn-detached $plan.argv
+    }
+    _ => {
+      let note = if ($plan.reason | is-not-empty) { $plan.reason } else { "copied chord" }
+      copy-chord-and-notify $entry $note
     }
   }
 }
@@ -283,9 +518,41 @@ def pad-right [text: string, width: int]: nothing -> string {
   $text | fill --alignment left --character " " --width $width
 }
 
-def show-fuzzel [entries: list<record>]: nothing -> nothing {
+def fuzzel-pick-action [entry: record]: nothing -> string {
+  let plan = (plan-binding-execution $entry)
+  let run_label = if $plan.mode == "copy-fallback" {
+    $"󰐊  Run now    — ($entry.summary) [falls back to copy]"
+  } else {
+    $"󰐊  Run now    — ($entry.summary)"
+  }
+  let choices = [
+    $"1\t($run_label)"
+    $"2\t󰆏  Copy chord — ($entry.chord)"
+  ] | str join "\n"
+
+  let res = (
+    $choices
+    | ^fuzzel --dmenu --only-match --prompt $"($entry.chord) › " --with-nth=2 --match-nth=2 --accept-nth=1 --width 90 --lines 2 --minimal-lines
+    | complete
+  )
+  if $res.exit_code != 0 {
+    return "cancel"
+  }
+  let raw_idx = ($res.stdout | str trim)
+  if ($raw_idx | is-empty) {
+    return "cancel"
+  }
+  let idx = (try { ($raw_idx | into int) - 1 } catch { -1 })
+  match $idx {
+    0 => "run"
+    1 => "copy"
+    _ => "cancel"
+  }
+}
+
+def show-fuzzel [entries: list<record>, direct_run: bool, copy_only: bool]: nothing -> nothing {
   if ($entries | is-empty) {
-    if (which notify-send | is-not-empty) {
+    if (has-bin "notify-send") {
       ^notify-send -a "Keybinds" -u low "Keybinds" "No matching keybindings found"
     }
     return
@@ -328,19 +595,45 @@ def show-fuzzel [entries: list<record>]: nothing -> nothing {
     return
   }
 
-  if (which wl-copy | is-not-empty) {
-    $picked.chord | ^wl-copy
+  if $copy_only {
+    copy-chord-and-notify $picked
+    return
   }
-  if (which notify-send | is-not-empty) {
-    ^notify-send -a "Keybinds" -u low $"($picked.chord)" $"($picked.category): ($picked.summary)"
+  if $direct_run {
+    execute-binding $picked false
+    return
+  }
+
+  match (fuzzel-pick-action $picked) {
+    "run" => { execute-binding $picked false }
+    "copy" => { copy-chord-and-notify $picked }
+    _ => { }
   }
 }
 
-# Dynamic searchable Niri keybind cheatsheet driven directly by niri-keybinds.ncl
+def find-binding-by-chord [entries: list<record>, chord: string] {
+  let target = ($chord | str trim)
+  let exact = ($entries | where {|e| $e.chord == $target })
+  if ($exact | is-not-empty) {
+    return ($exact | first)
+  }
+  let needle = ($target | str lowercase)
+  let ci = ($entries | where {|e| ($e.chord | str lowercase) == $needle })
+  if ($ci | is-not-empty) {
+    return ($ci | first)
+  }
+  null
+}
+
+# Dynamic searchable & actionable Niri keybind cheatsheet driven directly by niri-keybinds.ncl
 def main [
-  --json (-j)            # Output structured JSON array of {category, chord, kind, summary}
-  --table (-t)           # Output a formatted Nushell table for terminal viewing
-  --category (-c): string # Filter entries by category (case-insensitive substring)
+  --json (-j)              # Output structured JSON array of {category, chord, kind, summary}
+  --table (-t)             # Output a formatted Nushell table for terminal viewing
+  --category (-c): string  # Filter entries by category (case-insensitive substring)
+  --run (-r)               # In interactive fuzzel mode, execute selected binding directly
+  --copy                   # In interactive fuzzel mode, copy selected chord without action menu
+  --execute (-e): string   # Execute a specific binding by chord (exact or case-insensitive match)
+  --dry-run                # Emit resolved execution plan JSON for --execute without executing
 ] {
   let raw = (load-keybinds-raw)
   mut entries = (collect-bindings $raw)
@@ -350,11 +643,20 @@ def main [
     $entries = ($entries | where {|e| ($e.category | str lowercase | str contains $needle) })
   }
 
+  if ($execute | is-not-empty) {
+    let matched = (find-binding-by-chord $entries $execute)
+    if $matched == null {
+      error make { msg: $"Unknown keybind chord '($execute)'. Run 'onix-keys --json' to list valid chords." }
+    }
+    execute-binding $matched $dry_run
+    return
+  }
+
   if $json {
-    print ($entries | to json)
+    print ((public-entries $entries) | to json)
   } else if $table {
-    $entries
+    public-entries $entries
   } else {
-    show-fuzzel $entries
+    show-fuzzel $entries $run $copy
   }
 }

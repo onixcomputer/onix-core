@@ -7,8 +7,8 @@
 #                         clipboard, Mneme or the swarm
 #   onix-menu             unified OnixOS command palette driven by
 #                         cockpit/onix-cockpit.ncl (pure Nushell)
-#   onix-keys             dynamic searchable Niri keybind cheatsheet driven
-#                         by lib/niri-keybinds.ncl (pure Nushell)
+#   onix-keys             dynamic searchable & actionable Niri keybind cheatsheet
+#                         driven by lib/niri-keybinds.ncl (pure Nushell)
 #
 # The scripts live in ./cockpit so linters see them as ordinary files;
 # plugins.nix wires fleet-cockpit-status, onix-jump, onix-menu, onix-keys,
@@ -128,6 +128,7 @@ let
       (lib.makeBinPath [
         pkgs.fuzzel
         pkgs.libnotify
+        pkgs.util-linux
         pkgs.wl-clipboard
       ])
     ];
@@ -151,9 +152,12 @@ let
       "PATH"
       ":"
       (lib.makeBinPath [
+        pkgs.coreutils
         pkgs.fuzzel
+        pkgs.git
         pkgs.jq
         pkgs.libnotify
+        pkgs.procps
         pkgs.util-linux
         pkgs.wl-clipboard
         config.onix.theme.package
