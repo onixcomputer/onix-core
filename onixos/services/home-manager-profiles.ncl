@@ -177,6 +177,19 @@ fun onix =>
                   fi
                 fi
               fi
+              # Ensure dbus-run-session launched by Home Manager's dconfSettings
+              # step can activate ca.desrt.dconf when this system unit runs
+              # without an interactive desktop XDG_DATA_DIRS.
+              xdg_data_extra="/etc/profiles/per-user/${USER:-$(%{args.package_paths.coreutils}/bin/id -un)}/share:/run/current-system/sw/share"
+              if [[ -r "$package/activate" ]]; then
+                activate_text="$(<"$package/activate")"
+                if [[ "$activate_text" =~ (/(nix|mantle)/store/[^/[:space:]\"]+-dconf-[^/[:space:]\"]+)/bin/dconf ]]; then
+                  if [[ -d "${BASH_REMATCH[1]}/share/dbus-1/services" ]]; then
+                    xdg_data_extra="${BASH_REMATCH[1]}/share:$xdg_data_extra"
+                  fi
+                fi
+              fi
+              export XDG_DATA_DIRS="${xdg_data_extra}${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
               "$package/activate" --driver-version 1
               temporary="$state/.current-generation-$$"
               trap '"%{args.package_paths.coreutils}/bin/rm" -f "$temporary"' EXIT
