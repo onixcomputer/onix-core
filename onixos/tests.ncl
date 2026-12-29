@@ -291,9 +291,23 @@ fun onix =>
       else
         []
     in
-    pkg_names
-    |> std.array.map (fun pkg =>
-      let key = pkg_key pkg in
+    let host_pkg_names =
+      if std.record.has_field "host_packages" mod.interface then
+        mod.interface.host_packages
+      else
+        []
+    in
+    let base_keys = pkg_names |> std.array.map pkg_key in
+    let all_keys =
+      base_keys
+      @ (
+        host_pkg_names
+        |> std.array.map pkg_key
+        |> std.array.filter (fun k => !(std.array.elem k base_keys))
+      )
+    in
+    all_keys
+    |> std.array.map (fun key =>
       {
         field = key,
         value = "/nix/store/00000000000000000000000000000000-%{key}",
@@ -2865,10 +2879,19 @@ fun onix =>
           []
         else
           let mod = std.record.get inst_def.service service_catalog in
-          if std.record.has_field "packages" mod.interface then
-            mod.interface.packages |> std.array.map pkg_key
-          else
-            []
+          let iface_pkgs =
+            if std.record.has_field "packages" mod.interface then
+              mod.interface.packages |> std.array.map pkg_key
+            else
+              []
+          in
+          let iface_host_pkgs =
+            if std.record.has_field "host_packages" mod.interface then
+              mod.interface.host_packages |> std.array.map pkg_key
+            else
+              []
+          in
+          iface_pkgs @ iface_host_pkgs
       )
     in
     let aspen3_unit_packages_covered =
@@ -2916,6 +2939,15 @@ fun onix =>
       std.record.has_field "xwayland-satellite" lock.packages,
       std.record.has_field "socat" lock.packages,
       std.record.has_field "diffutils" lock.packages,
+      # Option A zero-Nix Home Manager desktop bridge + gawk pinned & wired on aspen3
+      lock.packages.gawk.store_path == "/nix/store/h96s16mjssibkvk62pvmfm3lwfc3wnwp-gawk-5.4.1",
+      lock.packages."home-manager-activation".store_path == "/nix/store/l91sa1vh4ifv5qzp10wicjdxnnxbin2n-onixos-home-manager-activation",
+      lock.packages."home-manager-profile".store_path == "/nix/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment",
+      std.record.has_field "home-manager-profile-brittonr.service" aspen3_audit.merged_output.units,
+      std.record.has_field "home-manager-brittonr.service" aspen3_audit.merged_output.units,
+      aspen3_host_inventory.instances."greetd-niri".roles.host.settings.link_home_manager_profile == false,
+      aspen3_host_inventory.instances."hm-aspen3".roles.default.settings.username == "brittonr",
+      std.array.elem "gawk" aspen3_host_inventory.instances."hm-aspen3".roles.default.settings.extra_system_packages,
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
     ]
@@ -4629,8 +4661,8 @@ fun onix =>
         live_os = 'onixos,
         inv = aspen3_host_inventory,
         lock = import "host/aspen3-catalog.lock.ncl",
-        max_nixpkgs_roots = 144,
-        max_nix_store_paths = 177,
+        max_nixpkgs_roots = 145,
+        max_nix_store_paths = 180,
       },
       {
         name = "britton-desktop",
@@ -4731,7 +4763,7 @@ fun onix =>
       nixos_host_names = nixos_names,
       converged_onixos_host_names = converged_names,
       total_nixpkgs_roots = fleet_nixpkgs_roots,
-      max_total_nixpkgs_roots = 591,
+      max_total_nixpkgs_roots = 592,
       total_nix_store_paths = fleet_nix_store_paths,
       max_total_nix_store_paths = 753,
       per_host =
@@ -4765,7 +4797,7 @@ fun onix =>
         per_host_stats |> std.array.all (fun s => s.onixos_inv_ready),
         # Ratchet #2: per-host and fleet-total nixpkgs/* source_rev counts <= exact baseline (zero headroom)
         per_host_stats |> std.array.all (fun s => s.nixpkgs_ratchet_ok),
-        fleet_nixpkgs_roots <= 591,
+        fleet_nixpkgs_roots <= 592,
         # Ratchet #2A: every first-party fleet package across all 5 hosts has non-nixpkgs source_rev
         per_host_stats |> std.array.all (fun s => s.first_party_zero_nixpkgs),
         # Ratchet #6: per-host and fleet-total /nix/store/ store_path counts <= exact baseline (zero headroom)
