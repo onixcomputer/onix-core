@@ -208,7 +208,7 @@ fun onix =>
                 Before = "systemd-user-sessions.service",
                 Requires = "home-manager-profile-%{user_name}.service",
                 After = "home-manager-profile-%{user_name}.service",
-                RequiresMountsFor = "/home/%{user_name} /nix/store",
+                RequiresMountsFor = "/home/%{user_name} /home/%{user_name}/.config /home/%{user_name}/.local/state /home/%{user_name}/.cache /home/%{user_name}/.claude /home/%{user_name}/.gemini /home/%{user_name}/.omp /nix/store",
               },
               Service = {
                 X-StopIfChanged = "false",
@@ -380,6 +380,8 @@ fun onix =>
         std.string.contains "/home/*/.local/state/home-manager/gcroots/current-home/home-path" profile_sh,
         std.string.contains "$HOME/.local/state/home-manager/gcroots/current-home" activate_sh,
         std.string.contains "if [[ ! -v oldGenPath ]]; then" activate_sh,
+        host_out.units."home-manager-brittonr.service".sections.Unit.RequiresMountsFor
+          == "/home/brittonr /home/brittonr/.config /home/brittonr/.local/state /home/brittonr/.cache /home/brittonr/.claude /home/brittonr/.gemini /home/brittonr/.omp /nix/store",
       ]
       |> std.test.assert_all,
   }

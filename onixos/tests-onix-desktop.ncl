@@ -253,7 +253,7 @@ fun onix =>
     a3_home.version == 1,
     a3_home.user == "brittonr",
     std.array.length a3_home.packages == 3,
-    a3_home.preflight_workflow == "workflows/onix-desktop-verify.ncl",
+    !(std.record.has_field "preflight_workflow" a3_home),
     std.string.contains "\"eDP-1\"" a3_home.files.".config/niri/onix-desktop-bindings.kdl".content,
     !(std.string.contains "@terminal@" a3_home.files.".config/niri/onix-desktop-bindings.kdl".content),
     !(std.string.contains "@brightness-target@" a3_home.files.".config/niri/onix-desktop-bindings.kdl".content),
@@ -261,6 +261,7 @@ fun onix =>
 
     # 6. `britton-desktop` profile overrides (`tokyo-night`, `current` brightness target, feature gates)
     onix.testing.assert_ok (validate_home bd_home),
+    !(std.record.has_field "preflight_workflow" bd_home),
     bd_tokens.defaultPack == "tokyo-night",
     std.array.length bd_tokens.packOrder == 11,
     bd_helix_meta.active_pack == "tokyo-night",
@@ -271,6 +272,7 @@ fun onix =>
     britton_desktop.host.environment.ONIX_DESKTOP_PROFILE == "britton-desktop",
     britton_desktop.host.environment.ONIX_DESKTOP_DEFAULT_PACK == "tokyo-night",
     onix.testing.assert_ok (validate_home gated_home),
+    !(std.record.has_field "preflight_workflow" gated_home),
     std.record.fields gated_off.host.user_units == [],
     std.record.fields gated_home.user_units == [],
 
@@ -321,6 +323,7 @@ fun onix =>
     # 7d. User units, aspen-vault-socket credentials, and pure-argv reload hooks
     std.string.contains "PathChanged=%h/.config/niri/noctalia.kdl" brittonr_home.user_units."noctalia-niri-sync.path",
     std.string.contains "ConditionEnvironment=NIRI_SOCKET" brittonr_home.user_units."noctalia-niri-sync.service",
+    std.string.contains "Environment=ONIX_DESKTOP_PROFILE=aspen3" brittonr_home.user_units."onix-theme-seed.service",
     std.string.contains "WantedBy=graphical-session-pre.target" brittonr_home.user_units."onix-theme-seed.service",
     brittonr_home.credentials.swarm_news_key.provider == "aspen-vault-socket",
     brittonr_home.credentials.kiln_client_token.provider == "aspen-vault-socket",
@@ -328,12 +331,14 @@ fun onix =>
     brittonr_home.reload_hooks."onix-theme-seed" == ["onix-theme", "seed", "--quiet"],
 
     # 8. Zero drift between `modules/onix-home/brittonr.ncl` and `aspen3`'s `home-manifest.json`
+    #    (host-built `/etc/onix-desktop/home-manifest.json` intentionally omits `preflight_workflow`)
     std.record.fields brittonr_home.files == std.record.fields a3_home.files,
     brittonr_home.files == a3_home.files,
     brittonr_home.credentials == a3_home.credentials,
     brittonr_home.reload_hooks == a3_home.reload_hooks,
-    brittonr_home.preflight_workflow == a3_home.preflight_workflow,
+    !(std.record.has_field "preflight_workflow" a3_home),
     std.record.fields brittonr_home.user_units == std.record.fields a3_home.user_units,
+    brittonr_home.user_units."onix-theme-seed.service" == a3_home.user_units."onix-theme-seed.service",
 
     # 9. Negative fail-closed validation tests (settings + mantle.home-manifest.v1)
     onix.testing.assert_ok (validate_settings plain_cfg),
@@ -394,7 +399,40 @@ fun onix =>
       (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["sh", "-c", "echo bad"] } }))
       "sh -c",
     onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["csh", "-c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["tcsh", "-c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["bash", "--command", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["zsh", "-1c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["busybox", "sh", "-c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["toybox", "sh", "-c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
       (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["env", "bash", "-c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["env", "env", "sh", "-c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["env", "env", "niri", "msg"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["env", "-S", "sh -c id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["env", "-a", "safe", "sh", "-c", "id"] } }))
+      "sh -c",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { reload_hooks | force = { "niri-reload" = ["env"] } }))
       "sh -c",
     onix.testing.assert_error_contains
       (
@@ -466,6 +504,47 @@ fun onix =>
         )
       )
       "aspen-vault-socket",
+    onix.testing.assert_ok (
+      validate_home (
+        minimal_valid_home
+        & {
+          credentials | force = {
+            machine_scoped = {
+              provider = "aspen-vault-socket",
+              unit = "swarm-news.service",
+              scope = "machine:aspen3",
+              artifact = "swarm-news-client",
+              file = ".local/share/onix/credentials/machine.key",
+            },
+          },
+        }
+      )
+    ),
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            packages | force = [
+              { name = "niri", store_path = "/mantle/store/aaa-niri" },
+              { name = "niri", store_path = "/mantle/store/bbb-niri" },
+            ],
+          }
+        )
+      )
+      "duplicate package name",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            user_units | force = {
+              "noctalia-niri-sync.service" = "   \n\t ",
+            },
+          }
+        )
+      )
+      "non-empty NUL-free",
     onix.testing.assert_error_contains
       (validate_home (minimal_valid_home & { packages | force = ["/etc/evil-pkg"] }))
       "invalid store path",

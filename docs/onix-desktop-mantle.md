@@ -14,7 +14,7 @@ Desktop theme tokens, command palette actions, and Niri keybindings are defined 
 | `modules/onix-desktop/onix-desktop.ncl` | Unified `onix.desktop.mantle.v1` manifest (`meta`, `themes`, `cockpit`, `keybinds`, `packages`, `checks`) | Not required by Nix eval | Direct Mantle entrypoint (`mantle eval`, `mantle workflow project-checks`) and imported by `onix-desktop.ncl` & `brittonr.ncl` |
 | `onixos/services/onix-desktop.ncl` | Native zero-Nix OnixOS `systemd-host` desktop service (`onix.ServiceModule`) | Not used on NixOS | Emits `/etc/onix/{cockpit-manifest,niri-keybinds,design-tokens}.json`, `/etc/onix-desktop/home-manifest.json`, `noctalia-niri-sync.{path,service}`, and `onix-theme-seed.service` |
 | `modules/onix-home/brittonr.ncl` | Pure-Nickel `mantle.home-manifest.v1` user home manifest for `brittonr` | Replaced by `mantle home` | Direct transactional user activation via `mantle home plan\|diff\|apply\|rollback` |
-| `onixos/tests-onix-desktop.ncl` | Standalone pure-Nickel test suite for `onix-desktop.ncl` & `brittonr.ncl` | Not required by Nix eval | Verifies `aspen3` & `britton-desktop` profiles, `onix.host.merge` compatibility with `greetd-niri`, zero drift, and fail-closed contract negatives |
+| `onixos/tests-onix-desktop.ncl` | Pure-Nickel test suite for `onix-desktop.ncl` & `brittonr.ncl` (wired into `onixos/tests.ncl` as `onix_desktop_suite`) | Not required by Nix eval | Verifies `aspen3` & `britton-desktop` profiles, `onix.host.merge` compatibility with `greetd-niri`, zero drift, and fail-closed contract negatives |
 
 ### Graduation Status (Honest Scope)
 
@@ -38,7 +38,7 @@ Emitted `output.host` surfaces:
 - **`/etc/onix/cockpit-manifest.json`** — serialized `onix-cockpit.ncl` (fallback read by `onix-menu`).
 - **`/etc/onix/niri-keybinds.json`** — serialized `niri-keybinds.ncl` (fallback read by `onix-keys`).
 - **`/etc/onix/design-tokens.json`** — serialized `design-tokens.ncl` catalog with `defaultPack` set to `default_pack`.
-- **`/etc/onix-desktop/home-manifest.json`** — validated `mantle.home-manifest.v1` JSON projection for `session_user`.
+- **`/etc/onix-desktop/home-manifest.json`** — validated `mantle.home-manifest.v1` JSON projection for `session_user` (intentionally omits repo-local `preflight_workflow` so `mantle home apply /etc/onix-desktop/home-manifest.json` works cleanly on deployed hosts without an `onix-core` checkout).
 - **User units:** `noctalia-niri-sync.path`, `noctalia-niri-sync.service`, and `onix-theme-seed.service`.
 
 ## User Home Manifest (`modules/onix-home/brittonr.ncl`)
@@ -90,9 +90,11 @@ mantle home apply modules/onix-home/brittonr.ncl --adopt --skip-preflight
 mantle home generations --json
 mantle home status --json
 
-# Atomic rollback to the previous generation (or an explicit target generation)
+# Atomic rollback to the previous generation (or an explicit target generation);
+# fails closed on live local drift relative to the active generation unless `--adopt` is passed
 mantle home rollback
 mantle home rollback --to 1 --json
+mantle home rollback --to 1 --adopt --json
 ```
 
 ### 2. Desktop Manifest & Lattice Verification Workflow

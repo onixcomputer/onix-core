@@ -99,19 +99,41 @@ let is_safe_token = fun v =>
   && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._-]*$" v
 in
 
+let is_safe_scope = fun v =>
+  std.is_string v
+  && std.string.length v > 0
+  && !(has_ctrl v)
+  && !(std.string.is_match "^-" v)
+  && !(std.string.contains ".." v)
+  && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._:-]*$" v
+in
+
 let is_shell_exec = fun tok =>
   std.is_string tok
-  && std.string.is_match "(^|/)(sh|bash|dash|zsh|ash|ksh)$" tok
+  && std.string.is_match "(?i)(^|/)(sh|bash|dash|zsh|ash|ksh|csh|tcsh)$" tok
+in
+
+let is_multicall_exec = fun tok =>
+  std.is_string tok
+  && std.string.is_match "(?i)(^|/)(busybox|toybox)$" tok
 in
 
 let is_env_exec = fun tok =>
   std.is_string tok
-  && std.string.is_match "(^|/)env$" tok
+  && std.string.is_match "(?i)(^|/)env$" tok
+in
+
+let is_env_split_flag = fun tok =>
+  std.is_string tok
+  && std.string.is_match "^(-S|--split-string(=|$))" tok
 in
 
 let is_shell_c_flag = fun tok =>
   std.is_string tok
-  && std.string.is_match "^-[A-Za-z]*c[A-Za-z]*$" tok
+  && (
+    std.string.is_match "^-[A-Za-z0-9]*c[A-Za-z0-9]*$" tok
+    || std.string.is_match "^--command(=|$)" tok
+  )
 in
 
 let is_safe_reload_argv = fun argv =>
@@ -123,19 +145,38 @@ let is_safe_reload_argv = fun argv =>
     let scan =
       std.array.fold_left
         (fun acc tok =>
+          let tok_is_shell = is_shell_exec tok in
+          let tok_is_multicall = is_multicall_exec tok in
+          let tok_is_env = is_env_exec tok in
           {
-            seen_shell = acc.seen_shell || is_shell_exec tok,
-            seen_env = acc.seen_env || is_env_exec tok,
+            seen_shell = acc.seen_shell || tok_is_shell,
+            seen_multicall = acc.seen_multicall || tok_is_multicall,
+            seen_env = acc.seen_env || tok_is_env,
             bad =
               acc.bad
               || (acc.seen_shell && is_shell_c_flag tok)
-              || (acc.seen_env && is_shell_exec tok),
+              || (acc.seen_multicall && tok_is_shell)
+              || (
+                acc.seen_env
+                && (tok_is_shell || tok_is_multicall || tok_is_env || is_env_split_flag tok)
+              ),
           }
         )
-        { seen_shell = false, seen_env = false, bad = false }
+        { seen_shell = false, seen_multicall = false, seen_env = false, bad = false }
         argv
     in
-    !(scan.bad) && !(is_shell_exec (std.array.first argv))
+    let first_tok = std.array.first argv in
+    let has_env_target =
+      if is_env_exec first_tok then
+        std.array.slice 1 (std.array.length argv) argv
+        |> std.array.any (fun tok => !(std.string.is_match "^-" tok) && !(std.string.contains "=" tok))
+      else
+        true
+    in
+    !(scan.bad)
+    && !(is_shell_exec first_tok)
+    && !(is_multicall_exec first_tok)
+    && has_env_target
 in
 
 let strict_ancestors = fun rel_path =>
@@ -301,6 +342,15 @@ let SafeToken =
   )
 in
 
+let SafeScope =
+  std.contract.from_validator (fun v =>
+    if is_safe_scope v then
+      'Ok
+    else
+      'Error { message = "expected safe scope token (':' allowed, e.g. 'machine:aspen3') without whitespace, '/', '..', or leading '-'" }
+  )
+in
+
 let UnitFileName =
   std.contract.from_validator (fun v =>
     if is_valid_unit_name v then
@@ -365,7 +415,7 @@ let HomeFile = std.contract.Sequence [HomeFileRecord, HomeFileInvariant] in
 let CredentialEntry = {
   provider | AspenVaultSocketProvider,
   unit | UnitFileName,
-  scope | SafeToken,
+  scope | SafeScope,
   artifact | SafeToken,
   file | SafeRelPath,
 }
@@ -392,6 +442,23 @@ let HomeManifestInvariant =
     let hook_keys = std.record.fields m.reload_hooks in
     let cred_entries = std.record.to_array m.credentials in
 
+    let dup_pkg_names =
+      (
+        m.packages
+        |> std.array.fold_left
+          (fun acc pkg =>
+            if std.is_record pkg && std.record.has_field "name" pkg && std.is_string pkg.name then
+              if std.record.has_field pkg.name acc.seen then
+                { seen = acc.seen, dups = acc.dups @ [pkg.name] }
+              else
+                { seen = std.record.insert pkg.name true acc.seen, dups = acc.dups }
+            else
+              acc
+          )
+          { seen = {}, dups = [] }
+      ).dups
+      |> std.array.map (fun d => "duplicate package name \"%{d}\"")
+    in
     let bad_file_keys =
       file_keys
       |> std.array.filter (fun k => !(is_safe_rel_path k))
@@ -404,8 +471,13 @@ let HomeManifestInvariant =
     in
     let empty_units =
       std.record.to_array m.user_units
-      |> std.array.filter (fun e => std.string.length e.value == 0 || std.string.contains "\u{0000}" e.value)
+      |> std.array.filter (fun e => std.string.length (std.string.trim e.value) == 0 || std.string.contains "\u{0000}" e.value)
       |> std.array.map (fun e => "user unit \"%{e.field}\" must have non-empty NUL-free unit text")
+    in
+    let bad_cred_keys =
+      cred_entries
+      |> std.array.filter (fun e => !(is_safe_token e.field))
+      |> std.array.map (fun e => "invalid credentials key \"%{e.field}\"")
     in
     let bad_hook_keys =
       hook_keys
@@ -432,9 +504,11 @@ let HomeManifestInvariant =
       check_path_overlaps (file_keys @ unit_paths @ cred_paths)
     in
     let errors =
-      bad_file_keys
+      dup_pkg_names
+      @ bad_file_keys
       @ bad_unit_keys
       @ empty_units
+      @ bad_cred_keys
       @ bad_hook_keys
       @ dangling_hooks
       @ overlap_errors
@@ -695,6 +769,7 @@ let onix_theme_seed_service_unit =
     [Service]
     Type=oneshot
     RemainAfterExit=yes
+    Environment=ONIX_DESKTOP_PROFILE=aspen3
     Environment=ONIX_DESKTOP_DEFAULT_PACK=%{selected_pack.id}
     Environment=ONIX_THEMES_CATALOG=/etc/onix/design-tokens.json
     ExecStart=/etc/profiles/per-user/%{target_user}/bin/onix-theme seed --quiet

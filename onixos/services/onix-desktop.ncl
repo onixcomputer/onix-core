@@ -98,14 +98,32 @@ fun onix =>
     && !(std.string.contains ".." v)
     && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._-]*$" v
   in
+  let is_safe_scope = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && !(has_ctrl v)
+    && !(std.string.is_match "^-" v)
+    && !(std.string.contains ".." v)
+    && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9._:-]*$" v
+  in
   let is_shell_exec = fun tok =>
-    std.is_string tok && std.string.is_match "(^|/)(sh|bash|dash|zsh|ash|ksh)$" tok
+    std.is_string tok && std.string.is_match "(?i)(^|/)(sh|bash|dash|zsh|ash|ksh|csh|tcsh)$" tok
+  in
+  let is_multicall_exec = fun tok =>
+    std.is_string tok && std.string.is_match "(?i)(^|/)(busybox|toybox)$" tok
   in
   let is_env_exec = fun tok =>
-    std.is_string tok && std.string.is_match "(^|/)env$" tok
+    std.is_string tok && std.string.is_match "(?i)(^|/)env$" tok
+  in
+  let is_env_split_flag = fun tok =>
+    std.is_string tok && std.string.is_match "^(-S|--split-string(=|$))" tok
   in
   let is_shell_c_flag = fun tok =>
-    std.is_string tok && std.string.is_match "^-[A-Za-z]*c[A-Za-z]*$" tok
+    std.is_string tok
+    && (
+      std.string.is_match "^-[A-Za-z0-9]*c[A-Za-z0-9]*$" tok
+      || std.string.is_match "^--command(=|$)" tok
+    )
   in
   let is_safe_reload_argv = fun argv =>
     if !(std.is_array argv) || std.array.length argv == 0 then
@@ -116,19 +134,38 @@ fun onix =>
       let scan =
         std.array.fold_left
           (fun acc tok =>
+            let tok_is_shell = is_shell_exec tok in
+            let tok_is_multicall = is_multicall_exec tok in
+            let tok_is_env = is_env_exec tok in
             {
-              seen_shell = acc.seen_shell || is_shell_exec tok,
-              seen_env = acc.seen_env || is_env_exec tok,
+              seen_shell = acc.seen_shell || tok_is_shell,
+              seen_multicall = acc.seen_multicall || tok_is_multicall,
+              seen_env = acc.seen_env || tok_is_env,
               bad =
                 acc.bad
                 || (acc.seen_shell && is_shell_c_flag tok)
-                || (acc.seen_env && is_shell_exec tok),
+                || (acc.seen_multicall && tok_is_shell)
+                || (
+                  acc.seen_env
+                  && (tok_is_shell || tok_is_multicall || tok_is_env || is_env_split_flag tok)
+                ),
             }
           )
-          { seen_shell = false, seen_env = false, bad = false }
+          { seen_shell = false, seen_multicall = false, seen_env = false, bad = false }
           argv
       in
-      !(scan.bad) && !(is_shell_exec (std.array.first argv))
+      let first_tok = std.array.first argv in
+      let has_env_target =
+        if is_env_exec first_tok then
+          std.array.slice 1 (std.array.length argv) argv
+          |> std.array.any (fun tok => !(std.string.is_match "^-" tok) && !(std.string.contains "=" tok))
+        else
+          true
+      in
+      !(scan.bad)
+      && !(is_shell_exec first_tok)
+      && !(is_multicall_exec first_tok)
+      && has_env_target
   in
 
   let strict_ancestors = fun rel_path =>
@@ -283,6 +320,23 @@ fun onix =>
                 ["packages: entry must be store path string or { name, store_path }"]
             )
           in
+          let dup_pkg_errs =
+            (
+              pkgs
+              |> std.array.fold_left
+                (fun acc pkg =>
+                  if std.is_record pkg && std.record.has_field "name" pkg && is_safe_token pkg.name then
+                    if std.record.has_field pkg.name acc.seen then
+                      { seen = acc.seen, dups = acc.dups @ [pkg.name] }
+                    else
+                      { seen = std.record.insert pkg.name true acc.seen, dups = acc.dups }
+                  else
+                    acc
+                )
+                { seen = {}, dups = [] }
+            ).dups
+            |> std.array.map (fun d => "packages: duplicate package name '%{d}'")
+          in
           let hook_keys = std.record.fields hooks_map in
           let hook_errs =
             std.record.to_array hooks_map
@@ -339,7 +393,9 @@ fun onix =>
             |> std.array.flat_map (fun e =>
               if !(is_valid_user_unit_name e.field) then
                 ["user_units.'%{e.field}': unit name must match *.service, *.path, or *.timer"]
-              else if !(std.is_string e.value) || std.string.length e.value == 0 || std.string.contains "\u{0000}" e.value then
+              else if !(std.is_string e.value)
+              || std.string.length (std.string.trim e.value) == 0
+              || std.string.contains "\u{0000}" e.value then
                 ["user_units.'%{e.field}': unit text must be a non-empty NUL-free string"]
               else
                 []
@@ -364,8 +420,8 @@ fun onix =>
                   ["credentials.'%{e.field}': provider must be 'aspen-vault-socket'"]
                 else if !(std.record.has_field "unit" c) || !(is_valid_user_unit_name c.unit) then
                   ["credentials.'%{e.field}': unit must be a valid systemd unit name"]
-                else if !(std.record.has_field "scope" c) || !(is_safe_token c.scope) then
-                  ["credentials.'%{e.field}': scope must be a safe non-empty token"]
+                else if !(std.record.has_field "scope" c) || !(is_safe_scope c.scope) then
+                  ["credentials.'%{e.field}': scope must be a safe non-empty scope token"]
                 else if !(std.record.has_field "artifact" c) || !(is_safe_token c.artifact) then
                   ["credentials.'%{e.field}': artifact must be a safe non-empty token"]
                 else if !(std.record.has_field "file" c) || !(is_safe_rel_path c.file) then
@@ -384,7 +440,7 @@ fun onix =>
             )
           in
           let overlap_errs = find_path_overlaps all_paths in
-          let all_errs = pkg_errs @ hook_errs @ file_errs @ unit_errs @ cred_errs @ overlap_errs in
+          let all_errs = pkg_errs @ dup_pkg_errs @ hook_errs @ file_errs @ unit_errs @ cred_errs @ overlap_errs in
           if std.array.length all_errs > 0 then
             'Error { message = std.string.join "; " all_errs }
           else
@@ -852,7 +908,9 @@ fun onix =>
             "niri-reload" = ["niri", "msg", "action", "load-config-file"],
             "onix-theme-seed" = ["onix-theme", "seed", "--quiet"],
           },
-          preflight_workflow = "workflows/onix-desktop-verify.ncl",
+          # Omit `preflight_workflow` from the host-built `/etc/onix-desktop/home-manifest.json`
+          # projection so `mantle home apply /etc/onix-desktop/home-manifest.json` works cleanly
+          # on deployed hosts without an `onix-core` repo checkout.
         } | HomeManifestValid
       in
 
@@ -947,11 +1005,12 @@ fun onix =>
         std.record.has_field "cockpit" parsed_keybinds,
         std.array.any (fun b => b.key == "Mod+Alt+Space" && b.spawn == ["onix-menu"]) parsed_keybinds.cockpit,
 
-        # Valid mantle.home-manifest.v1 projection
+        # Valid mantle.home-manifest.v1 projection (omits repo-only preflight_workflow on deployed hosts)
         onix.testing.assert_ok (_validate_home_manifest_impl parsed_home),
         parsed_home.schema == "mantle.home-manifest.v1",
         parsed_home.version == 1,
         parsed_home.user == "brittonr",
+        !(std.record.has_field "preflight_workflow" parsed_home),
 
         # Systemd user units
         aspen3_out.user_units."noctalia-niri-sync.path".sections.Path.PathChanged == "%h/.config/niri/noctalia.kdl",
