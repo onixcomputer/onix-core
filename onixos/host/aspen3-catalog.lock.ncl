@@ -3,9 +3,9 @@
 # Conforms strictly to `onixcomputer/OnixOS` `lib/catalog.ncl` (`CatalogLock`
 # schema_version = 1, single-architecture `system = 'X86_64Linux`).
 #
-# Covers 100% of `aspen3`'s zero-Nix host packages (all 147 entries in
+# Covers 100% of `aspen3`'s zero-Nix host packages (all 178 entries in
 # `aspen3-packages.json` plus `aspen-vault` and the `mantle` alias for
-# `mantle-bin` = 149 catalog entries, ZERO `nix` or `nix-store` packages).
+# `mantle-bin` = 180 catalog entries, ZERO `nix` or `nix-store` packages).
 {
   schema_version = 1,
   system = 'X86_64Linux,
@@ -474,6 +474,14 @@
       nar_hash = "sha256-dd/goU5Wi8ea6DTsR+zgKLoR4aoimRWFbKzuODy2oDk=",
       outputs = ["out"],
     },
+    gawk = {
+      store_path = "/nix/store/h96s16mjssibkvk62pvmfm3lwfc3wnwp-gawk-5.4.1",
+      blake3 = "69148cd431184c77e38e087171aa19e7381d997368fb53a7aee1d018b48a7f85",
+      system = 'X86_64Linux,
+      source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
+      nar_hash = "sha256-17oKXzXKaT+WzerKPwgW3IfefOzbQezc5+wUS6f18nU=",
+      outputs = ["out"],
+    },
     gcc = {
       store_path = "/nix/store/l5qkpzsr4gxvksh45b3nhxbkyr5cviar-gcc-wrapper-15.3.0",
       blake3 = "20b9d894a7cad7c543bded2fdf5f04094d293edebb54efb862dc5c6b7ce1aab7",
@@ -608,6 +616,22 @@
       system = 'X86_64Linux,
       source_rev = "llm-agents/4b055ea0",
       nar_hash = "sha256-9ci2TxrEbdljiArIgz/U6ruAG297rtVxWVu8yfZKaIk=",
+      outputs = ["out"],
+    },
+    home-manager-activation = {
+      store_path = "/nix/store/l91sa1vh4ifv5qzp10wicjdxnnxbin2n-onixos-home-manager-activation",
+      blake3 = "84e45eb44dec0b111878740465224edb14847710e87fd093cc8eef40ec0322f2",
+      system = 'X86_64Linux,
+      source_rev = "home-manager/82ce401aa350502897c3f2e85f384d61cd3b0b6d",
+      nar_hash = "sha256-aZjec+tEMZuC4GsS46WmNn3AgUaj9ozWQTh2atYhtvc=",
+      outputs = ["out"],
+    },
+    home-manager-profile = {
+      store_path = "/nix/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment",
+      blake3 = "22053cff0bd29656c5b1e1230ffc2b19e905a0865c791c3988c504567da38436",
+      system = 'X86_64Linux,
+      source_rev = "home-manager/82ce401aa350502897c3f2e85f384d61cd3b0b6d",
+      nar_hash = "sha256-d/CfuACN5U3LHVzZO2c+mjQuq4qSXH18LJ3WT4NQgno=",
       outputs = ["out"],
     },
     iproute2 = {

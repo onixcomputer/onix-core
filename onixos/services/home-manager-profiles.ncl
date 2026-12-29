@@ -14,6 +14,13 @@ fun onix =>
     && !(std.array.elem ".." (std.string.split "/" path))
   in
   let is_profile_name = fun name => std.is_string name && std.string.is_match "^[A-Za-z0-9_][A-Za-z0-9_.-]*$" name in
+  let is_package_name = fun name =>
+    std.is_string name
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]*$" name
+    && !(std.string.contains ".." name)
+    && name != "nix"
+    && name != "nix-store"
+  in
   ({
     interface = {
       manifest = {
@@ -57,6 +64,11 @@ fun onix =>
           | std.contract.from_predicate is_relative_path
           | priority -5
           = "inventory/home-profiles",
+        extra_system_packages
+          | doc "Optional catalog package names (e.g. [\"gawk\"]) merged into /run/current-system/sw/bin on OnixOS hosts alongside Home Manager activation. Defaults to []."
+          | Array (std.contract.from_predicate is_package_name)
+          | priority -5
+          = [],
       },
     },
 
@@ -67,6 +79,15 @@ fun onix =>
           cfg.username
         else
           std.fail_with "home-manager-profiles instance %{args.instance_name}: settings.username is required"
+      in
+      let extra_host_packages =
+        cfg.extra_system_packages
+        |> std.array.map (fun name =>
+          if std.record.has_field name args.package_paths then
+            std.record.get name args.package_paths
+          else
+            "__onix_package:%{name}"
+        )
       in
       {
         output.nixos.onix.homeManagerProfiles."%{args.instance_name}" = {
@@ -81,6 +102,7 @@ fun onix =>
         # activation. Repeated profile instances for one user deliberately emit
         # identical user-keyed HostOutput fields.
         output.host = {
+          packages = extra_host_packages,
           # NixOS normally links this buildEnv at
           # /etc/profiles/per-user/<user>. Install that already-built closure
           # directly; do not claim packages were installed by activation alone.
@@ -108,7 +130,7 @@ fun onix =>
                   exit 0
                 fi
                 case "$current" in
-                  /nix/store/* | /etc/static/*) ;;
+                  /nix/store/* | /mantle/store/* | /etc/static/* | /home/*/.local/state/home-manager/gcroots/current-home/home-path) ;;
                   *)
                     echo "Refusing to replace non-store Home Manager profile link: $target -> $current" >&2
                     exit 1
@@ -140,10 +162,19 @@ fun onix =>
               # defined and empty; activation still reports them under set -u.
               export genProfilePath="" newGenGcPath="" currentGenGcPath="" legacyGenGcPath=""
               # This OnixOS pointer tracks old managed home-files only; it is
-              # not a Nix profile or garbage-collection root.
+              # not a Nix profile or garbage-collection root. On first cutover
+              # from legacy NixOS/greetd-niri, fall back to the legacy Home
+              # Manager gcroot so activation upgrades existing symlinks cleanly.
               if old_generation="$(%{args.package_paths.coreutils}/bin/readlink -e "$state/current-generation")"; then
                 if [[ -d "$old_generation/home-files" ]]; then
                   export oldGenPath="$old_generation"
+                fi
+              fi
+              if [[ ! -v oldGenPath ]]; then
+                if legacy_generation="$(%{args.package_paths.coreutils}/bin/readlink -e "$HOME/.local/state/home-manager/gcroots/current-home")"; then
+                  if [[ -d "$legacy_generation/home-files" ]]; then
+                    export oldGenPath="$legacy_generation"
+                  fi
                 fi
               fi
               "$package/activate" --driver-version 1
@@ -292,19 +323,43 @@ fun onix =>
       },
 
     tests | not_exported =
-      let run = fun instance overrides =>
-        (
-          impl (
-            onix.testing.mock_args {
-              service = "home-manager-profiles",
-              role_name = 'default,
-              settings = interface.roles.default & overrides,
-              instance_name = instance,
-              machine_name = "aspen2",
-            }
-          )
-        ).output.nixos.onix.homeManagerProfiles."%{instance}"
+      let mock_host_packages = {
+        bash = "/nix/store/00000000000000000000000000000000-bash",
+        coreutils = "/nix/store/00000000000000000000000000000000-coreutils",
+        systemd = "/nix/store/00000000000000000000000000000000-systemd",
+        "home-manager-activation" = "/nix/store/00000000000000000000000000000000-home-manager-activation",
+        "home-manager-profile" = "/nix/store/00000000000000000000000000000000-home-manager-profile",
+      }
       in
+      let run_full = fun instance overrides pkgs =>
+        impl (
+          onix.testing.mock_args {
+            service = "home-manager-profiles",
+            role_name = 'default,
+            settings = interface.roles.default & overrides,
+            instance_name = instance,
+            machine_name = "aspen2",
+            packages = pkgs,
+          }
+        )
+      in
+      let run = fun instance overrides =>
+        (run_full instance overrides mock_host_packages).output.nixos.onix.homeManagerProfiles."%{instance}"
+      in
+      let host_out =
+        (run_full "hm-aspen3" { username = "brittonr", profiles = ["base", "dev", "noctalia"], extra_system_packages = ["gawk"] } mock_host_packages).output.host
+      in
+      let host_out_resolved =
+        (
+          run_full
+            "hm-aspen3"
+            { username = "brittonr", profiles = ["base", "dev", "noctalia"], extra_system_packages = ["gawk"] }
+            (mock_host_packages & { gawk = "/nix/store/00000000000000000000000000000000-gawk" })
+        ).output.host
+        | onix.host.HostOutput
+      in
+      let profile_sh = host_out.files."onixos/home-manager-profile.sh".text in
+      let activate_sh = host_out.files."onixos/home-manager-activate.sh".text in
       [
         run "hm-server" { username = "brittonr", profiles = ["base", "dev"] } == { username = "brittonr", profiles = ["base", "dev"], profilesBasePath = "inventory/home-profiles", homeStateVersion = null },
         (run "hm-desktop" { username = "brittonr", home_state_version = "26.05" }).homeStateVersion == "26.05",
@@ -315,6 +370,16 @@ fun onix =>
         is_profile_name "herdr",
         !(is_profile_name "../base"),
         !(is_profile_name "base/x"),
+        is_package_name "gawk",
+        !(is_package_name "nix"),
+        !(is_package_name "nix-store"),
+        !(is_package_name "../gawk"),
+        host_out.packages == ["__onix_package:gawk"],
+        host_out_resolved.packages == ["/nix/store/00000000000000000000000000000000-gawk"],
+        std.string.contains "/mantle/store/*" profile_sh,
+        std.string.contains "/home/*/.local/state/home-manager/gcroots/current-home/home-path" profile_sh,
+        std.string.contains "$HOME/.local/state/home-manager/gcroots/current-home" activate_sh,
+        std.string.contains "if [[ ! -v oldGenPath ]]; then" activate_sh,
       ]
       |> std.test.assert_all,
   }

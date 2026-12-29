@@ -292,7 +292,21 @@ fun onix =>
           portal_default = "*",
           # host-extra.ncl owns polkit.service.
           manage_polkit_unit = false,
+          # hm-aspen3 (home-manager-profiles) owns /etc/profiles/per-user/brittonr.
+          link_home_manager_profile = false,
           after_units = ["user-password-brittonr.service"],
+        },
+      },
+    },
+
+    hm-aspen3 = {
+      service = "home-manager-profiles",
+      roles.default = {
+        machines = ["aspen3"],
+        settings = {
+          username = "brittonr",
+          profiles = ["base", "dev", "noctalia", "social", "creative", "herdr", "kache"],
+          extra_system_packages = ["gawk"],
         },
       },
     },
