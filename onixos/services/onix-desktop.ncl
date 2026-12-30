@@ -256,6 +256,7 @@ fun onix =>
   let ValidPackId = std.contract.from_predicate is_valid_pack_id in
   let HostProfile = std.contract.from_predicate is_valid_host_profile in
   let SessionUser = std.contract.from_predicate is_unprivileged_unix_name in
+  let VaultCredentialScope = std.contract.from_predicate is_valid_vault_scope in
 
   let _validate_settings_impl = fun cfg =>
     if !(std.is_record cfg) then
@@ -272,6 +273,9 @@ fun onix =>
       'Error { message = "onix-desktop: enable_theme_seed must be a Bool" }
     else if !(std.is_bool cfg.enable_noctalia_sync) then
       'Error { message = "onix-desktop: enable_noctalia_sync must be a Bool" }
+    else if std.record.has_field "vault_credential_scope" cfg
+    && !(is_valid_vault_scope cfg.vault_credential_scope) then
+      'Error { message = "onix-desktop: vault_credential_scope must be 'shared' or 'machine:<peer-slug>' ('user' forbidden)" }
     else
       'Ok
   in
@@ -1096,6 +1100,10 @@ fun onix =>
             | Bool
             | default
             = true,
+          vault_credential_scope
+            | doc "Optional Aspen Vault credential ACL scope (`shared` or `machine:<peer-slug>`, defaulting to `machine:<session_user>-<host_profile>`, e.g. `machine:brittonr-aspen3`) matching per-user `aspen-vault.extra_peers` enrollment without granting root host identity."
+            | VaultCredentialScope
+            | optional,
         } | SettingsConsistent,
     },
 
@@ -1108,6 +1116,12 @@ fun onix =>
       let session_user = "%{cfg.session_user}" in
       let default_pack = "%{cfg.default_pack}" in
       let host_profile = "%{cfg.host_profile}" in
+      let vault_credential_scope =
+        if std.record.has_field "vault_credential_scope" cfg then
+          "%{cfg.vault_credential_scope}"
+        else
+          "machine:%{session_user}-%{host_profile}"
+      in
       let niri_pkg = "%{p.niri}" in
       let nushell_pkg = "%{p.nushell}" in
       let jq_pkg = "%{p.jq}" in
@@ -2008,7 +2022,7 @@ fun onix =>
           swarm_news_key = {
             provider = "aspen-vault-iroh",
             unit = "swarm-news.service",
-            scope = "machine:%{host_profile}",
+            scope = vault_credential_scope,
             artifact = "swarm-news-client",
             file = "swarm-news.key",
             runtime_rel_path = "swarm-news/swarm-news.key",
@@ -2016,7 +2030,7 @@ fun onix =>
           kiln_client_token = {
             provider = "aspen-vault-iroh",
             unit = "kiln-fleet-agent.service",
-            scope = "machine:%{host_profile}",
+            scope = vault_credential_scope,
             artifact = "kiln-fleet-client",
             file = "kiln-client.token",
             runtime_rel_path = "kiln-fleet/kiln-client.token",

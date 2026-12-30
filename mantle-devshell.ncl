@@ -24,24 +24,40 @@ let is_store_pkg_path = fun v =>
 in
 let is_clean_path_entry = fun v =>
   std.is_string v
-  && std.string.length v > 0
+  && std.string.length v > 1
+  && std.string.substring 0 1 v == "/"
   && !(has_ctrl v)
-  && !(std.string.contains ".." v)
+  && !(std.string.contains ":" v)
+  && !(std.string.contains "//" v)
+  && !(std.string.contains "\\" v)
+  && (
+    let rest = std.string.substring 1 (std.string.length v) v in
+    std.string.split "/" rest
+    |> std.array.all (fun seg => seg != "" && seg != "." && seg != "..")
+  )
+in
+let is_valid_env_key = fun k =>
+  std.is_string k && std.string.is_match "^[A-Za-z_][A-Za-z0-9_]*$" k
 in
 let is_forbidden_env_key = fun k =>
+  let up = std.string.uppercase k in
   std.array.elem
-    k
+    up
     [
-      "LD_PRELOAD",
-      "LD_LIBRARY_PATH",
+      "PATH",
       "IFS",
       "BASH_ENV",
       "ENV",
       "PROMPT_COMMAND",
+      "SHELLOPTS",
+      "BASHOPTS",
+      "PS4",
+      "GCONV_PATH",
       "CREDENTIALS_DIRECTORY",
     ]
-  || std.string.is_match "^DYLD_" k
-  || std.string.is_match "^ASPEN_VAULT_IROH_" k
+  || std.string.is_match "^LD_" up
+  || std.string.is_match "^DYLD_" up
+  || std.string.is_match "^ASPEN_VAULT_IROH_" up
 in
 let has_secret_marker = fun s =>
   std.string.contains "sk-live-" s
@@ -52,38 +68,60 @@ let has_secret_marker = fun s =>
   || std.string.contains "github_pat_" s
   || std.string.contains "AKIA" s
 in
+let allowed_fields = [
+  "schema",
+  "name",
+  "packages",
+  "env",
+  "path_prepend",
+  "unset",
+]
+in
 let DevShellV1Contract =
   std.contract.from_validator (fun d =>
     if !(std.is_record d) then
       'Error { message = "mantle.devshell.v1 must be a record" }
-    else if !(std.record.has_field "schema" d) || d.schema != "mantle.devshell.v1" then
-      'Error { message = "mantle.devshell.v1: schema must be 'mantle.devshell.v1'" }
-    else if !(std.record.has_field "name" d) || !(is_valid_name d.name) then
-      'Error { message = "mantle.devshell.v1: invalid name" }
-    else if !(std.record.has_field "packages" d) || !(std.is_array d.packages) || !(std.array.all is_store_pkg_path d.packages) then
-      'Error { message = "mantle.devshell.v1: packages must be clean /mantle/store/... or /nix/store/... paths" }
-    else if !(std.record.has_field "path_prepend" d) || !(std.is_array d.path_prepend) || !(std.array.all is_clean_path_entry d.path_prepend) then
-      'Error { message = "mantle.devshell.v1: path_prepend entries must be traversal-free, control-char-free paths" }
-    else if !(std.record.has_field "env" d) || !(std.is_record d.env) then
-      'Error { message = "mantle.devshell.v1: env must be a record" }
     else
-      let env_errs =
-        std.record.to_array d.env
-        |> std.array.flat_map (fun e =>
-          if !(std.string.is_match "^[A-Za-z_][A-Za-z0-9_]*$" e.field) then
-            ["invalid env var name '%{e.field}'"]
-          else if is_forbidden_env_key e.field then
-            ["forbidden env var '%{e.field}'"]
-          else if !(std.is_string e.value) || has_ctrl e.value || has_secret_marker e.value then
-            ["invalid or secret-bearing env value for '%{e.field}'"]
-          else
-            []
-        )
+      let unknown_fields =
+        std.record.fields d
+        |> std.array.filter (fun k => !(std.array.elem k allowed_fields))
       in
-      if std.array.length env_errs > 0 then
-        'Error { message = "mantle.devshell.v1: %{std.string.join "; " env_errs}" }
+      if std.array.length unknown_fields > 0 then
+        'Error { message = "mantle.devshell.v1: unknown field(s): %{std.string.join ", " unknown_fields}" }
+      else if !(std.record.has_field "schema" d) || d.schema != "mantle.devshell.v1" then
+        'Error { message = "mantle.devshell.v1: schema must be 'mantle.devshell.v1'" }
+      else if !(std.record.has_field "name" d) || !(is_valid_name d.name) then
+        'Error { message = "mantle.devshell.v1: invalid name" }
+      else if !(std.record.has_field "packages" d) || !(std.is_array d.packages) || !(std.array.all is_store_pkg_path d.packages) then
+        'Error { message = "mantle.devshell.v1: packages must be clean /mantle/store/... or /nix/store/... paths" }
+      else if !(std.record.has_field "path_prepend" d) || !(std.is_array d.path_prepend) || !(std.array.all is_clean_path_entry d.path_prepend) then
+        'Error { message = "mantle.devshell.v1: path_prepend entries must be clean absolute colon-free, traversal-free paths" }
+      else if std.record.has_field "unset" d
+      && (
+        !(std.is_array d.unset)
+        || !(std.array.all (fun k => is_valid_env_key k && !(is_forbidden_env_key k)) d.unset)
+      ) then
+        'Error { message = "mantle.devshell.v1: unset entries must be valid non-forbidden env var names" }
+      else if !(std.record.has_field "env" d) || !(std.is_record d.env) then
+        'Error { message = "mantle.devshell.v1: env must be a record" }
       else
-        'Ok
+        let env_errs =
+          std.record.to_array d.env
+          |> std.array.flat_map (fun e =>
+            if !(is_valid_env_key e.field) then
+              ["invalid env var name '%{e.field}'"]
+            else if is_forbidden_env_key e.field then
+              ["forbidden env var '%{e.field}'"]
+            else if !(std.is_string e.value) || has_ctrl e.value || has_secret_marker e.value then
+              ["invalid or secret-bearing env value for '%{e.field}'"]
+            else
+              []
+          )
+        in
+        if std.array.length env_errs > 0 then
+          'Error { message = "mantle.devshell.v1: %{std.string.join "; " env_errs}" }
+        else
+          'Ok
   )
 in
 {

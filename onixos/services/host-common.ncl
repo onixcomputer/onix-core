@@ -55,7 +55,9 @@ fun onix =>
           nscd = { group = "nscd", description = "nscd user" },
           avahi = { group = "avahi", description = "avahi-daemon privilege separation user" },
         },
-        packages = [p.fish, p.avahi, p."kitty-terminfo", p."wezterm-terminfo", p.sudo, p."apparmor-utils", p.direnv, p."bash-completion", p.molten, p.nickel, p."kiln-fleet"],
+        packages =
+          [p.fish, p.avahi, p."kitty-terminfo", p."wezterm-terminfo", p.sudo, p."apparmor-utils", p.direnv, p."bash-completion", p.molten, p.nickel, p."kiln-fleet"]
+          @ (if std.record.has_field "zstd" p then [p.zstd] else []),
         environment = {
           LANG = cfg.locale,
         },
@@ -416,12 +418,15 @@ fun onix =>
       in
       let test_settings = { ntp_servers = ["a", "b"], locale = "en_US.UTF-8" } in
       let out = (host_impl (onix.testing.mock_args { service = "host-common", role_name = 'host, settings = test_settings, packages = pkgs, machine_name = "aspen2" })).output.host in
+      let out_with_zstd = (host_impl (onix.testing.mock_args { service = "host-common", role_name = 'host, settings = test_settings, packages = pkgs & { zstd = "zstd-pkg" }, machine_name = "britton-mac-pro" })).output.host in
       [
         out.groups.docker.gid == 131,
         std.array.elem "fish-pkg" out.packages,
         std.array.elem "molten-pkg" out.packages,
         std.array.elem "nickel-pkg" out.packages,
         std.array.elem "kiln-fleet-pkg" out.packages,
+        !(std.array.elem "zstd-pkg" out.packages),
+        std.array.elem "zstd-pkg" out_with_zstd.packages,
         std.string.contains "host-name=aspen2" out.files."avahi/avahi-daemon.conf".text,
         std.string.contains "FallbackNTP=a b" out.files."systemd/timesyncd.conf.d/host-common.conf".text,
         std.string.contains "LC_TIME=en_US.UTF-8" out.files."locale.conf".text,

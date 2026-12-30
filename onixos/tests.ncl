@@ -3427,6 +3427,13 @@ fun onix =>
       std.record.has_field "mantle/devshell.toml" aspen3_devshell_fleet_merged.files,
       std.record.has_field "direnv/lib/zz-mantle-direnv.sh" aspen3_devshell_fleet_merged.files,
       std.string.contains "mantle-devshell.ncl" aspen3_devshell_fleet_merged.files."direnv/lib/zz-mantle-direnv.sh".text,
+      # MEDIUM-2: use_mantle() sources mantle-rust-cache.sh BEFORE _mantle_eval_fast_or_shell so devshell `unset = ["RUSTC_WRAPPER"]` is never clobbered
+      (
+        let direnv_sh = aspen3_devshell_fleet_merged.files."direnv/lib/zz-mantle-direnv.sh".text in
+        let after_eval = std.array.last (std.string.split "_mantle_eval_fast_or_shell \"$mantle_bin\" \"$@\" || return $?" direnv_sh) in
+        std.string.contains ". /etc/profile.d/mantle-rust-cache.sh" direnv_sh
+        && !(std.string.contains ". /etc/profile.d/mantle-rust-cache.sh" after_eval)
+      ),
       aspen3_devshell_fleet_merged.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
       aspen3_devshell_fleet_merged.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
       aspen3_devshell_fleet_merged.environment.MANTLE_RUST_CACHE_CAS_ENDPOINT == "http://127.0.0.1:7780",

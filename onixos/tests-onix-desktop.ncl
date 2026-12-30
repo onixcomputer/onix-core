@@ -400,13 +400,23 @@ fun onix =>
     brittonr_home.enabled_user_units."noctalia-niri-sync.path" == ["default.target"],
     brittonr_home.enabled_user_units."onix-theme-seed.service" == ["graphical-session-pre.target"],
     brittonr_home.credentials.swarm_news_key.provider == "aspen-vault-iroh",
-    brittonr_home.credentials.swarm_news_key.scope == "machine:aspen3",
+    brittonr_home.credentials.swarm_news_key.scope == "machine:brittonr-aspen3",
     brittonr_home.credentials.swarm_news_key.file == "swarm-news.key",
     brittonr_home.credentials.swarm_news_key.runtime_rel_path == "swarm-news/swarm-news.key",
     brittonr_home.credentials.kiln_client_token.provider == "aspen-vault-iroh",
-    brittonr_home.credentials.kiln_client_token.scope == "machine:aspen3",
+    brittonr_home.credentials.kiln_client_token.scope == "machine:brittonr-aspen3",
     brittonr_home.credentials.kiln_client_token.file == "kiln-client.token",
     brittonr_home.credentials.kiln_client_token.runtime_rel_path == "kiln-fleet/kiln-client.token",
+    a3_home.credentials.swarm_news_key.scope == "machine:brittonr-aspen3",
+    a3_home.credentials.kiln_client_token.scope == "machine:brittonr-aspen3",
+    (
+      std.deserialize 'Json (eval_desktop "aspen3" { vault_credential_scope = "shared" }).host.files."onix-desktop/home-manifest.json".text
+    ).credentials.swarm_news_key.scope == "shared",
+    onix.testing.assert_ok
+      (validate_settings (plain_cfg & { vault_credential_scope = "machine:brittonr-aspen3" })),
+    onix.testing.assert_error_contains
+      (validate_settings (plain_cfg & { vault_credential_scope = "user" }))
+      "vault_credential_scope",
     brittonr_home.reload_hooks."niri-reload" == ["niri", "msg", "action", "load-config-file"],
     brittonr_home.reload_hooks."onix-theme-seed" == ["onix-theme", "seed", "--quiet"],
     brittonr_home.reload_hooks."onix-theme-broadcast" == ["/etc/onix-desktop/bin/onix-theme-broadcast.nu"],

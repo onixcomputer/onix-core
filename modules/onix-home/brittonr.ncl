@@ -1362,7 +1362,7 @@ in
     swarm_news_key = {
       provider = "aspen-vault-iroh",
       unit = "swarm-news.service",
-      scope = "machine:aspen3",
+      scope = "machine:%{target_user}-aspen3",
       artifact = "swarm-news-client",
       file = "swarm-news.key",
       runtime_rel_path = "swarm-news/swarm-news.key",
@@ -1370,7 +1370,7 @@ in
     kiln_client_token = {
       provider = "aspen-vault-iroh",
       unit = "kiln-fleet-agent.service",
-      scope = "machine:aspen3",
+      scope = "machine:%{target_user}-aspen3",
       artifact = "kiln-fleet-client",
       file = "kiln-client.token",
       runtime_rel_path = "kiln-fleet/kiln-client.token",

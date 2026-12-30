@@ -352,8 +352,8 @@ use_mantle() {
   fi
 
   _mantle_watch_inputs
-  _mantle_eval_fast_or_shell "$mantle_bin" "$@" || return $?
 %{if cfg.enable_rust_cache_wrapper then "  if [ -r /etc/profile.d/mantle-rust-cache.sh ]; then\n    # shellcheck disable=SC1091\n    . /etc/profile.d/mantle-rust-cache.sh\n  fi" else "  :"}
+  _mantle_eval_fast_or_shell "$mantle_bin" "$@" || return $?
 }
 
 # Preserve any prior `use_flake` once without double-wrapping.

@@ -741,6 +741,8 @@ fun onix =>
     aspen3_desktop_tokens.defaultPack == "op-1-field",
     aspen3_desktop_home.schema == "mantle.home-manifest.v1",
     aspen3_desktop_home.user == "brittonr",
+    aspen3_desktop_home.credentials.swarm_news_key.scope == "machine:brittonr-aspen3",
+    aspen3_desktop_home.credentials.kiln_client_token.scope == "machine:brittonr-aspen3",
     onix.testing.assert_ok (onix_desktop_mod._validate_home_manifest aspen3_desktop_home),
     aspen3_desktop_placeholder_home.packages
       == [
@@ -761,16 +763,43 @@ fun onix =>
     !(std.string.contains "ASPEN_VAULT_IROH_TRANSPORT_JSON" aspen3_units_json),
     aspen3_mantle_inst.roles.host.settings.skip_credentials == true,
     aspen3_mantle_inst.roles.host.settings.enable_session_service == true,
-    std.record.has_field "mantle-home-session.service" aspen3_mantle_host.user_units,
-    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Unit.ConditionUser == "brittonr",
-    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Unit.PartOf == "graphical-session-pre.target",
-    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Unit.Before == "graphical-session.target",
-    aspen3_mantle_host.user_units."mantle-home-session.service".wanted_by == ["graphical-session-pre.target"],
-    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Service.ExecStart
+    aspen3_mantle_inst.roles.host.settings.session_skip_credentials == true,
+    std.record.has_field "mantle-home-session-brittonr.service" aspen3_mantle_host.user_units,
+    aspen3_mantle_host.user_units."mantle-home-session-brittonr.service".sections.Unit.ConditionUser == "brittonr",
+    aspen3_mantle_host.user_units."mantle-home-session-brittonr.service".sections.Unit.PartOf == "graphical-session-pre.target",
+    aspen3_mantle_host.user_units."mantle-home-session-brittonr.service".sections.Unit.Before == "graphical-session.target",
+    aspen3_mantle_host.user_units."mantle-home-session-brittonr.service".wanted_by == ["graphical-session-pre.target"],
+    aspen3_mantle_host.user_units."mantle-home-session-brittonr.service".sections.Service.Environment
+      == [
+        "PATH=/home/brittonr/.local/share/mantle-home/profile/bin:/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+      ],
+    aspen3_mantle_host.user_units."mantle-home-session-brittonr.service".sections.Service.ExecStart
+      == "/run/current-system/sw/bin/mantle home apply --adopt --skip-credentials --json /etc/onix-desktop/home-manifest.json",
+    (
+      eval_mantle_home
+        { enable_session_service | force = true, session_skip_credentials | force = false }
+        mock_mantle_pkgs
+    ).host.user_units."mantle-home-session-brittonr.service".sections.Service.ExecStart
       == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
-    std.record.has_field "mantle-home-session.service" merged_shadow_desktop.user_units,
-    onix.testing.assert_ok (validate_settings (plain_cfg & { enable_session_service = true, mantle_bin | force = "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle" })),
+    (
+      let multi_user_merged =
+        onix.host.merge [
+          mock_host_base,
+          aspen3_mantle_host,
+          (
+            eval_mantle_home
+              { username | force = "alice", enable_session_service | force = true }
+              mock_mantle_pkgs
+          ).host,
+        ]
+      in
+      std.record.has_field "mantle-home-session-brittonr.service" multi_user_merged.user_units
+      && std.record.has_field "mantle-home-session-alice.service" multi_user_merged.user_units
+    ),
+    std.record.has_field "mantle-home-session-brittonr.service" merged_shadow_desktop.user_units,
+    onix.testing.assert_ok (validate_settings (plain_cfg & { enable_session_service = true, session_skip_credentials = true, mantle_bin | force = "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle" })),
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { enable_session_service = "yes" })) "enable_session_service",
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { session_skip_credentials = "no" })) "session_skip_credentials",
     aspen3_apply_unit.sections.Unit.After
       == [
         "local-fs.target",

@@ -510,6 +510,8 @@ fun onix =>
         'Error { message = "mantle-home: enable_doctor_timer must be a Bool" }
       else if std.record.has_field "enable_session_service" cfg && !(std.is_bool cfg.enable_session_service) then
         'Error { message = "mantle-home: enable_session_service must be a Bool" }
+      else if std.record.has_field "session_skip_credentials" cfg && !(std.is_bool cfg.session_skip_credentials) then
+        'Error { message = "mantle-home: session_skip_credentials must be a Bool" }
       else if !(std.record.has_field "doctor_interval" cfg) || !(is_valid_doctor_interval cfg.doctor_interval) then
         'Error { message = "mantle-home: doctor_interval must match ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" }
       else if std.record.has_field "aspen_vault_iroh_transport_json" cfg
@@ -606,10 +608,15 @@ fun onix =>
             | default
             = true,
           enable_session_service
-            | doc "Emit system-installed user unit `/etc/systemd/user/mantle-home-session.service` (`ConditionUser=<username>`, `PartOf=graphical-session-pre.target`, `Before=graphical-session.target`) + `.wants` link so interactive login flushes `pending_hooks`, `pending_units`, and Iroh tmpfs credentials once `/run/user/<uid>` and user D-Bus are live."
+            | doc "Emit system-installed user unit `/etc/systemd/user/mantle-home-session-<username>.service` (`ConditionUser=<username>`, `PartOf=graphical-session-pre.target`, `Before=graphical-session.target`) + `.wants` link so interactive login flushes `pending_hooks`, `pending_units`, and (when `session_skip_credentials = false`) Iroh tmpfs credentials once `/run/user/<uid>` and user D-Bus are live."
             | Bool
             | default
             = false,
+          session_skip_credentials
+            | doc "Pass `--skip-credentials` to `mantle-home-session-<username>.service` (default true until a per-user Ed25519 key is enrolled in `aspen-vault.extra_peers` and provisioned so login activation still flushes `pending_units` and `pending_hooks` without aborting)."
+            | Bool
+            | default
+            = true,
           doctor_interval
             | doc "Systemd OnUnitActiveSec duration for `mantle home doctor` (matches ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$)."
             | DoctorInterval
@@ -787,16 +794,19 @@ fun onix =>
         else
           {}
       in
+      let session_skip_credentials_flag =
+        if cfg.session_skip_credentials then "--skip-credentials " else ""
+      in
       let session_env =
         [
-          "PATH=/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
+          "PATH=/home/%{user_name}/.local/share/mantle-home/profile/bin:/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
         ]
         @ iroh_env
       in
       let session_user_units =
         if cfg.enable_session_service then
           {
-            "mantle-home-session.service" = {
+            "mantle-home-session-%{user_name}.service" = {
               sections = {
                 Unit = {
                   Description = "Apply Mantle declarative home environment in user session for %{user_name}",
@@ -808,7 +818,7 @@ fun onix =>
                   Type = "oneshot",
                   RemainAfterExit = "yes",
                   Environment = session_env,
-                  ExecStart = "%{mantle_bin} home apply %{adopt_flag}--json %{manifest_path}",
+                  ExecStart = "%{mantle_bin} home apply %{adopt_flag}%{session_skip_credentials_flag}--json %{manifest_path}",
                   SyslogIdentifier = "mantle-home-session-%{user_name}",
                   TimeoutStartSec = "120",
                 },
@@ -888,6 +898,16 @@ fun onix =>
             {
               enable_session_service | force = true,
               mantle_bin | force = "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle",
+            }
+            mock_pkgs
+        ) | onix.host.HostOutput
+      in
+      let session_svc_with_creds_out =
+        (
+          run_with_pkgs
+            {
+              enable_session_service | force = true,
+              session_skip_credentials | force = false,
             }
             mock_pkgs
         ) | onix.host.HostOutput
@@ -1053,15 +1073,21 @@ fun onix =>
               { ".local/share/mantle-home/profile/bin/niri" = { mode = "immutable", content = "x" } }
           )
           "overlaps parent/child of managed packages profile",
-        # Phase 1: enable_session_service + Phase 2: /mantle/store mantle_bin support
+        # Phase 1: enable_session_service (parameterized per-user + session_skip_credentials) + Phase 2: /mantle/store mantle_bin support
         default_out.user_units == {},
-        std.record.has_field "mantle-home-session.service" session_svc_out.user_units,
-        session_svc_out.user_units."mantle-home-session.service".sections.Unit.ConditionUser == "brittonr",
-        session_svc_out.user_units."mantle-home-session.service".sections.Unit.PartOf == "graphical-session-pre.target",
-        session_svc_out.user_units."mantle-home-session.service".sections.Unit.Before == "graphical-session.target",
-        session_svc_out.user_units."mantle-home-session.service".wanted_by == ["graphical-session-pre.target"],
-        session_svc_out.user_units."mantle-home-session.service".sections.Service.ExecStart
-          == "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+        std.record.has_field "mantle-home-session-brittonr.service" session_svc_out.user_units,
+        session_svc_out.user_units."mantle-home-session-brittonr.service".sections.Unit.ConditionUser == "brittonr",
+        session_svc_out.user_units."mantle-home-session-brittonr.service".sections.Unit.PartOf == "graphical-session-pre.target",
+        session_svc_out.user_units."mantle-home-session-brittonr.service".sections.Unit.Before == "graphical-session.target",
+        session_svc_out.user_units."mantle-home-session-brittonr.service".wanted_by == ["graphical-session-pre.target"],
+        session_svc_out.user_units."mantle-home-session-brittonr.service".sections.Service.Environment
+          == [
+            "PATH=/home/brittonr/.local/share/mantle-home/profile/bin:/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
+          ],
+        session_svc_out.user_units."mantle-home-session-brittonr.service".sections.Service.ExecStart
+          == "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle home apply --adopt --skip-credentials --json /etc/onix-desktop/home-manifest.json",
+        session_svc_with_creds_out.user_units."mantle-home-session-brittonr.service".sections.Service.ExecStart
+          == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
         std.string.contains "/mantle/store" session_svc_out.units."mantle-home-brittonr.service".sections.Unit.RequiresMountsFor,
       ]
       |> std.test.assert_all,

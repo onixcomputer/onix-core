@@ -345,6 +345,7 @@ fun onix =>
           ],
           enable_doctor_timer = true,
           enable_session_service = true,
+          session_skip_credentials = true,
         },
       },
     },
