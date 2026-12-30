@@ -205,6 +205,7 @@ fun onix =>
   let validate_settings = mantle_home_mod._validate_settings in
   let validate_cred = mantle_home_mod._validate_credential_spec in
   let validate_enabled = mantle_home_mod._validate_enabled_user_units in
+  let validate_enabled_with_files = mantle_home_mod._validate_enabled_user_units_with_files in
   let plain_cfg = {
     username = "brittonr",
     manifest_path = "/etc/onix-desktop/home-manifest.json",
@@ -564,6 +565,31 @@ fun onix =>
     onix.testing.assert_error_contains
       (validate_enabled sample_user_units { "noctalia-niri-sync.path" = ["graphical-session.service"] })
       "invalid target",
+    onix.testing.assert_error_contains
+      (validate_enabled sample_user_units { "noctalia-niri-sync.path" = ["default.target", "default.target"] })
+      "duplicate target",
+    onix.testing.assert_ok (
+      validate_enabled_with_files
+        sample_user_units
+        { ".config/onix/test.json" = { mode = "immutable", content = "{}" } }
+        { "noctalia-niri-sync.path" = ["default.target"] }
+    ),
+    onix.testing.assert_error_contains
+      (
+        validate_enabled_with_files
+          sample_user_units
+          { ".config/systemd/user/default.target.wants/noctalia-niri-sync.path" = { mode = "immutable", content = "x" } }
+          { "noctalia-niri-sync.path" = ["default.target"] }
+      )
+      "overlaps enabled_user_units wants symlink",
+    onix.testing.assert_error_contains
+      (
+        validate_enabled_with_files
+          sample_user_units
+          { ".config/systemd/user/default.target.wants" = { mode = "immutable", content = "x" } }
+          { "noctalia-niri-sync.path" = ["default.target"] }
+      )
+      "overlaps parent/child of enabled_user_units wants symlink",
 
     # 6. Fail-closed negative validation tests
     # 6a. username

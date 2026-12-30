@@ -353,17 +353,81 @@ fun onix =>
           else if std.array.length targets > 8 then
             ["mantle-home: enabled_user_units.'%{unit}' exceeds maximum of 8 targets"]
           else
-            targets
-            |> std.array.flat_map (fun t =>
-              if is_valid_systemd_target_name t then
-                []
-              else
-                ["mantle-home: enabled_user_units.'%{unit}' invalid target '%{std.to_string t}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$ without '..' or ':')"]
-            )
+            let syntax_errs =
+              targets
+              |> std.array.flat_map (fun t =>
+                if is_valid_systemd_target_name t then
+                  []
+                else
+                  ["mantle-home: enabled_user_units.'%{unit}' invalid target '%{std.to_string t}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$ without '..' or ':')"]
+              )
+            in
+            let dup_targets =
+              (
+                targets
+                |> std.array.fold_left
+                  (fun acc t =>
+                    if std.is_string t then
+                      if std.record.has_field t acc.seen then
+                        { seen = acc.seen, dups = acc.dups @ [t] }
+                      else
+                        { seen = std.record.insert t true acc.seen, dups = acc.dups }
+                    else
+                      acc
+                  )
+                  { seen = {}, dups = [] }
+              ).dups
+              |> std.array.map (fun d => "mantle-home: enabled_user_units.'%{unit}' duplicate target '%{d}'")
+            in
+            syntax_errs @ dup_targets
         )
       in
       if std.array.length errs > 0 then
         'Error { message = std.string.join "; " errs }
+      else
+        'Ok
+  in
+  let _strict_ancestors = fun rel_path =>
+    let parts = std.string.split "/" rel_path in
+    let count = std.array.length parts in
+    if count <= 1 then
+      []
+    else
+      std.array.generate
+        (fun idx => parts |> std.array.slice 0 (idx + 1) |> std.string.join "/")
+        (count - 1)
+  in
+  let _validate_enabled_user_units_with_files_impl = fun user_units files_map enabled_map =>
+    let base_check = _validate_enabled_user_units_impl user_units enabled_map in
+    if base_check != 'Ok then
+      base_check
+    else if !(std.is_record files_map) then
+      'Error { message = "mantle-home: files must be a record" }
+    else
+      let file_keys = std.record.fields files_map in
+      let wants_paths =
+        std.record.to_array enabled_map
+        |> std.array.flat_map (fun e =>
+          e.value |> std.array.map (fun t => ".config/systemd/user/%{t}.wants/%{e.field}")
+        )
+      in
+      let overlap_errs =
+        wants_paths
+        |> std.array.flat_map (fun wp =>
+          let wp_ancs = _strict_ancestors wp in
+          file_keys
+          |> std.array.flat_map (fun fk =>
+            if fk == wp then
+              ["mantle-home: files.'%{fk}' overlaps enabled_user_units wants symlink '%{wp}'"]
+            else if std.array.elem fk wp_ancs || std.array.elem wp (_strict_ancestors fk) then
+              ["mantle-home: files.'%{fk}' overlaps parent/child of enabled_user_units wants symlink '%{wp}'"]
+            else
+              []
+          )
+        )
+      in
+      if std.array.length overlap_errs > 0 then
+        'Error { message = std.string.join "; " overlap_errs }
       else
         'Ok
   in
@@ -429,6 +493,7 @@ fun onix =>
     _validate_settings | not_exported = _validate_settings_impl,
     _validate_credential_spec | not_exported = _validate_credential_spec_impl,
     _validate_enabled_user_units | not_exported = _validate_enabled_user_units_impl,
+    _validate_enabled_user_units_with_files | not_exported = _validate_enabled_user_units_with_files_impl,
     CredentialSpec | not_exported = CredentialSpec,
     SystemdTargetName | not_exported = SystemdTargetName,
 
@@ -856,6 +921,17 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_enabled_user_units_impl sample_user_units { "noctalia-niri-sync.path" = ["bad:foo.target"] })
           "invalid target",
+        onix.testing.assert_error_contains
+          (_validate_enabled_user_units_impl sample_user_units { "noctalia-niri-sync.path" = ["default.target", "default.target"] })
+          "duplicate target",
+        onix.testing.assert_error_contains
+          (
+            _validate_enabled_user_units_with_files_impl
+              sample_user_units
+              { ".config/systemd/user/default.target.wants/noctalia-niri-sync.path" = { mode = "immutable", content = "x" } }
+              { "noctalia-niri-sync.path" = ["default.target"] }
+          )
+          "overlaps enabled_user_units wants symlink",
       ]
       |> std.test.assert_all,
   }

@@ -338,8 +338,13 @@ fun onix =>
           mkdir ($form_factor_file | path dirname)
           let tmp_file = $"($form_factor_file).tmp.($nu.pid)"
           ($doc | to json --indent 2) + "\n" | save --force $tmp_file
-          ^%{p.coreutils}/bin/chmod 0644 -- $tmp_file | complete | ignore
-          ^%{p.coreutils}/bin/mv -Tf -- $tmp_file $form_factor_file
+          let chmod_res = (^%{p.coreutils}/bin/chmod 0644 -- $tmp_file | complete)
+          if $chmod_res.exit_code != 0 {
+            try { rm -f $tmp_file }
+            print -e $"warning: chmod 0644 failed on ($tmp_file): ($chmod_res.stderr | str trim)"
+          } else {
+            ^%{p.coreutils}/bin/mv -Tf -- $tmp_file $form_factor_file
+          }
         }
       "%
       in
@@ -459,9 +464,14 @@ fun onix =>
           mkdir ($state_file | path dirname)
           let tmp_file = $"($state_file).tmp.($nu.pid)"
           $"($mode)\n" | save --force $tmp_file
-          ^%{p.coreutils}/bin/chmod 0644 -- $tmp_file | complete | ignore
-          ^%{p.coreutils}/bin/mv -Tf -- $tmp_file $state_file
-          print $"keyboard cover: ($mode) mode"
+          let chmod_res = (^%{p.coreutils}/bin/chmod 0644 -- $tmp_file | complete)
+          if $chmod_res.exit_code != 0 {
+            try { rm -f $tmp_file }
+            print -e $"warning: chmod 0644 failed on ($tmp_file): ($chmod_res.stderr | str trim)"
+          } else {
+            ^%{p.coreutils}/bin/mv -Tf -- $tmp_file $state_file
+            print $"keyboard cover: ($mode) mode"
+          }
         "%
       in
 

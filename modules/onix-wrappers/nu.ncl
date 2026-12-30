@@ -67,13 +67,63 @@ let onix_theme = {
   shape_keyword: { fg: "%{p.accent.primary}", attr: b }
 }
 
-let mantle_direnv_hook = {||
-  if (which mantle | is-not-empty) {
-    let res = (try { ^mantle direnv export json | complete } catch { { exit_code: 1, stdout: "" } })
-    if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
-      let parsed = (try { $res.stdout | from json } catch { {} })
-      if ($parsed | describe | str starts-with "record") and ($parsed | is-not-empty) {
-        load-env $parsed
+let mantle_direnv_hook = {
+  code: {|before, after|
+    let active_dir = ($env._MANTLE_DIRENV_ACTIVE_DIR? | default "")
+    if ($active_dir != "") and ($active_dir != $after) {
+      let prev_env = ($env._MANTLE_DIRENV_PREV_ENV? | default {})
+      let added_keys = ($env._MANTLE_DIRENV_ADDED_KEYS? | default [])
+      for k in $added_keys {
+        if ($k in $env) { hide-env $k }
+      }
+      if not ($prev_env | is-empty) {
+        load-env $prev_env
+      }
+      if ("_MANTLE_DIRENV_PREV_PATH" in $env) {
+        $env.PATH = $env._MANTLE_DIRENV_PREV_PATH
+        hide-env _MANTLE_DIRENV_PREV_PATH
+      }
+      hide-env _MANTLE_DIRENV_ACTIVE_DIR
+      if ("_MANTLE_DIRENV_PREV_ENV" in $env) { hide-env _MANTLE_DIRENV_PREV_ENV }
+      if ("_MANTLE_DIRENV_ADDED_KEYS" in $env) { hide-env _MANTLE_DIRENV_ADDED_KEYS }
+    }
+
+    let has_marker = (
+      (($after | path join "crunch.ncl") | path exists)
+      or (($after | path join "mantle-project.ncl") | path exists)
+      or (($after | path join ".mantle" "devshell-lock") | path exists)
+      or (($after | path join "flake.lock") | path exists)
+      or (($after | path join "devenv.nix") | path exists)
+      or (($after | path join ".devenv" "profile") | path exists)
+    )
+    if $has_marker and (which mantle | is-not-empty) {
+      let res = (do { ^mantle direnv export --format json } | complete)
+      if ($res.exit_code == 0) and (not ($res.stdout | str trim | is-empty)) {
+        let payload = (try { $res.stdout | from json } catch { {} })
+        let env_map = ($payload.env? | default {} | reject --optional PATH)
+        let prev_env = (
+          $env_map
+          | columns
+          | reduce -f {} {|k, acc|
+              if ($k in $env) {
+                $acc | insert $k ($env | get $k)
+              } else {
+                $acc
+              }
+            }
+        )
+        let added_keys = ($env_map | columns | where {|k| not ($k in $env) })
+        $env._MANTLE_DIRENV_PREV_PATH = $env.PATH
+        $env._MANTLE_DIRENV_PREV_ENV = $prev_env
+        $env._MANTLE_DIRENV_ADDED_KEYS = $added_keys
+        $env._MANTLE_DIRENV_ACTIVE_DIR = $after
+        if not ($env_map | is-empty) {
+          load-env $env_map
+        }
+        let path_entries = ($payload.path_entries? | default [])
+        if not ($path_entries | is-empty) {
+          $env.PATH = ($path_entries | append $env.PATH | uniq)
+        }
       }
     }
   }

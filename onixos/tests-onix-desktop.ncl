@@ -287,12 +287,23 @@ fun onix =>
     std.string.contains "]11;" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
     std.string.contains "]12;" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
     std.string.contains "]4;" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains "oflag=nonblock conv=nocreat,notrunc status=none" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    !(std.string.contains "oflag=nonblock,nocreat" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text),
+    std.string.contains ".local/state/onix-theme/state.json" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains ".config/onix-theme/current" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
     std.string.contains "kill -q -s 10" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
     std.string.contains "/run/onix-hw/form-factor.json" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
     !(std.string.contains "/bin/sh" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text),
     !(std.string.contains "/bin/bash" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text),
     std.string.contains "niri msg --json windows" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text
       || std.string.contains "msg --json windows" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "fuzzel --dmenu --index" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "sanitize-label" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "is-safe-rex-arg" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "rex-niri open -- $host" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "onix-theme apply $picked" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    !(std.string.contains "onix-theme set" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text),
+    std.string.contains "display-result" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
     std.string.contains "mantle home" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
     std.string.contains "omnibin" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
     std.string.contains "rex-niri" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
@@ -350,6 +361,12 @@ fun onix =>
     std.string.contains "def mtheme" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
     std.string.contains "def msearch" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
     std.string.contains "def mwrap" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "mantle wrap inspect --json" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "mantle direnv export --format json" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "onix-theme apply $pack" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    !(std.string.contains "onix-theme set" brittonr_home.files.".config/nushell/onix-mantle.nu".content),
+    !(std.string.contains "mantle wrap list" brittonr_home.files.".config/nushell/onix-mantle.nu".content),
+    !(std.string.contains "mantle direnv export json" brittonr_home.files.".config/nushell/onix-mantle.nu".content),
     std.string.contains "def mfleet" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
     brittonr_home.files.".config/fish/conf.d/90-onix-mantle.fish".mode == "reactive",
     std.string.contains "mantle-home/profile/bin" brittonr_home.files.".config/fish/conf.d/90-onix-mantle.fish".content,
@@ -376,9 +393,10 @@ fun onix =>
     std.string.contains "ConditionEnvironment=NIRI_SOCKET" brittonr_home.user_units."noctalia-niri-sync.service",
     std.string.contains "Environment=ONIX_DESKTOP_PROFILE=aspen3" brittonr_home.user_units."onix-theme-seed.service",
     std.string.contains "WantedBy=graphical-session-pre.target" brittonr_home.user_units."onix-theme-seed.service",
-    std.string.contains "ConditionPathIsExecutable=/run/current-system/sw/bin/mantle" brittonr_home.user_units."mantle-omnibin.service",
+    std.string.contains "ConditionFileIsExecutable=/run/current-system/sw/bin/mantle" brittonr_home.user_units."mantle-omnibin.service",
+    !(std.string.contains "ConditionPathIsExecutable" brittonr_home.user_units."mantle-omnibin.service"),
     std.string.contains "ConditionPathExists=/dev/fuse" brittonr_home.user_units."mantle-omnibin.service",
-    std.string.contains "mantle mount omnibin %h/.local/share/mantle/omnibin" brittonr_home.user_units."mantle-omnibin.service",
+    std.string.contains "mantle mount omnibin --mountpoint %h/.local/share/mantle/omnibin" brittonr_home.user_units."mantle-omnibin.service",
     brittonr_home.enabled_user_units."noctalia-niri-sync.path" == ["default.target"],
     brittonr_home.enabled_user_units."onix-theme-seed.service" == ["graphical-session-pre.target"],
     brittonr_home.credentials.swarm_news_key.provider == "aspen-vault-iroh",
@@ -797,5 +815,38 @@ fun onix =>
     onix.testing.assert_error_contains
       (validate_home (minimal_valid_home & { enabled_user_units = { "noctalia-niri-sync.service" = ["not-a-target.service"] } }))
       "invalid target",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { enabled_user_units = { "noctalia-niri-sync.service" = ["default.target", "default.target"] } }))
+      "duplicate target",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            files | force = {
+              ".config/systemd/user/default.target.wants/noctalia-niri-sync.service" = { mode = "immutable", content = "clash" },
+            },
+            enabled_user_units = {
+              "noctalia-niri-sync.service" = ["default.target"],
+            },
+          }
+        )
+      )
+      "duplicate managed path",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            files | force = {
+              ".config/systemd/user/default.target.wants" = { mode = "immutable", content = "clash" },
+            },
+            enabled_user_units = {
+              "noctalia-niri-sync.service" = ["default.target"],
+            },
+          }
+        )
+      )
+      "overlapping parent/child",
   ]
   |> std.test.assert_all

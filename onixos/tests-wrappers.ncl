@@ -125,7 +125,7 @@ fun onix =>
   let alice_fuzzel = fuzzel_mod { user = "alice" } in
   let alice_starship = starship_mod { user = "alice" } in
   let gh_with_vault = gh_mod { with_vault_token = true } in
-  let alice_gh = gh_mod { user = "alice" } in
+  let custom_gh = gh_mod { executable = "/mantle/store/abc123-gh/bin/gh" } in
   let alice_jj = jj_mod { user = "alice", pack = "kanagawa" } in
   let kanagawa_nu = nu_mod { pack = "kanagawa" } in
   let rio_rex_niri = rex_niri_mod { user = "alice", terminal = "rio" } in
@@ -310,10 +310,10 @@ fun onix =>
     curl_with_explicit_cred.credentials.http_bearer.scope == "machine:aspen3",
     curl_with_explicit_cred.credentials.http_bearer.env_var == "API_BEARER_TOKEN",
 
-    # 2f. gh (config.yml + opt-in aspen-vault-iroh GH_TOKEN)
+    # 2f. gh (config.yml + opt-in aspen-vault-iroh GH_TOKEN + system sw/bin/gh path)
     catalog.gh.bin_name == "gh",
-    catalog.gh.executable == "/etc/profiles/per-user/brittonr/bin/gh",
-    alice_gh.executable == "/etc/profiles/per-user/alice/bin/gh",
+    catalog.gh.executable == "/run/current-system/sw/bin/gh",
+    custom_gh.executable == "/mantle/store/abc123-gh/bin/gh",
     catalog.gh.env.GH_CONFIG_DIR == "${CONFIG_DIR}/gh",
     catalog.gh.env_default.EDITOR == "hx",
     catalog.gh.env_default.PAGER == "bat -pp",
@@ -346,7 +346,9 @@ fun onix =>
     std.record.has_field "nushell/config.nu" catalog.nu.config_files,
     std.string.contains "mantle-home/profile/bin" catalog.nu.config_files."nushell/env.nu".content,
     std.string.contains "mantle/omnibin" catalog.nu.config_files."nushell/env.nu".content,
-    std.string.contains "mantle direnv" catalog.nu.config_files."nushell/config.nu".content,
+    std.string.contains "mantle direnv export --format json" catalog.nu.config_files."nushell/config.nu".content,
+    std.string.contains "_MANTLE_DIRENV_PREV_PATH" catalog.nu.config_files."nushell/config.nu".content,
+    !(std.string.contains "mantle direnv export json" catalog.nu.config_files."nushell/config.nu".content),
     std.string.contains "mode: compact" catalog.nu.config_files."nushell/config.nu".content,
     std.string.contains op1_pack.accent.primary catalog.nu.config_files."nushell/config.nu".content,
     onix.testing.assert_ok (validate kanagawa_nu),

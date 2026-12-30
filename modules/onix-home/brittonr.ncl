@@ -556,13 +556,30 @@ let HomeManifestInvariant =
           else if std.array.length e.value > 8 then
             ["enabled_user_units.\"%{e.field}\" exceeds maximum of 8 targets"]
           else
-            e.value
-            |> std.array.flat_map (fun t =>
-              if is_valid_systemd_target_name t then
-                []
-              else
-                ["enabled_user_units.\"%{e.field}\" has invalid target \"%{t}\""]
-            )
+            let target_errs =
+              e.value
+              |> std.array.flat_map (fun t =>
+                if is_valid_systemd_target_name t then
+                  []
+                else
+                  ["enabled_user_units.\"%{e.field}\" has invalid target \"%{t}\""]
+              )
+            in
+            let dup_targets =
+              (
+                e.value
+                |> std.array.fold_left
+                  (fun acc t =>
+                    if std.record.has_field t acc.seen then
+                      { seen = acc.seen, dups = acc.dups @ [t] }
+                    else
+                      { seen = std.record.insert t true acc.seen, dups = acc.dups }
+                  )
+                  { seen = {}, dups = [] }
+              ).dups
+              |> std.array.map (fun d => "enabled_user_units.\"%{e.field}\" has duplicate target \"%{d}\"")
+            in
+            target_errs @ dup_targets
         )
       else
         []
@@ -590,6 +607,15 @@ let HomeManifestInvariant =
     let unit_paths =
       unit_keys |> std.array.map (fun u => ".config/systemd/user/%{u}")
     in
+    let wants_paths =
+      if std.record.has_field "enabled_user_units" m then
+        std.record.to_array m.enabled_user_units
+        |> std.array.flat_map (fun e =>
+          e.value |> std.array.map (fun t => ".config/systemd/user/%{t}.wants/%{e.field}")
+        )
+      else
+        []
+    in
     let cred_runtime_paths =
       cred_entries
       |> std.array.map (fun e =>
@@ -600,7 +626,7 @@ let HomeManifestInvariant =
       )
     in
     let overlap_errors =
-      (check_path_overlaps (file_keys @ unit_paths))
+      (check_path_overlaps (file_keys @ unit_paths @ wants_paths))
       @ (check_path_overlaps cred_runtime_paths)
     in
     let errors =
@@ -900,12 +926,64 @@ let onix_mantle_nu =
     }
 
     if (which mantle | is-not-empty) {
-      let mantle_direnv_hook = {||
-        let res = (try { ^mantle direnv export json | complete } catch { { exit_code: 1, stdout: "" } })
-        if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
-          let parsed = (try { $res.stdout | from json } catch { {} })
-          if ($parsed | describe | str starts-with "record") and ($parsed | is-not-empty) {
-            load-env $parsed
+      let mantle_direnv_hook = {
+        code: {|before, after|
+          let active_dir = ($env._MANTLE_DIRENV_ACTIVE_DIR? | default "")
+          if ($active_dir != "") and ($active_dir != $after) {
+            let prev_env = ($env._MANTLE_DIRENV_PREV_ENV? | default {})
+            let added_keys = ($env._MANTLE_DIRENV_ADDED_KEYS? | default [])
+            for k in $added_keys {
+              if ($k in $env) { hide-env $k }
+            }
+            if not ($prev_env | is-empty) {
+              load-env $prev_env
+            }
+            if ("_MANTLE_DIRENV_PREV_PATH" in $env) {
+              $env.PATH = $env._MANTLE_DIRENV_PREV_PATH
+              hide-env _MANTLE_DIRENV_PREV_PATH
+            }
+            hide-env _MANTLE_DIRENV_ACTIVE_DIR
+            if ("_MANTLE_DIRENV_PREV_ENV" in $env) { hide-env _MANTLE_DIRENV_PREV_ENV }
+            if ("_MANTLE_DIRENV_ADDED_KEYS" in $env) { hide-env _MANTLE_DIRENV_ADDED_KEYS }
+          }
+
+          let has_marker = (
+            (($after | path join "crunch.ncl") | path exists)
+            or (($after | path join "mantle-project.ncl") | path exists)
+            or (($after | path join ".mantle" "devshell-lock") | path exists)
+            or (($after | path join "flake.lock") | path exists)
+            or (($after | path join "devenv.nix") | path exists)
+            or (($after | path join ".devenv" "profile") | path exists)
+          )
+          if $has_marker {
+            let res = (do { ^mantle direnv export --format json } | complete)
+            if ($res.exit_code == 0) and (not ($res.stdout | str trim | is-empty)) {
+              let payload = (try { $res.stdout | from json } catch { {} })
+              let env_map = ($payload.env? | default {} | reject --optional PATH)
+              let prev_env = (
+                $env_map
+                | columns
+                | reduce -f {} {|k, acc|
+                    if ($k in $env) {
+                      $acc | insert $k ($env | get $k)
+                    } else {
+                      $acc
+                    }
+                  }
+              )
+              let added_keys = ($env_map | columns | where {|k| not ($k in $env) })
+              $env._MANTLE_DIRENV_PREV_PATH = $env.PATH
+              $env._MANTLE_DIRENV_PREV_ENV = $prev_env
+              $env._MANTLE_DIRENV_ADDED_KEYS = $added_keys
+              $env._MANTLE_DIRENV_ACTIVE_DIR = $after
+              if not ($env_map | is-empty) {
+                load-env $env_map
+              }
+              let path_entries = ($payload.path_entries? | default [])
+              if not ($path_entries | is-empty) {
+                $env.PATH = ($path_entries | append $env.PATH | uniq)
+              }
+            }
           }
         }
       }
@@ -933,7 +1011,7 @@ let onix_mantle_nu =
       ^mantle home rollback --json | from json
     }
 
-    # List available WCAG design-token packs or switch & live-broadcast a pack
+    # List available WCAG design-token packs or apply & live-broadcast a pack
     def mtheme [pack?: string] {
       let catalog_path = ($env.ONIX_THEMES_CATALOG? | default "/etc/onix/design-tokens.json")
       if $pack == null {
@@ -955,7 +1033,7 @@ let onix_mantle_nu =
         }
       } else {
         if (which onix-theme | is-not-empty) {
-          ^onix-theme set $pack | complete | ignore
+          ^onix-theme apply $pack | complete | ignore
         }
         let broadcaster = "/etc/onix-desktop/bin/onix-theme-broadcast.nu"
         if ($broadcaster | path exists) {
@@ -970,12 +1048,32 @@ let onix_mantle_nu =
       ^mantle search $query --json | from json
     }
 
-    # Inspect sealed Mantle wrappers
-    def mwrap [name?: string] {
-      if $name == null {
-        ^mantle wrap list --json | from json
+    # Inspect (default), verify, build, or run sealed Mantle wrappers
+    def mwrap [arg1: string, arg2?: string, --out: string = "", ...extra: string] {
+      if $arg2 == null {
+        ^mantle wrap inspect --json $arg1 | from json
       } else {
-        ^mantle wrap show $name --json | from json
+        match $arg1 {
+          "inspect" => { ^mantle wrap inspect --json $arg2 | from json }
+          "verify" => { ^mantle wrap verify --json $arg2 | from json }
+          "build" => {
+            if ($out | is-not-empty) {
+              ^mantle wrap build --out $out --json $arg2 | from json
+            } else {
+              ^mantle wrap build --json $arg2 | from json
+            }
+          }
+          "run" => {
+            if ($extra | is-not-empty) {
+              ^mantle wrap run $arg2 -- ...$extra
+            } else {
+              ^mantle wrap run $arg2
+            }
+          }
+          _ => {
+            error make { msg: $"mwrap: unknown subcommand '($arg1)' (expected inspect, verify, build, or run)" }
+          }
+        }
       }
     }
 
@@ -1140,13 +1238,13 @@ let mantle_omnibin_service_unit =
   m%"
     [Unit]
     Description=Mount Mantle OmniBin zero-install CLI namespace via FUSE
-    ConditionPathIsExecutable=/run/current-system/sw/bin/mantle
+    ConditionFileIsExecutable=/run/current-system/sw/bin/mantle
     ConditionPathExists=/dev/fuse
 
     [Service]
     Type=simple
     ExecStartPre=/run/current-system/sw/bin/mkdir -p %h/.local/share/mantle/omnibin
-    ExecStart=/run/current-system/sw/bin/mantle mount omnibin %h/.local/share/mantle/omnibin
+    ExecStart=/run/current-system/sw/bin/mantle mount omnibin --mountpoint %h/.local/share/mantle/omnibin
     Restart=on-failure
     RestartSec=5s
 

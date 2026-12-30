@@ -462,13 +462,33 @@ fun onix =>
               else if std.array.length targets > 8 then
                 ["enabled_user_units.'%{unit}': exceeds maximum of 8 targets"]
               else
-                targets
-                |> std.array.flat_map (fun t =>
-                  if is_valid_systemd_target_name t then
-                    []
-                  else
-                    ["enabled_user_units.'%{unit}': invalid target '%{std.to_string t}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$ without '..' or ':')"]
-                )
+                let syntax_errs =
+                  targets
+                  |> std.array.flat_map (fun t =>
+                    if is_valid_systemd_target_name t then
+                      []
+                    else
+                      ["enabled_user_units.'%{unit}': invalid target '%{std.to_string t}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$ without '..' or ':')"]
+                  )
+                in
+                let dup_errs =
+                  (
+                    targets
+                    |> std.array.fold_left
+                      (fun acc t =>
+                        if std.is_string t then
+                          if std.record.has_field t acc.seen then
+                            { seen = acc.seen, dups = acc.dups @ [t] }
+                          else
+                            { seen = std.record.insert t true acc.seen, dups = acc.dups }
+                        else
+                          acc
+                      )
+                      { seen = {}, dups = [] }
+                  ).dups
+                  |> std.array.map (fun d => "enabled_user_units.'%{unit}': duplicate target '%{d}'")
+                in
+                syntax_errs @ dup_errs
             )
           in
           let cred_errs =
@@ -502,9 +522,21 @@ fun onix =>
                   []
             )
           in
+          let wants_paths =
+            std.record.to_array enabled_units_map
+            |> std.array.flat_map (fun e =>
+              if std.is_array e.value then
+                e.value
+                |> std.array.filter is_valid_systemd_target_name
+                |> std.array.map (fun t => ".config/systemd/user/%{t}.wants/%{e.field}")
+              else
+                []
+            )
+          in
           let all_home_paths =
             (std.record.fields files_map)
             @ (std.record.fields units_map |> std.array.map (fun u => ".config/systemd/user/%{u}"))
+            @ wants_paths
           in
           let cred_runtime_paths =
             std.record.values creds_map
@@ -780,12 +812,64 @@ fun onix =>
       }
 
       if (which mantle | is-not-empty) {
-        let mantle_direnv_hook = {||
-          let res = (try { ^mantle direnv export json | complete } catch { { exit_code: 1, stdout: "" } })
-          if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
-            let parsed = (try { $res.stdout | from json } catch { {} })
-            if ($parsed | describe | str starts-with "record") and ($parsed | is-not-empty) {
-              load-env $parsed
+        let mantle_direnv_hook = {
+          code: {|before, after|
+            let active_dir = ($env._MANTLE_DIRENV_ACTIVE_DIR? | default "")
+            if ($active_dir != "") and ($active_dir != $after) {
+              let prev_env = ($env._MANTLE_DIRENV_PREV_ENV? | default {})
+              let added_keys = ($env._MANTLE_DIRENV_ADDED_KEYS? | default [])
+              for k in $added_keys {
+                if ($k in $env) { hide-env $k }
+              }
+              if not ($prev_env | is-empty) {
+                load-env $prev_env
+              }
+              if ("_MANTLE_DIRENV_PREV_PATH" in $env) {
+                $env.PATH = $env._MANTLE_DIRENV_PREV_PATH
+                hide-env _MANTLE_DIRENV_PREV_PATH
+              }
+              hide-env _MANTLE_DIRENV_ACTIVE_DIR
+              if ("_MANTLE_DIRENV_PREV_ENV" in $env) { hide-env _MANTLE_DIRENV_PREV_ENV }
+              if ("_MANTLE_DIRENV_ADDED_KEYS" in $env) { hide-env _MANTLE_DIRENV_ADDED_KEYS }
+            }
+
+            let has_marker = (
+              (($after | path join "crunch.ncl") | path exists)
+              or (($after | path join "mantle-project.ncl") | path exists)
+              or (($after | path join ".mantle" "devshell-lock") | path exists)
+              or (($after | path join "flake.lock") | path exists)
+              or (($after | path join "devenv.nix") | path exists)
+              or (($after | path join ".devenv" "profile") | path exists)
+            )
+            if $has_marker {
+              let res = (do { ^mantle direnv export --format json } | complete)
+              if ($res.exit_code == 0) and (not ($res.stdout | str trim | is-empty)) {
+                let payload = (try { $res.stdout | from json } catch { {} })
+                let env_map = ($payload.env? | default {} | reject --optional PATH)
+                let prev_env = (
+                  $env_map
+                  | columns
+                  | reduce -f {} {|k, acc|
+                      if ($k in $env) {
+                        $acc | insert $k ($env | get $k)
+                      } else {
+                        $acc
+                      }
+                    }
+                )
+                let added_keys = ($env_map | columns | where {|k| not ($k in $env) })
+                $env._MANTLE_DIRENV_PREV_PATH = $env.PATH
+                $env._MANTLE_DIRENV_PREV_ENV = $prev_env
+                $env._MANTLE_DIRENV_ADDED_KEYS = $added_keys
+                $env._MANTLE_DIRENV_ACTIVE_DIR = $after
+                if not ($env_map | is-empty) {
+                  load-env $env_map
+                }
+                let path_entries = ($payload.path_entries? | default [])
+                if not ($path_entries | is-empty) {
+                  $env.PATH = ($path_entries | append $env.PATH | uniq)
+                }
+              }
             }
           }
         }
@@ -813,7 +897,7 @@ fun onix =>
         ^mantle home rollback --json | from json
       }
 
-      # List available WCAG design-token packs or switch & live-broadcast a pack
+      # List available WCAG design-token packs or apply & live-broadcast a pack
       def mtheme [pack?: string] {
         let catalog_path = ($env.ONIX_THEMES_CATALOG? | default "/etc/onix/design-tokens.json")
         if $pack == null {
@@ -835,7 +919,7 @@ fun onix =>
           }
         } else {
           if (which onix-theme | is-not-empty) {
-            ^onix-theme set $pack | complete | ignore
+            ^onix-theme apply $pack | complete | ignore
           }
           let broadcaster = "/etc/onix-desktop/bin/onix-theme-broadcast.nu"
           if ($broadcaster | path exists) {
@@ -850,12 +934,32 @@ fun onix =>
         ^mantle search $query --json | from json
       }
 
-      # Inspect sealed Mantle wrappers
-      def mwrap [name?: string] {
-        if $name == null {
-          ^mantle wrap list --json | from json
+      # Inspect (default), verify, build, or run sealed Mantle wrappers
+      def mwrap [arg1: string, arg2?: string, --out: string = "", ...extra: string] {
+        if $arg2 == null {
+          ^mantle wrap inspect --json $arg1 | from json
         } else {
-          ^mantle wrap show $name --json | from json
+          match $arg1 {
+            "inspect" => { ^mantle wrap inspect --json $arg2 | from json }
+            "verify" => { ^mantle wrap verify --json $arg2 | from json }
+            "build" => {
+              if ($out | is-not-empty) {
+                ^mantle wrap build --out $out --json $arg2 | from json
+              } else {
+                ^mantle wrap build --json $arg2 | from json
+              }
+            }
+            "run" => {
+              if ($extra | is-not-empty) {
+                ^mantle wrap run $arg2 -- ...$extra
+              } else {
+                ^mantle wrap run $arg2
+              }
+            }
+            _ => {
+              error make { msg: $"mwrap: unknown subcommand '($arg1)' (expected inspect, verify, build, or run)" }
+            }
+          }
         }
       }
 
@@ -1105,7 +1209,7 @@ fun onix =>
 
           def write-pty-nonblock [pty_path: string, payload: string]: nothing -> bool {
             if (which dd | is-not-empty) {
-              let res = (try { $payload | ^dd $"of=($pty_path)" oflag=nonblock,nocreat status=none | complete } catch { { exit_code: 1 } })
+              let res = (try { $payload | ^dd $"of=($pty_path)" oflag=nonblock conv=nocreat,notrunc status=none | complete } catch { { exit_code: 1 } })
               return ($res.exit_code == 0)
             }
             try {
@@ -1160,18 +1264,34 @@ fun onix =>
             }
             let catalog = (open $catalog_path)
             let home_dir = ($env.HOME? | default "")
-            let prefs_path = if ($home_dir | is-not-empty) {
-              $home_dir | path join ".config/onix-theme/preferences.json"
-            } else {
-              ""
-            }
-            let prefs_pack = if ($prefs_path | is-not-empty) and ($prefs_path | path exists) {
-              try { (open $prefs_path).pack? | default "" } catch { "" }
-            } else {
-              ""
-            }
+            let state_json_pack = if ($home_dir | is-not-empty) {
+              let p = ($home_dir | path join ".local/state/onix-theme/state.json")
+              if ($p | path exists) {
+                try {
+                  let s = (open $p)
+                  let v = ($s.pack? | default ($s.active_pack? | default ($s.theme? | default "")))
+                  $v | into string | str trim
+                } catch { "" }
+              } else { "" }
+            } else { "" }
+            let current_file_pack = if ($home_dir | is-not-empty) {
+              let p = ($home_dir | path join ".config/onix-theme/current")
+              if ($p | path exists) {
+                try { open --raw $p | lines | get -o 0 | default "" | str trim } catch { "" }
+              } else { "" }
+            } else { "" }
+            let prefs_pack = if ($home_dir | is-not-empty) {
+              let p = ($home_dir | path join ".config/onix-theme/preferences.json")
+              if ($p | path exists) {
+                try { ((open $p).pack? | default "") | into string | str trim } catch { "" }
+              } else { "" }
+            } else { "" }
             let active_pack_id = if ($pack_arg != null) and (($pack_arg | str trim) | is-not-empty) {
               $pack_arg | str trim
+            } else if ($state_json_pack | is-not-empty) {
+              $state_json_pack
+            } else if ($current_file_pack | is-not-empty) {
+              $current_file_pack
             } else if ($prefs_pack | is-not-empty) {
               $prefs_pack
             } else {
@@ -1276,6 +1396,24 @@ fun onix =>
           #   4. `mantle search` / `omnibin` instant package lookup
           #   5. Live `rex` / `rex-niri` sessions (when installed)
 
+          def sanitize-label [raw: string]: nothing -> string {
+            $raw
+            | str replace --all --regex '[\x00-\x1f\x7f]+' ' '
+            | str replace --all --regex '\s+' ' '
+            | str trim
+          }
+
+          def is-safe-rex-arg [v: string]: nothing -> bool {
+            let trimmed = ($v | str trim)
+            (
+              ($trimmed | is-not-empty)
+              and ($trimmed == $v)
+              and (not ($v | str starts-with "-"))
+              and (not ($v =~ '[\x00-\x1f\x7f]'))
+              and (not ($v =~ '\s'))
+            )
+          }
+
           def collect-cockpit-entries []: nothing -> list<record> {
             let home_dir = ($env.HOME? | default "")
             let candidates = [
@@ -1293,17 +1431,19 @@ fun onix =>
             }
             mut rows: list<record> = []
             for cat in ($doc.categories? | default []) {
-              let cat_label = ($cat.label? | default ($cat.id? | default "menu"))
+              let cat_label = (sanitize-label ($cat.label? | default ($cat.id? | default "menu")))
               for act in ($cat.actions? | default []) {
                 let act_id = ($act.id? | default "")
-                let act_label = ($act.label? | default $act_id)
-                let desc = ($act.description? | default "")
+                let act_label = (sanitize-label ($act.label? | default $act_id))
+                let desc = (sanitize-label ($act.description? | default ""))
                 $rows = ($rows | append {
                   kind: "cockpit"
-                  label: $"[cockpit:($cat_label)] ($act_label)"
+                  label: (sanitize-label $"[cockpit:($cat_label)] ($act_label)")
                   detail: $desc
                   action: "cockpit"
                   target: $act_id
+                  host: ""
+                  session: ""
                 })
               }
             }
@@ -1331,26 +1471,28 @@ fun onix =>
             let wins = (try { $res.stdout | from json } catch { [] })
             $wins | each {|w|
               let wid = ($w.id? | default 0 | into string)
-              let app = ($w.app_id? | default "window")
-              let title = ($w.title? | default $app)
+              let app = (sanitize-label ($w.app_id? | default "window" | into string))
+              let title = (sanitize-label ($w.title? | default $app | into string))
               {
                 kind: "window"
-                label: $"[win] ($app): ($title)"
+                label: (sanitize-label $"[win] ($app): ($title)")
                 detail: $"id=($wid)"
                 action: "niri-focus"
                 target: $wid
+                host: ""
+                session: ""
               }
             }
           }
 
           def collect-mantle-actions []: nothing -> list<record> {
             [
-              { kind: "mantle", label: "[mantle] home status", detail: "Show active Mantle home generation", action: "mantle-home", target: "status" }
-              { kind: "mantle", label: "[mantle] home doctor", detail: "Audit home drift & Iroh vault", action: "mantle-home", target: "doctor" }
-              { kind: "mantle", label: "[mantle] home doctor --fix", detail: "Repair drifted home paths & hooks", action: "mantle-home", target: "doctor-fix" }
-              { kind: "mantle", label: "[mantle] home rollback", detail: "Roll back to previous home generation", action: "mantle-home", target: "rollback" }
-              { kind: "mantle", label: "[mantle] theme switch", detail: "Pick & live-broadcast WCAG theme pack", action: "theme-switch", target: "pick" }
-              { kind: "mantle", label: "[mantle] search packages / omnibin", detail: "Instant package lookup via mantle search", action: "mantle-search", target: "" }
+              { kind: "mantle", label: "[mantle] home status", detail: "Show active Mantle home generation", action: "mantle-home", target: "status", host: "", session: "" }
+              { kind: "mantle", label: "[mantle] home doctor", detail: "Audit home drift & Iroh vault", action: "mantle-home", target: "doctor", host: "", session: "" }
+              { kind: "mantle", label: "[mantle] home doctor --fix", detail: "Repair drifted home paths & hooks", action: "mantle-home", target: "doctor-fix", host: "", session: "" }
+              { kind: "mantle", label: "[mantle] home rollback", detail: "Roll back to previous home generation", action: "mantle-home", target: "rollback", host: "", session: "" }
+              { kind: "mantle", label: "[mantle] theme switch", detail: "Pick & live-broadcast WCAG theme pack", action: "theme-switch", target: "pick", host: "", session: "" }
+              { kind: "mantle", label: "[mantle] search packages / omnibin", detail: "Instant package lookup via mantle search", action: "mantle-search", target: "", host: "", session: "" }
             ]
           }
 
@@ -1365,12 +1507,15 @@ fun onix =>
             }
             let bins = (try { ls $omnibin_dir | get name | each {|p| $p | path basename } | sort | first 64 } catch { [] })
             $bins | each {|b|
+              let clean_b = (sanitize-label $b)
               {
                 kind: "omnibin"
-                label: $"[omnibin] ($b)"
+                label: (sanitize-label $"[omnibin] ($clean_b)")
                 detail: "Launch from Mantle OmniBin"
                 action: "omnibin-run"
                 target: $b
+                host: ""
+                session: ""
               }
             }
           }
@@ -1388,14 +1533,18 @@ fun onix =>
                   []
                 }
                 return ($sessions | each {|s|
-                  let host = ($s.host? | default "local")
-                  let name = ($s.name? | default ($s.id? | default "session"))
+                  let host = ($s.host? | default "local" | into string)
+                  let name = ($s.name? | default ($s.id? | default "session") | into string)
+                  let clean_host = (sanitize-label $host)
+                  let clean_name = (sanitize-label $name)
                   {
                     kind: "rex"
-                    label: $"[rex] ($host)/($name)"
-                    detail: ($s.status? | default "active")
+                    label: (sanitize-label $"[rex] ($clean_host)/($clean_name)")
+                    detail: (sanitize-label ($s.status? | default "active" | into string))
                     action: "rex-open"
-                    target: $"($host):($name)"
+                    target: ""
+                    host: $host
+                    session: $name
                   }
                 })
               }
@@ -1405,13 +1554,16 @@ fun onix =>
               if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
                 let sessions = (try { $res.stdout | from json } catch { [] })
                 return ($sessions | each {|s|
-                  let name = ($s.name? | default ($s.id? | default "session"))
+                  let name = ($s.name? | default ($s.id? | default "session") | into string)
+                  let clean_name = (sanitize-label $name)
                   {
                     kind: "rex"
-                    label: $"[rex] local/($name)"
-                    detail: ($s.status? | default "active")
+                    label: (sanitize-label $"[rex] local/($clean_name)")
+                    detail: (sanitize-label ($s.status? | default "active" | into string))
                     action: "rex-open"
-                    target: $"local:($name)"
+                    target: ""
+                    host: "local"
+                    session: $name
                   }
                 })
               }
@@ -1419,23 +1571,66 @@ fun onix =>
             []
           }
 
-          def fuzzel-pick [lines: list<string>, prompt: string]: nothing -> string {
+          def fuzzel-pick-index [lines: list<string>, prompt: string]: nothing -> int {
+            if (which fuzzel | is-empty) or ($lines | is-empty) {
+              return (-1)
+            }
+            let home_dir = ($env.HOME? | default "")
+            let cfg_path = if ($home_dir | is-not-empty) { $home_dir | path join ".config/fuzzel/onix-cockpit.ini" } else { "" }
+            let clean_lines = ($lines | each {|l| sanitize-label $l })
+            let input_text = ($clean_lines | str join "\n")
+            let res = if ($cfg_path | is-not-empty) and ($cfg_path | path exists) {
+              try { $input_text | ^fuzzel --dmenu --index --config $cfg_path --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
+            } else {
+              try { $input_text | ^fuzzel --dmenu --index --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
+            }
+            if $res.exit_code == 0 {
+              let raw_idx = ($res.stdout | str trim)
+              if ($raw_idx =~ '^[0-9]+$') {
+                $raw_idx | into int
+              } else {
+                -1
+              }
+            } else {
+              -1
+            }
+          }
+
+          def fuzzel-prompt-text [prompt: string]: nothing -> string {
             if (which fuzzel | is-empty) {
               return ""
             }
             let home_dir = ($env.HOME? | default "")
             let cfg_path = if ($home_dir | is-not-empty) { $home_dir | path join ".config/fuzzel/onix-cockpit.ini" } else { "" }
-            let input_text = ($lines | str join "\n")
             let res = if ($cfg_path | is-not-empty) and ($cfg_path | path exists) {
-              try { $input_text | ^fuzzel --dmenu --config $cfg_path --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
+              try { "" | ^fuzzel --dmenu --config $cfg_path --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
             } else {
-              try { $input_text | ^fuzzel --dmenu --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
+              try { "" | ^fuzzel --dmenu --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
             }
             if $res.exit_code == 0 {
               $res.stdout | str trim
             } else {
               ""
             }
+          }
+
+          def display-result [title: string, body: string]: nothing -> nothing {
+            let trimmed = ($body | str trim)
+            let output_lines = if ($trimmed | is-empty) {
+              ["(no output)"]
+            } else {
+              $trimmed | lines | each {|l| sanitize-label $l } | where {|l| $l | is-not-empty }
+            }
+            if (which fuzzel | is-not-empty) {
+              let _ = (fuzzel-pick-index $output_lines $"($title)> ")
+              return
+            }
+            if (which notify-send | is-not-empty) {
+              let summary = ($output_lines | first 8 | str join "\n")
+              ^notify-send $title $summary | complete | ignore
+              return
+            }
+            print $trimmed
           }
 
           def dispatch-entry [entry: record]: nothing -> nothing {
@@ -1450,37 +1645,41 @@ fun onix =>
                 ^$niri_bin msg action focus-window --id $entry.target | complete | ignore
               }
               "mantle-home" => {
-                match $entry.target {
-                  "status" => { ^mantle home status --json | complete | ignore }
-                  "doctor" => { ^mantle home doctor --json | complete | ignore }
-                  "doctor-fix" => { ^mantle home doctor --fix --json | complete | ignore }
-                  "rollback" => { ^mantle home rollback --json | complete | ignore }
-                  _ => {}
+                let res = match $entry.target {
+                  "status" => { try { ^mantle home status --json | complete } catch { { exit_code: 1, stdout: "", stderr: "mantle unavailable" } } }
+                  "doctor" => { try { ^mantle home doctor --json | complete } catch { { exit_code: 1, stdout: "", stderr: "mantle unavailable" } } }
+                  "doctor-fix" => { try { ^mantle home doctor --fix --json | complete } catch { { exit_code: 1, stdout: "", stderr: "mantle unavailable" } } }
+                  "rollback" => { try { ^mantle home rollback --json | complete } catch { { exit_code: 1, stdout: "", stderr: "mantle unavailable" } } }
+                  _ => { { exit_code: 1, stdout: "", stderr: "unknown mantle-home target" } }
                 }
+                let text = if ($res.stdout | str trim | is-not-empty) { $res.stdout } else { $res.stderr }
+                display-result $"mantle home ($entry.target)" $text
               }
               "theme-switch" => {
                 let catalog_path = ($env.ONIX_THEMES_CATALOG? | default "/etc/onix/design-tokens.json")
                 if ($catalog_path | path exists) {
                   let doc = (open $catalog_path)
-                  let picked = (fuzzel-pick $doc.packOrder "theme> ")
-                  if ($picked | is-not-empty) {
-                    if (which onix-theme | is-not-empty) {
-                      ^onix-theme set $picked | complete | ignore
-                    }
-                    let broadcaster = "/etc/onix-desktop/bin/onix-theme-broadcast.nu"
-                    if ($broadcaster | path exists) {
-                      ^$broadcaster $picked | complete | ignore
+                  let idx = (fuzzel-pick-index $doc.packOrder "theme> ")
+                  if $idx >= 0 {
+                    let picked = ($doc.packOrder | get -o $idx | default "")
+                    if ($picked | is-not-empty) {
+                      if (which onix-theme | is-not-empty) {
+                        ^onix-theme apply $picked | complete | ignore
+                      }
+                      let broadcaster = "/etc/onix-desktop/bin/onix-theme-broadcast.nu"
+                      if ($broadcaster | path exists) {
+                        ^$broadcaster $picked | complete | ignore
+                      }
                     }
                   }
                 }
               }
               "mantle-search" => {
-                let query = (fuzzel-pick [] "mantle search> ")
+                let query = (fuzzel-prompt-text "mantle search> ")
                 if ($query | is-not-empty) and (which mantle | is-not-empty) {
-                  let res = (try { ^mantle search $query --json | complete } catch { { exit_code: 1, stdout: "" } })
-                  if $res.exit_code == 0 {
-                    print $res.stdout
-                  }
+                  let res = (try { ^mantle search $query --json | complete } catch { { exit_code: 1, stdout: "", stderr: "mantle search failed" } })
+                  let text = if ($res.stdout | str trim | is-not-empty) { $res.stdout } else { $res.stderr }
+                  display-result $"mantle search: ($query)" $text
                 }
               }
               "omnibin-run" => {
@@ -1491,14 +1690,19 @@ fun onix =>
                 }
               }
               "rex-open" => {
-                let parts = ($entry.target | split row ":")
-                let host = ($parts | get -o 0 | default "local")
-                let sess = ($parts | get -o 1 | default "")
+                let host = ($entry.host? | default "" | into string)
+                let sess = ($entry.session? | default "" | into string)
+                if (not (is-safe-rex-arg $host)) {
+                  return
+                }
+                if ($sess | is-not-empty) and (not (is-safe-rex-arg $sess)) {
+                  return
+                }
                 if (which rex-niri | is-not-empty) {
                   if ($sess | is-not-empty) {
-                    ^rex-niri open $host $sess | complete | ignore
+                    ^rex-niri open -- $host $sess | complete | ignore
                   } else {
-                    ^rex-niri open $host | complete | ignore
+                    ^rex-niri open -- $host | complete | ignore
                   }
                 }
               }
@@ -1526,11 +1730,11 @@ fun onix =>
               $labels | str join "\n" | print
               return
             }
-            let choice = (fuzzel-pick $labels "omni> ")
-            if ($choice | is-empty) {
+            let idx = (fuzzel-pick-index $labels "omni> ")
+            if $idx < 0 {
               return
             }
-            let matched = ($entries | where {|e| $e.label == $choice } | get -o 0)
+            let matched = ($entries | get -o $idx)
             if $matched != null {
               dispatch-entry $matched
             }
@@ -1688,13 +1892,13 @@ fun onix =>
           "mantle-omnibin.service" = m%"
             [Unit]
             Description=Mount Mantle OmniBin zero-install CLI namespace via FUSE
-            ConditionPathIsExecutable=/run/current-system/sw/bin/mantle
+            ConditionFileIsExecutable=/run/current-system/sw/bin/mantle
             ConditionPathExists=/dev/fuse
 
             [Service]
             Type=simple
             ExecStartPre=/run/current-system/sw/bin/mkdir -p %h/.local/share/mantle/omnibin
-            ExecStart=/run/current-system/sw/bin/mantle mount omnibin %h/.local/share/mantle/omnibin
+            ExecStart=/run/current-system/sw/bin/mantle mount omnibin --mountpoint %h/.local/share/mantle/omnibin
             Restart=on-failure
             RestartSec=5s
 

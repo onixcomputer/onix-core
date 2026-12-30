@@ -20,10 +20,9 @@ prefer_editor_prompt: disabled
 in
 
 fun opts =>
-  let user = lib.opt_or opts "user" "brittonr" in
   let w_name = lib.opt_or opts "name" "gh" in
   let w_bin_name = lib.opt_or opts "bin_name" "gh" in
-  let w_executable = lib.opt_or opts "executable" "/etc/profiles/per-user/%{user}/bin/gh" in
+  let w_executable = lib.opt_or opts "executable" "/run/current-system/sw/bin/gh" in
   let editor = lib.opt_or opts "editor" "hx" in
   let pager = lib.opt_or opts "pager" "bat -pp" in
   let git_protocol = lib.opt_or opts "git_protocol" "ssh" in
