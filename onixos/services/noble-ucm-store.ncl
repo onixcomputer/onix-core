@@ -835,29 +835,41 @@ def main []: nothing -> nothing {
       }
       & (if uses_default_prom_dir then { "node-exporter" = {} } else {})
     in
+    let bind_port =
+      let parts = std.string.split ":" cfg.bind_addr in
+      std.string.to_number (std.array.last parts)
+    in
+    let firewall_rec =
+      if non_loopback then
+        { firewall = { allowed_udp_ports = [bind_port] } }
+      else
+        {}
+    in
     {
-      output.host = {
-        packages = [p.nushell],
-        groups = groups_rec,
-        users."%{service_name}" = {
-          group = service_name,
-          home = "/var/lib/%{service_name}",
-          description = "Noble UCM Content-Addressed Store & Authenticated Iroh QUIC Service User",
-          extra_groups = if uses_default_prom_dir then ["node-exporter"] else [],
-        },
-        tmpfiles = dedup_strings (
-          [
-            "d /var/lib/noble-runtime 0755 root root -",
-            "d %{cfg.runtime_bin_dir} 0755 root root -",
-            "d /var/lib/%{service_name} 0700 %{service_name} %{service_name} -",
-            "d %{cfg.store_dir} 0700 %{service_name} %{service_name} -",
-          ]
-          @ extra_key_tmpfiles
-          @ prom_tmpfiles
-        ),
-        files = base_files & gc_files & probe_files,
-        units = daemon_units & gc_units & probe_units,
-      },
+      output.host =
+        {
+          packages = [p.nushell],
+          groups = groups_rec,
+          users."%{service_name}" = {
+            group = service_name,
+            home = "/var/lib/%{service_name}",
+            description = "Noble UCM Content-Addressed Store & Authenticated Iroh QUIC Service User",
+            extra_groups = if uses_default_prom_dir then ["node-exporter"] else [],
+          },
+          tmpfiles = dedup_strings (
+            [
+              "d /var/lib/noble-runtime 0755 root root -",
+              "d %{cfg.runtime_bin_dir} 0755 root root -",
+              "d /var/lib/%{service_name} 0700 %{service_name} %{service_name} -",
+              "d %{cfg.store_dir} 0700 %{service_name} %{service_name} -",
+            ]
+            @ extra_key_tmpfiles
+            @ prom_tmpfiles
+          ),
+          files = base_files & gc_files & probe_files,
+          units = daemon_units & gc_units & probe_units,
+        }
+        & firewall_rec,
     }
   in
 

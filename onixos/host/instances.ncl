@@ -605,6 +605,29 @@ in
     },
   },
 
+  noble-ucm-store-aspen1 = {
+    service = "noble-ucm-store",
+    roles.host = {
+      machines = ["aspen1"],
+      settings = {
+        mantle_store_dir = "/mantle/store",
+        runtime_bin_dir = "/var/lib/noble-runtime/bin",
+        store_dir = "/var/lib/noble-ucm/store",
+        bind_addr = "192.168.1.239:9441",
+        fleet_json_path = "/etc/kiln/iroh-fleet.json",
+        secret_key_file = "/var/lib/noble-ucm/iroh-ed25519.key",
+        auto_generate_key = true,
+        push_mode = "read-only",
+        gc_enable = true,
+        gc_keep_last = 64,
+        gc_schedule = "daily",
+        health_probe_enable = true,
+        health_probe_interval = "1m",
+        prometheus_textfile_dir = "/var/lib/prometheus-node-exporter-text-files",
+      },
+    },
+  },
+
   noble-ucm-store = {
     service = "noble-ucm-store",
     roles.host = {
@@ -614,6 +637,29 @@ in
         runtime_bin_dir = "/var/lib/noble-runtime/bin",
         store_dir = "/var/lib/noble-ucm/store",
         bind_addr = "192.168.1.130:9441",
+        fleet_json_path = "/etc/kiln/iroh-fleet.json",
+        secret_key_file = "/var/lib/noble-ucm/iroh-ed25519.key",
+        auto_generate_key = true,
+        push_mode = "read-only",
+        gc_enable = true,
+        gc_keep_last = 64,
+        gc_schedule = "daily",
+        health_probe_enable = true,
+        health_probe_interval = "1m",
+        prometheus_textfile_dir = "/var/lib/prometheus-node-exporter-text-files",
+      },
+    },
+  },
+
+  noble-ucm-store-aspen3 = {
+    service = "noble-ucm-store",
+    roles.host = {
+      machines = ["aspen3"],
+      settings = {
+        mantle_store_dir = "/mantle/store",
+        runtime_bin_dir = "/var/lib/noble-runtime/bin",
+        store_dir = "/var/lib/noble-ucm/store",
+        bind_addr = "192.168.1.132:9441",
         fleet_json_path = "/etc/kiln/iroh-fleet.json",
         secret_key_file = "/var/lib/noble-ucm/iroh-ed25519.key",
         auto_generate_key = true,
