@@ -26,6 +26,18 @@ const DEFAULT_LEAF_CLI_COHORT = [
   "which"
 ]
 
+const DEFAULT_ASPEN3_CLI_COHORT = [
+  "jq"
+  "curl"
+  "less"
+  "gzip"
+  "xz"
+  "which"
+  "btop"
+  "gh"
+  "nushell"
+]
+
 const FORBIDDEN_PACKAGES = [
   "nix"
   "nix-daemon"
@@ -53,6 +65,20 @@ const DEFAULT_SMOKE_ARGS = {
   find: ["--version"]
   git: ["--version"]
   direnv: ["--version"]
+  helix: ["--version"]
+  hx: ["--version"]
+  nushell: ["--version"]
+  nu: ["--version"]
+  starship: ["--version"]
+  fuzzel: ["--version"]
+  jujutsu: ["--version"]
+  jj: ["--version"]
+  gh: ["--version"]
+  bat: ["--version"]
+  eza: ["--version"]
+  niri: ["--version"]
+  mantle: ["--version"]
+  "mantle-bin": ["--version"]
 }
 
 def fail [msg: string] {
@@ -236,16 +262,23 @@ def find-nickel []: nothing -> string {
   for cand in [
     (which nickel | get -o 0.path | default "")
     "/run/current-system/sw/bin/nickel"
-    "/nix/store/pac5iqpjwzikq5gagg3vp3bcr6fj6ahh-nickel-1.18.0/bin/nickel"
   ] {
     if ($cand | is-not-empty) and ($cand | path exists) {
       return $cand
     }
   }
-  find-optional-tool "nickel" "" [
+  let store_hit = (find-optional-tool "nickel" "" [
     "/mantle/store/*-nickel-*/bin/nickel"
     "/nix/store/*-nickel-*/bin/nickel"
-  ]
+  ])
+  if ($store_hit | is-not-empty) {
+    return $store_hit
+  }
+  let fallback = "/nix/store/pac5iqpjwzikq5gagg3vp3bcr6fj6ahh-nickel-1.18.0/bin/nickel"
+  if ($fallback | path exists) {
+    return $fallback
+  }
+  ""
 }
 
 def load-catalog-data [
@@ -866,7 +899,7 @@ def main [
   --state-dir: string = "/var/lib/kiln-mantle/state"     # Mantle store state directory for `mantle store add-path`
   --mantle-bin: string = ""                              # Explicit pure-Rust `mantle` binary path
   --readelf: string = ""                                 # Optional explicit `readelf` path for secondary ELF cross-check
-  --cohort: string = ""                                  # Optional built-in cohort preset (`leaf-cli` => jq, curl, less, gzip, xz, which)
+  --cohort: string = ""                                  # Optional built-in cohort preset (`leaf-cli` or `aspen3-cli`)
   --report-out: string = ""                              # Optional atomic JSON graduation report output path
   --skip-exec-verify                                     # Skip executing relocated binaries (only for cross-arch staging; default enforces execution)
   --dry-run                                              # Resolve cohort & emit graduation plan JSON without mutating /mantle/store
@@ -885,8 +918,10 @@ def main [
     $package_keys | uniq
   } else if ($cohort | str trim) == "leaf-cli" {
     $DEFAULT_LEAF_CLI_COHORT
+  } else if ($cohort | str trim) == "aspen3-cli" {
+    $DEFAULT_ASPEN3_CLI_COHORT
   } else {
-    fail "provide one or more catalog package keys (e.g. jq curl ripgrep fd zstd less) or pass --cohort leaf-cli"
+    fail "provide one or more catalog package keys (e.g. jq curl ripgrep fd zstd less) or pass --cohort leaf-cli|aspen3-cli"
   }
 
   for k in $selected_keys {

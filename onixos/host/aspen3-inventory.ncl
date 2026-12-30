@@ -344,6 +344,19 @@ fun onix =>
             "home-manager-brittonr.service",
           ],
           enable_doctor_timer = true,
+          enable_session_service = true,
+        },
+      },
+    },
+
+    mantle-devshell = {
+      service = "mantle-devshell",
+      roles.default = {
+        machines = ["aspen3"],
+        settings = {
+          enable_direnv_stdlib = true,
+          enable_compat_shims = false,
+          enable_rust_cache_wrapper = true,
         },
       },
     },

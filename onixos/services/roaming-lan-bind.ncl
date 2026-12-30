@@ -451,6 +451,7 @@ fun onix =>
         std.string.contains "EnvironmentFile=-/var/lib/onixos-rescue/state/bind.env" rescue_dropin,
         std.string.contains "ExecStart=/var/lib/onixos-rescue/bin/onixos-rescue rescue-serve" rescue_dropin,
         !(std.string.contains "/nix/store/" rescue_dropin),
+        !(std.string.contains "/mantle/store/" rescue_dropin),
         std.string.contains "RuntimeDirectory=kiln-fleet" kiln_dropin,
         std.string.contains "/run/kiln-fleet/kiln-fleet-standby.json" kiln_dropin,
         std.string.contains "--cluster-listen 192.168.1.132:9420" kiln_dropin,

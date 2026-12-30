@@ -431,6 +431,46 @@ fun onix =>
       else
         'Ok
   in
+  let _validate_packages_with_files_impl = fun packages files_map =>
+    if !(std.is_array packages) then
+      'Error { message = "mantle-home: packages must be an array" }
+    else if !(std.is_record files_map) then
+      'Error { message = "mantle-home: files must be a record" }
+    else if std.array.length packages == 0 then
+      'Ok
+    else
+      let profile_path = ".local/share/mantle-home/profile" in
+      let profile_ancs = _strict_ancestors profile_path in
+      let overlap_errs =
+        std.record.fields files_map
+        |> std.array.flat_map (fun fk =>
+          if fk == profile_path then
+            ["mantle-home: files.'%{fk}' overlaps managed packages profile '%{profile_path}'"]
+          else if std.array.elem fk profile_ancs || std.array.elem profile_path (_strict_ancestors fk) then
+            ["mantle-home: files.'%{fk}' overlaps parent/child of managed packages profile '%{profile_path}'"]
+          else
+            []
+        )
+      in
+      if std.array.length overlap_errs > 0 then
+        'Error { message = std.string.join "; " overlap_errs }
+      else
+        'Ok
+  in
+  let _validate_manifest_overlaps_impl = fun manifest =>
+    if !(std.is_record manifest) then
+      'Error { message = "mantle-home: manifest must be a record" }
+    else
+      let pkgs = if std.record.has_field "packages" manifest then manifest.packages else [] in
+      let files_map = if std.record.has_field "files" manifest then manifest.files else {} in
+      let user_units = if std.record.has_field "user_units" manifest then manifest.user_units else {} in
+      let enabled_map = if std.record.has_field "enabled_user_units" manifest then manifest.enabled_user_units else {} in
+      let wants_res = _validate_enabled_user_units_with_files_impl user_units files_map enabled_map in
+      if wants_res != 'Ok then
+        wants_res
+      else
+        _validate_packages_with_files_impl pkgs files_map
+  in
 
   let _validate_settings_impl = fun cfg =>
     if !(std.is_record cfg) then
@@ -468,6 +508,8 @@ fun onix =>
         'Error { message = "mantle-home: extra_mounts must be an array of clean absolute paths without '..' or systemd metacharacters" }
       else if !(std.record.has_field "enable_doctor_timer" cfg) || !(std.is_bool cfg.enable_doctor_timer) then
         'Error { message = "mantle-home: enable_doctor_timer must be a Bool" }
+      else if std.record.has_field "enable_session_service" cfg && !(std.is_bool cfg.enable_session_service) then
+        'Error { message = "mantle-home: enable_session_service must be a Bool" }
       else if !(std.record.has_field "doctor_interval" cfg) || !(is_valid_doctor_interval cfg.doctor_interval) then
         'Error { message = "mantle-home: doctor_interval must match ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$" }
       else if std.record.has_field "aspen_vault_iroh_transport_json" cfg
@@ -494,6 +536,8 @@ fun onix =>
     _validate_credential_spec | not_exported = _validate_credential_spec_impl,
     _validate_enabled_user_units | not_exported = _validate_enabled_user_units_impl,
     _validate_enabled_user_units_with_files | not_exported = _validate_enabled_user_units_with_files_impl,
+    _validate_packages_with_files | not_exported = _validate_packages_with_files_impl,
+    _validate_manifest_overlaps | not_exported = _validate_manifest_overlaps_impl,
     CredentialSpec | not_exported = CredentialSpec,
     SystemdTargetName | not_exported = SystemdTargetName,
 
@@ -561,6 +605,11 @@ fun onix =>
             | Bool
             | default
             = true,
+          enable_session_service
+            | doc "Emit system-installed user unit `/etc/systemd/user/mantle-home-session.service` (`ConditionUser=<username>`, `PartOf=graphical-session-pre.target`, `Before=graphical-session.target`) + `.wants` link so interactive login flushes `pending_hooks`, `pending_units`, and Iroh tmpfs credentials once `/run/user/<uid>` and user D-Bus are live."
+            | Bool
+            | default
+            = false,
           doctor_interval
             | doc "Systemd OnUnitActiveSec duration for `mantle home doctor` (matches ^[1-9][0-9]*(s|sec|m|min|h|hr|d)$)."
             | DoctorInterval
@@ -602,16 +651,18 @@ fun onix =>
       let adopt_flag = if cfg.adopt_existing then "--adopt " else "" in
       let skip_hooks_flag = if cfg.skip_hooks then "--skip-hooks " else "" in
       let skip_credentials_flag = if cfg.skip_credentials then "--skip-credentials " else "" in
-      let default_mounts = [
-        "/home/%{user_name}",
-        "/home/%{user_name}/.config",
-        "/home/%{user_name}/.local/state",
-        "/home/%{user_name}/.cache",
-        "/home/%{user_name}/.claude",
-        "/home/%{user_name}/.gemini",
-        "/home/%{user_name}/.omp",
-        "/nix/store",
-      ]
+      let default_mounts =
+        [
+          "/home/%{user_name}",
+          "/home/%{user_name}/.config",
+          "/home/%{user_name}/.local/state",
+          "/home/%{user_name}/.cache",
+          "/home/%{user_name}/.claude",
+          "/home/%{user_name}/.gemini",
+          "/home/%{user_name}/.omp",
+          "/nix/store",
+        ]
+        @ (if std.string.is_match "^/mantle/store/" mantle_bin then ["/mantle/store"] else [])
       in
       let all_mounts = dedup (default_mounts @ cfg.extra_mounts) in
       let requires_mounts_for = std.string.join " " all_mounts in
@@ -736,10 +787,43 @@ fun onix =>
         else
           {}
       in
+      let session_env =
+        [
+          "PATH=/etc/profiles/per-user/%{user_name}/bin:/run/current-system/sw/bin",
+        ]
+        @ iroh_env
+      in
+      let session_user_units =
+        if cfg.enable_session_service then
+          {
+            "mantle-home-session.service" = {
+              sections = {
+                Unit = {
+                  Description = "Apply Mantle declarative home environment in user session for %{user_name}",
+                  ConditionUser = user_name,
+                  PartOf = "graphical-session-pre.target",
+                  Before = "graphical-session.target",
+                },
+                Service = {
+                  Type = "oneshot",
+                  RemainAfterExit = "yes",
+                  Environment = session_env,
+                  ExecStart = "%{mantle_bin} home apply %{adopt_flag}--json %{manifest_path}",
+                  SyslogIdentifier = "mantle-home-session-%{user_name}",
+                  TimeoutStartSec = "120",
+                },
+              },
+              wanted_by = ["graphical-session-pre.target"],
+            },
+          }
+        else
+          {}
+      in
       {
         output.host = {
           packages = resolved_packages,
           units = apply_units & doctor_units,
+          user_units = session_user_units,
         },
       },
 
@@ -796,6 +880,16 @@ fun onix =>
           run_with_pkgs
             { extra_system_packages | force = ["gawk"] }
             (mock_pkgs & { gawk = "/nix/store/00000000000000000000000000000000-gawk" })
+        ) | onix.host.HostOutput
+      in
+      let session_svc_out =
+        (
+          run_with_pkgs
+            {
+              enable_session_service | force = true,
+              mantle_bin | force = "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle",
+            }
+            mock_pkgs
         ) | onix.host.HostOutput
       in
       let plain_cfg = {
@@ -932,6 +1026,43 @@ fun onix =>
               { "noctalia-niri-sync.path" = ["default.target"] }
           )
           "overlaps enabled_user_units wants symlink",
+        # LOW-A: .local/share/mantle-home/profile overlap parity when packages is non-empty
+        onix.testing.assert_ok (
+          _validate_packages_with_files_impl
+            []
+            { ".local/share/mantle-home/profile" = { mode = "immutable", content = "x" } }
+        ),
+        onix.testing.assert_error_contains
+          (
+            _validate_packages_with_files_impl
+              ["/mantle/store/aaa-niri"]
+              { ".local/share/mantle-home/profile" = { mode = "immutable", content = "x" } }
+          )
+          "overlaps managed packages profile",
+        onix.testing.assert_error_contains
+          (
+            _validate_packages_with_files_impl
+              ["/mantle/store/aaa-niri"]
+              { ".local/share/mantle-home" = { mode = "immutable", content = "x" } }
+          )
+          "overlaps parent/child of managed packages profile",
+        onix.testing.assert_error_contains
+          (
+            _validate_packages_with_files_impl
+              ["/mantle/store/aaa-niri"]
+              { ".local/share/mantle-home/profile/bin/niri" = { mode = "immutable", content = "x" } }
+          )
+          "overlaps parent/child of managed packages profile",
+        # Phase 1: enable_session_service + Phase 2: /mantle/store mantle_bin support
+        default_out.user_units == {},
+        std.record.has_field "mantle-home-session.service" session_svc_out.user_units,
+        session_svc_out.user_units."mantle-home-session.service".sections.Unit.ConditionUser == "brittonr",
+        session_svc_out.user_units."mantle-home-session.service".sections.Unit.PartOf == "graphical-session-pre.target",
+        session_svc_out.user_units."mantle-home-session.service".sections.Unit.Before == "graphical-session.target",
+        session_svc_out.user_units."mantle-home-session.service".wanted_by == ["graphical-session-pre.target"],
+        session_svc_out.user_units."mantle-home-session.service".sections.Service.ExecStart
+          == "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+        std.string.contains "/mantle/store" session_svc_out.units."mantle-home-brittonr.service".sections.Unit.RequiresMountsFor,
       ]
       |> std.test.assert_all,
   }

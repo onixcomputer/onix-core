@@ -289,6 +289,7 @@ _mantle_watch_inputs() {
   fi
   local watched
   for watched in \
+    mantle-devshell.ncl \
     crunch.ncl \
     crunch.lock \
     mantle-project.ncl \
@@ -391,7 +392,7 @@ use_flake() {
     use_mantle --from-flake-lock ".mantle/devshell-lock/${shell_name}.json"
     return $?
   fi
-  if [ -f crunch.ncl ] || [ -f mantle-project.ncl ]; then
+  if [ -f mantle-devshell.ncl ] || [ -f crunch.ncl ] || [ -f mantle-project.ncl ]; then
     if [ "$shell_name" = "default" ]; then
       use_mantle
     else
@@ -445,7 +446,7 @@ use_devenv() {
     use_mantle --from-devenv .
     return $?
   fi
-  if [ -f crunch.ncl ] || [ -f mantle-project.ncl ]; then
+  if [ -f mantle-devshell.ncl ] || [ -f crunch.ncl ] || [ -f mantle-project.ncl ]; then
     use_mantle
     return $?
   fi

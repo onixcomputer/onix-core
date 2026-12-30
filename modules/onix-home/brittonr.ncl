@@ -616,6 +616,12 @@ let HomeManifestInvariant =
       else
         []
     in
+    let profile_paths =
+      if std.array.length m.packages > 0 then
+        [".local/share/mantle-home/profile"]
+      else
+        []
+    in
     let cred_runtime_paths =
       cred_entries
       |> std.array.map (fun e =>
@@ -626,7 +632,7 @@ let HomeManifestInvariant =
       )
     in
     let overlap_errors =
-      (check_path_overlaps (file_keys @ unit_paths @ wants_paths))
+      (check_path_overlaps (file_keys @ unit_paths @ wants_paths @ profile_paths))
       @ (check_path_overlaps cred_runtime_paths)
     in
     let errors =

@@ -848,5 +848,57 @@ fun onix =>
         )
       )
       "overlapping parent/child",
+
+    # 9c. Audit #677 LOW-A: .local/share/mantle-home/profile overlap parity when packages is non-empty
+    onix.testing.assert_ok (
+      validate_home (
+        minimal_valid_home
+        & {
+          packages | force = [],
+          files | force = {
+            ".local/share/mantle-home/profile" = { mode = "immutable", content = "ok when packages empty" },
+          },
+        }
+      )
+    ),
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            packages | force = [{ name = "niri", store_path = "/mantle/store/aaa-niri" }],
+            files | force = {
+              ".local/share/mantle-home/profile" = { mode = "immutable", content = "exact clash" },
+            },
+          }
+        )
+      )
+      "duplicate managed path",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            packages | force = [{ name = "niri", store_path = "/mantle/store/aaa-niri" }],
+            files | force = {
+              ".local/share/mantle-home" = { mode = "immutable", content = "parent clash" },
+            },
+          }
+        )
+      )
+      "overlapping parent/child",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            packages | force = [{ name = "niri", store_path = "/nix/store/aaa-niri" }],
+            files | force = {
+              ".local/share/mantle-home/profile/bin/niri" = { mode = "immutable", content = "child clash" },
+            },
+          }
+        )
+      )
+      "overlapping parent/child",
   ]
   |> std.test.assert_all

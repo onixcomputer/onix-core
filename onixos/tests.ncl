@@ -3394,7 +3394,42 @@ fun onix =>
       | onix.host.HostOutput
     in
     let aspen3_mantle_fleet = (eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-fleet" "host").host | onix.host.HostOutput in
+    let aspen3_mantle_devshell = (eval_inventory_instance "aspen3" aspen3_host_inventory "mantle-devshell" "default").host | onix.host.HostOutput in
+    let mock_store = fun name => "/nix/store/00000000000000000000000000000000-%{name}" in
+    let runtime_stub = {
+      runtime = {
+        bash = mock_store "bash",
+        coreutils = mock_store "coreutils",
+        findutils = mock_store "findutils",
+        gnugrep = mock_store "gnugrep",
+        gnused = mock_store "gnused",
+        util_linux = mock_store "util-linux",
+        util_linux_mount = mock_store "util-linux-mount",
+        util_linux_login = mock_store "util-linux-login",
+        kmod = mock_store "kmod",
+        systemd = mock_store "systemd",
+        switch_to_configuration = mock_store "switch-to-configuration",
+        busybox_static = mock_store "busybox-static",
+        initrd_fsck = mock_store "initrd-fsck",
+        linux_pam = mock_store "linux-pam",
+        nftables = mock_store "nftables",
+      },
+      boot = {
+        root_device = "zroot/root",
+        root_fs_type = "zfs",
+      },
+    }
+    in
+    let aspen3_devshell_fleet_merged = onix.host.merge [runtime_stub, aspen3_mantle_fleet, aspen3_mantle_devshell] in
     [
+      # aspen3 inventory wires mantle-devshell cleanly alongside mantle-fleet (zero merge conflicts)
+      std.record.has_field "mantle-devshell" aspen3_host_inventory.instances,
+      std.record.has_field "mantle/devshell.toml" aspen3_devshell_fleet_merged.files,
+      std.record.has_field "direnv/lib/zz-mantle-direnv.sh" aspen3_devshell_fleet_merged.files,
+      std.string.contains "mantle-devshell.ncl" aspen3_devshell_fleet_merged.files."direnv/lib/zz-mantle-direnv.sh".text,
+      aspen3_devshell_fleet_merged.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
+      aspen3_devshell_fleet_merged.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
+      aspen3_devshell_fleet_merged.environment.MANTLE_RUST_CACHE_CAS_ENDPOINT == "http://127.0.0.1:7780",
       # Service module default & compat-shim wiring
       std.record.has_field "mantle/devshell.toml" default_out.files,
       std.record.has_field "direnv/lib/zz-mantle-direnv.sh" default_out.files,
@@ -5626,6 +5661,7 @@ fun onix =>
     mantle_home_suite = (import "tests-mantle-home.ncl") onix,
     onix_desktop_suite = (import "tests-onix-desktop.ncl") onix,
     wrappers_suite = (import "tests-wrappers.ncl") onix,
+    mantlepkgs_suite = (import "tests-mantlepkgs.ncl") onix,
     llm_agents_mantle_recipes = llm_agents_mantle_recipes_tests,
     mantle_devshell_fleet = mantle_devshell_fleet_tests,
     mantle_fleet_mesh = mantle_fleet_mesh_tests,

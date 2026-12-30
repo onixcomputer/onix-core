@@ -206,6 +206,8 @@ fun onix =>
   let validate_cred = mantle_home_mod._validate_credential_spec in
   let validate_enabled = mantle_home_mod._validate_enabled_user_units in
   let validate_enabled_with_files = mantle_home_mod._validate_enabled_user_units_with_files in
+  let validate_packages_with_files = mantle_home_mod._validate_packages_with_files in
+  let validate_manifest_overlaps = mantle_home_mod._validate_manifest_overlaps in
   let plain_cfg = {
     username = "brittonr",
     manifest_path = "/etc/onix-desktop/home-manifest.json",
@@ -407,11 +409,11 @@ fun onix =>
     custom_user_host.units."mantle-home-alice.service".sections.Service.ExecStart
       == "/mantle/store/abc123-mantle/bin/mantle home apply --skip-credentials --json /etc/mantle/alice-home.json",
     custom_user_host.units."mantle-home-alice.service".sections.Unit.RequiresMountsFor
-      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /home/alice/.claude /home/alice/.gemini /home/alice/.omp /nix/store /mnt/data",
+      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /home/alice/.claude /home/alice/.gemini /home/alice/.omp /nix/store /mantle/store /mnt/data",
     custom_user_host.units."mantle-home-doctor-alice.service".sections.Unit.After
       == ["mantle-home-alice.service"],
     custom_user_host.units."mantle-home-doctor-alice.service".sections.Unit.RequiresMountsFor
-      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /home/alice/.claude /home/alice/.gemini /home/alice/.omp /nix/store /mnt/data",
+      == "/home/alice /home/alice/.config /home/alice/.local/state /home/alice/.cache /home/alice/.claude /home/alice/.gemini /home/alice/.omp /nix/store /mantle/store /mnt/data",
     custom_user_host.units."mantle-home-doctor-alice.service".sections.Service.Environment
       == [
         "HOME=/home/alice",
@@ -591,6 +593,49 @@ fun onix =>
       )
       "overlaps parent/child of enabled_user_units wants symlink",
 
+    # 5d. Audit #677 LOW-A: .local/share/mantle-home/profile overlap parity when packages is non-empty
+    onix.testing.assert_ok (
+      validate_packages_with_files
+        []
+        { ".local/share/mantle-home/profile" = { mode = "immutable", content = "allowed when packages empty" } }
+    ),
+    onix.testing.assert_ok (
+      validate_packages_with_files
+        ["/mantle/store/aaa-niri"]
+        { ".config/onix/test.json" = { mode = "immutable", content = "{}" } }
+    ),
+    onix.testing.assert_error_contains
+      (
+        validate_packages_with_files
+          ["/mantle/store/aaa-niri"]
+          { ".local/share/mantle-home/profile" = { mode = "immutable", content = "clash" } }
+      )
+      "overlaps managed packages profile",
+    onix.testing.assert_error_contains
+      (
+        validate_packages_with_files
+          [{ name = "niri", store_path = "/mantle/store/aaa-niri" }]
+          { ".local/share/mantle-home" = { mode = "immutable", content = "parent clash" } }
+      )
+      "overlaps parent/child of managed packages profile",
+    onix.testing.assert_error_contains
+      (
+        validate_packages_with_files
+          [{ name = "niri", store_path = "/nix/store/aaa-niri" }]
+          { ".local/share/mantle-home/profile/bin/niri" = { mode = "immutable", content = "child clash" } }
+      )
+      "overlaps parent/child of managed packages profile",
+    onix.testing.assert_error_contains
+      (
+        validate_manifest_overlaps {
+          packages = ["/mantle/store/aaa-niri"],
+          files = { ".local/share/mantle-home/profile" = { mode = "immutable", content = "clash" } },
+          user_units = sample_user_units,
+          enabled_user_units = { "noctalia-niri-sync.path" = ["default.target"] },
+        }
+      )
+      "overlaps managed packages profile",
+
     # 6. Fail-closed negative validation tests
     # 6a. username
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "root" })) "root forbidden",
@@ -715,6 +760,17 @@ fun onix =>
     !(std.record.has_field "aspen_vault_iroh_transport_json" aspen3_mantle_inst.roles.host.settings),
     !(std.string.contains "ASPEN_VAULT_IROH_TRANSPORT_JSON" aspen3_units_json),
     aspen3_mantle_inst.roles.host.settings.skip_credentials == true,
+    aspen3_mantle_inst.roles.host.settings.enable_session_service == true,
+    std.record.has_field "mantle-home-session.service" aspen3_mantle_host.user_units,
+    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Unit.ConditionUser == "brittonr",
+    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Unit.PartOf == "graphical-session-pre.target",
+    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Unit.Before == "graphical-session.target",
+    aspen3_mantle_host.user_units."mantle-home-session.service".wanted_by == ["graphical-session-pre.target"],
+    aspen3_mantle_host.user_units."mantle-home-session.service".sections.Service.ExecStart
+      == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
+    std.record.has_field "mantle-home-session.service" merged_shadow_desktop.user_units,
+    onix.testing.assert_ok (validate_settings (plain_cfg & { enable_session_service = true, mantle_bin | force = "/mantle/store/00000000000000000000000000000000-mantle-bin/bin/mantle" })),
+    onix.testing.assert_error_contains (validate_settings (plain_cfg & { enable_session_service = "yes" })) "enable_session_service",
     aspen3_apply_unit.sections.Unit.After
       == [
         "local-fs.target",

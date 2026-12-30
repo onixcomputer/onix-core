@@ -73,7 +73,20 @@ fun onix =>
     std.is_string v
     && !(std.string.is_match "[\\s\\n\\r]" v)
     && !(credentials.has_path_traversal v)
-    && std.string.is_match "^/(nix|mantle)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+/bin/aspen-vault$" v
+    && std.string.is_match "^/(nix|mantle)/store/([a-z0-9]{32}|[0-9a-f]{64})-[A-Za-z0-9._+-]+/bin/aspen-vault$" v
+  in
+  let is_valid_peer_machine_name = fun v =>
+    std.is_string v && std.string.is_match "^[a-z][a-z0-9_-]{0,63}$" v
+  in
+  let PeerMachineName =
+    std.contract.custom (fun label value =>
+      if is_valid_peer_machine_name value then
+        'Ok value
+      else
+        label
+        |> std.contract.label.with_message "invalid peer/user slug '%{std.to_string value}': expected ^[a-z][a-z0-9_-]{0,63}$"
+        |> std.contract.blame
+    )
   in
   let store_root_of_bin = fun bin_path =>
     let suffix = "/bin/aspen-vault" in
@@ -244,6 +257,57 @@ fun onix =>
     let has_kek_peer_quorum = std.record.has_field "kek_peer_quorum" cfg in
     let has_lease_rotation_enable = std.record.has_field "lease_rotation_enable" cfg in
     let has_lease_rotation_schedule = std.record.has_field "lease_rotation_schedule" cfg in
+    let has_extra_peers = std.record.has_field "extra_peers" cfg in
+    let has_nonempty_extra_peers =
+      has_extra_peers
+      && std.is_record cfg.extra_peers
+      && std.array.length (std.record.fields cfg.extra_peers) > 0
+    in
+    let extra_peers_check =
+      if !has_extra_peers then
+        'Ok
+      else if !(std.is_record cfg.extra_peers) then
+        'Error { message = "aspen-vault extra_peers must be a record mapping 64-hex endpoint_id to logical peer/user slug" }
+      else if has_nonempty_extra_peers && !has_iroh_key then
+        'Error { message = "aspen-vault extra_peers requires iroh_key_file or iroh_key_source" }
+      else if has_nonempty_extra_peers && has_peer_map then
+        'Error { message = "aspen-vault extra_peers is mutually exclusive with explicit peer_map_file" }
+      else
+        std.record.to_array cfg.extra_peers
+        |> std.array.fold_left
+          (fun acc e =>
+            if acc != 'Ok then
+              acc
+            else
+              let ep = e.field in
+              let slug = e.value in
+              if !(fleet.is_lower_hex64 ep) then
+                'Error { message = "aspen-vault extra_peers endpoint_id '%{ep}' must be a 64-character lowercase hex Ed25519 key" }
+              else if !(is_valid_peer_machine_name slug) then
+                'Error { message = "aspen-vault extra_peers slug '%{std.to_string slug}' for '%{ep}' must match ^[a-z][a-z0-9_-]{0,63}$" }
+              else
+                let colliding_repl_ep =
+                  replication_peers_list
+                  |> std.array.filter (fun p => std.is_record p && std.record.has_field "endpoint_id" p && p.endpoint_id == ep && std.record.has_field "host" p && p.host != slug)
+                in
+                let colliding_repl_host =
+                  replication_peers_list
+                  |> std.array.filter (fun p => std.is_record p && std.record.has_field "host" p && p.host == slug && std.record.has_field "endpoint_id" p && p.endpoint_id != ep)
+                in
+                if std.array.length colliding_repl_ep > 0 then
+                  let conflict = std.array.first colliding_repl_ep in
+                  'Error { message = "aspen-vault extra_peers endpoint_id '%{ep}' collides with replication_peers host '%{conflict.host}' (attempted '%{slug}')" }
+                else if std.array.length colliding_repl_host > 0 then
+                  'Error { message = "aspen-vault extra_peers slug '%{slug}' collides with replication_peers host identity (use a distinct per-user slug)" }
+                else if has_self_endpoint_id && cfg.self_endpoint_id == ep && machine_name != slug then
+                  'Error { message = "aspen-vault extra_peers endpoint_id '%{ep}' collides with self_endpoint_id for host '%{machine_name}' (attempted '%{slug}')" }
+                else if slug == machine_name && (!has_self_endpoint_id || cfg.self_endpoint_id != ep) then
+                  'Error { message = "aspen-vault extra_peers slug '%{slug}' collides with host identity '%{machine_name}' (use a distinct per-user slug)" }
+                else
+                  'Ok
+          )
+          'Ok
+    in
     let replication_peers_check =
       if !has_replication_peers then
         'Ok
@@ -334,7 +398,7 @@ fun onix =>
       'Error { message = "aspen-vault aspen_vault_bin rejects path traversal '..'" }
     else if has_aspen_vault_bin && !(is_valid_aspen_vault_bin cfg.aspen_vault_bin) then
       'Error {
-        message = "aspen-vault invalid aspen_vault_bin '%{std.to_string cfg.aspen_vault_bin}': expected /nix/store/<32-char-hash>-<name>/bin/aspen-vault",
+        message = "aspen-vault invalid aspen_vault_bin '%{std.to_string cfg.aspen_vault_bin}': expected /(nix|mantle)/store/<32-or-64-char-hash>-<name>/bin/aspen-vault",
       }
     else if !(is_valid_socket_addr cfg.listen_addr) then
       'Error {
@@ -464,6 +528,8 @@ fun onix =>
       'Error { message = "aspen-vault self_endpoint_id must be a 64-character lowercase hex Ed25519 key" }
     else if has_self_endpoint_id && std.array.any (fun p => p.endpoint_id == cfg.self_endpoint_id) replication_peers_list then
       'Error { message = "aspen-vault self_endpoint_id must not duplicate a remote peer endpoint_id in replication_peers" }
+    else if extra_peers_check != 'Ok then
+      extra_peers_check
     else if has_kek_peer_quorum && (!(std.is_number cfg.kek_peer_quorum) || !(std.number.is_integer cfg.kek_peer_quorum)) then
       'Error { message = "aspen-vault kek_peer_quorum must be a natural integer" }
     else if has_kek_peer_quorum && cfg.kek_peer_quorum < 2 then
@@ -604,6 +670,11 @@ fun onix =>
           | Array ReplicationPeer
           | default
           = [],
+        extra_peers
+          | doc "Optional additional 64-lowercase-hex Ed25519 endpoint_id -> logical peer/user slug (^[a-z][a-z0-9_-]{0,63}$) entries merged cleanly into /etc/aspen-vault/peer-map.json (e.g. per-user keys like 'brittonr-aspen3' without granting root host identity; rejects collisions with replication_peers or host endpoints)."
+          | { _ : PeerMachineName }
+          | default
+          = {},
         kek_peer_quorum
           | doc "Optional Shamir peer-unseal quorum threshold (k-of-n, e.g. 3 for 3-of-5; validated >= 2 and <= replication_peers.length + 1 when set)."
           | std.number.Nat
@@ -688,7 +759,12 @@ fun onix =>
       let has_peer_map = std.record.has_field "peer_map_file" cfg in
       let has_iroh_listen = std.record.has_field "iroh_listen" cfg in
       let has_self_endpoint_id = std.record.has_field "self_endpoint_id" cfg in
-      let auto_emit_peer_map = cfg.replication_enable && !has_peer_map in
+      let has_nonempty_extra_peers =
+        std.record.has_field "extra_peers" cfg
+        && std.is_record cfg.extra_peers
+        && std.array.length (std.record.fields cfg.extra_peers) > 0
+      in
+      let auto_emit_peer_map = (cfg.replication_enable || has_nonempty_extra_peers) && !has_peer_map in
       let effective_peer_map_file =
         if has_peer_map then
           cfg.peer_map_file
@@ -822,13 +898,22 @@ fun onix =>
           }
         )
       in
-      let peer_map_entries =
+      let base_peer_map_entries =
         (
           normalized_replication_peers
           |> std.array.map (fun p => { field = p.endpoint_id, value = p.host })
         )
         @ (if has_self_endpoint_id then [{ field = cfg.self_endpoint_id, value = args.machine_name }] else [])
       in
+      let base_peer_keys = base_peer_map_entries |> std.array.map (fun e => e.field) in
+      let extra_peer_map_entries =
+        if has_nonempty_extra_peers then
+          std.record.to_array cfg.extra_peers
+          |> std.array.filter (fun e => !(std.array.elem e.field base_peer_keys))
+        else
+          []
+      in
+      let peer_map_entries = base_peer_map_entries @ extra_peer_map_entries in
       let peer_map_file_out =
         if auto_emit_peer_map then
           {
@@ -1183,6 +1268,33 @@ fun onix =>
       }
       in
       let replicated_5node_out = run_output "aspen1" replicated_5node_settings in
+      let user_ep = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in
+      let replicated_with_user_out =
+        run_output
+          "aspen1"
+          (
+            replicated_5node_settings
+            & {
+              extra_peers | force = { "%{user_ep}" = "brittonr-aspen3" },
+            }
+          )
+      in
+      let replicated_with_user_host = replicated_with_user_out.host | onix.host.HostOutput in
+      let replicated_with_user_peer_map =
+        std.deserialize 'Json replicated_with_user_host.files."aspen-vault/peer-map.json".text
+      in
+      let standalone_extra_peers_out =
+        run_output
+          "aspen3"
+          {
+            iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+            extra_peers | force = { "%{user_ep}" = "brittonr-aspen3" },
+          }
+      in
+      let standalone_extra_peers_host = standalone_extra_peers_out.host | onix.host.HostOutput in
+      let standalone_extra_peers_map =
+        std.deserialize 'Json standalone_extra_peers_host.files."aspen-vault/peer-map.json".text
+      in
       let replicated_5node_host = replicated_5node_out.host | onix.host.HostOutput in
       let replicated_5node_svc = replicated_5node_host.units."aspen-vault.service" in
       let replicated_5node_policy_raw = replicated_5node_host.files."aspen-vault/replication-policy.json".text in
@@ -2034,6 +2146,84 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { listen_addr | force = "192.168.1.239:8443", lan_interface = "enp191s0", http_allowed_sources = ["192.168.1.239", "192.168.1.239"] }) "aspen1")
           "duplicate IPv4",
+
+        # Positive & negative tests: per-user extra_peers enrollment & /mantle/store aspen_vault_bin
+        replicated_with_user_peer_map.peers."%{user_ep}" == "brittonr-aspen3",
+        replicated_with_user_peer_map.peers."1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94" == "aspen1",
+        replicated_with_user_peer_map.peers."3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b" == "aspen3",
+        standalone_extra_peers_map.peers."%{user_ep}" == "brittonr-aspen3",
+        std.string.contains "--peer-map /etc/aspen-vault/peer-map.json" standalone_extra_peers_host.units."aspen-vault.service".sections.Service.ExecStart,
+        onix.testing.assert_ok (
+          _validate_settings_impl
+            (plain_cfg & { aspen_vault_bin = "/mantle/store/00000000000000000000000000000000-aspen-vault-0.1.0/bin/aspen-vault" })
+            "aspen3"
+        ),
+        onix.testing.assert_ok (
+          _validate_settings_impl
+            (plain_cfg & { aspen_vault_bin = "/mantle/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-aspen-vault-0.1.0/bin/aspen-vault" })
+            "aspen3"
+        ),
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key", extra_peers = { "not-a-hex64-key" = "brittonr-aspen3" } }) "aspen3")
+          "64-character lowercase hex",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key", extra_peers = { "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" = "brittonr-aspen3" } }) "aspen3")
+          "64-character lowercase hex",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key", extra_peers = { "%{user_ep}" = "BrittonR" } }) "aspen3")
+          "must match ^[a-z][a-z0-9_-]{0,63}$",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key", extra_peers = { "%{user_ep}" = "../evil" } }) "aspen3")
+          "must match ^[a-z][a-z0-9_-]{0,63}$",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { extra_peers = { "%{user_ep}" = "brittonr-aspen3" } }) "aspen3")
+          "requires iroh_key_file",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key", peer_map_file = "/etc/aspen-vault/custom.json", extra_peers = { "%{user_ep}" = "brittonr-aspen3" } }) "aspen3")
+          "mutually exclusive with explicit peer_map_file",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  iroh_listen = "192.168.1.239:8444",
+                  replication_enable = true,
+                  replication_peers = five_node_remote_peers,
+                  extra_peers = { "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b" = "impersonator" },
+                }
+              )
+              "aspen1"
+          )
+          "collides with replication_peers",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  self_endpoint_id = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94",
+                  extra_peers = { "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94" = "brittonr-aspen1" },
+                }
+              )
+              "aspen1"
+          )
+          "collides with self_endpoint_id",
+        onix.testing.assert_error_contains
+          (
+            _validate_settings_impl
+              (
+                plain_cfg
+                & {
+                  iroh_key_file = "/var/lib/kiln-fleet/iroh-secret.key",
+                  extra_peers = { "%{user_ep}" = "aspen3" },
+                }
+              )
+              "aspen3"
+          )
+          "collides with host identity",
       ]
       |> std.test.assert_all,
   }

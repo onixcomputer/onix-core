@@ -533,10 +533,17 @@ fun onix =>
                 []
             )
           in
+          let profile_paths =
+            if std.array.length pkgs > 0 then
+              [".local/share/mantle-home/profile"]
+            else
+              []
+          in
           let all_home_paths =
             (std.record.fields files_map)
             @ (std.record.fields units_map |> std.array.map (fun u => ".config/systemd/user/%{u}"))
             @ wants_paths
+            @ profile_paths
           in
           let cred_runtime_paths =
             std.record.values creds_map
