@@ -101,8 +101,9 @@ fun onix =>
     && !(has_ctrl v)
     && !(std.string.is_match "^[.-]" v)
     && !(std.string.contains ".." v)
+    && !(std.string.contains ":" v)
     && !(std.string.contains "/" v)
-    && std.string.is_match "^[A-Za-z0-9_@.-]+\\.(service|path|timer)$" v
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9_@.-]{0,127}\\.(service|path|timer|socket|target)$" v
   in
   let is_valid_systemd_target_name = fun v =>
     std.is_string v
@@ -443,7 +444,7 @@ fun onix =>
             std.record.to_array units_map
             |> std.array.flat_map (fun e =>
               if !(is_valid_user_unit_name e.field) then
-                ["user_units.'%{e.field}': unit name must match *.service, *.path, or *.timer"]
+                ["user_units.'%{e.field}': unit name must match *.service, *.path, *.timer, *.socket, or *.target"]
               else if !(std.is_string e.value)
               || std.string.length (std.string.trim e.value) == 0
               || std.string.contains "\u{0000}" e.value then

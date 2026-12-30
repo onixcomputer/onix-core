@@ -519,6 +519,41 @@ fun onix =>
     ),
     onix.testing.assert_ok (
       validate_enabled
+        (
+          sample_user_units
+          & {
+            "yubikey-agent.socket" = "[Unit]\nDescription=YubiKey Socket\n",
+            "tray.target" = "[Unit]\nDescription=Tray Target\n",
+          }
+        )
+        {
+          "yubikey-agent.socket" = ["sockets.target"],
+          "tray.target" = ["graphical-session.target"],
+        }
+    ),
+    onix.testing.assert_error_contains
+      (
+        validate_enabled
+          (sample_user_units & { "mnt-data.mount" = "[Unit]\nDescription=mount\n" })
+          {}
+      )
+      "invalid user unit name",
+    onix.testing.assert_error_contains
+      (
+        validate_enabled
+          (sample_user_units & { "foo:bar.socket" = "[Unit]\nDescription=colon\n" })
+          {}
+      )
+      "invalid user unit name",
+    onix.testing.assert_error_contains
+      (
+        validate_enabled
+          (sample_user_units & { "bad..unit.target" = "[Unit]\nDescription=traversal\n" })
+          {}
+      )
+      "invalid user unit name",
+    onix.testing.assert_ok (
+      validate_enabled
         sample_user_units
         {
           "noctalia-niri-sync.path" = [

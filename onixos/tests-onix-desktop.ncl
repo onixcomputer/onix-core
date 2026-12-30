@@ -770,6 +770,58 @@ fun onix =>
         )
       )
       "non-empty NUL-free",
+    # 9a-parity. Rust <-> Nickel user_units parity: accept .socket & .target, reject .mount / ':' / '..'
+    onix.testing.assert_ok (
+      validate_home (
+        minimal_valid_home
+        & {
+          user_units | force = {
+            "yubikey-agent.socket" = "[Unit]\nDescription=YubiKey SSH Agent Socket\n[Socket]\nListenStream=%t/yubikey-agent/yubikey-agent.sock\n",
+            "tray.target" = "[Unit]\nDescription=System Tray Target\n",
+          },
+          enabled_user_units = {
+            "yubikey-agent.socket" = ["sockets.target"],
+            "tray.target" = ["graphical-session.target"],
+          },
+        }
+      )
+    ),
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            user_units | force = {
+              "mnt-data.mount" = "[Unit]\nDescription=forbidden mount unit\n",
+            },
+          }
+        )
+      )
+      "unit name",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            user_units | force = {
+              "foo:bar.socket" = "[Unit]\nDescription=forbidden colon\n",
+            },
+          }
+        )
+      )
+      "unit name",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            user_units | force = {
+              "bad..unit.target" = "[Unit]\nDescription=forbidden traversal\n",
+            },
+          }
+        )
+      )
+      "unit name",
     onix.testing.assert_error_contains
       (validate_home (minimal_valid_home & { packages | force = ["/etc/evil-pkg"] }))
       "invalid store path",

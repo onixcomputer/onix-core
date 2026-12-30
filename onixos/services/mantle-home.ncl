@@ -102,6 +102,18 @@ fun onix =>
     && !(std.string.is_match "^[.-]" v)
     && std.string.is_match "^[A-Za-z0-9._@-]+\\.(service|target|mount|socket|path|timer)$" v
   in
+  let is_valid_user_unit_name = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && std.string.length v <= 128
+    && !(has_ctrl v)
+    && !(has_ws v)
+    && !(std.string.is_match "^[.-]" v)
+    && !(std.string.contains ".." v)
+    && !(std.string.contains ":" v)
+    && !(std.string.contains "/" v)
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9_@.-]{0,127}\\.(service|path|timer|socket|target)$" v
+  in
   let is_valid_systemd_target_name = fun v =>
     std.is_string v
     && std.string.length v > 0
@@ -339,47 +351,61 @@ fun onix =>
     else if !(std.is_record enabled_map) then
       'Error { message = "mantle-home: enabled_user_units must be a record mapping unit names to target arrays" }
     else
-      let errs =
-        std.record.to_array enabled_map
-        |> std.array.flat_map (fun e =>
-          let unit = e.field in
-          let targets = e.value in
-          if !(std.record.has_field unit user_units) then
-            ["mantle-home: enabled_user_units.'%{unit}' must reference a unit declared in user_units"]
-          else if !(std.is_array targets) then
-            ["mantle-home: enabled_user_units.'%{unit}' must be an array of systemd target names"]
-          else if std.array.length targets == 0 then
-            ["mantle-home: enabled_user_units.'%{unit}' must be a non-empty array of targets"]
-          else if std.array.length targets > 8 then
-            ["mantle-home: enabled_user_units.'%{unit}' exceeds maximum of 8 targets"]
+      let unit_name_errs =
+        std.record.fields user_units
+        |> std.array.flat_map (fun unit =>
+          if is_valid_user_unit_name unit then
+            []
           else
-            let syntax_errs =
-              targets
-              |> std.array.flat_map (fun t =>
-                if is_valid_systemd_target_name t then
-                  []
-                else
-                  ["mantle-home: enabled_user_units.'%{unit}' invalid target '%{std.to_string t}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$ without '..' or ':')"]
-              )
-            in
-            let dup_targets =
-              (
+            ["mantle-home: user_units.'%{unit}' invalid user unit name (must match ^[A-Za-z0-9][A-Za-z0-9_@.-]{0,127}\\.(service|path|timer|socket|target)$ without '..', ':', or '/')"]
+        )
+      in
+      let errs =
+        unit_name_errs
+        @ (
+          std.record.to_array enabled_map
+          |> std.array.flat_map (fun e =>
+            let unit = e.field in
+            let targets = e.value in
+            if !(is_valid_user_unit_name unit) then
+              ["mantle-home: enabled_user_units.'%{unit}' invalid user unit name (must match ^[A-Za-z0-9][A-Za-z0-9_@.-]{0,127}\\.(service|path|timer|socket|target)$ without '..', ':', or '/')"]
+            else if !(std.record.has_field unit user_units) then
+              ["mantle-home: enabled_user_units.'%{unit}' must reference a unit declared in user_units"]
+            else if !(std.is_array targets) then
+              ["mantle-home: enabled_user_units.'%{unit}' must be an array of systemd target names"]
+            else if std.array.length targets == 0 then
+              ["mantle-home: enabled_user_units.'%{unit}' must be a non-empty array of targets"]
+            else if std.array.length targets > 8 then
+              ["mantle-home: enabled_user_units.'%{unit}' exceeds maximum of 8 targets"]
+            else
+              let syntax_errs =
                 targets
-                |> std.array.fold_left
-                  (fun acc t =>
-                    if std.is_string t then
-                      if std.record.has_field t acc.seen then
-                        { seen = acc.seen, dups = acc.dups @ [t] }
+                |> std.array.flat_map (fun t =>
+                  if is_valid_systemd_target_name t then
+                    []
+                  else
+                    ["mantle-home: enabled_user_units.'%{unit}' invalid target '%{std.to_string t}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$ without '..' or ':')"]
+                )
+              in
+              let dup_targets =
+                (
+                  targets
+                  |> std.array.fold_left
+                    (fun acc t =>
+                      if std.is_string t then
+                        if std.record.has_field t acc.seen then
+                          { seen = acc.seen, dups = acc.dups @ [t] }
+                        else
+                          { seen = std.record.insert t true acc.seen, dups = acc.dups }
                       else
-                        { seen = std.record.insert t true acc.seen, dups = acc.dups }
-                    else
-                      acc
-                  )
-                  { seen = {}, dups = [] }
-              ).dups
-              |> std.array.map (fun d => "mantle-home: enabled_user_units.'%{unit}' duplicate target '%{d}'")
-            in
-            syntax_errs @ dup_targets
+                        acc
+                    )
+                    { seen = {}, dups = [] }
+                ).dups
+                |> std.array.map (fun d => "mantle-home: enabled_user_units.'%{unit}' duplicate target '%{d}'")
+              in
+              syntax_errs @ dup_targets
+          )
         )
       in
       if std.array.length errs > 0 then

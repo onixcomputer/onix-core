@@ -96,8 +96,9 @@ let is_valid_unit_name = fun v =>
   && !(has_ctrl v)
   && !(std.string.is_match "^[.-]" v)
   && !(std.string.contains ".." v)
+  && !(std.string.contains ":" v)
   && !(std.string.contains "/" v)
-  && std.string.is_match "^[A-Za-z0-9_@.-]+\\.(service|path|timer)$" v
+  && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9_@.-]{0,127}\\.(service|path|timer|socket|target)$" v
 in
 
 let is_valid_systemd_target_name = fun v =>

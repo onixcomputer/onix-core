@@ -600,9 +600,31 @@ def verify-receipt-zero-nix [receipt: record, entry_label: string]: nothing -> r
   }
 }
 
-def verify-entry-zero-nix [mantle_bin: string, readelf_bin: string, entry_path: string]: nothing -> record<elf_count: int, nix_refs_remaining: int, offending: list<string>> {
+def detect-hw-kind []: nothing -> string {
+  if ("/dev/tpmrm0" | path exists) {
+    "tpm2"
+  } else if ("/proc/device-tree/compatible" | path exists) {
+    "apple_m1n1"
+  } else {
+    "software_ephemeral"
+  }
+}
+
+def is-origin-store-runpath-seg [seg: string]: nothing -> bool {
+  let trimmed = ($seg | str trim)
+  $trimmed =~ '^(?:\$ORIGIN|\$\{ORIGIN\})(?:/\.\.)+/[0-9a-df-np-sv-z]{32}-'
+}
+
+def verify-entry-for-mode [
+  mantle_bin: string
+  readelf_bin: string
+  entry_path: string
+  relocation_mode: string
+]: nothing -> record<elf_count: int, nix_refs_remaining: int, origin_refs_remaining: int, offending: list<string>> {
   let tree = (walk-tree $entry_path)
   mut elf_count = 0
+  mut nix_refs = 0
+  mut origin_refs = 0
   mut offending = []
 
   for f in $tree.files {
@@ -613,14 +635,38 @@ def verify-entry-zero-nix [mantle_bin: string, readelf_bin: string, entry_path: 
     let info = (inspect-elf $mantle_bin $readelf_bin $f)
     if ($info.nix_refs | is-not-empty) {
       for r in $info.nix_refs {
+        $nix_refs = $nix_refs + 1
         $offending = ($offending | append $"($f) -> ($r)")
+      }
+    }
+    if $relocation_mode == "prefix" {
+      if ($info.interp | str starts-with "$ORIGIN/") or ($info.interp | str starts-with "${ORIGIN}/") {
+        $origin_refs = $origin_refs + 1
+        $offending = ($offending | append $"($f) -> ORIGIN_PT_INTERP:($info.interp)")
+      }
+      if ($info.runpath | is-not-empty) {
+        for seg in ($info.runpath | split row ":") {
+          if (is-origin-store-runpath-seg $seg) {
+            $origin_refs = $origin_refs + 1
+            $offending = ($offending | append $"($f) -> ORIGIN_DT_RUNPATH:($seg)")
+          }
+        }
+      }
+      if ($info.rpath | is-not-empty) {
+        for seg in ($info.rpath | split row ":") {
+          if (is-origin-store-runpath-seg $seg) {
+            $origin_refs = $origin_refs + 1
+            $offending = ($offending | append $"($f) -> ORIGIN_DT_RPATH:($seg)")
+          }
+        }
       }
     }
   }
 
   {
     elf_count: $elf_count
-    nix_refs_remaining: ($offending | length)
+    nix_refs_remaining: $nix_refs
+    origin_refs_remaining: $origin_refs
     offending: $offending
   }
 }
@@ -648,13 +694,15 @@ def relocate-entry-with-mode [
   src: string
   dest_store_norm: string
   relocation_mode: string
+  hw_kind: string
+  signing_key_norm: string
 ]: nothing -> record<source: string, relocated: string, elf_count: int, relocated_files: int, nix_elf_refs_remaining: int, reused_existing: bool> {
   let base = ($src | path basename)
   let relocated = ($dest_store_norm | path join $base)
 
   if ($relocated | path exists) {
-    let existing = (verify-entry-zero-nix $mantle_bin $readelf_bin $relocated)
-    if $existing.nix_refs_remaining == 0 {
+    let existing = (verify-entry-for-mode $mantle_bin $readelf_bin $relocated $relocation_mode)
+    if ($existing.nix_refs_remaining == 0) and ($existing.origin_refs_remaining == 0) {
       return {
         source: $src
         relocated: $relocated
@@ -704,14 +752,13 @@ def relocate-entry-with-mode [
       fail $"fail-closed: mantle receipt still reports /nix/store/ refs in ($stage): ($receipt_check.offending | str join '; ')"
     }
 
-    let post_check = (verify-entry-zero-nix $mantle_bin $readelf_bin $stage)
-    if $post_check.nix_refs_remaining > 0 {
-      fail $"fail-closed: ELF(s) in ($stage) still reference /nix/store/: ($post_check.offending | str join '; ')"
+    let post_check = (verify-entry-for-mode $mantle_bin $readelf_bin $stage $relocation_mode)
+    if ($post_check.nix_refs_remaining > 0) or ($post_check.origin_refs_remaining > 0) {
+      fail $"fail-closed: ELF(s) in ($stage) violate ($relocation_mode) mode invariants: ($post_check.offending | str join '; ')"
     }
 
     # Provenance-stamp every executable ELF64 before atomic move into /mantle/store
     # so Linux 7.3 BPF-LSM enforce mode admits the graduated binaries immediately.
-    let hw_kind = if ("/dev/tpmrm0" | path exists) { "tpm2" } else if ("/proc/device-tree/compatible" | path exists) { "apple_m1n1" } else { "software_ephemeral" }
     let stamp_probe = (try { ^$mantle_bin elf stamp-provenance --help | complete } catch { { exit_code: 1 } })
     if $stamp_probe.exit_code == 0 {
       let stree = (walk-tree $stage)
@@ -721,10 +768,12 @@ def relocate-entry-with-mode [
         if not (is-elf-file $f) { continue }
         let rel = ($f | str replace $stage "")
         let target_sp = $"($relocated)($rel)"
-        let stamp_args = if $relocation_mode == "origin" {
-          ["elf", "stamp-provenance", $f, "--store-path", $target_sp, "--hw-kind", $hw_kind, "--origin-relocatable"]
-        } else {
-          ["elf", "stamp-provenance", $f, "--store-path", $target_sp, "--hw-kind", $hw_kind]
+        mut stamp_args = ["elf", "stamp-provenance", $f, "--store-path", $target_sp, "--hw-kind", $hw_kind]
+        if ($signing_key_norm | is-not-empty) {
+          $stamp_args = ($stamp_args | append ["--signing-key-file", $signing_key_norm])
+        }
+        if $relocation_mode == "origin" {
+          $stamp_args = ($stamp_args | append ["--origin-relocatable"])
         }
         let sres = (^$mantle_bin ...$stamp_args | complete)
         if $sres.exit_code != 0 {
@@ -753,18 +802,69 @@ def relocate-entry-with-mode [
   }
 }
 
+def invoke-graduate-closure-prefix [
+  mantle_bin: string
+  src_root: string
+  dest_store_norm: string
+  hw_kind: string
+  signing_key_norm: string
+]: nothing -> record {
+  mut g_args = [
+    "store"
+    "graduate-closure"
+    "--dest-store" $dest_store_norm
+    "--stamp-hw-kind" $hw_kind
+  ]
+  if ($signing_key_norm | is-not-empty) {
+    $g_args = ($g_args | append ["--signing-key-file", $signing_key_norm])
+  }
+  $g_args = ($g_args | append ["--json", $src_root])
+
+  let g_res = (^$mantle_bin ...$g_args | complete)
+  if $g_res.exit_code != 0 {
+    fail $"pure-Rust mantle store graduate-closure --dest-store ($dest_store_norm) --stamp-hw-kind ($hw_kind) failed on ($src_root): ($g_res.stderr | str trim)"
+  }
+  $g_res.stdout | from json
+}
+
 def graduate-closure-prefix [
   mantle_bin: string
   readelf_bin: string
+  chmod_bin: string
   src_root: string
   dest_store_norm: string
+  hw_kind: string
+  signing_key_norm: string
 ]: nothing -> list<record<source: string, relocated: string, elf_count: int, relocated_files: int, nix_elf_refs_remaining: int, reused_existing: bool>> {
-  let g_res = (^$mantle_bin store graduate-closure --dest-store $dest_store_norm --json $src_root | complete)
-  if $g_res.exit_code != 0 {
-    fail $"pure-Rust mantle store graduate-closure --dest-store ($dest_store_norm) failed on ($src_root): ($g_res.stderr | str trim)"
-  }
-  let receipt = ($g_res.stdout | from json)
   let src_parent = ($src_root | path dirname)
+  mut receipt = (invoke-graduate-closure-prefix $mantle_bin $src_root $dest_store_norm $hw_kind $signing_key_norm)
+
+  # Check skipped/existing entries for stale /nix/store/ refs or $ORIGIN ELF headers
+  # (e.g. from an earlier --relocation-mode origin run); cleanly remove & re-relocate
+  # once into prefix mode with provenance stamping if chmod is available, else fail closed.
+  let initial_skipped = ($receipt.skipped_existing_entries? | default [])
+  mut stale_entries = []
+  mut stale_offending = []
+  for entry_name in $initial_skipped {
+    let dest_path = ($dest_store_norm | path join $entry_name)
+    if ($dest_path | path exists) {
+      let verify = (verify-entry-for-mode $mantle_bin $readelf_bin $dest_path "prefix")
+      if ($verify.nix_refs_remaining > 0) or ($verify.origin_refs_remaining > 0) {
+        $stale_entries = ($stale_entries | append $dest_path)
+        $stale_offending = ($stale_offending | append $verify.offending)
+      }
+    }
+  }
+  if ($stale_entries | is-not-empty) {
+    if ($chmod_bin | is-empty) {
+      fail $"fail-closed: existing /mantle/store entry violates prefix mode \(stale /nix/store or $ORIGIN ELF headers\) and chmod is unavailable for re-relocation: ($stale_offending | str join '; ')"
+    }
+    for stale_path in ($stale_entries | uniq) {
+      let _ = (^$chmod_bin -R u+w $stale_path | complete)
+      rm -rf $stale_path
+    }
+    $receipt = (invoke-graduate-closure-prefix $mantle_bin $src_root $dest_store_norm $hw_kind $signing_key_norm)
+  }
 
   mut by_entry = {}
   for g in ($receipt.graduated_entries? | default []) {
@@ -787,9 +887,9 @@ def graduate-closure-prefix [
   for entry_name in ($receipt.skipped_existing_entries? | default []) {
     if ($by_entry | get -o $entry_name) == null {
       let dest_path = ($dest_store_norm | path join $entry_name)
-      let verify = (verify-entry-zero-nix $mantle_bin $readelf_bin $dest_path)
-      if $verify.nix_refs_remaining > 0 {
-        fail $"fail-closed: existing closure entry ($dest_path) still references /nix/store/: ($verify.offending | str join '; ')"
+      let verify = (verify-entry-for-mode $mantle_bin $readelf_bin $dest_path "prefix")
+      if ($verify.nix_refs_remaining > 0) or ($verify.origin_refs_remaining > 0) {
+        fail $"fail-closed: existing closure entry ($dest_path) violates prefix mode \(/nix/store or $ORIGIN ELF headers\): ($verify.offending | str join '; ')"
       }
       $by_entry = ($by_entry | insert $entry_name {
         source: ($src_parent | path join $entry_name)
@@ -807,9 +907,9 @@ def graduate-closure-prefix [
   if not ($root_relocated | path exists) {
     fail $"fail-closed: mantle store graduate-closure did not materialize ($root_relocated)"
   }
-  let root_check = (verify-entry-zero-nix $mantle_bin $readelf_bin $root_relocated)
-  if $root_check.nix_refs_remaining > 0 {
-    fail $"fail-closed: ELF(s) in ($root_relocated) still reference /nix/store/: ($root_check.offending | str join '; ')"
+  let root_check = (verify-entry-for-mode $mantle_bin $readelf_bin $root_relocated "prefix")
+  if ($root_check.nix_refs_remaining > 0) or ($root_check.origin_refs_remaining > 0) {
+    fail $"fail-closed: ELF(s) in ($root_relocated) violate prefix mode \(/nix/store or $ORIGIN ELF headers\): ($root_check.offending | str join '; ')"
   }
   if ($by_entry | get -o $root_base) == null {
     $by_entry = ($by_entry | insert $root_base {
@@ -832,9 +932,9 @@ def graduate-closure-prefix [
           $existing
         } else {
           let dest_path = ($dest_store_norm | path join $name)
-          let verify = (verify-entry-zero-nix $mantle_bin $readelf_bin $dest_path)
-          if $verify.nix_refs_remaining > 0 {
-            fail $"fail-closed: closure entry ($dest_path) still references /nix/store/: ($verify.offending | str join '; ')"
+          let verify = (verify-entry-for-mode $mantle_bin $readelf_bin $dest_path "prefix")
+          if ($verify.nix_refs_remaining > 0) or ($verify.origin_refs_remaining > 0) {
+            fail $"fail-closed: closure entry ($dest_path) violates prefix mode \(/nix/store or $ORIGIN ELF headers\): ($verify.offending | str join '; ')"
           }
           {
             source: ($src_parent | path join $name)
@@ -1039,6 +1139,7 @@ def main [
   --mantle-bin: string = ""                              # Explicit pure-Rust `mantle` binary path
   --readelf: string = ""                                 # Optional explicit `readelf` path for secondary ELF cross-check
   --relocation-mode: string = "prefix"                   # ELF relocation mode: `prefix` (direct Linux 6.18+ kernel execve) or `origin` (Linux 7.3+ binfmt_misc_ops)
+  --signing-key-file: string = ""                        # Optional Ed25519 signing key file (32 raw bytes or 64 hex chars) for provenance stamping
   --cohort: string = ""                                  # Optional built-in cohort preset (`leaf-cli` or `aspen3-cli`)
   --report-out: string = ""                              # Optional atomic JSON graduation report output path
   --skip-exec-verify                                     # Skip executing relocated binaries (only for cross-arch staging; default enforces execution)
@@ -1058,6 +1159,16 @@ def main [
     fail $"--dest-store must not target /nix/store: ($dest_store_norm)"
   }
   let state_dir_norm = (normalize-abs-path $state_dir "--state-dir")
+  let hw_kind = (detect-hw-kind)
+  let signing_key_norm = if ($signing_key_file | str trim | is-not-empty) {
+    let kp = (normalize-abs-path $signing_key_file "--signing-key-file")
+    if (not $dry_run) and (not ($kp | path exists)) {
+      fail $"explicit --signing-key-file does not exist: ($kp)"
+    }
+    $kp
+  } else {
+    ""
+  }
 
   let selected_keys = if ($package_keys | is-not-empty) {
     $package_keys | uniq
@@ -1153,6 +1264,7 @@ def main [
       state_dir: $state_dir_norm
       mantle_bin: $mantle_bin
       relocation_mode: $relocation_mode_norm
+      stamp_hw_kind: $hw_kind
       patchelf_invocations: 0
       nix_invocations: 0
       elapsed_ms: $elapsed_ms
@@ -1187,7 +1299,7 @@ def main [
 
     mut pkg_closure_relocated = []
     if $use_graduate_closure {
-      let grad_recs = (graduate-closure-prefix $mantle_bin $readelf_bin $src_root $dest_store_norm)
+      let grad_recs = (graduate-closure-prefix $mantle_bin $readelf_bin $chmod_bin $src_root $dest_store_norm $hw_kind $signing_key_norm)
       for rec in $grad_recs {
         if ($relocated_cache | get -o $rec.source) == null {
           $relocated_cache = ($relocated_cache | insert $rec.source $rec)
@@ -1196,7 +1308,10 @@ def main [
       }
       if ($relocated_cache | get -o $src_root) == null {
         let relocated_fallback = ($dest_store_norm | path join ($src_root | path basename))
-        let root_check = (verify-entry-zero-nix $mantle_bin $readelf_bin $relocated_fallback)
+        let root_check = (verify-entry-for-mode $mantle_bin $readelf_bin $relocated_fallback "prefix")
+        if ($root_check.nix_refs_remaining > 0) or ($root_check.origin_refs_remaining > 0) {
+          fail $"fail-closed: ELF(s) in ($relocated_fallback) violate prefix mode: ($root_check.offending | str join '; ')"
+        }
         $relocated_cache = ($relocated_cache | insert $src_root {
           source: $src_root
           relocated: $relocated_fallback
@@ -1214,7 +1329,7 @@ def main [
         let rec = if $existing_rec != null {
           $existing_rec
         } else {
-          let r = (relocate-entry-with-mode $mantle_bin $readelf_bin $chmod_bin $dep_src $dest_store_norm $relocation_mode_norm)
+          let r = (relocate-entry-with-mode $mantle_bin $readelf_bin $chmod_bin $dep_src $dest_store_norm $relocation_mode_norm $hw_kind $signing_key_norm)
           $relocated_cache = ($relocated_cache | insert $dep_src $r)
           $r
         }
@@ -1292,6 +1407,7 @@ def main [
     state_dir: $state_dir_norm
     mantle_bin: $mantle_bin
     relocation_mode: $relocation_mode_norm
+    stamp_hw_kind: $hw_kind
     patchelf_invocations: 0
     nix_invocations: 0
     elapsed_ms: $elapsed_ms
