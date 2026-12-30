@@ -313,112 +313,129 @@ def atomic-update-host-locks [
 
   let nonce = (random uuid)
   let tmp_lock = ($host_dir | path join $".($host)-catalog.lock.ncl.($nonce).tmp")
-  $next_lock_text | save -f $tmp_lock
-  let verified_lock = try {
-    export-ncl-json $tmp_lock $mantle_bin $nickel_bin
-  } catch { |err|
-    rm -f $tmp_lock
-    fail $"staged ($lock_path) failed Nickel validation: ($err.msg)"
-  }
-  mv -f $tmp_lock $lock_path
+  let tmp_idx = ($host_dir | path join $".($host)-packages.json.($nonce).tmp")
+  let tmp_ratchet = (($ratchet_path | path dirname) | path join $".nix-elimination-ratchet.nu.($nonce).tmp")
 
-  # Update <host>-packages.json atomically for keys present in packages.json
-  mut pkg_json_updated_keys = []
-  if ($pkg_json_path | path exists) {
-    let current_idx = (open --raw $pkg_json_path | from json)
-    let existing_cols = ($current_idx.packages | columns)
-    mut next_idx_pkgs = $current_idx.packages
-    for e in $passed_entries {
-      if ($e.package_key in $existing_cols) {
-        $next_idx_pkgs = ($next_idx_pkgs | upsert $e.package_key $e.relocated_store_path)
-        $pkg_json_updated_keys = ($pkg_json_updated_keys | append $e.package_key)
+  # Two-phase staging: write and strictly validate ALL 3 temp files before
+  # executing any rename so a validation failure never leaves partial state.
+  try {
+    # Phase 1a: stage and Nickel-validate <host>-catalog.lock.ncl
+    $next_lock_text | save -f $tmp_lock
+    let verified_lock = (export-ncl-json $tmp_lock $mantle_bin $nickel_bin)
+
+    # Phase 1b: stage and JSON-validate <host>-packages.json (when applicable)
+    mut pkg_json_updated_keys = []
+    mut has_tmp_idx = false
+    if ($pkg_json_path | path exists) {
+      let current_idx = (open --raw $pkg_json_path | from json)
+      let existing_cols = ($current_idx.packages | columns)
+      mut next_idx_pkgs = $current_idx.packages
+      for e in $passed_entries {
+        if ($e.package_key in $existing_cols) {
+          $next_idx_pkgs = ($next_idx_pkgs | upsert $e.package_key $e.relocated_store_path)
+          $pkg_json_updated_keys = ($pkg_json_updated_keys | append $e.package_key)
+        }
+      }
+      if ($pkg_json_updated_keys | is-not-empty) {
+        mut sorted_pkgs = {}
+        for k in ($next_idx_pkgs | columns | sort) {
+          $sorted_pkgs = ($sorted_pkgs | insert $k ($next_idx_pkgs | get $k))
+        }
+        let next_idx_doc = {
+          caches: $current_idx.caches
+          packages: $sorted_pkgs
+          schema: ($current_idx.schema? | default "onixos-host-package-index-v1")
+        }
+        $"($next_idx_doc | to json --indent 2)\n" | save -f $tmp_idx
+        let _ = (open --raw $tmp_idx | from json)
+        $has_tmp_idx = true
       }
     }
-    if ($pkg_json_updated_keys | is-not-empty) {
-      mut sorted_pkgs = {}
-      for k in ($next_idx_pkgs | columns | sort) {
-        $sorted_pkgs = ($sorted_pkgs | insert $k ($next_idx_pkgs | get $k))
-      }
-      let next_idx_doc = {
-        caches: $current_idx.caches
-        packages: $sorted_pkgs
-        schema: ($current_idx.schema? | default "onixos-host-package-index-v1")
-      }
-      let tmp_idx = ($host_dir | path join $".($host)-packages.json.($nonce).tmp")
-      $"($next_idx_doc | to json --indent 2)\n" | save -f $tmp_idx
-      let _ = (open --raw $tmp_idx | from json)
-      mv -f $tmp_idx $pkg_json_path
-    }
-  }
 
-  # Compute exact post-update /nix/store count for this host and across the 5-host fleet
-  let new_host_nix_paths = (
-    $verified_lock.packages
-    | transpose name val
-    | where { |r| ($r.val.store_path | str starts-with "/nix/store/") }
-    | length
-  )
-
-  let fleet_hosts = ["aspen1", "aspen2", "aspen3", "britton-desktop", "britton-mac-pro"]
-  mut new_fleet_nix_paths = 0
-  for fh in $fleet_hosts {
-    let fl_path = ($host_dir | path join $"($fh)-catalog.lock.ncl")
-    let fl_doc = (export-ncl-json $fl_path $mantle_bin $nickel_bin)
-    let cnt = (
-      $fl_doc.packages
+    # Phase 1c: compute exact post-update /nix/store counts using $verified_lock
+    # in-memory for $host and on-disk locks for the other 4 fleet hosts, then
+    # stage and ide-check onixos/tools/nix-elimination-ratchet.nu.
+    let new_host_nix_paths = (
+      $verified_lock.packages
       | transpose name val
       | where { |r| ($r.val.store_path | str starts-with "/nix/store/") }
       | length
     )
-    $new_fleet_nix_paths = $new_fleet_nix_paths + $cnt
-  }
 
-  # Atomically tighten onixos/tools/nix-elimination-ratchet.nu with ZERO headroom
-  let ratchet_lines = (open --raw $ratchet_path | lines)
-  mut in_host_block = false
-  mut host_line_updated = false
-  mut total_line_updated = false
-  mut out_lines = []
-
-  for line in $ratchet_lines {
-    mut next_line = $line
-    if ($line =~ '^const MAX_TOTAL_NIX_STORE_PATHS\s*=\s*[0-9]+') {
-      $next_line = $"const MAX_TOTAL_NIX_STORE_PATHS = ($new_fleet_nix_paths)"
-      $total_line_updated = true
-    } else if ($line | str trim) == $"name: \"($host)\"" {
-      $in_host_block = true
-    } else if $in_host_block and ($line =~ '^\s*max_nix_store_paths:\s*[0-9]+') {
-      $next_line = $"    max_nix_store_paths: ($new_host_nix_paths)"
-      $host_line_updated = true
-      $in_host_block = false
-    } else if $in_host_block and (($line | str trim) == "}") {
-      $in_host_block = false
+    let fleet_hosts = ["aspen1", "aspen2", "aspen3", "britton-desktop", "britton-mac-pro"]
+    mut new_fleet_nix_paths = 0
+    for fh in $fleet_hosts {
+      let fl_doc = if $fh == $host {
+        $verified_lock
+      } else {
+        export-ncl-json ($host_dir | path join $"($fh)-catalog.lock.ncl") $mantle_bin $nickel_bin
+      }
+      let cnt = (
+        $fl_doc.packages
+        | transpose name val
+        | where { |r| ($r.val.store_path | str starts-with "/nix/store/") }
+        | length
+      )
+      $new_fleet_nix_paths = $new_fleet_nix_paths + $cnt
     }
-    $out_lines = ($out_lines | append $next_line)
-  }
 
-  if (not $host_line_updated) or (not $total_line_updated) {
-    fail $"failed to locate ratchet ceilings for host '($host)' in ($ratchet_path)"
-  }
+    let ratchet_lines = (open --raw $ratchet_path | lines)
+    mut in_host_block = false
+    mut host_line_updated = false
+    mut total_line_updated = false
+    mut out_lines = []
 
-  let tmp_ratchet = (($ratchet_path | path dirname) | path join $".nix-elimination-ratchet.nu.($nonce).tmp")
-  (($out_lines | str join "\n") + "\n") | save -f $tmp_ratchet
-  let chk = (^nu --ide-check 50 $tmp_ratchet | complete)
-  let diags = ($chk.stdout | lines | where { |l| $l | str contains '"type":"diagnostic"' })
-  if ($chk.exit_code != 0) or ($diags | is-not-empty) {
-    rm -f $tmp_ratchet
-    fail $"staged ($ratchet_path) failed nu --ide-check: ($diags | str join '; ') ($chk.stderr)"
-  }
-  mv -f $tmp_ratchet $ratchet_path
+    for line in $ratchet_lines {
+      mut next_line = $line
+      if ($line =~ '^const MAX_TOTAL_NIX_STORE_PATHS\s*=\s*[0-9]+') {
+        $next_line = $"const MAX_TOTAL_NIX_STORE_PATHS = ($new_fleet_nix_paths)"
+        $total_line_updated = true
+      } else if ($line | str trim) == $"name: \"($host)\"" {
+        $in_host_block = true
+      } else if $in_host_block and ($line =~ '^\s*max_nix_store_paths:\s*[0-9]+') {
+        $next_line = $"    max_nix_store_paths: ($new_host_nix_paths)"
+        $host_line_updated = true
+        $in_host_block = false
+      } else if $in_host_block and (($line | str trim) == "}") {
+        $in_host_block = false
+      }
+      $out_lines = ($out_lines | append $next_line)
+    }
 
-  {
-    lock_file: $lock_path
-    packages_json_file: $pkg_json_path
-    ratchet_file: $ratchet_path
-    updated_lock_keys: $updated_keys
-    updated_packages_json_keys: $pkg_json_updated_keys
-    new_host_nix_store_paths: $new_host_nix_paths
-    new_fleet_total_nix_store_paths: $new_fleet_nix_paths
+    if (not $host_line_updated) or (not $total_line_updated) {
+      fail $"failed to locate ratchet ceilings for host '($host)' in ($ratchet_path)"
+    }
+
+    (($out_lines | str join "\n") + "\n") | save -f $tmp_ratchet
+    let chk = (^nu --ide-check 50 $tmp_ratchet | complete)
+    let diags = ($chk.stdout | lines | where { |l| $l | str contains '"type":"diagnostic"' })
+    if ($chk.exit_code != 0) or ($diags | is-not-empty) {
+      fail $"staged ($ratchet_path) failed nu --ide-check: ($diags | str join '; ') ($chk.stderr)"
+    }
+
+    # Phase 2: all 3 staged files validated cleanly — commit renames together.
+    mv -f $tmp_lock $lock_path
+    if $has_tmp_idx {
+      mv -f $tmp_idx $pkg_json_path
+    }
+    mv -f $tmp_ratchet $ratchet_path
+
+    {
+      lock_file: $lock_path
+      packages_json_file: $pkg_json_path
+      ratchet_file: $ratchet_path
+      updated_lock_keys: $updated_keys
+      updated_packages_json_keys: $pkg_json_updated_keys
+      new_host_nix_store_paths: $new_host_nix_paths
+      new_fleet_total_nix_store_paths: $new_fleet_nix_paths
+    }
+  } catch { |err|
+    for tmp in [$tmp_lock, $tmp_idx, $tmp_ratchet] {
+      if ($tmp | path exists) {
+        try { rm -f $tmp }
+      }
+    }
+    fail $"atomic lock update aborted before commit (zero files modified): ($err.msg)"
   }
 }
 
