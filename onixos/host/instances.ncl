@@ -604,4 +604,28 @@ in
       },
     },
   },
+
+  noble-ucm-store = {
+    service = "noble-ucm-store",
+    roles.host = {
+      machines = ["aspen2"],
+      settings = {
+        mantle_store_dir = "/mantle/store",
+        runtime_bin_dir = "/var/lib/noble-runtime/bin",
+        store_dir = "/var/lib/noble-ucm/store",
+        bind_addr = "127.0.0.1:9441",
+        cache_serve_enable = true,
+        cache_bind_addr = "127.0.0.1:9442",
+        secret_key_file = "/var/lib/noble-ucm/iroh-ed25519.key",
+        auto_generate_key = true,
+        push_mode = "read-only",
+        gc_enable = true,
+        gc_keep_last = 64,
+        gc_schedule = "daily",
+        health_probe_enable = true,
+        health_probe_interval = "1m",
+        prometheus_textfile_dir = "/var/lib/prometheus-node-exporter-text-files",
+      },
+    },
+  },
 }
