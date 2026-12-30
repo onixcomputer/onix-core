@@ -1,12 +1,15 @@
-# Declarative NixOS module for the Wave 11 Mantle-native `kiln2` production
+# Declarative NixOS module for the Wave 15 Mantle-native `kiln2` production
 # cluster stack: `molten-fabric`, `aspen-vault`, and `kiln2` (`--cluster onix-prod`).
 #
 # Invariants enforced at evaluation time via NixOS assertions:
-# - Static musl binaries live exclusively under `/mantle/store/...` (zero `/nix/store/`
-#   runtime references in unit ExecStart / ReadOnlyPaths).
-# - Zero local SQLite: `kiln2` boots strictly from a verified `RedbRaftSnapshotEnvelope`
-#   (`--redb-snapshot-path`) with mutual-auth Iroh QUIC `--fabric-peer`,
-#   `--peer-trust-root`, and `--local-node-id`.
+# - Static musl binaries and embedded Web Cockpit assets live exclusively under
+#   `/mantle/store/...` (zero `/nix/store/` runtime references in unit ExecStart
+#   or ReadOnlyPaths).
+# - Zero local SQLite: `kiln2` boots strictly from durable Redb (`--redb-db-path`
+#   / `--redb-snapshot-path`) with explicit Raft `--role` (`leader` | `follower` |
+#   `witness`), mutual-auth Iroh QUIC `--fabric-peer`, comma-separated multi-peer
+#   `--peer-trust-root`, `--local-node-id`, HMAC-SHA256 webhook verification
+#   (`--github-webhook-secret-path`), and static Web Cockpit (`--cockpit-web-dir`).
 # - `molten-fabric` enforces Ed25519 `source-gate-trust.json` startup gating and pure
 #   Nushell service lifecycle scripts (zero POSIX `/bin/sh` or Python glue).
 # - Explicit `bindMode` selector switches between direct-LAN (`192.168.1.0/24`) and
@@ -169,6 +172,12 @@ let
 
   isMantleStorePath = path: lib.hasPrefix "/mantle/store/" path && !(lib.hasInfix "/nix/store/" path);
   isHex64 = s: builtins.match "^[0-9a-f]{64}$" s != null;
+  isPeerTrustRootCsv =
+    s:
+    let
+      parts = builtins.filter (p: p != "") (map lib.strings.trim (lib.splitString "," s));
+    in
+    parts != [ ] && builtins.all isHex64 parts;
   isDirectLanIpv4 = addr: lib.hasPrefix "192.168.1." addr;
   isTailscaleIpv4 = addr: lib.hasPrefix "100." addr;
   isSqliteLikePath =
@@ -236,10 +245,30 @@ let
       "fleet-serve"
       "--bind"
       cfg.httpBind
+    ]
+    ++ lib.optionals (cfg.replicationBind != null && !cfg.shadowReadonly) [
+      "--replication-bind"
+      cfg.replicationBind
+    ]
+    ++ lib.concatMap (peer: [
+      "--replication-peer"
+      peer
+    ]) (lib.optionals (!cfg.shadowReadonly) cfg.replicationPeers)
+    ++ lib.optionals (!cfg.shadowReadonly) [
+      "--role"
+      cfg.role
+    ]
+    ++ [
       "--generation"
       (toString cfg.generation)
       "--max-requests"
       (toString cfg.maxRequests)
+    ]
+    ++ lib.optionals (cfg.redbDbPath != null) [
+      "--redb-db-path"
+      cfg.redbDbPath
+    ]
+    ++ [
       "--redb-snapshot-path"
       cfg.redbSnapshotPath
     ]
@@ -255,7 +284,27 @@ let
     ++ lib.optionals (cfg.leadershipTransferPath != null) [
       "--leadership-transfer-path"
       cfg.leadershipTransferPath
+    ]
+    ++ lib.optionals (cfg.githubWebhookSecretPath != null && !cfg.shadowReadonly) [
+      "--github-webhook-secret-path"
+      cfg.githubWebhookSecretPath
+    ]
+    ++ lib.optionals (cfg.cockpitWebDir != null) [
+      "--cockpit-web-dir"
+      cfg.cockpitWebDir
     ];
+
+  kiln2ReadOnlyPaths = lib.unique (
+    [
+      kiln2StoreDir
+    ]
+    ++ lib.optionals (cfg.cockpitWebDir != null) [
+      cfg.cockpitWebDir
+    ]
+    ++ lib.optionals (cfg.githubWebhookSecretPath != null && !cfg.shadowReadonly) [
+      (builtins.dirOf cfg.githubWebhookSecretPath)
+    ]
+  );
 
   # Common NRestarts=0 strict sandboxing shared across all three longrun units.
   strictServiceHardening = {
@@ -321,10 +370,37 @@ in
       description = "Run `kiln2 fleet-serve --shadow-readonly` against a `shadow-*` cluster ID with zero write authority.";
     };
 
+    role = lib.mkOption {
+      type = lib.types.enum [
+        "leader"
+        "follower"
+        "witness"
+      ];
+      default = "leader";
+      description = ''
+        Wave 15 Raft consensus role passed to `kiln2 fleet-serve --role`:
+        - `"leader"`: accepts write mutations, webhooks, and replicates deltas to peers.
+        - `"follower"`: rejects direct writes with `503 not_leader`, applies leader log deltas, and participates in elections.
+        - `"witness"`: lightweight 3rd-voter tie-breaker for Raft elections and log catch-up without serving writes.
+      '';
+    };
+
     httpBind = lib.mkOption {
       type = lib.types.str;
       default = "127.0.0.1:8096";
       description = "Loopback HTTP bind address for `kiln2 fleet-serve`.";
+    };
+
+    replicationBind = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional non-wildcard IPv4:port bind for Raft replication HTTP listener (`--replication-bind`, e.g. `100.110.43.11:8097`).";
+    };
+
+    replicationPeers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "List of Raft replication peer `host:port` endpoints passed via repeatable `--replication-peer`.";
     };
 
     generation = lib.mkOption {
@@ -357,10 +433,28 @@ in
       description = "Durable Redb state directory for `kiln2.service` (zero local SQLite).";
     };
 
+    redbDbPath = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "/var/lib/kiln2/state.redb";
+      description = "Durable Redb ACID database file path passed to `--redb-db-path` (zero SQLite).";
+    };
+
     redbSnapshotPath = lib.mkOption {
       type = lib.types.str;
       default = "/var/lib/kiln2/redb-snapshot.json";
       description = "Verified `RedbRaftSnapshotEnvelope` path passed to `--redb-snapshot-path` (zero SQLite).";
+    };
+
+    githubWebhookSecretPath = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "/etc/kiln2/github-webhook.secret";
+      description = "Host-provisioned HMAC-SHA256 GitHub webhook secret file path passed to `--github-webhook-secret-path` (omitted in shadow-readonly mode; never placed in `/nix/store/`).";
+    };
+
+    cockpitWebDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "/mantle/store/85191b418738537ecf9b21d025539110-kiln-cockpit-web";
+      description = "Mantle-store static WASM Web Cockpit directory passed to `--cockpit-web-dir` and added to `ReadOnlyPaths`.";
     };
 
     leadershipTransferPath = lib.mkOption {
@@ -415,7 +509,7 @@ in
     peerTrustRoot = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Optional explicit 64-hex `--peer-trust-root` override.";
+      description = "Optional explicit 64-hex (or comma-separated multi-peer 64-hex) `--peer-trust-root` override.";
     };
 
     aspenEndpoint = lib.mkOption {
@@ -433,8 +527,8 @@ in
     binaries = {
       kiln2 = lib.mkOption {
         type = lib.types.str;
-        default = "/mantle/store/8f54a0b986f9a309aa9970c1473618e6-kiln2/bin/kiln2";
-        description = "Static musl `/mantle/store/.../bin/kiln2` executable (zero NEEDED, zero `/nix/store`).";
+        default = "/mantle/store/4eabd55407d5ccf25f7cc5a7557e696d-kiln2/bin/kiln2";
+        description = "Static musl `/mantle/store/.../bin/kiln2` Wave 15 executable (zero NEEDED, zero `/nix/store`).";
       };
 
       molten = lib.mkOption {
@@ -618,23 +712,45 @@ in
         message = "services.kiln2Cluster: shadowReadonly=true requires clusterId matching \"^shadow-[a-z0-9-]+$\".";
       }
       {
+        assertion = cfg.cockpitWebDir == null || isMantleStorePath cfg.cockpitWebDir;
+        message = "services.kiln2Cluster.cockpitWebDir must reside under /mantle/store/ with zero /nix/store/ references.";
+      }
+      {
+        assertion =
+          cfg.githubWebhookSecretPath == null
+          || (
+            lib.hasPrefix "/" cfg.githubWebhookSecretPath
+            && !(lib.hasInfix "/nix/store/" cfg.githubWebhookSecretPath)
+          );
+        message = "services.kiln2Cluster.githubWebhookSecretPath must be an absolute runtime path outside /nix/store/.";
+      }
+      {
         assertion =
           (!cfg.shadowReadonly)
           -> (
             cfg.clusterId == "onix-prod"
             && isHex64 selectedLocalNodeId
-            && isHex64 selectedPeerTrustRoot
+            && isPeerTrustRootCsv selectedPeerTrustRoot
             && lib.hasPrefix "iroh://" selectedFabricPeerUri
           );
-        message = "services.kiln2Cluster: live cutover mode requires clusterId=\"onix-prod\", 64-hex localNodeId, 64-hex peerTrustRoot, and mutual-auth iroh:// fabricPeerUri.";
+        message = "services.kiln2Cluster: live cutover mode requires clusterId=\"onix-prod\", 64-hex localNodeId, 64-hex (or comma-separated multi-peer) peerTrustRoot, and mutual-auth iroh:// fabricPeerUri.";
       }
       {
         assertion =
           cfg.redbSnapshotPath != ""
           && lib.hasSuffix ".json" cfg.redbSnapshotPath
           && !(isSqliteLikePath cfg.redbSnapshotPath)
-          && !(isSqliteLikePath cfg.stateDir);
-        message = "services.kiln2Cluster: zero local SQLite allowed; redbSnapshotPath must point to a verified RedbRaftSnapshotEnvelope .json file.";
+          && !(isSqliteLikePath cfg.stateDir)
+          && (
+            cfg.redbDbPath == null
+            || (lib.hasSuffix ".redb" cfg.redbDbPath && !(isSqliteLikePath cfg.redbDbPath))
+          );
+        message = "services.kiln2Cluster: zero local SQLite allowed; redbDbPath (.redb) and redbSnapshotPath (.json) must point to Redb state files.";
+      }
+      {
+        assertion =
+          cfg.replicationBind == null || !(lib.hasPrefix "0.0.0.0:" cfg.replicationBind);
+        message = "services.kiln2Cluster.replicationBind forbids wildcard 0.0.0.0 binds.";
       }
       {
         assertion =
@@ -823,7 +939,7 @@ in
     };
 
     systemd.services.kiln2 = {
-      description = "kiln2 Wave 11 Cluster Service on ${effectiveHostName} (Mantle static musl, zero Nix, zero SQLite, ${cfg.clusterId})";
+      description = "kiln2 Wave 15 Cluster Service on ${effectiveHostName} (role=${cfg.role}, Mantle static musl, zero Nix, zero SQLite, ${cfg.clusterId})";
       after =
         [ "network-online.target" ]
         ++ lib.optionals cfg.moltenFabric.enable [ "molten-fabric.service" ]
@@ -843,9 +959,7 @@ in
         ExecStart = lib.concatStringsSep " " kiln2ExecArgs;
         Restart = "on-failure";
         RestartSec = "2s";
-        ReadOnlyPaths = [
-          kiln2StoreDir
-        ];
+        ReadOnlyPaths = kiln2ReadOnlyPaths;
         ReadWritePaths = [
           cfg.stateDir
         ];
