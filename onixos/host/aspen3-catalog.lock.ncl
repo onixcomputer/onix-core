@@ -27,7 +27,7 @@
       outputs = ["out"],
     },
     alsa-utils = {
-      store_path = "/nix/store/di4w8qpqaljfv1iphlsr3g46pavz5d0v-alsa-utils-1.2.16",
+      store_path = "/mantle/store/di4w8qpqaljfv1iphlsr3g46pavz5d0v-alsa-utils-1.2.16",
       blake3 = "1d11d083a43250cadc470e58d3e25861636841c46906f0bfbe1b355dc03c5355",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -91,7 +91,7 @@
       outputs = ["out"],
     },
     avahi = {
-      store_path = "/nix/store/zdi3hvcwrx778xnw7djkwsxi7467qi7q-avahi-0.8",
+      store_path = "/mantle/store/zdi3hvcwrx778xnw7djkwsxi7467qi7q-avahi-0.8",
       blake3 = "c70b784fc95d0d53091de9ff8cba8a86cc60560516e82973a7fdd1719a614cb8",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -123,7 +123,7 @@
       outputs = ["out"],
     },
     bitwarden-desktop = {
-      store_path = "/nix/store/gh4wj912cbdjj5a9i4hq66vvs0x167m5-bitwarden-desktop-2026.10.2",
+      store_path = "/mantle/store/gh4wj912cbdjj5a9i4hq66vvs0x167m5-bitwarden-desktop-2026.10.2",
       blake3 = "0c8167f414a1de9317c2762e0c637370e6c46855371760c66af63c5739e4dfb8",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -147,7 +147,7 @@
       outputs = ["out"],
     },
     bluez = {
-      store_path = "/nix/store/w4wcrdzp7rz777wn1wsz9ic25pr6w4w2-bluez-5.87",
+      store_path = "/mantle/store/w4wcrdzp7rz777wn1wsz9ic25pr6w4w2-bluez-5.87",
       blake3 = "c04983a6e2d6facc5dc0f9a6d5091aacf6ba70a7ee519c0e200c7ae480d46479",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -323,7 +323,7 @@
       outputs = ["out"],
     },
     dbus = {
-      store_path = "/nix/store/f88s1f2rgbz6nnkdry1hy25q0kaidiz1-dbus-1.16.2",
+      store_path = "/mantle/store/f88s1f2rgbz6nnkdry1hy25q0kaidiz1-dbus-1.16.2",
       blake3 = "139d9cd003a1fe0bbbf1d2bda662bf339135fcabf97ef3eb52c31b4c4eddb282",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -355,7 +355,7 @@
       outputs = ["out"],
     },
     dnsmasq = {
-      store_path = "/nix/store/nas27x2sgs0127pfmk0wcmwd5d439mni-dnsmasq-2.93",
+      store_path = "/mantle/store/nas27x2sgs0127pfmk0wcmwd5d439mni-dnsmasq-2.93",
       blake3 = "5f1e238aecc8658ba56f17d2e3577f4fde73c2e8289e101c9031520898f1dff7",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -555,7 +555,7 @@
       outputs = ["out"],
     },
     graphics-drivers = {
-      store_path = "/nix/store/4cwfssklbcgr1v0in0vxnqda646qx6xs-graphics-drivers",
+      store_path = "/mantle/store/4cwfssklbcgr1v0in0vxnqda646qx6xs-graphics-drivers",
       blake3 = "da651a47582e3e00dd53b1c249a9454838ce5194dd6252b3147b4ee70d1c74a1",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -611,7 +611,7 @@
       outputs = ["out"],
     },
     hermes-agent = {
-      store_path = "/nix/store/5j21r25v3hb9nwqxdlbpkj48nql9i2c8-hermes-agent-0.23.0",
+      store_path = "/mantle/store/5j21r25v3hb9nwqxdlbpkj48nql9i2c8-hermes-agent-0.23.0",
       blake3 = "874e3855e805620d3fb897dfb19c3e9788dd3519752bddc41a422114a16c2933",
       system = 'X86_64Linux,
       source_rev = "llm-agents/4b055ea0",
@@ -667,7 +667,7 @@
       outputs = ["out"],
     },
     irqbalance = {
-      store_path = "/nix/store/lzi1h6c8107r5lf3226x4clqxznm8kk5-irqbalance-1.9.5",
+      store_path = "/mantle/store/lzi1h6c8107r5lf3226x4clqxznm8kk5-irqbalance-1.9.5",
       blake3 = "9896d5155ff4b5dc764aee1c528a4aeaddfcf3f077d944761d22693b30787552",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -827,19 +827,19 @@
       outputs = ["out"],
     },
     mantle = {
-      store_path = "/mantle/store/4ghgd3r7nj6isjmlr8c6dpisrww77m8s-mantle-7ea162906-x86_64",
-      blake3 = "ccf59010dc587beca99c71ccc4e831834d4b1e3c194011080b7ee4bd5540b2d2",
+      store_path = "/mantle/store/m9zbqhnxnsa46nhfc7bm0br6r5093c61-mantle-1f7194242-x86_64",
+      blake3 = "01f5b6ddd4f18a73b8eece7a51899061b4e07269a9123d0ce5bc945cf6fba2ff",
       system = 'X86_64Linux,
-      source_rev = "mantle/7ea1629061dbcb049ac8d3a4671e7cd45a800a03",
-      nar_hash = "sha256-RUq5cpcB3Gv5s5sB7nbHYj/7ICeN9I5lM+TgqUbOIiA=",
+      source_rev = "mantle/1f71942421f6ebbdf61ef0f6565010f68624e190",
+      nar_hash = "sha256-PoNrfgsb4cQPSD68f8ubLPubf+X8UkFzw1bWkc74yfM=",
       outputs = ["out"],
     },
     mantle-bin = {
-      store_path = "/mantle/store/4ghgd3r7nj6isjmlr8c6dpisrww77m8s-mantle-7ea162906-x86_64",
-      blake3 = "ccf59010dc587beca99c71ccc4e831834d4b1e3c194011080b7ee4bd5540b2d2",
+      store_path = "/mantle/store/m9zbqhnxnsa46nhfc7bm0br6r5093c61-mantle-1f7194242-x86_64",
+      blake3 = "01f5b6ddd4f18a73b8eece7a51899061b4e07269a9123d0ce5bc945cf6fba2ff",
       system = 'X86_64Linux,
-      source_rev = "mantle/7ea1629061dbcb049ac8d3a4671e7cd45a800a03",
-      nar_hash = "sha256-RUq5cpcB3Gv5s5sB7nbHYj/7ICeN9I5lM+TgqUbOIiA=",
+      source_rev = "mantle/1f71942421f6ebbdf61ef0f6565010f68624e190",
+      nar_hash = "sha256-PoNrfgsb4cQPSD68f8ubLPubf+X8UkFzw1bWkc74yfM=",
       outputs = ["out"],
     },
     microcode-amd = {
@@ -883,7 +883,7 @@
       outputs = ["out"],
     },
     networkmanager = {
-      store_path = "/nix/store/yl9lagnfzmlqmn1v3vl839q84c320nak-networkmanager-1.58.1",
+      store_path = "/mantle/store/yl9lagnfzmlqmn1v3vl839q84c320nak-networkmanager-1.58.1",
       blake3 = "06d345169ed2ed3a8825a706ec521fe84b369c34c7b75217837c6ecbf472dbe9",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -907,7 +907,7 @@
       outputs = ["out"],
     },
     niri = {
-      store_path = "/nix/store/aifsc6h2x918j0xk3451l9axv9p8d8yz-niri-7f81a7f",
+      store_path = "/mantle/store/aifsc6h2x918j0xk3451l9axv9p8d8yz-niri-7f81a7f",
       blake3 = "fb5f3de062d6b58c93d310775528b67b788c1d309cd1ac90f1cdee3cb66c7bf4",
       system = 'X86_64Linux,
       source_rev = "niri/7f81a7f77b0e93464645232bd15ba2dc43ca3782",
@@ -915,7 +915,7 @@
       outputs = ["out"],
     },
     nix-ld = {
-      store_path = "/nix/store/qw8qma7058vny0qfff7dlnh23ks9xn6z-nix-ld-2.0.7",
+      store_path = "/mantle/store/qw8qma7058vny0qfff7dlnh23ks9xn6z-nix-ld-2.0.7",
       blake3 = "bb9b71aa82eb56c6958d507c2f308206c5c30af902735001e302b4cde900a0f3",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1019,7 +1019,7 @@
       outputs = ["out"],
     },
     pamixer = {
-      store_path = "/nix/store/irmd6rd38m1qxzbl6nf6vdf41292919x-pamixer-1.6",
+      store_path = "/mantle/store/irmd6rd38m1qxzbl6nf6vdf41292919x-pamixer-1.6",
       blake3 = "84f51491003bfbc28e774a6d7d3224098cd4e2923a0abbe18face0bf0dedf8f6",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1035,7 +1035,7 @@
       outputs = ["out"],
     },
     pipewire = {
-      store_path = "/nix/store/wfi1i34azyilqvh1q74fbr0p5rc78fmq-pipewire-1.6.9",
+      store_path = "/mantle/store/wfi1i34azyilqvh1q74fbr0p5rc78fmq-pipewire-1.6.9",
       blake3 = "45bb2babce31bc8c4cee0fa52d67e987421fce85acc0a2578ced80723f2f4285",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1099,7 +1099,7 @@
       outputs = ["out"],
     },
     radicle-httpd = {
-      store_path = "/nix/store/b9bf8akqmgdcsz7w93lqnmmfkjh1flg0-radicle-httpd-0.30.0",
+      store_path = "/mantle/store/b9bf8akqmgdcsz7w93lqnmmfkjh1flg0-radicle-httpd-0.30.0",
       blake3 = "9aea208517c984af90f88eef6e94ecee4d85adf8dbbfd771d31ee73746e54487",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1107,7 +1107,7 @@
       outputs = ["out"],
     },
     radicle-node = {
-      store_path = "/nix/store/s2v6mkcgb2phqpmb5xq04hpwjf27v7zh-radicle-node-1.10.3",
+      store_path = "/mantle/store/s2v6mkcgb2phqpmb5xq04hpwjf27v7zh-radicle-node-1.10.3",
       blake3 = "8c74e7882fe7ecd07a67efc20f84e433633461a14b561fd53138acaa8520f897",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1147,7 +1147,7 @@
       outputs = ["out"],
     },
     rocm-clr-icd = {
-      store_path = "/nix/store/ranzwnjf41qj2ydws23f9ccp6sw8bmjc-clr-7.2.4-icd",
+      store_path = "/mantle/store/ranzwnjf41qj2ydws23f9ccp6sw8bmjc-clr-7.2.4-icd",
       blake3 = "04b2281929c9fc14772e30a56aacc7c6d5217fcdd3b79d83ecb5c5d29819b0ff",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1171,7 +1171,7 @@
       outputs = ["out"],
     },
     rtkit = {
-      store_path = "/nix/store/pj060c6gzy3iklncyzpmll043zvkp264-rtkit-0.14",
+      store_path = "/mantle/store/pj060c6gzy3iklncyzpmll043zvkp264-rtkit-0.14",
       blake3 = "e836d03626ebf31f073050fcd52986d686fefba871203ba45d161e9c00dde159",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1187,7 +1187,7 @@
       outputs = ["out"],
     },
     scx = {
-      store_path = "/nix/store/xbnnpjf14bi902a0zm42b4g4f4i3jdsd-scx_full-1.1.4",
+      store_path = "/mantle/store/xbnnpjf14bi902a0zm42b4g4f4i3jdsd-scx_full-1.1.4",
       blake3 = "5a56d2c563a5fb543e41f552a66943a35efa8e4ee356329a0f8cc5f8a58180e0",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1219,7 +1219,7 @@
       outputs = ["out"],
     },
     slurm = {
-      store_path = "/nix/store/cr891p659wx8zv1mdyqj8qwsg0j88vq9-wrappedSlurm",
+      store_path = "/mantle/store/cr891p659wx8zv1mdyqj8qwsg0j88vq9-wrappedSlurm",
       blake3 = "4a1871bbb4545fe1dae27d152584fa3a6b95696684e5cb54ceed6c9c0f047499",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1347,7 +1347,7 @@
       outputs = ["out"],
     },
     vulkan-tools = {
-      store_path = "/nix/store/683np6siz4wz99941qislhwx8950xcxn-vulkan-tools-1.4.363.0",
+      store_path = "/mantle/store/683np6siz4wz99941qislhwx8950xcxn-vulkan-tools-1.4.363.0",
       blake3 = "8a9ff69c95d19085fc4ebd59210ce2908ade30e1b48212fe077f270123404c46",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1355,7 +1355,7 @@
       outputs = ["out"],
     },
     vulkan-validation-layers = {
-      store_path = "/nix/store/v5smkivj4a09hg4kvq63q6al4hfvxd8s-vulkan-validation-layers-1.4.363.0",
+      store_path = "/mantle/store/v5smkivj4a09hg4kvq63q6al4hfvxd8s-vulkan-validation-layers-1.4.363.0",
       blake3 = "0067782fa29cadef0ffaa1cebbcd30c9dab02dfc278e8654e35197f958d5f6a2",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1379,7 +1379,7 @@
       outputs = ["out"],
     },
     wireplumber = {
-      store_path = "/nix/store/bhcfs5a8ai68f65fbqbbn7fj9mnpf04f-wireplumber-0.5.19",
+      store_path = "/mantle/store/bhcfs5a8ai68f65fbqbbn7fj9mnpf04f-wireplumber-0.5.19",
       blake3 = "d23ff82b935e8700c6d8edebf96250e1363af2e06e6d3c4665dd61937c7ff8c8",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1387,7 +1387,7 @@
       outputs = ["out"],
     },
     xdg-desktop-portal = {
-      store_path = "/nix/store/52ihln918zclkrrwxsmpyzq3rps05168-xdg-desktop-portal-1.22.1",
+      store_path = "/mantle/store/52ihln918zclkrrwxsmpyzq3rps05168-xdg-desktop-portal-1.22.1",
       blake3 = "71ec82e2771a552d53badc56c84a830544c0f82a505429f37c25645b7ae6a8c0",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1395,7 +1395,7 @@
       outputs = ["out"],
     },
     xdg-desktop-portal-gtk = {
-      store_path = "/nix/store/bxn2xx5flmqzpqzhjyk1b51a86z5xq3w-xdg-desktop-portal-gtk-1.15.3",
+      store_path = "/mantle/store/bxn2xx5flmqzpqzhjyk1b51a86z5xq3w-xdg-desktop-portal-gtk-1.15.3",
       blake3 = "8e28c9dd7dcc41ef674fa8f3f72a7465d261c28b03fdca2e643695ab408070ec",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1403,7 +1403,7 @@
       outputs = ["out"],
     },
     xdg-utils = {
-      store_path = "/nix/store/yn602dqg2wgz144brfw20h4jhgs4m7ji-xdg-utils-1.2.1",
+      store_path = "/mantle/store/yn602dqg2wgz144brfw20h4jhgs4m7ji-xdg-utils-1.2.1",
       blake3 = "4fbfb998d7e50fba6cfffe113bf2e35fb6df228bf0a6cf2e8ac23fdede793d55",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",
@@ -1427,7 +1427,7 @@
       outputs = ["out"],
     },
     zfs = {
-      store_path = "/nix/store/lz1snr2xkdakmmyghc0avl9lwvhjngnz-zfs-user-2.4.4",
+      store_path = "/mantle/store/lz1snr2xkdakmmyghc0avl9lwvhjngnz-zfs-user-2.4.4",
       blake3 = "101a0f1d7d9bf5b1644d2d1eb841729b11c59c975756a40a055cb6ea02484f28",
       system = 'X86_64Linux,
       source_rev = "nixpkgs/2fbfb1d73d239d2402a8fe03963e37aab15abe8b",

@@ -2965,8 +2965,12 @@ fun onix =>
       std.array.elem "gawk" aspen3_host_inventory.instances."hm-aspen3".roles.default.settings.extra_system_packages,
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
-      # Graduated /mantle/store packages on aspen3 (136 catalog entries + onixos-rescue = 137 total)
-      lock.packages.mantle.store_path == "/mantle/store/4ghgd3r7nj6isjmlr8c6dpisrww77m8s-mantle-7ea162906-x86_64",
+      # Graduated /mantle/store packages on aspen3 (163 catalog entries + onixos-rescue = 164 total; 90.6% pure Mantle)
+      lock.packages.mantle.store_path == "/mantle/store/m9zbqhnxnsa46nhfc7bm0br6r5093c61-mantle-1f7194242-x86_64",
+      lock.packages.niri.store_path == "/mantle/store/aifsc6h2x918j0xk3451l9axv9p8d8yz-niri-7f81a7f",
+      lock.packages.zfs.store_path == "/mantle/store/lz1snr2xkdakmmyghc0avl9lwvhjngnz-zfs-user-2.4.4",
+      lock.packages."radicle-node".store_path == "/mantle/store/s2v6mkcgb2phqpmb5xq04hpwjf27v7zh-radicle-node-1.10.3",
+      lock.packages.scx.store_path == "/mantle/store/xbnnpjf14bi902a0zm42b4g4f4i3jdsd-scx_full-1.1.4",
       lock.packages.curl.store_path == "/mantle/store/5lpg7j8y8lf8c4zv318yi4rmgyn5yhip-curl-8.22.0-bin",
       lock.packages.git.store_path == "/mantle/store/xgw813vgzl2q0696sq45adpj0xd690jq-git-2.56.0",
       lock.packages.tailscale.store_path == "/mantle/store/as28f0vrmbf5anr3npn7j5szf44cbijv-tailscale-1.104.5",
