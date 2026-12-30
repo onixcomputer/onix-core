@@ -16,6 +16,10 @@ fun onix =>
   let cockpit_manifest = import "../../inventory/home-profiles/brittonr/noctalia/cockpit/onix-cockpit.ncl" in
   let niri_keybinds = import "../../inventory/home-profiles/brittonr/noctalia/lib/niri-keybinds.ncl" in
   let desktop_manifest = import "../../modules/onix-desktop/onix-desktop.ncl" in
+  let shell_config = import "../../inventory/home-profiles/brittonr/base/shell-config.ncl" in
+  let window_rules = import "../../inventory/home-profiles/brittonr/base/window-rules.ncl" in
+  let apps = import "../../inventory/home-profiles/brittonr/base/apps.ncl" in
+  let keymap = import "../../inventory/home-profiles/brittonr/base/keymap.ncl" in
 
   let valid_host_profiles = ["aspen3", "britton-desktop"] in
   let valid_pack_ids = design_tokens.packOrder in
@@ -99,6 +103,17 @@ fun onix =>
     && !(std.string.contains ".." v)
     && !(std.string.contains "/" v)
     && std.string.is_match "^[A-Za-z0-9_@.-]+\\.(service|path|timer)$" v
+  in
+  let is_valid_systemd_target_name = fun v =>
+    std.is_string v
+    && std.string.length v > 0
+    && std.string.length v <= 135
+    && !(has_ctrl v)
+    && !(std.string.is_match "\\s" v)
+    && !(std.string.contains ".." v)
+    && !(std.string.contains ":" v)
+    && !(std.string.contains "/" v)
+    && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$" v
   in
   let is_safe_token = fun v =>
     std.is_string v
@@ -271,6 +286,7 @@ fun onix =>
     "packages",
     "files",
     "user_units",
+    "enabled_user_units",
     "credentials",
     "reload_hooks",
     "preflight_workflow",
@@ -313,6 +329,7 @@ fun onix =>
         let pkgs = if std.record.has_field "packages" m then m.packages else [] in
         let files_map = if std.record.has_field "files" m then m.files else {} in
         let units_map = if std.record.has_field "user_units" m then m.user_units else {} in
+        let enabled_units_map = if std.record.has_field "enabled_user_units" m then m.enabled_user_units else {} in
         let creds_map = if std.record.has_field "credentials" m then m.credentials else {} in
         let hooks_map = if std.record.has_field "reload_hooks" m then m.reload_hooks else {} in
         if !(std.is_array pkgs) then
@@ -321,6 +338,8 @@ fun onix =>
           'Error { message = "home-manifest: files must be a record" }
         else if !(std.is_record units_map) then
           'Error { message = "home-manifest: user_units must be a record" }
+        else if !(std.is_record enabled_units_map) then
+          'Error { message = "home-manifest: enabled_user_units must be a record" }
         else if !(std.is_record creds_map) then
           'Error { message = "home-manifest: credentials must be a record" }
         else if !(std.is_record hooks_map) then
@@ -429,6 +448,29 @@ fun onix =>
                 []
             )
           in
+          let enabled_unit_errs =
+            std.record.to_array enabled_units_map
+            |> std.array.flat_map (fun e =>
+              let unit = e.field in
+              let targets = e.value in
+              if !(std.record.has_field unit units_map) then
+                ["enabled_user_units.'%{unit}': unit is not declared in user_units"]
+              else if !(std.is_array targets) then
+                ["enabled_user_units.'%{unit}': targets must be an array"]
+              else if std.array.length targets == 0 then
+                ["enabled_user_units.'%{unit}': targets must be non-empty"]
+              else if std.array.length targets > 8 then
+                ["enabled_user_units.'%{unit}': exceeds maximum of 8 targets"]
+              else
+                targets
+                |> std.array.flat_map (fun t =>
+                  if is_valid_systemd_target_name t then
+                    []
+                  else
+                    ["enabled_user_units.'%{unit}': invalid target '%{std.to_string t}' (must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$ without '..' or ':')"]
+                )
+            )
+          in
           let cred_errs =
             std.record.to_array creds_map
             |> std.array.flat_map (fun e =>
@@ -482,7 +524,7 @@ fun onix =>
             )
           in
           let overlap_errs = (find_path_overlaps all_home_paths) @ (find_path_overlaps cred_runtime_paths) in
-          let all_errs = pkg_errs @ dup_pkg_errs @ hook_errs @ file_errs @ unit_errs @ cred_errs @ overlap_errs in
+          let all_errs = pkg_errs @ dup_pkg_errs @ hook_errs @ file_errs @ unit_errs @ enabled_unit_errs @ cred_errs @ overlap_errs in
           if std.array.length all_errs > 0 then
             'Error { message = std.string.join "; " all_errs }
           else
@@ -598,7 +640,11 @@ fun onix =>
           "    %{b.key} { %{raw_kdl}; }"
         )
       in
-      let body = std.string.join "\n" (action_lines @ spawn_lines @ raw_lines) in
+      let omni_lines = [
+        "    %{keymap.modifiers.wm}+%{keymap.modifiers.secondary}+O { spawn \"/etc/onix-desktop/bin/onix-omni.nu\"; }",
+      ]
+      in
+      let body = std.string.join "\n" (action_lines @ spawn_lines @ raw_lines @ omni_lines) in
       m%"
         // OnixOS Desktop Niri Bindings — derived dynamically from
         // inventory/home-profiles/brittonr/noctalia/lib/niri-keybinds.ncl
@@ -607,6 +653,258 @@ fun onix =>
         %{body}
         }
       "%
+  in
+
+  let resolve_window_rule_title = fun raw_title =>
+    raw_title |> std.string.replace "@sysmon-title@" "^%{apps.sysmon.name}$"
+  in
+
+  let render_assignment_rule = fun rule =>
+    let max_line =
+      if std.record.has_field "maximized" rule && rule.maximized then
+        "\n    open-maximized true"
+      else
+        ""
+    in
+    "window-rule {\n    match app-id=r#\"%{rule.appId}$\"#\n    open-on-workspace \"%{rule.workspace}\"%{max_line}\n}"
+  in
+
+  let render_title_override_rule = fun rule =>
+    let resolved_title = resolve_window_rule_title rule.title in
+    let ws_line =
+      if std.record.has_field "workspace" rule then
+        "\n    open-on-workspace \"%{rule.workspace}\""
+      else
+        ""
+    in
+    let max_line =
+      if std.record.has_field "maximized" rule && rule.maximized then
+        "\n    open-maximized true"
+      else
+        ""
+    in
+    let float_line =
+      if std.record.has_field "floating" rule && rule.floating then
+        "\n    open-floating true"
+      else
+        ""
+    in
+    "window-rule {\n    match app-id=r#\"%{rule.appId}$\"# title=%{kdl_quote resolved_title}%{ws_line}%{max_line}%{float_line}\n}"
+  in
+
+  let render_niri_window_rules_kdl =
+    let assign_blocks = window_rules.assignments |> std.array.map render_assignment_rule in
+    let override_blocks = window_rules.titleOverrides |> std.array.map render_title_override_rule in
+    let body = std.string.join "\n\n" (assign_blocks @ override_blocks) in
+    m%"
+      // OnixOS Desktop Niri Window Rules — derived dynamically from
+      // inventory/home-profiles/brittonr/base/window-rules.ncl & apps.ncl
+      // (zero duplication, disjoint from Home Manager).
+      %{body}
+    "%
+  in
+
+  let render_starship_onix_toml = fun pack =>
+    m%"
+      # OnixOS Starship Prompt — derived from design-tokens.ncl (%{pack.label} / %{pack.id}) & shell-config.ncl
+      palette = "onix"
+      add_newline = false
+      command_timeout = 500
+
+      format = "$username$hostname$directory$git_branch$git_status$cmd_duration$status$character"
+
+      [palettes.onix]
+      canvas = "%{pack.surface.canvas}"
+      panel = "%{pack.surface.panel}"
+      elevated = "%{pack.surface.elevated}"
+      hairline = "%{pack.surface.hairline}"
+      ink_primary = "%{pack.ink.primary}"
+      ink_muted = "%{pack.ink.muted}"
+      ink_subtle = "%{pack.ink.subtle}"
+      accent_primary = "%{pack.accent.primary}"
+      accent_secondary = "%{pack.accent.secondary}"
+      accent_tertiary = "%{pack.accent.tertiary}"
+      ok = "%{pack.accent.ok}"
+      warn = "%{pack.accent.warn}"
+      err = "%{pack.accent.err}"
+
+      [username]
+      style_user = "bold accent_primary"
+      style_root = "bold err"
+      show_always = false
+
+      [hostname]
+      ssh_only = true
+      style = "bold accent_secondary"
+      format = "[@$hostname]($style) "
+
+      [directory]
+      style = "bold accent_secondary"
+      truncation_length = %{std.to_string shell_config.starship.truncationLength}
+      truncate_to_repo = true
+
+      [git_branch]
+      style = "bold accent_tertiary"
+      format = "[$symbol$branch]($style) "
+
+      [git_status]
+      style = "warn"
+
+      [cmd_duration]
+      min_time = %{std.to_string shell_config.starship.cmdDurationMinTime}
+      style = "ink_muted"
+
+      [status]
+      disabled = false
+      style = "bold err"
+
+      [character]
+      success_symbol = "[>](bold ok)"
+      error_symbol = "[>](bold err)"
+      vimcmd_symbol = "[<](bold accent_primary)"
+    "%
+  in
+
+  let onix_mantle_nu =
+    m%"
+      # OnixOS Mantle Nushell Integration — pure Nushell (zero Nix, zero POSIX sh).
+      # Prepends ~/.local/share/mantle-home/profile/bin and appends ~/.local/share/mantle/omnibin,
+      # activates sub-5ms `mantle direnv`, and exposes structured fleet/desktop commands.
+
+      let _onix_home = ($env.HOME? | default "")
+      if ($_onix_home | is-not-empty) {
+        let profile_bin = ($_onix_home | path join ".local/share/mantle-home/profile/bin")
+        let omnibin_dir = ($_onix_home | path join ".local/share/mantle/omnibin")
+        let cleaned = ($env.PATH | where {|d| $d != $profile_bin and $d != $omnibin_dir })
+        $env.PATH = ([$profile_bin] | append $cleaned | append [$omnibin_dir])
+      }
+
+      if (which mantle | is-not-empty) {
+        let mantle_direnv_hook = {||
+          let res = (try { ^mantle direnv export json | complete } catch { { exit_code: 1, stdout: "" } })
+          if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
+            let parsed = (try { $res.stdout | from json } catch { {} })
+            if ($parsed | describe | str starts-with "record") and ($parsed | is-not-empty) {
+              load-env $parsed
+            }
+          }
+        }
+        let existing_pwd = ($env.config.hooks.env_change.PWD? | default [])
+        $env.config = ($env.config | upsert hooks.env_change.PWD ($existing_pwd | append $mantle_direnv_hook))
+      }
+
+      # Structured Mantle home status
+      def mhome [] {
+        ^mantle home status --json | from json
+      }
+
+      # Structured Mantle home doctor report
+      def mdoctor [] {
+        ^mantle home doctor --json | from json
+      }
+
+      # Structured Mantle home doctor --fix repair report
+      def mfix [] {
+        ^mantle home doctor --fix --json | from json
+      }
+
+      # Structured Mantle home generation rollback
+      def mrollback [] {
+        ^mantle home rollback --json | from json
+      }
+
+      # List available WCAG design-token packs or switch & live-broadcast a pack
+      def mtheme [pack?: string] {
+        let catalog_path = ($env.ONIX_THEMES_CATALOG? | default "/etc/onix/design-tokens.json")
+        if $pack == null {
+          if ($catalog_path | path exists) {
+            let doc = (open $catalog_path)
+            $doc.packOrder | each {|pid|
+              let p = ($doc.packs | get $pid)
+              {
+                id: $p.id
+                label: $p.label
+                mode: $p.mode
+                pair: $p.pair
+                canvas: $p.surface.canvas
+                accent: $p.accent.primary
+              }
+            }
+          } else {
+            []
+          }
+        } else {
+          if (which onix-theme | is-not-empty) {
+            ^onix-theme set $pack | complete | ignore
+          }
+          let broadcaster = "/etc/onix-desktop/bin/onix-theme-broadcast.nu"
+          if ($broadcaster | path exists) {
+            ^$broadcaster $pack | complete | ignore
+          }
+          { pack: $pack, broadcasted: true }
+        }
+      }
+
+      # Instant Mantle package / OmniBin search returning structured results
+      def msearch [query: string] {
+        ^mantle search $query --json | from json
+      }
+
+      # Inspect sealed Mantle wrappers
+      def mwrap [name?: string] {
+        if $name == null {
+          ^mantle wrap list --json | from json
+        } else {
+          ^mantle wrap show $name --json | from json
+        }
+      }
+
+      # Structured fleet status table aggregating rex-niri / kiln-fleet
+      def mfleet [] {
+        if (which rex-niri | is-not-empty) {
+          let res = (try { ^rex-niri status --json | complete } catch { { exit_code: 1, stdout: "" } })
+          if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
+            let data = (try { $res.stdout | from json } catch { null })
+            if $data != null {
+              return $data
+            }
+          }
+        }
+        if (which kiln-fleet | is-not-empty) {
+          let res = (try { ^kiln-fleet status --json | complete } catch { { exit_code: 1, stdout: "" } })
+          if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
+            let data = (try { $res.stdout | from json } catch { null })
+            if $data != null {
+              return $data
+            }
+          }
+        }
+        []
+      }
+    "%
+  in
+
+  let onix_mantle_fish =
+    m%"
+      # OnixOS Mantle Fish Integration — pure Fish (replaces legacy nfu/ncg Nix aliases).
+      fish_add_path --prepend "$HOME/.local/share/mantle-home/profile/bin"
+      fish_add_path --append "$HOME/.local/share/mantle/omnibin"
+
+      if type -q mantle
+          mantle direnv hook fish | source
+      end
+
+      abbr -a mhome 'mantle home status'
+      abbr -a mdoctor 'mantle home doctor'
+      abbr -a mfix 'mantle home doctor --fix'
+      abbr -a mrollback 'mantle home rollback'
+      abbr -a mapply 'mantle home apply --json /etc/onix-desktop/home-manifest.json'
+      abbr -a msearch 'mantle search'
+      abbr -a mwrap 'mantle wrap'
+      abbr -a mgc 'mantle store gc'
+      abbr -a mtheme '/etc/onix-desktop/bin/onix-theme-broadcast.nu'
+      abbr -a mfleet 'rex-niri status --json'
+    "%
   in
 
   let render_fuzzel_cockpit_ini = fun pack =>
@@ -720,6 +1018,525 @@ fun onix =>
 
       let niri_bindings_kdl = render_niri_bindings_kdl brightness_target in
       let fuzzel_ini = render_fuzzel_cockpit_ini selected_pack in
+      let starship_onix_toml = render_starship_onix_toml selected_pack in
+      let niri_window_rules_kdl = render_niri_window_rules_kdl in
+
+      let theme_broadcast_nu =
+        "#!%{nushell_pkg}/bin/nu\n"
+        ++ m%"
+          # OnixOS Atomic Live Theme Broadcaster — pure Nushell (zero bash/Python).
+          # Reads active design-token pack, broadcasts OSC 10/11/12/4 sequences to
+          # user-owned active PTYs (/dev/pts/*), signals user-owned `hx` editors
+          # with SIGUSR1, and triggers `onix-theme seed --quiet` + Niri reload.
+
+          def current-uid []: nothing -> string {
+            let status_path = "/proc/self/status"
+            if ($status_path | path exists) {
+              let line = (
+                open --raw $status_path
+                | lines
+                | where {|l| $l | str starts-with "Uid:" }
+                | first
+              )
+              let cols = ($line | str trim | split row -r '\s+')
+              if ($cols | length) >= 3 {
+                return ($cols | get 2)
+              }
+            }
+            let id_res = (try { ^id -u | complete } catch { { exit_code: 1, stdout: "" } })
+            if $id_res.exit_code == 0 {
+              $id_res.stdout | str trim
+            } else {
+              ""
+            }
+          }
+
+          def pty-owner-uid [pty_path: string]: nothing -> string {
+            if (which stat | is-not-empty) {
+              let res = (try { ^stat -c '%u' -- $pty_path | complete } catch { { exit_code: 1, stdout: "" } })
+              if $res.exit_code == 0 {
+                return ($res.stdout | str trim)
+              }
+            }
+            let entry = (try { ls -l $pty_path | first } catch { null })
+            if $entry != null {
+              let u = ($entry.user? | default "")
+              if ($u | describe) == "int" {
+                return ($u | into string)
+              }
+            }
+            ""
+          }
+
+          def build-osc-payload [pack: record]: nothing -> string {
+            let esc = (char -u "1b")
+            let st = $"($esc)\\"
+            let a = $pack.ansi16
+            let ansi_list = [
+              $a.black,
+              $a.red,
+              $a.green,
+              $a.yellow,
+              $a.blue,
+              $a.magenta,
+              $a.cyan,
+              $a.white,
+              $a.lightBlack,
+              $a.lightRed,
+              $a.lightGreen,
+              $a.lightYellow,
+              $a.lightBlue,
+              $a.lightMagenta,
+              $a.lightCyan,
+              $a.lightWhite,
+            ]
+            mut seqs: list<string> = [
+              $"($esc)]10;($pack.ink.primary)($st)"
+              $"($esc)]11;($pack.surface.canvas)($st)"
+              $"($esc)]12;($a.cursor)($st)"
+            ]
+            mut idx = 0
+            for color in $ansi_list {
+              $seqs = ($seqs | append $"($esc)]4;($idx);($color)($st)")
+              $idx = $idx + 1
+            }
+            $seqs | str join ""
+          }
+
+          def write-pty-nonblock [pty_path: string, payload: string]: nothing -> bool {
+            if (which dd | is-not-empty) {
+              let res = (try { $payload | ^dd $"of=($pty_path)" oflag=nonblock,nocreat status=none | complete } catch { { exit_code: 1 } })
+              return ($res.exit_code == 0)
+            }
+            try {
+              $payload | save --raw --append $pty_path
+              true
+            } catch {
+              false
+            }
+          }
+
+          def user-owned-hx-pids [my_uid: string]: nothing -> list<int> {
+            let proc_dirs = (try { glob "/proc/*" } catch { [] })
+            mut pids: list<int> = []
+            for d in $proc_dirs {
+              let base = ($d | path basename)
+              if not ($base =~ '^[0-9]+$') {
+                continue
+              }
+              let comm_path = ($d | path join "comm")
+              let comm = (try { open --raw $comm_path | str trim } catch { "" })
+              if $comm != "hx" {
+                continue
+              }
+              let status_path = ($d | path join "status")
+              let uid_line = (
+                try {
+                  open --raw $status_path
+                  | lines
+                  | where {|l| $l | str starts-with "Uid:" }
+                  | get -o 0
+                } catch { null }
+              )
+              if $uid_line == null {
+                continue
+              }
+              let cols = ($uid_line | str trim | split row -r '\s+')
+              if ($cols | length) >= 3 and (($cols | get 2) == $my_uid) {
+                $pids = ($pids | append ($base | into int))
+              }
+            }
+            $pids
+          }
+
+          def main [
+            pack_arg?: string   # Explicit design-token pack id override
+            --dry-run           # Compute targets without writing PTYs or signaling processes
+            --json              # Emit structured JSON summary
+          ] {
+            let catalog_path = ($env.ONIX_THEMES_CATALOG? | default "/etc/onix/design-tokens.json")
+            if not ($catalog_path | path exists) {
+              error make { msg: $"design-tokens catalog not found: ($catalog_path)" }
+            }
+            let catalog = (open $catalog_path)
+            let home_dir = ($env.HOME? | default "")
+            let prefs_path = if ($home_dir | is-not-empty) {
+              $home_dir | path join ".config/onix-theme/preferences.json"
+            } else {
+              ""
+            }
+            let prefs_pack = if ($prefs_path | is-not-empty) and ($prefs_path | path exists) {
+              try { (open $prefs_path).pack? | default "" } catch { "" }
+            } else {
+              ""
+            }
+            let active_pack_id = if ($pack_arg != null) and (($pack_arg | str trim) | is-not-empty) {
+              $pack_arg | str trim
+            } else if ($prefs_pack | is-not-empty) {
+              $prefs_pack
+            } else {
+              $catalog.defaultPack
+            }
+
+            if not ($active_pack_id in ($catalog.packs | columns)) {
+              error make { msg: $"unknown design-token pack: ($active_pack_id)" }
+            }
+            let pack = ($catalog.packs | get $active_pack_id)
+            let form_factor = if ("/run/onix-hw/form-factor.json" | path exists) {
+              try { open "/run/onix-hw/form-factor.json" } catch { null }
+            } else {
+              null
+            }
+
+            let payload = (build-osc-payload $pack)
+            let my_uid = (current-uid)
+
+            let pts_entries = (try { glob "/dev/pts/*" } catch { [] })
+            mut ptys_updated: list<string> = []
+            for pty in $pts_entries {
+              let base = ($pty | path basename)
+              if not ($base =~ '^[0-9]+$') {
+                continue
+              }
+              let owner_uid = (pty-owner-uid $pty)
+              if ($my_uid | is-empty) or ($owner_uid != $my_uid) {
+                continue
+              }
+              if $dry_run {
+                $ptys_updated = ($ptys_updated | append $pty)
+              } else {
+                if (write-pty-nonblock $pty $payload) {
+                  $ptys_updated = ($ptys_updated | append $pty)
+                }
+              }
+            }
+
+            let hx_pids = if ($my_uid | is-not-empty) { user-owned-hx-pids $my_uid } else { [] }
+            mut hx_signaled: list<int> = []
+            for pid in $hx_pids {
+              if $dry_run {
+                $hx_signaled = ($hx_signaled | append $pid)
+              } else {
+                let ok = (try { kill -q -s 10 $pid; true } catch { false })
+                if $ok {
+                  $hx_signaled = ($hx_signaled | append $pid)
+                }
+              }
+            }
+
+            mut seeded = false
+            if not $dry_run {
+              if (which onix-theme | is-not-empty) {
+                let res = (try { ^onix-theme seed --quiet | complete } catch { { exit_code: 1 } })
+                $seeded = ($res.exit_code == 0)
+              }
+            }
+
+            mut niri_reloaded = false
+            let niri_sock = ($env.NIRI_SOCKET? | default "" | str trim)
+            if (not $dry_run) and ($niri_sock | is-not-empty) {
+              let niri_bin = if ("%{niri_pkg}/bin/niri" | path exists) {
+                "%{niri_pkg}/bin/niri"
+              } else if (which niri | is-not-empty) {
+                (which niri | first | get path)
+              } else {
+                ""
+              }
+              if ($niri_bin | is-not-empty) {
+                let res = (try { ^$niri_bin msg action load-config-file | complete } catch { { exit_code: 1 } })
+                $niri_reloaded = ($res.exit_code == 0)
+              }
+            }
+
+            let summary = {
+              pack: $active_pack_id
+              mode: $pack.mode
+              dry_run: $dry_run
+              ptys_updated: ($ptys_updated | length)
+              hx_signaled: ($hx_signaled | length)
+              seeded: $seeded
+              niri_reloaded: $niri_reloaded
+              form_factor: $form_factor
+            }
+            if $json {
+              print ($summary | to json)
+            }
+          }
+        "%
+      in
+
+      let omni_launcher_nu =
+        "#!%{nushell_pkg}/bin/nu\n"
+        ++ m%"
+          # OnixOS Unified Fuzzel Fleet Command Palette — pure Nushell (zero bash/Python).
+          # Aggregates:
+          #   1. onix-menu desktop cockpit actions
+          #   2. Live Niri windows (`niri msg --json windows`)
+          #   3. `mantle home` instant actions (status, doctor, doctor --fix, rollback, theme switch)
+          #   4. `mantle search` / `omnibin` instant package lookup
+          #   5. Live `rex` / `rex-niri` sessions (when installed)
+
+          def collect-cockpit-entries []: nothing -> list<record> {
+            let home_dir = ($env.HOME? | default "")
+            let candidates = [
+              (if ($home_dir | is-not-empty) { $home_dir | path join ".config/onix/mantle-cockpit-manifest.json" } else { "" })
+              "/etc/onix-desktop/cockpit-manifest.json"
+              "/etc/onix/cockpit-manifest.json"
+            ]
+            let manifest_path = ($candidates | where {|p| ($p | is-not-empty) and ($p | path exists) } | get -o 0)
+            if $manifest_path == null {
+              return []
+            }
+            let doc = (try { open $manifest_path } catch { null })
+            if $doc == null {
+              return []
+            }
+            mut rows: list<record> = []
+            for cat in ($doc.categories? | default []) {
+              let cat_label = ($cat.label? | default ($cat.id? | default "menu"))
+              for act in ($cat.actions? | default []) {
+                let act_id = ($act.id? | default "")
+                let act_label = ($act.label? | default $act_id)
+                let desc = ($act.description? | default "")
+                $rows = ($rows | append {
+                  kind: "cockpit"
+                  label: $"[cockpit:($cat_label)] ($act_label)"
+                  detail: $desc
+                  action: "cockpit"
+                  target: $act_id
+                })
+              }
+            }
+            $rows
+          }
+
+          def collect-niri-windows []: nothing -> list<record> {
+            if ($env.NIRI_SOCKET? | default "" | str trim | is-empty) {
+              return []
+            }
+            let niri_bin = if ("%{niri_pkg}/bin/niri" | path exists) {
+              "%{niri_pkg}/bin/niri"
+            } else if (which niri | is-not-empty) {
+              (which niri | first | get path)
+            } else {
+              ""
+            }
+            if ($niri_bin | is-empty) {
+              return []
+            }
+            let res = (try { ^$niri_bin msg --json windows | complete } catch { { exit_code: 1, stdout: "" } })
+            if $res.exit_code != 0 or ($res.stdout | str trim | is-empty) {
+              return []
+            }
+            let wins = (try { $res.stdout | from json } catch { [] })
+            $wins | each {|w|
+              let wid = ($w.id? | default 0 | into string)
+              let app = ($w.app_id? | default "window")
+              let title = ($w.title? | default $app)
+              {
+                kind: "window"
+                label: $"[win] ($app): ($title)"
+                detail: $"id=($wid)"
+                action: "niri-focus"
+                target: $wid
+              }
+            }
+          }
+
+          def collect-mantle-actions []: nothing -> list<record> {
+            [
+              { kind: "mantle", label: "[mantle] home status", detail: "Show active Mantle home generation", action: "mantle-home", target: "status" }
+              { kind: "mantle", label: "[mantle] home doctor", detail: "Audit home drift & Iroh vault", action: "mantle-home", target: "doctor" }
+              { kind: "mantle", label: "[mantle] home doctor --fix", detail: "Repair drifted home paths & hooks", action: "mantle-home", target: "doctor-fix" }
+              { kind: "mantle", label: "[mantle] home rollback", detail: "Roll back to previous home generation", action: "mantle-home", target: "rollback" }
+              { kind: "mantle", label: "[mantle] theme switch", detail: "Pick & live-broadcast WCAG theme pack", action: "theme-switch", target: "pick" }
+              { kind: "mantle", label: "[mantle] search packages / omnibin", detail: "Instant package lookup via mantle search", action: "mantle-search", target: "" }
+            ]
+          }
+
+          def collect-omnibin-entries []: nothing -> list<record> {
+            let home_dir = ($env.HOME? | default "")
+            if ($home_dir | is-empty) {
+              return []
+            }
+            let omnibin_dir = ($home_dir | path join ".local/share/mantle/omnibin")
+            if not ($omnibin_dir | path exists) {
+              return []
+            }
+            let bins = (try { ls $omnibin_dir | get name | each {|p| $p | path basename } | sort | first 64 } catch { [] })
+            $bins | each {|b|
+              {
+                kind: "omnibin"
+                label: $"[omnibin] ($b)"
+                detail: "Launch from Mantle OmniBin"
+                action: "omnibin-run"
+                target: $b
+              }
+            }
+          }
+
+          def collect-rex-sessions []: nothing -> list<record> {
+            if (which rex-niri | is-not-empty) {
+              let res = (try { ^rex-niri status --json | complete } catch { { exit_code: 1, stdout: "" } })
+              if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
+                let parsed = (try { $res.stdout | from json } catch { null })
+                let sessions = if ($parsed | describe | str starts-with "record") {
+                  $parsed.sessions? | default []
+                } else if ($parsed | describe | str starts-with "table") or ($parsed | describe | str starts-with "list") {
+                  $parsed
+                } else {
+                  []
+                }
+                return ($sessions | each {|s|
+                  let host = ($s.host? | default "local")
+                  let name = ($s.name? | default ($s.id? | default "session"))
+                  {
+                    kind: "rex"
+                    label: $"[rex] ($host)/($name)"
+                    detail: ($s.status? | default "active")
+                    action: "rex-open"
+                    target: $"($host):($name)"
+                  }
+                })
+              }
+            }
+            if (which rex | is-not-empty) {
+              let res = (try { ^rex list --json | complete } catch { { exit_code: 1, stdout: "" } })
+              if $res.exit_code == 0 and ($res.stdout | str trim | is-not-empty) {
+                let sessions = (try { $res.stdout | from json } catch { [] })
+                return ($sessions | each {|s|
+                  let name = ($s.name? | default ($s.id? | default "session"))
+                  {
+                    kind: "rex"
+                    label: $"[rex] local/($name)"
+                    detail: ($s.status? | default "active")
+                    action: "rex-open"
+                    target: $"local:($name)"
+                  }
+                })
+              }
+            }
+            []
+          }
+
+          def fuzzel-pick [lines: list<string>, prompt: string]: nothing -> string {
+            if (which fuzzel | is-empty) {
+              return ""
+            }
+            let home_dir = ($env.HOME? | default "")
+            let cfg_path = if ($home_dir | is-not-empty) { $home_dir | path join ".config/fuzzel/onix-cockpit.ini" } else { "" }
+            let input_text = ($lines | str join "\n")
+            let res = if ($cfg_path | is-not-empty) and ($cfg_path | path exists) {
+              try { $input_text | ^fuzzel --dmenu --config $cfg_path --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
+            } else {
+              try { $input_text | ^fuzzel --dmenu --prompt $prompt | complete } catch { { exit_code: 1, stdout: "" } }
+            }
+            if $res.exit_code == 0 {
+              $res.stdout | str trim
+            } else {
+              ""
+            }
+          }
+
+          def dispatch-entry [entry: record]: nothing -> nothing {
+            match $entry.action {
+              "cockpit" => {
+                if (which onix-menu | is-not-empty) {
+                  ^onix-menu run $entry.target | complete | ignore
+                }
+              }
+              "niri-focus" => {
+                let niri_bin = if ("%{niri_pkg}/bin/niri" | path exists) { "%{niri_pkg}/bin/niri" } else { "niri" }
+                ^$niri_bin msg action focus-window --id $entry.target | complete | ignore
+              }
+              "mantle-home" => {
+                match $entry.target {
+                  "status" => { ^mantle home status --json | complete | ignore }
+                  "doctor" => { ^mantle home doctor --json | complete | ignore }
+                  "doctor-fix" => { ^mantle home doctor --fix --json | complete | ignore }
+                  "rollback" => { ^mantle home rollback --json | complete | ignore }
+                  _ => {}
+                }
+              }
+              "theme-switch" => {
+                let catalog_path = ($env.ONIX_THEMES_CATALOG? | default "/etc/onix/design-tokens.json")
+                if ($catalog_path | path exists) {
+                  let doc = (open $catalog_path)
+                  let picked = (fuzzel-pick $doc.packOrder "theme> ")
+                  if ($picked | is-not-empty) {
+                    if (which onix-theme | is-not-empty) {
+                      ^onix-theme set $picked | complete | ignore
+                    }
+                    let broadcaster = "/etc/onix-desktop/bin/onix-theme-broadcast.nu"
+                    if ($broadcaster | path exists) {
+                      ^$broadcaster $picked | complete | ignore
+                    }
+                  }
+                }
+              }
+              "mantle-search" => {
+                let query = (fuzzel-pick [] "mantle search> ")
+                if ($query | is-not-empty) and (which mantle | is-not-empty) {
+                  let res = (try { ^mantle search $query --json | complete } catch { { exit_code: 1, stdout: "" } })
+                  if $res.exit_code == 0 {
+                    print $res.stdout
+                  }
+                }
+              }
+              "omnibin-run" => {
+                let home_dir = ($env.HOME? | default "")
+                let bin_path = ($home_dir | path join ".local/share/mantle/omnibin" $entry.target)
+                if ($bin_path | path exists) {
+                  ^$bin_path | complete | ignore
+                }
+              }
+              "rex-open" => {
+                let parts = ($entry.target | split row ":")
+                let host = ($parts | get -o 0 | default "local")
+                let sess = ($parts | get -o 1 | default "")
+                if (which rex-niri | is-not-empty) {
+                  if ($sess | is-not-empty) {
+                    ^rex-niri open $host $sess | complete | ignore
+                  } else {
+                    ^rex-niri open $host | complete | ignore
+                  }
+                }
+              }
+              _ => {}
+            }
+          }
+
+          def main [
+            --list    # Print aggregated launcher entries instead of invoking fuzzel
+            --json    # Print aggregated launcher entries as JSON
+          ] {
+            let entries = (
+              (collect-niri-windows)
+              | append (collect-mantle-actions)
+              | append (collect-rex-sessions)
+              | append (collect-cockpit-entries)
+              | append (collect-omnibin-entries)
+            )
+            if $json {
+              print ($entries | to json)
+              return
+            }
+            let labels = ($entries | get label)
+            if $list {
+              $labels | str join "\n" | print
+              return
+            }
+            let choice = (fuzzel-pick $labels "omni> ")
+            if ($choice | is-empty) {
+              return
+            }
+            let matched = ($entries | where {|e| $e.label == $choice } | get -o 0)
+            if $matched != null {
+              dispatch-entry $matched
+            }
+          }
+        "%
+      in
       let helix_theme_meta_json =
         std.serialize
           'Json
@@ -867,6 +1684,29 @@ fun onix =>
           else
             {}
         )
+        & {
+          "mantle-omnibin.service" = m%"
+            [Unit]
+            Description=Mount Mantle OmniBin zero-install CLI namespace via FUSE
+            ConditionPathIsExecutable=/run/current-system/sw/bin/mantle
+            ConditionPathExists=/dev/fuse
+
+            [Service]
+            Type=simple
+            ExecStartPre=/run/current-system/sw/bin/mkdir -p %h/.local/share/mantle/omnibin
+            ExecStart=/run/current-system/sw/bin/mantle mount omnibin %h/.local/share/mantle/omnibin
+            Restart=on-failure
+            RestartSec=5s
+
+            [Install]
+            WantedBy=default.target
+          "%,
+        }
+      in
+
+      let home_manifest_enabled_units =
+        (if cfg.enable_noctalia_sync then { "noctalia-niri-sync.path" = ["default.target"] } else {})
+        & (if cfg.enable_theme_seed then { "onix-theme-seed.service" = ["graphical-session-pre.target"] } else {})
       in
 
       let pkg_for_validation = fun v =>
@@ -906,6 +1746,12 @@ fun onix =>
             reload_hook = "niri-reload",
             content = niri_bindings_kdl,
           },
+          ".config/niri/onix-window-rules.kdl" = {
+            mode = "reactive",
+            permissions = "0644",
+            reload_hook = "niri-reload",
+            content = niri_window_rules_kdl,
+          },
           ".config/fuzzel/onix-cockpit.ini" = {
             mode = "reactive",
             permissions = "0644",
@@ -917,6 +1763,22 @@ fun onix =>
             permissions = "0644",
             reload_hook = "onix-theme-seed",
             content = helix_theme_meta_json,
+          },
+          ".config/starship-onix.toml" = {
+            mode = "reactive",
+            permissions = "0644",
+            reload_hook = "onix-theme-broadcast",
+            content = starship_onix_toml,
+          },
+          ".config/nushell/onix-mantle.nu" = {
+            mode = "reactive",
+            permissions = "0644",
+            content = onix_mantle_nu,
+          },
+          ".config/fish/conf.d/90-onix-mantle.fish" = {
+            mode = "reactive",
+            permissions = "0644",
+            content = onix_mantle_fish,
           },
           ".config/onix-theme/preferences.json" = {
             mode = "seeded",
@@ -930,6 +1792,7 @@ fun onix =>
           },
         },
         user_units = home_manifest_units,
+        enabled_user_units = home_manifest_enabled_units,
         credentials = {
           swarm_news_key = {
             provider = "aspen-vault-iroh",
@@ -951,6 +1814,7 @@ fun onix =>
         reload_hooks = {
           "niri-reload" = ["niri", "msg", "action", "load-config-file"],
           "onix-theme-seed" = ["onix-theme", "seed", "--quiet"],
+          "onix-theme-broadcast" = ["/etc/onix-desktop/bin/onix-theme-broadcast.nu"],
         },
         # Omit `preflight_workflow` from the host-built `/etc/onix-desktop/home-manifest.json`
         # projection so `mantle home apply /etc/onix-desktop/home-manifest.json` works cleanly
@@ -1004,6 +1868,14 @@ fun onix =>
             "onix/niri-keybinds.json".text = keybinds_json,
             "onix/design-tokens.json".text = tokens_json,
             "onix-desktop/home-manifest.json".text = std.serialize 'Json home_manifest_projection,
+            "onix-desktop/bin/onix-theme-broadcast.nu" = {
+              text = theme_broadcast_nu,
+              mode = "0755",
+            },
+            "onix-desktop/bin/onix-omni.nu" = {
+              text = omni_launcher_nu,
+              mode = "0755",
+            },
           },
           user_units = noctalia_host_units & theme_seed_host_units,
         },

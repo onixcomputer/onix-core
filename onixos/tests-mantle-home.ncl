@@ -204,6 +204,7 @@ fun onix =>
 
   let validate_settings = mantle_home_mod._validate_settings in
   let validate_cred = mantle_home_mod._validate_credential_spec in
+  let validate_enabled = mantle_home_mod._validate_enabled_user_units in
   let plain_cfg = {
     username = "brittonr",
     manifest_path = "/etc/onix-desktop/home-manifest.json",
@@ -215,8 +216,13 @@ fun onix =>
     extra_mounts = [],
     enable_doctor_timer = true,
     doctor_interval = "6h",
-    aspen_vault_iroh_transport_json = "/etc/aspen-vault/iroh-transport.json",
+    aspen_vault_iroh_transport_json = null,
     extra_system_packages = [],
+  }
+  in
+  let sample_user_units = {
+    "noctalia-niri-sync.path" = "[Unit]\nDescription=watch\n",
+    "onix-theme-seed.service" = "[Unit]\nDescription=seed\n",
   }
   in
   let valid_cred = {
@@ -331,7 +337,6 @@ fun onix =>
       == [
         "HOME=/home/brittonr",
         "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
-        "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/iroh-transport.json",
       ],
     !(std.record.has_field "LoadCredential" apply_unit.sections.Service),
     !(std.record.has_field "ReadOnlyPaths" apply_unit.sections.Service),
@@ -351,7 +356,6 @@ fun onix =>
         "HOME=/home/brittonr",
         "PATH=/etc/profiles/per-user/brittonr/bin:/run/current-system/sw/bin",
         "XDG_RUNTIME_DIR=/run/user/%U",
-        "ASPEN_VAULT_IROH_TRANSPORT_JSON=/etc/aspen-vault/iroh-transport.json",
       ],
     !(std.record.has_field "LoadCredential" doctor_svc.sections.Service),
     doctor_svc.sections.Service.ExecStart == "/run/current-system/sw/bin/mantle home doctor --json",
@@ -501,6 +505,66 @@ fun onix =>
       )
       "runtime_rel_path",
 
+    # 5c. enabled_user_units positive & negative validation (matching mantle-home-core)
+    onix.testing.assert_ok (
+      validate_enabled
+        sample_user_units
+        {
+          "noctalia-niri-sync.path" = ["default.target"],
+          "onix-theme-seed.service" = ["graphical-session-pre.target"],
+        }
+    ),
+    onix.testing.assert_ok (
+      validate_enabled
+        sample_user_units
+        {
+          "noctalia-niri-sync.path" = [
+            "t1.target",
+            "t2.target",
+            "t3.target",
+            "t4.target",
+            "t5.target",
+            "t6.target",
+            "t7.target",
+            "t8.target",
+          ],
+        }
+    ),
+    onix.testing.assert_error_contains
+      (validate_enabled sample_user_units { "undeclared.service" = ["default.target"] })
+      "declared in user_units",
+    onix.testing.assert_error_contains
+      (validate_enabled sample_user_units { "noctalia-niri-sync.path" = [] })
+      "non-empty",
+    onix.testing.assert_error_contains
+      (
+        validate_enabled
+          sample_user_units
+          {
+            "noctalia-niri-sync.path" = [
+              "t1.target",
+              "t2.target",
+              "t3.target",
+              "t4.target",
+              "t5.target",
+              "t6.target",
+              "t7.target",
+              "t8.target",
+              "t9.target",
+            ],
+          }
+      )
+      "maximum of 8",
+    onix.testing.assert_error_contains
+      (validate_enabled sample_user_units { "noctalia-niri-sync.path" = ["bad..name.target"] })
+      "invalid target",
+    onix.testing.assert_error_contains
+      (validate_enabled sample_user_units { "noctalia-niri-sync.path" = ["bad:name.target"] })
+      "invalid target",
+    onix.testing.assert_error_contains
+      (validate_enabled sample_user_units { "noctalia-niri-sync.path" = ["graphical-session.service"] })
+      "invalid target",
+
     # 6. Fail-closed negative validation tests
     # 6a. username
     onix.testing.assert_error_contains (validate_settings (plain_cfg & { username | force = "root" })) "root forbidden",
@@ -622,8 +686,9 @@ fun onix =>
 
     # 8. Conflict-free merge & boot ordering across `greetd-niri`, `hm-aspen3`, shadow `onix-desktop`, and `mantle-home-aspen3`
     !(std.record.has_field "aspen_vault_url" aspen3_mantle_inst.roles.host.settings),
+    !(std.record.has_field "aspen_vault_iroh_transport_json" aspen3_mantle_inst.roles.host.settings),
+    !(std.string.contains "ASPEN_VAULT_IROH_TRANSPORT_JSON" aspen3_units_json),
     aspen3_mantle_inst.roles.host.settings.skip_credentials == true,
-    aspen3_mantle_inst.roles.host.settings.aspen_vault_iroh_transport_json == "/etc/aspen-vault/iroh-transport.json",
     aspen3_apply_unit.sections.Unit.After
       == [
         "local-fs.target",
@@ -641,6 +706,8 @@ fun onix =>
     std.record.has_field "onix/niri-keybinds.json" merged_shadow_desktop.files,
     std.record.has_field "onix/design-tokens.json" merged_shadow_desktop.files,
     std.record.has_field "onix-desktop/home-manifest.json" merged_shadow_desktop.files,
+    std.record.has_field "onix-desktop/bin/onix-theme-broadcast.nu" merged_shadow_desktop.files,
+    std.record.has_field "onix-desktop/bin/onix-omni.nu" merged_shadow_desktop.files,
     !(std.record.has_field ".config/onix/cockpit-manifest.json" aspen3_desktop_home.files),
     !(std.record.has_field ".config/onix/niri-keybinds.json" aspen3_desktop_home.files),
     std.record.has_field ".config/onix/mantle-cockpit-manifest.json" aspen3_desktop_home.files,

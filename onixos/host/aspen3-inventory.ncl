@@ -343,7 +343,6 @@ fun onix =>
             "home-manager-profile-brittonr.service",
             "home-manager-brittonr.service",
           ],
-          aspen_vault_iroh_transport_json = "/etc/aspen-vault/iroh-transport.json",
           enable_doctor_timer = true,
         },
       },

@@ -253,108 +253,216 @@ fun onix =>
       let mount_unit_name = "%{mount_stem}.mount" in
       let automount_unit_name = "%{mount_stem}.automount" in
 
-      let power_profile_script = m%"
-        #!%{p.nushell}/bin/nu
-        # Select power-profiles-daemon mode from AC power and USB4 dock state.
-        let sysfs = ($env.ASPEN3_POWER_SYSFS? | default "/sys")
-        let state_file = ($env.ASPEN3_POWER_STATE? | default "/run/aspen3-power-profile/last")
-
-        let external = (
-          (glob $"($sysfs)/class/power_supply/*")
-          | any {|supply|
-              let type_path = ($supply | path join "type")
-              let online_path = ($supply | path join "online")
-              if ($type_path | path exists) and ($online_path | path exists) {
-                let kind = (open --raw $type_path | str trim)
-                let online = (try { open --raw $online_path | str trim } catch { "0" })
-                ($kind in ["Mains", "USB", "USB_C", "USB_PD"]) and ($online == "1")
-              } else {
-                false
-              }
-            }
-        )
-
-        let docked = (
-          (glob $"($sysfs)/bus/thunderbolt/devices/*-*")
-          | any {|dev|
-              let name = ($dev | path basename)
-              if ($name | str contains ":") or ($name | str ends-with "-0") {
-                false
-              } else {
-                let auth_path = ($dev | path join "authorized")
-                if ($auth_path | path exists) {
-                  (try { open --raw $auth_path | str trim } catch { "0" }) == "1"
+      let form_factor_helper = m%"
+        def write_form_factor [sysfs: string, target_vendor: string, target_product: string, form_factor_file: string] {
+          let external = (
+            (glob $"($sysfs)/class/power_supply/*")
+            | any {|supply|
+                let type_path = ($supply | path join "type")
+                let online_path = ($supply | path join "online")
+                if ($type_path | path exists) and ($online_path | path exists) {
+                  let kind = (open --raw $type_path | str trim)
+                  let online = (try { open --raw $online_path | str trim } catch { "0" })
+                  ($kind in ["Mains", "USB", "USB_C", "USB_PD"]) and ($online == "1")
                 } else {
                   false
                 }
               }
-            }
-        )
+          )
 
-        let profile = if $external and $docked {
-          "performance"
-        } else if $external or $docked {
-          "balanced"
-        } else {
-          "power-saver"
+          let docked = (
+            (glob $"($sysfs)/bus/thunderbolt/devices/*-*")
+            | any {|dev|
+                let name = ($dev | path basename)
+                if ($name | str contains ":") or ($name | str ends-with "-0") {
+                  false
+                } else {
+                  let auth_path = ($dev | path join "authorized")
+                  if ($auth_path | path exists) {
+                    (try { open --raw $auth_path | str trim } catch { "0" }) == "1"
+                  } else {
+                    false
+                  }
+                }
+              }
+          )
+
+          let cover_attached = (
+            (glob $"($sysfs)/bus/usb/devices/*")
+            | any {|dev|
+                let v_path = ($dev | path join "idVendor")
+                let p_path = ($dev | path join "idProduct")
+                if ($v_path | path exists) and ($p_path | path exists) {
+                  let v = (try { open --raw $v_path | str trim } catch { "" })
+                  let p = (try { open --raw $p_path | str trim } catch { "" })
+                  ($v == $target_vendor) and ($p == $target_product)
+                } else {
+                  false
+                }
+              }
+          )
+
+          let ff_mode = if $docked {
+            "docked"
+          } else if $cover_attached {
+            "laptop"
+          } else {
+            "tablet"
+          }
+          let power_source = if $external { "ac" } else { "battery" }
+          let recommended_scale = if $ff_mode == "tablet" {
+            1.5
+          } else if $ff_mode == "docked" {
+            1.0
+          } else {
+            1.25
+          }
+          let recommended_density = if $ff_mode == "tablet" {
+            "touch"
+          } else if $ff_mode == "docked" {
+            "studio"
+          } else {
+            "compact"
+          }
+          let osk_enabled = ($ff_mode == "tablet")
+
+          let doc = {
+            schema: "onix.hw.form-factor.v1"
+            mode: $ff_mode
+            power_source: $power_source
+            recommended_scale: $recommended_scale
+            recommended_density: $recommended_density
+            osk_enabled: $osk_enabled
+          }
+
+          mkdir ($form_factor_file | path dirname)
+          let tmp_file = $"($form_factor_file).tmp.($nu.pid)"
+          ($doc | to json --indent 2) + "\n" | save --force $tmp_file
+          ^%{p.coreutils}/bin/chmod 0644 -- $tmp_file | complete | ignore
+          ^%{p.coreutils}/bin/mv -Tf -- $tmp_file $form_factor_file
         }
-
-        let ext_num = if $external { 1 } else { 0 }
-        let dock_num = if $docked { 1 } else { 0 }
-        let source_state = $"external=($ext_num) docked=($dock_num) profile=($profile)"
-
-        if ($state_file | path exists) and ((open --raw $state_file | str trim) == $source_state) {
-          print $"unchanged: ($source_state)"
-          exit 0
-        }
-
-        let list_out = (^%{p."power-profiles-daemon"}/bin/powerprofilesctl list | complete)
-        if $list_out.exit_code != 0 or ($list_out.stdout | str trim | is-empty) or (not ($list_out.stdout | str contains $"($profile):")) {
-          print $"skipped: power-profiles-daemon has no profile '($profile)'"
-          exit 0
-        }
-
-        ^%{p."power-profiles-daemon"}/bin/powerprofilesctl set $profile
-        mkdir ($state_file | path dirname)
-        $"($source_state)\n" | save --force $state_file
-        print $"applied: ($source_state)"
       "%
       in
 
-      let tablet_mode_script = m%"
-        #!%{p.nushell}/bin/nu
-        # Record whether the detachable keyboard cover (USB %{cfg.cover_vendor_id}:%{cfg.cover_product_id}) is attached.
-        let sysfs = ($env.ASPEN3_TABLET_SYSFS? | default "/sys")
-        let state_file = ($env.ASPEN3_TABLET_STATE? | default "/run/aspen3-tablet-mode/state")
-        let target_vendor = %{nu_quote cfg.cover_vendor_id}
-        let target_product = %{nu_quote cfg.cover_product_id}
+      let power_profile_script =
+        "#!%{p.nushell}/bin/nu\n"
+        ++ form_factor_helper
+        ++ "\n"
+        ++ m%"
+          # Select power-profiles-daemon mode from AC power and USB4 dock state,
+          # and atomically publish /run/onix-hw/form-factor.json.
+          let sysfs = ($env.ASPEN3_POWER_SYSFS? | default "/sys")
+          let state_file = ($env.ASPEN3_POWER_STATE? | default "/run/aspen3-power-profile/last")
+          let form_factor_file = ($env.ONIX_HW_FORM_FACTOR? | default "/run/onix-hw/form-factor.json")
+          let target_vendor = %{nu_quote cfg.cover_vendor_id}
+          let target_product = %{nu_quote cfg.cover_product_id}
 
-        let attached = (
-          (glob $"($sysfs)/bus/usb/devices/*")
-          | any {|dev|
-              let v_path = ($dev | path join "idVendor")
-              let p_path = ($dev | path join "idProduct")
-              if ($v_path | path exists) and ($p_path | path exists) {
-                let v = (try { open --raw $v_path | str trim } catch { "" })
-                let p = (try { open --raw $p_path | str trim } catch { "" })
-                ($v == $target_vendor) and ($p == $target_product)
-              } else {
-                false
+          write_form_factor $sysfs $target_vendor $target_product $form_factor_file
+
+          let external = (
+            (glob $"($sysfs)/class/power_supply/*")
+            | any {|supply|
+                let type_path = ($supply | path join "type")
+                let online_path = ($supply | path join "online")
+                if ($type_path | path exists) and ($online_path | path exists) {
+                  let kind = (open --raw $type_path | str trim)
+                  let online = (try { open --raw $online_path | str trim } catch { "0" })
+                  ($kind in ["Mains", "USB", "USB_C", "USB_PD"]) and ($online == "1")
+                } else {
+                  false
+                }
               }
-            }
-        )
+          )
 
-        let mode = if $attached { "laptop" } else { "tablet" }
-        if ($state_file | path exists) and ((open --raw $state_file | str trim) == $mode) {
-          exit 0
-        }
+          let docked = (
+            (glob $"($sysfs)/bus/thunderbolt/devices/*-*")
+            | any {|dev|
+                let name = ($dev | path basename)
+                if ($name | str contains ":") or ($name | str ends-with "-0") {
+                  false
+                } else {
+                  let auth_path = ($dev | path join "authorized")
+                  if ($auth_path | path exists) {
+                    (try { open --raw $auth_path | str trim } catch { "0" }) == "1"
+                  } else {
+                    false
+                  }
+                }
+              }
+          )
 
-        mkdir ($state_file | path dirname)
-        let tmp_file = $"($state_file).tmp"
-        $"($mode)\n" | save --force $tmp_file
-        ^%{p.coreutils}/bin/mv $tmp_file $state_file
-        print $"keyboard cover: ($mode) mode"
-      "%
+          let profile = if $external and $docked {
+            "performance"
+          } else if $external or $docked {
+            "balanced"
+          } else {
+            "power-saver"
+          }
+
+          let ext_num = if $external { 1 } else { 0 }
+          let dock_num = if $docked { 1 } else { 0 }
+          let source_state = $"external=($ext_num) docked=($dock_num) profile=($profile)"
+
+          if ($state_file | path exists) and ((open --raw $state_file | str trim) == $source_state) {
+            print $"unchanged: ($source_state)"
+            exit 0
+          }
+
+          let list_out = (^%{p."power-profiles-daemon"}/bin/powerprofilesctl list | complete)
+          if $list_out.exit_code != 0 or ($list_out.stdout | str trim | is-empty) or (not ($list_out.stdout | str contains $"($profile):")) {
+            print $"skipped: power-profiles-daemon has no profile '($profile)'"
+            exit 0
+          }
+
+          ^%{p."power-profiles-daemon"}/bin/powerprofilesctl set $profile
+          mkdir ($state_file | path dirname)
+          $"($source_state)\n" | save --force $state_file
+          print $"applied: ($source_state)"
+        "%
+      in
+
+      let tablet_mode_script =
+        "#!%{p.nushell}/bin/nu\n"
+        ++ form_factor_helper
+        ++ "\n"
+        ++ m%"
+          # Record whether the detachable keyboard cover (USB %{cfg.cover_vendor_id}:%{cfg.cover_product_id}) is attached,
+          # and atomically publish /run/onix-hw/form-factor.json.
+          let sysfs = ($env.ASPEN3_TABLET_SYSFS? | default "/sys")
+          let state_file = ($env.ASPEN3_TABLET_STATE? | default "/run/aspen3-tablet-mode/state")
+          let form_factor_file = ($env.ONIX_HW_FORM_FACTOR? | default "/run/onix-hw/form-factor.json")
+          let target_vendor = %{nu_quote cfg.cover_vendor_id}
+          let target_product = %{nu_quote cfg.cover_product_id}
+
+          write_form_factor $sysfs $target_vendor $target_product $form_factor_file
+
+          let attached = (
+            (glob $"($sysfs)/bus/usb/devices/*")
+            | any {|dev|
+                let v_path = ($dev | path join "idVendor")
+                let p_path = ($dev | path join "idProduct")
+                if ($v_path | path exists) and ($p_path | path exists) {
+                  let v = (try { open --raw $v_path | str trim } catch { "" })
+                  let p = (try { open --raw $p_path | str trim } catch { "" })
+                  ($v == $target_vendor) and ($p == $target_product)
+                } else {
+                  false
+                }
+              }
+          )
+
+          let mode = if $attached { "laptop" } else { "tablet" }
+          if ($state_file | path exists) and ((open --raw $state_file | str trim) == $mode) {
+            exit 0
+          }
+
+          mkdir ($state_file | path dirname)
+          let tmp_file = $"($state_file).tmp.($nu.pid)"
+          $"($mode)\n" | save --force $tmp_file
+          ^%{p.coreutils}/bin/chmod 0644 -- $tmp_file | complete | ignore
+          ^%{p.coreutils}/bin/mv -Tf -- $tmp_file $state_file
+          print $"keyboard cover: ($mode) mode"
+        "%
       in
 
       let tablet_mode_sync_script = m%"
@@ -592,6 +700,7 @@ fun onix =>
             tmpfiles =
               [
                 "d /run/aspen3-tablet-mode 0755 root root -",
+                "d /run/onix-hw 0755 root root -",
               ]
               @ (if cfg.usb_nvme_enable then ["d %{cfg.usb_nvme_mount_point} 0755 root root -"] else []),
             udev_rules = {
@@ -733,6 +842,9 @@ fun onix =>
                     Service = {
                       Type = "oneshot",
                       ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/aspen3-hardware/tablet-mode.nu",
+                      RuntimeDirectory = "onix-hw",
+                      RuntimeDirectoryMode = "0755",
+                      RuntimeDirectoryPreserve = "yes",
                     },
                   },
                   wanted_by = ["multi-user.target"],
@@ -910,6 +1022,18 @@ fun onix =>
         sample.units."power-profiles-daemon.service".wanted_by == ["multi-user.target"],
         sample.units."aspen3-power-profile.service".sections.Service.RuntimeDirectory == "aspen3-power-profile",
         std.string.contains "powerprofilesctl list" power_script,
+        std.string.contains "onix.hw.form-factor.v1" power_script,
+        std.string.contains "/run/onix-hw/form-factor.json" power_script,
+        std.string.contains "onix.hw.form-factor.v1" tablet_script,
+        std.string.contains "/run/onix-hw/form-factor.json" tablet_script,
+        std.string.contains "recommended_scale" tablet_script,
+        std.string.contains "recommended_density" tablet_script,
+        std.string.contains "osk_enabled" tablet_script,
+        std.string.contains "chmod 0644" tablet_script,
+        std.string.contains "mv -Tf" tablet_script,
+        std.array.elem "d /run/onix-hw 0755 root root -" sample.tmpfiles,
+        sample.units."aspen3-tablet-mode.service".sections.Service.RuntimeDirectory == "onix-hw",
+        sample.units."aspen3-tablet-mode.service".sections.Service.RuntimeDirectoryMode == "0755",
         sample.units."aspen3-tablet-mode.service".wanted_by == ["multi-user.target"],
         sample.user_units."aspen3-tablet-mode.path".sections.Path.PathChanged == "/run/aspen3-tablet-mode/state",
         sample.user_units."aspen3-tablet-mode.service".wanted_by == ["graphical-session.target"],

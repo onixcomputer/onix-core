@@ -138,8 +138,23 @@ fun onix =>
         ++ roaming.resolve_ipv4_fn p.iproute2
         ++ "\n"
         ++ m%"
-          def --wrapped main [flag_name: string, config_override: string, bin: string, ...args: string] {
+          def --wrapped main [...raw: string] {
+            mut transport_json_out = ""
+            mut rest = $raw
+            if (($rest | length) >= 2) and (($rest | get 0) == "--write-transport-json") {
+              $transport_json_out = ($rest | get 1)
+              $rest = ($rest | skip 2)
+            }
+            if ($rest | length) < 3 {
+              error make { msg: "roaming-bind-launch: expected [--write-transport-json <path>] <flag_name> <config_override> <bin> [args...]" }
+            }
+            let flag_name = ($rest | get 0)
+            let config_override = ($rest | get 1)
+            let bin = ($rest | get 2)
+            let args = ($rest | skip 3)
+
             mut out: list<string> = []
+            mut resolved_listen = ""
             mut i = 0
             let n = ($args | length)
             while $i < $n {
@@ -149,7 +164,10 @@ fun onix =>
                 let parts = ($spec | split row ":")
                 if ($parts | length) == 2 {
                   let resolved = (resolve_roaming_ipv4 ($parts | get 0))
-                  $out = ($out | append $arg | append $"($resolved):($parts | get 1)")
+                  let port = ($parts | get 1)
+                  let listen_val = $"($resolved):($port)"
+                  $resolved_listen = $listen_val
+                  $out = ($out | append $arg | append $listen_val)
                 } else {
                   $out = ($out | append $arg | append $spec)
                 }
@@ -162,6 +180,20 @@ fun onix =>
                 $i = $i + 1
               }
             }
+
+            if ($transport_json_out | is-not-empty) and ($resolved_listen | is-not-empty) {
+              let src_transport = "/etc/aspen-vault/iroh-transport.json"
+              if ($src_transport | path exists) {
+                let doc = (open $src_transport | upsert iroh_listen $resolved_listen)
+                let out_dir = ($transport_json_out | path dirname)
+                mkdir $out_dir
+                let tmp_file = $"($transport_json_out).tmp.($nu.pid)"
+                ($doc | to json --indent 2) + "\n" | save --force $tmp_file
+                ^%{p.coreutils}/bin/chmod 0644 -- $tmp_file | complete | ignore
+                ^%{p.coreutils}/bin/mv -Tf -- $tmp_file $transport_json_out
+              }
+            }
+
             exec $bin ...$out
           }
         "%
@@ -215,6 +247,8 @@ fun onix =>
             "%{p.nushell}/bin/nu",
             "--no-config-file",
             "/etc/onix/bin/roaming-bind-launch.nu",
+            "--write-transport-json",
+            "/run/aspen-vault/iroh-transport.json",
             "--iroh-listen",
             "-",
             "/run/current-system/sw/bin/aspen-vault",
@@ -316,6 +350,9 @@ fun onix =>
               Before=user-password-brittonr.service
 
               [Service]
+              RuntimeDirectory=aspen-vault
+              RuntimeDirectoryMode=0755
+              ReadWritePaths=/run/aspen-vault
               ExecStart=
               ExecStart=%{vault_exec}
             "%,
@@ -382,6 +419,7 @@ fun onix =>
         ).output.host
         | onix.host.HostOutput
       in
+      let launch_text = out.files."onix/bin/roaming-bind-launch.nu".text in
       let vault_dropin = out.dropins."aspen-vault.service"."20-roaming-bind.conf" in
       let mantle_dropin = out.dropins."mantle-cas-http.service"."20-roaming-bind.conf" in
       let rescue_sync_dropin = out.dropins."onixos-rescue-sync.service"."20-roaming-bind.conf" in
@@ -391,8 +429,17 @@ fun onix =>
         std.record.has_field "onix/bin/roaming-bind-launch.nu" out.files,
         std.record.has_field "onix/bin/roaming-rescue-env.nu" out.files,
         std.record.has_field "onix/bin/roaming-kiln-prepare.nu" out.files,
+        std.string.contains "RuntimeDirectory=aspen-vault" vault_dropin,
+        std.string.contains "RuntimeDirectoryMode=0755" vault_dropin,
+        std.string.contains "ReadWritePaths=/run/aspen-vault" vault_dropin,
+        std.string.contains "--write-transport-json /run/aspen-vault/iroh-transport.json" vault_dropin,
         std.string.contains "--iroh-listen - /run/current-system/sw/bin/aspen-vault serve" vault_dropin,
         std.string.contains "--iroh-listen 192.168.1.132:8444" vault_dropin,
+        std.string.contains "upsert iroh_listen $resolved_listen" launch_text,
+        std.string.contains "chmod 0644" launch_text,
+        std.string.contains "mv -Tf" launch_text,
+        !(std.string.contains "--write-transport-json" mantle_dropin),
+        !(std.string.contains "--write-transport-json" kiln_dropin),
         std.string.contains "RestrictAddressFamilies=AF_NETLINK" mantle_dropin,
         std.string.contains "--iroh-bind 192.168.1.132:7781" mantle_dropin,
         std.string.contains "/etc/onix/bin/roaming-rescue-env.nu" rescue_sync_dropin,

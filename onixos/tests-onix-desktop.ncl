@@ -275,7 +275,29 @@ fun onix =>
     onix.testing.assert_ok (validate_home gated_home),
     !(std.record.has_field "preflight_workflow" gated_home),
     std.record.fields gated_off.host.user_units == [],
-    std.record.fields gated_home.user_units == [],
+    std.record.fields gated_home.user_units == ["mantle-omnibin.service"],
+    gated_home.enabled_user_units == {},
+
+    # 6b. Wave C host scripts (`onix-theme-broadcast.nu` & `onix-omni.nu`, mode 0755, zero bash/Python)
+    aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".mode == "0755",
+    aspen3.host.files."onix-desktop/bin/onix-omni.nu".mode == "0755",
+    std.string.contains "#!%{mock_desktop_pkgs.nushell}/bin/nu" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains "#!%{mock_desktop_pkgs.nushell}/bin/nu" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "]10;" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains "]11;" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains "]12;" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains "]4;" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains "kill -q -s 10" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    std.string.contains "/run/onix-hw/form-factor.json" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text,
+    !(std.string.contains "/bin/sh" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text),
+    !(std.string.contains "/bin/bash" aspen3.host.files."onix-desktop/bin/onix-theme-broadcast.nu".text),
+    std.string.contains "niri msg --json windows" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text
+      || std.string.contains "msg --json windows" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "mantle home" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "omnibin" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    std.string.contains "rex-niri" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text,
+    !(std.string.contains "/bin/sh" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text),
+    !(std.string.contains "/bin/bash" aspen3.host.files."onix-desktop/bin/onix-omni.nu".text),
 
     # 7. `modules/onix-home/brittonr.ncl` standalone `mantle.home-manifest.v1` checks
     onix.testing.assert_ok (validate_home brittonr_home),
@@ -301,16 +323,42 @@ fun onix =>
     std.array.length bh_tokens.packOrder == 11,
     bh_tokens.defaultPack == "op-xy",
 
-    # 7b. Reactive tier (3 files, typed hooks, zero `sh -c`, zero `@placeholder@`)
+    # 7b. Reactive tier (7 files, typed hooks, zero `sh -c`, zero `@placeholder@`)
     brittonr_home.files.".config/niri/onix-desktop-bindings.kdl".mode == "reactive",
     brittonr_home.files.".config/niri/onix-desktop-bindings.kdl".reload_hook == "niri-reload",
+    brittonr_home.files.".config/niri/onix-window-rules.kdl".mode == "reactive",
+    brittonr_home.files.".config/niri/onix-window-rules.kdl".reload_hook == "niri-reload",
+    std.string.contains "open-on-workspace \"1\"" brittonr_home.files.".config/niri/onix-window-rules.kdl".content,
+    std.string.contains "open-floating true" brittonr_home.files.".config/niri/onix-window-rules.kdl".content,
+    std.string.contains "^btop$" brittonr_home.files.".config/niri/onix-window-rules.kdl".content,
+    !(std.string.contains "@sysmon-title@" brittonr_home.files.".config/niri/onix-window-rules.kdl".content),
     brittonr_home.files.".config/fuzzel/onix-cockpit.ini".mode == "reactive",
     brittonr_home.files.".config/fuzzel/onix-cockpit.ini".reload_hook == "onix-theme-seed",
     brittonr_home.files.".config/helix/onix-theme-meta.json".mode == "reactive",
     brittonr_home.files.".config/helix/onix-theme-meta.json".reload_hook == "onix-theme-seed",
+    brittonr_home.files.".config/starship-onix.toml".mode == "reactive",
+    brittonr_home.files.".config/starship-onix.toml".reload_hook == "onix-theme-broadcast",
+    std.string.contains "truncation_length = 3" brittonr_home.files.".config/starship-onix.toml".content,
+    std.string.contains "min_time = 0" brittonr_home.files.".config/starship-onix.toml".content,
+    brittonr_home.files.".config/nushell/onix-mantle.nu".mode == "reactive",
+    std.string.contains "mantle-home/profile/bin" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "mantle/omnibin" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def mhome" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def mdoctor" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def mfix" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def mrollback" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def mtheme" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def msearch" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def mwrap" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    std.string.contains "def mfleet" brittonr_home.files.".config/nushell/onix-mantle.nu".content,
+    brittonr_home.files.".config/fish/conf.d/90-onix-mantle.fish".mode == "reactive",
+    std.string.contains "mantle-home/profile/bin" brittonr_home.files.".config/fish/conf.d/90-onix-mantle.fish".content,
+    std.string.contains "mantle/omnibin" brittonr_home.files.".config/fish/conf.d/90-onix-mantle.fish".content,
+    std.string.contains "mantle direnv hook fish" brittonr_home.files.".config/fish/conf.d/90-onix-mantle.fish".content,
     bh_helix.active_pack == "op-xy",
     std.array.length bh_helix.available_packs == 11,
     std.string.contains "Mod+Alt+Space { spawn \"onix-menu\"; }" brittonr_home.files.".config/niri/onix-desktop-bindings.kdl".content,
+    std.string.contains "Mod+Alt+O { spawn \"/etc/onix-desktop/bin/onix-omni.nu\"; }" brittonr_home.files.".config/niri/onix-desktop-bindings.kdl".content,
     std.string.contains "Mod+Shift+T { spawn \"onix-theme\" \"pick\"; }" brittonr_home.files.".config/niri/onix-desktop-bindings.kdl".content,
     !(std.string.contains "\"sh\" \"-c\"" brittonr_home.files.".config/niri/onix-desktop-bindings.kdl".content),
     !(std.string.contains "@terminal@" brittonr_home.files.".config/niri/onix-desktop-bindings.kdl".content),
@@ -323,11 +371,16 @@ fun onix =>
     brittonr_home.files.".config/onix/local-overrides.kdl".mode == "seeded",
     !(std.record.has_field "reload_hook" brittonr_home.files.".config/onix/local-overrides.kdl"),
 
-    # 7d. User units, aspen-vault-iroh credentials (strictly tmpfs runtime_rel_path), and pure-argv reload hooks
+    # 7d. User units, enabled_user_units, aspen-vault-iroh credentials (strictly tmpfs runtime_rel_path), and pure-argv reload hooks
     std.string.contains "PathChanged=%h/.config/niri/noctalia.kdl" brittonr_home.user_units."noctalia-niri-sync.path",
     std.string.contains "ConditionEnvironment=NIRI_SOCKET" brittonr_home.user_units."noctalia-niri-sync.service",
     std.string.contains "Environment=ONIX_DESKTOP_PROFILE=aspen3" brittonr_home.user_units."onix-theme-seed.service",
     std.string.contains "WantedBy=graphical-session-pre.target" brittonr_home.user_units."onix-theme-seed.service",
+    std.string.contains "ConditionPathIsExecutable=/run/current-system/sw/bin/mantle" brittonr_home.user_units."mantle-omnibin.service",
+    std.string.contains "ConditionPathExists=/dev/fuse" brittonr_home.user_units."mantle-omnibin.service",
+    std.string.contains "mantle mount omnibin %h/.local/share/mantle/omnibin" brittonr_home.user_units."mantle-omnibin.service",
+    brittonr_home.enabled_user_units."noctalia-niri-sync.path" == ["default.target"],
+    brittonr_home.enabled_user_units."onix-theme-seed.service" == ["graphical-session-pre.target"],
     brittonr_home.credentials.swarm_news_key.provider == "aspen-vault-iroh",
     brittonr_home.credentials.swarm_news_key.scope == "machine:aspen3",
     brittonr_home.credentials.swarm_news_key.file == "swarm-news.key",
@@ -338,6 +391,7 @@ fun onix =>
     brittonr_home.credentials.kiln_client_token.runtime_rel_path == "kiln-fleet/kiln-client.token",
     brittonr_home.reload_hooks."niri-reload" == ["niri", "msg", "action", "load-config-file"],
     brittonr_home.reload_hooks."onix-theme-seed" == ["onix-theme", "seed", "--quiet"],
+    brittonr_home.reload_hooks."onix-theme-broadcast" == ["/etc/onix-desktop/bin/onix-theme-broadcast.nu"],
 
     # 8. Zero drift between `modules/onix-home/brittonr.ncl` and `aspen3`'s `home-manifest.json`
     #    (host-built `/etc/onix-desktop/home-manifest.json` intentionally omits `preflight_workflow`)
@@ -345,9 +399,11 @@ fun onix =>
     brittonr_home.files == a3_home.files,
     brittonr_home.credentials == a3_home.credentials,
     brittonr_home.reload_hooks == a3_home.reload_hooks,
+    brittonr_home.enabled_user_units == a3_home.enabled_user_units,
     !(std.record.has_field "preflight_workflow" a3_home),
     std.record.fields brittonr_home.user_units == std.record.fields a3_home.user_units,
     brittonr_home.user_units."onix-theme-seed.service" == a3_home.user_units."onix-theme-seed.service",
+    brittonr_home.user_units."mantle-omnibin.service" == a3_home.user_units."mantle-omnibin.service",
 
     # 9. Negative fail-closed validation tests (settings + mantle.home-manifest.v1)
     onix.testing.assert_ok (validate_settings plain_cfg),
@@ -692,5 +748,54 @@ fun onix =>
     onix.testing.assert_error_contains
       (validate_home (minimal_valid_home & { preflight_workflow | force = "../outside.ncl" }))
       "preflight_workflow",
+
+    # 9b. enabled_user_units fail-closed validation (matching mantle-home-core)
+    onix.testing.assert_ok (
+      validate_home (
+        minimal_valid_home
+        & {
+          enabled_user_units = {
+            "noctalia-niri-sync.service" = ["default.target", "graphical-session.target"],
+          },
+        }
+      )
+    ),
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { enabled_user_units = { "missing.service" = ["default.target"] } }))
+      "not declared in user_units",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { enabled_user_units = { "noctalia-niri-sync.service" = [] } }))
+      "non-empty",
+    onix.testing.assert_error_contains
+      (
+        validate_home (
+          minimal_valid_home
+          & {
+            enabled_user_units = {
+              "noctalia-niri-sync.service" = [
+                "t1.target",
+                "t2.target",
+                "t3.target",
+                "t4.target",
+                "t5.target",
+                "t6.target",
+                "t7.target",
+                "t8.target",
+                "t9.target",
+              ],
+            },
+          }
+        )
+      )
+      "maximum of 8",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { enabled_user_units = { "noctalia-niri-sync.service" = ["bad..x.target"] } }))
+      "invalid target",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { enabled_user_units = { "noctalia-niri-sync.service" = ["bad:x.target"] } }))
+      "invalid target",
+    onix.testing.assert_error_contains
+      (validate_home (minimal_valid_home & { enabled_user_units = { "noctalia-niri-sync.service" = ["not-a-target.service"] } }))
+      "invalid target",
   ]
   |> std.test.assert_all

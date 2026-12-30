@@ -13,6 +13,10 @@ fun onix =>
   let btop_mod = import "../modules/onix-wrappers/btop.ncl" in
   let starship_mod = import "../modules/onix-wrappers/starship.ncl" in
   let curl_mod = import "../modules/onix-wrappers/curl.ncl" in
+  let gh_mod = import "../modules/onix-wrappers/gh.ncl" in
+  let jj_mod = import "../modules/onix-wrappers/jj.ncl" in
+  let nu_mod = import "../modules/onix-wrappers/nu.ncl" in
+  let rex_niri_mod = import "../modules/onix-wrappers/rex-niri.ncl" in
   let catalog = import "../modules/onix-wrappers/catalog.ncl" in
   let design_tokens = import "../inventory/home-profiles/brittonr/base/design-tokens.ncl" in
 
@@ -120,6 +124,11 @@ fun onix =>
   let alice_helix = helix_mod { user = "alice" } in
   let alice_fuzzel = fuzzel_mod { user = "alice" } in
   let alice_starship = starship_mod { user = "alice" } in
+  let gh_with_vault = gh_mod { with_vault_token = true } in
+  let alice_gh = gh_mod { user = "alice" } in
+  let alice_jj = jj_mod { user = "alice", pack = "kanagawa" } in
+  let kanagawa_nu = nu_mod { pack = "kanagawa" } in
+  let rio_rex_niri = rex_niri_mod { user = "alice", terminal = "rio" } in
 
   # Post-"user-args" direct & transitive chains (HIGH-4 regression coverage)
   let post_user_args_wrap =
@@ -151,6 +160,10 @@ fun onix =>
     catalog.btop,
     catalog.starship,
     catalog.curl,
+    catalog.gh,
+    catalog.jj,
+    catalog.nu,
+    catalog."rex-niri",
     catalog.helix_kanagawa,
     helix_default,
   ]
@@ -169,6 +182,17 @@ fun onix =>
       (validate spec == 'Ok)
       && std.string.contains p.surface.canvas spec.config_files."helix/themes/onix.toml".content
       && std.string.contains p.accent.primary spec.config_files."helix/themes/onix.toml".content
+    )
+  in
+
+  let all_packs_jj_valid =
+    design_tokens.packOrder
+    |> std.array.all (fun pid =>
+      let spec = jj_mod { pack = pid } in
+      let p = wlib.resolve_pack pid in
+      (validate spec == 'Ok)
+      && std.string.contains p.accent.primary spec.config_files."jj/config.toml".content
+      && std.string.contains p.accent.ok spec.config_files."jj/config.toml".content
     )
   in
 
@@ -285,6 +309,61 @@ fun onix =>
     curl_with_explicit_cred.credentials.http_bearer.provider == "aspen-vault-iroh",
     curl_with_explicit_cred.credentials.http_bearer.scope == "machine:aspen3",
     curl_with_explicit_cred.credentials.http_bearer.env_var == "API_BEARER_TOKEN",
+
+    # 2f. gh (config.yml + opt-in aspen-vault-iroh GH_TOKEN)
+    catalog.gh.bin_name == "gh",
+    catalog.gh.executable == "/etc/profiles/per-user/brittonr/bin/gh",
+    alice_gh.executable == "/etc/profiles/per-user/alice/bin/gh",
+    catalog.gh.env.GH_CONFIG_DIR == "${CONFIG_DIR}/gh",
+    catalog.gh.env_default.EDITOR == "hx",
+    catalog.gh.env_default.PAGER == "bat -pp",
+    std.record.has_field "gh/config.yml" catalog.gh.config_files,
+    std.string.contains "editor: hx" catalog.gh.config_files."gh/config.yml".content,
+    std.string.contains "pager: bat -pp" catalog.gh.config_files."gh/config.yml".content,
+    std.string.contains "git_protocol: ssh" catalog.gh.config_files."gh/config.yml".content,
+    catalog.gh.credentials == {},
+    onix.testing.assert_ok (validate gh_with_vault),
+    gh_with_vault.credentials.gh_token.provider == "aspen-vault-iroh",
+    gh_with_vault.credentials.gh_token.scope == "shared",
+    gh_with_vault.credentials.gh_token.env_var == "GH_TOKEN",
+
+    # 2g. jj (design-tokens palette colors + ui.editor = hx + ui.default-command = status)
+    catalog.jj.bin_name == "jj",
+    catalog.jj.executable == "/etc/profiles/per-user/brittonr/bin/jj",
+    alice_jj.executable == "/etc/profiles/per-user/alice/bin/jj",
+    catalog.jj.env.JJ_CONFIG == "${CONFIG_DIR}/jj/config.toml",
+    std.record.has_field "jj/config.toml" catalog.jj.config_files,
+    std.string.contains "editor = \"hx\"" catalog.jj.config_files."jj/config.toml".content,
+    std.string.contains "default-command = \"status\"" catalog.jj.config_files."jj/config.toml".content,
+    std.string.contains op1_pack.accent.primary catalog.jj.config_files."jj/config.toml".content,
+    std.string.contains kanagawa_pack.accent.primary alice_jj.config_files."jj/config.toml".content,
+    all_packs_jj_valid,
+
+    # 2h. nu (sealed env.nu + config.nu, design-token colors, compact tables, mantle direnv, omnibin PATH)
+    catalog.nu.bin_name == "nu",
+    catalog.nu.executable == "/run/current-system/sw/bin/nu",
+    std.record.has_field "nushell/env.nu" catalog.nu.config_files,
+    std.record.has_field "nushell/config.nu" catalog.nu.config_files,
+    std.string.contains "mantle-home/profile/bin" catalog.nu.config_files."nushell/env.nu".content,
+    std.string.contains "mantle/omnibin" catalog.nu.config_files."nushell/env.nu".content,
+    std.string.contains "mantle direnv" catalog.nu.config_files."nushell/config.nu".content,
+    std.string.contains "mode: compact" catalog.nu.config_files."nushell/config.nu".content,
+    std.string.contains op1_pack.accent.primary catalog.nu.config_files."nushell/config.nu".content,
+    onix.testing.assert_ok (validate kanagawa_nu),
+    std.string.contains kanagawa_pack.accent.primary kanagawa_nu.config_files."nushell/config.nu".content,
+    std.array.length catalog.nu.flags == 2,
+    (std.array.at 0 catalog.nu.flags).id == "env-config",
+    (std.array.at 1 catalog.nu.flags).after == ["env-config"],
+
+    # 2i. rex-niri (zero-shell env_default TERMINAL & REX_NIRI_TERMINAL replacing makeWrapper)
+    catalog."rex-niri".bin_name == "rex-niri",
+    catalog."rex-niri".executable == "/etc/profiles/per-user/brittonr/bin/rex-niri",
+    catalog."rex-niri".env_default.TERMINAL == "kitty",
+    catalog."rex-niri".env_default.REX_NIRI_TERMINAL == "kitty",
+    onix.testing.assert_ok (validate rio_rex_niri),
+    rio_rex_niri.executable == "/etc/profiles/per-user/alice/bin/rex-niri",
+    rio_rex_niri.env_default.TERMINAL == "rio",
+    rio_rex_niri.env_default.REX_NIRI_TERMINAL == "rio",
 
     # 3. Algebraic `compose` & post-"user-args" DAG verification
     # 3a. `catalog.helix_kanagawa` changes theme colors while preserving base flags & helix/config.toml
