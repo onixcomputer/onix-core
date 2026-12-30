@@ -1486,6 +1486,14 @@ fun onix =>
       let svc = vault_out.host.units."aspen-vault.service".sections.Service in
       let fleet_peer = std.record.get host_name iroh_fleet_peers_by_host in
       let expected_listen = "%{fleet_peer.lan_ipv4}:8444" in
+      let expected_peer_count = if host_name == "aspen3" then 6 else 5 in
+      let extra_peers_ok =
+        if host_name == "aspen3" then
+          std.record.has_field "ebc50af23c83565e7bd1ef28ebf7bcd8804de8f1c0fee26370a2cb4fd82535a7" peer_map.peers
+          && std.record.get "ebc50af23c83565e7bd1ef28ebf7bcd8804de8f1c0fee26370a2cb4fd82535a7" peer_map.peers == "brittonr-aspen3"
+        else
+          true
+      in
       pol.schema == "aspen.vault-replication-policy.v1"
       && pol.enabled == true
       && pol.machine == host_name
@@ -1500,7 +1508,8 @@ fun onix =>
       && !(std.string.contains "100." raw)
       && std.array.elem "iroh-key:/var/lib/kiln-fleet/iroh-secret.key" svc.LoadCredential
       && std.string.contains "--iroh-key-file %d/iroh-key --peer-map /etc/aspen-vault/peer-map.json --iroh-listen %{expected_listen}" svc.ExecStart
-      && std.array.length (std.record.fields peer_map.peers) == 5
+      && std.array.length (std.record.fields peer_map.peers) == expected_peer_count
+      && extra_peers_ok
       && std.record.get fleet_peer.kiln_endpoint_id peer_map.peers == host_name
     in
     let check_creds_iroh_alignment = fun host_name creds_out =>
@@ -2956,6 +2965,18 @@ fun onix =>
       std.array.elem "gawk" aspen3_host_inventory.instances."hm-aspen3".roles.default.settings.extra_system_packages,
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
+      # Graduated /mantle/store packages on aspen3 (20 catalog entries + onixos-rescue = 21 total)
+      lock.packages."aspen-vault".store_path == "/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
+      lock.packages."onix-creds-agent".store_path == "/mantle/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
+      lock.packages.coreutils.store_path == "/mantle/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12",
+      lock.packages.nushell.store_path == "/mantle/store/6b4d726srsg3qf769lvs5dls80ll4fa7-nushell-0.116.1",
+      lock.packages.nickel.store_path == "/mantle/store/pac5iqpjwzikq5gagg3vp3bcr6fj6ahh-nickel-1.18.0",
+      lock.packages.jq.store_path == "/mantle/store/9l0j15jg8634hkb6d4c9y95mpxl0nhrd-jq-1.8.2-bin",
+      lock.packages.sops.store_path == "/mantle/store/nmqvis52z28q1c4ajli2rybawxn8vqai-sops-3.13.3",
+      aspen3_host_inventory.instances."aspen-vault".roles.host.settings.aspen_vault_bin
+      == "/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault",
+      aspen3_host_inventory.instances."onixos-rescue-iroh".roles.host.settings.rescue_source_bin
+      == "/mantle/store/zfj6fnlv8d1d0wcsfj87hwhz399hg17c-onixos-rescue-static-ea4f7410-x86_64/bin/onixos-rescue",
     ]
     |> std.test.assert_all
   in
@@ -4710,7 +4731,7 @@ fun onix =>
         inv = aspen3_host_inventory,
         lock = import "host/aspen3-catalog.lock.ncl",
         max_nixpkgs_roots = 145,
-        max_nix_store_paths = 180,
+        max_nix_store_paths = 160,
       },
       {
         name = "britton-desktop",

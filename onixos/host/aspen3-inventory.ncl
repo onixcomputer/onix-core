@@ -785,7 +785,7 @@ fun onix =>
         machines = ["aspen3"],
         settings = {
           enable = true,
-          rescue_source_bin = "/nix/store/zfj6fnlv8d1d0wcsfj87hwhz399hg17c-onixos-rescue-static-ea4f7410-x86_64/bin/onixos-rescue",
+          rescue_source_bin = "/mantle/store/zfj6fnlv8d1d0wcsfj87hwhz399hg17c-onixos-rescue-static-ea4f7410-x86_64/bin/onixos-rescue",
           bind_addr = "192.168.1.132",
           lan_interface = "eth0",
           open_firewall = true,
@@ -899,7 +899,7 @@ fun onix =>
       roles.host = {
         machines = ["aspen3"],
         settings = {
-          aspen_vault_bin = "/nix/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault",
+          aspen_vault_bin = "/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728/bin/aspen-vault",
           listen_addr = "127.0.0.1:8443",
           state_dir = "/var/lib/aspen-vault",
           kek_file = "/var/lib/aspen-vault/kek.key",
@@ -911,6 +911,9 @@ fun onix =>
           lan_interface = "eth0",
           replication_enable = true,
           kek_peer_quorum = 3,
+          extra_peers = {
+            "ebc50af23c83565e7bd1ef28ebf7bcd8804de8f1c0fee26370a2cb4fd82535a7" = "brittonr-aspen3",
+          },
           replication_peers = [
             {
               host = "britton-desktop",
