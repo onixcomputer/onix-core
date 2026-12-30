@@ -4,6 +4,7 @@ fun onix =>
   let catalog = import "mantlepkgs/tier1-recipes.ncl" in
   let validate_catalog = catalog._validate_catalog in
   let required_pkgs = catalog._required_tier1_packages in
+  let required_onix_pkgs = catalog._required_onix_core_packages in
   let devshell = import "../mantle-devshell.ncl" in
 
   let clean_catalog = {
@@ -28,17 +29,19 @@ fun onix =>
   in
 
   [
-    # 1. Positive Tier1RecipeCatalog validation & all 12 required packages
+    # 1. Positive Tier1RecipeCatalog validation & all 12 Tier-1 + 7 Onix-core packages (19 total)
     onix.testing.assert_ok (validate_catalog clean_catalog),
     clean_catalog.schema == "onixos.mantlepkgs.tier1-recipes.v1",
     clean_catalog.version == 1,
     clean_catalog.target_store_prefix == "/mantle/store",
     std.array.length required_pkgs == 12,
-    std.array.length (std.record.fields clean_catalog.recipes) == 12,
+    std.array.length required_onix_pkgs == 7,
+    std.array.length (std.record.fields clean_catalog.recipes) == 19,
     required_pkgs |> std.array.all (fun k => std.record.has_field k clean_catalog.recipes),
+    required_onix_pkgs |> std.array.all (fun k => std.record.has_field k clean_catalog.recipes),
     !(std.string.contains "/nix/store" exported_json),
 
-    # 2. Verify build systems & smoke tests across representative recipes
+    # 2. Verify build systems & smoke tests across all 12 Tier-1 + 7 Onix-core recipes
     clean_catalog.recipes.helix.build.system == "cargo",
     clean_catalog.recipes.nushell.build.system == "cargo",
     clean_catalog.recipes.starship.build.system == "cargo",
@@ -51,6 +54,13 @@ fun onix =>
     clean_catalog.recipes.bat.build.system == "cargo",
     clean_catalog.recipes.eza.build.system == "cargo",
     clean_catalog.recipes.niri.build.system == "cargo",
+    clean_catalog.recipes.mantle.build.system == "cargo",
+    clean_catalog.recipes.onix.build.system == "cargo",
+    clean_catalog.recipes."aspen-vault".build.system == "cargo",
+    clean_catalog.recipes."onix-creds-agent".build.system == "cargo",
+    clean_catalog.recipes.molten.build.system == "cargo",
+    clean_catalog.recipes.kiln2.build.system == "cargo",
+    clean_catalog.recipes."onixos-rescue".build.system == "cargo",
     std.record.values clean_catalog.recipes
     |> std.array.all (fun r =>
       r.abi.isolated == true
@@ -60,7 +70,7 @@ fun onix =>
       && std.array.length r.smoke_test.argv > 0
     ),
 
-    # 3. Fail-closed negative cases: schema & store prefix
+    # 3. Fail-closed negative cases: schema, store prefix & missing required recipes
     onix.testing.assert_error_contains
       (validate_catalog (clean_catalog & { schema | force = "wrong.schema.v1" }))
       "schema",
@@ -70,6 +80,12 @@ fun onix =>
     onix.testing.assert_error_contains
       (validate_catalog (clean_catalog & { recipes | force = std.record.remove "niri" clean_catalog.recipes }))
       "missing required Tier-1 recipe 'niri'",
+    onix.testing.assert_error_contains
+      (validate_catalog (clean_catalog & { recipes | force = std.record.remove "mantle" clean_catalog.recipes }))
+      "missing required Onix-core recipe 'mantle'",
+    onix.testing.assert_error_contains
+      (validate_catalog (clean_catalog & { recipes | force = std.record.remove "kiln2" clean_catalog.recipes }))
+      "missing required Onix-core recipe 'kiln2'",
 
     # 4. Fail-closed negative cases: unpinned sources & bad hashes
     onix.testing.assert_error_contains

@@ -6,7 +6,7 @@
 #   #1 nixos_hosts          : <= 1 (only `britton-desktop` until physical cutover; 4 converged hosts locked)
 #   #2 nixpkgs_roots        : per-host `nixpkgs/*` source_rev ceilings across all 5 catalog locks
 #                             + #2A: 0 `nixpkgs/*` source_revs among first-party fleet packages
-#   #3 nix_files_devshell   : repo-wide `.nix` files <= 514 (reconciled with 6280d7f9 noble-ucm-store), `nix develop` in `onixos/tools/` == 0
+#   #3 nix_files_devshell   : repo-wide `.nix` files <= 511 (dead .nix audit: removed 3 orphaned files), `nix develop` in `onixos/tools/` == 0
 #   #4 nix_ci_checks        : `nix build` in `onixos/tools/` == 0, `verify-onixos-pure.nu` present & zero-Nix
 #   #5 nix_deploy_tools     : `nix-store` invocations in `onixos/tools/` <= 1 (legacy `parity` only)
 #   #6 nix_store_prefix     : per-host `/nix/store/` store_path ceilings across all 5 catalog locks
@@ -15,7 +15,7 @@
 
 const MAX_NIXOS_HOSTS = 1
 const MIN_CONVERGED_ONIXOS_HOSTS = 4
-const MAX_REPO_NIX_FILES = 514
+const MAX_REPO_NIX_FILES = 511
 const MAX_TOOLS_NIX_DEVELOP = 0
 const MAX_TOOLS_NIX_BUILD = 0
 const MAX_TOOLS_NIX_STORE = 1

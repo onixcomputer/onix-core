@@ -125,6 +125,48 @@ fun onix =>
     && !(std.string.contains "/" v)
     && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$" v
   in
+  let is_valid_systemd_user_dropin_path = fun v =>
+    if !(std.is_string v)
+    || std.string.length v == 0
+    || std.string.length v > 1024
+    || has_ctrl v
+    || has_ws v
+    || std.string.substring 0 1 v == "/"
+    || std.string.contains "//" v
+    || std.string.contains "\\" v then
+      false
+    else
+      let segs = std.string.split "/" v in
+      if std.array.length segs != 5
+      || !(segs |> std.array.all (fun seg => seg != "" && seg != "." && seg != "..")) then
+        false
+      else
+        let dir_name = std.array.at 3 segs in
+        let file_name = std.array.at 4 segs in
+        let dir_len = std.string.length dir_name in
+        std.array.at 0 segs == ".config"
+        && std.array.at 1 segs == "systemd"
+        && std.array.at 2 segs == "user"
+        && dir_len > 2
+        && std.string.substring (dir_len - 2) dir_len dir_name == ".d"
+        && is_valid_user_unit_name (std.string.substring 0 (dir_len - 2) dir_name)
+        && std.string.length file_name <= 128
+        && !(std.string.is_match "^[.-]" file_name)
+        && !(std.string.contains ".." file_name)
+        && !(std.string.contains ":" file_name)
+        && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\\.conf$" file_name
+  in
+  let is_systemd_user_dropin_candidate = fun v =>
+    if !(std.is_string v) then
+      false
+    else
+      let segs = std.string.split "/" v in
+      std.array.length segs >= 4
+      && std.array.at 0 segs == ".config"
+      && std.array.at 1 segs == "systemd"
+      && std.array.at 2 segs == "user"
+      && std.string.is_match "\\.d$" (std.array.at 3 segs)
+  in
   let is_valid_vault_scope = fun v =>
     std.is_string v
     && !(has_ctrl v)
@@ -483,6 +525,32 @@ fun onix =>
       else
         'Ok
   in
+  let _validate_systemd_user_dropin_path_impl = fun path =>
+    if is_valid_systemd_user_dropin_path path then
+      'Ok
+    else
+      'Error {
+        message = "mantle-home: invalid systemd user unit drop-in path '%{std.to_string path}' (expected .config/systemd/user/<valid-unit>.d/<valid-name>.conf without '..', ':', or nested subdirs)",
+      }
+  in
+  let _validate_files_systemd_dropins_impl = fun files_map =>
+    if !(std.is_record files_map) then
+      'Error { message = "mantle-home: files must be a record" }
+    else
+      let dropin_errs =
+        std.record.fields files_map
+        |> std.array.flat_map (fun fk =>
+          if is_systemd_user_dropin_candidate fk && !(is_valid_systemd_user_dropin_path fk) then
+            ["mantle-home: files.'%{fk}' invalid systemd user unit drop-in path (expected .config/systemd/user/<valid-unit>.d/<valid-name>.conf without '..', ':', or nested subdirs)"]
+          else
+            []
+        )
+      in
+      if std.array.length dropin_errs > 0 then
+        'Error { message = std.string.join "; " dropin_errs }
+      else
+        'Ok
+  in
   let _validate_manifest_overlaps_impl = fun manifest =>
     if !(std.is_record manifest) then
       'Error { message = "mantle-home: manifest must be a record" }
@@ -495,7 +563,11 @@ fun onix =>
       if wants_res != 'Ok then
         wants_res
       else
-        _validate_packages_with_files_impl pkgs files_map
+        let dropins_res = _validate_files_systemd_dropins_impl files_map in
+        if dropins_res != 'Ok then
+          dropins_res
+        else
+          _validate_packages_with_files_impl pkgs files_map
   in
 
   let _validate_settings_impl = fun cfg =>
@@ -565,6 +637,8 @@ fun onix =>
     _validate_enabled_user_units | not_exported = _validate_enabled_user_units_impl,
     _validate_enabled_user_units_with_files | not_exported = _validate_enabled_user_units_with_files_impl,
     _validate_packages_with_files | not_exported = _validate_packages_with_files_impl,
+    _validate_systemd_user_dropin_path | not_exported = _validate_systemd_user_dropin_path_impl,
+    _validate_files_systemd_dropins | not_exported = _validate_files_systemd_dropins_impl,
     _validate_manifest_overlaps | not_exported = _validate_manifest_overlaps_impl,
     CredentialSpec | not_exported = CredentialSpec,
     SystemdTargetName | not_exported = SystemdTargetName,
@@ -1115,6 +1189,18 @@ fun onix =>
         session_svc_with_creds_out.user_units."mantle-home-session-brittonr.service".sections.Service.ExecStart
           == "/run/current-system/sw/bin/mantle home apply --adopt --json /etc/onix-desktop/home-manifest.json",
         std.string.contains "/mantle/store" session_svc_out.units."mantle-home-brittonr.service".sections.Unit.RequiresMountsFor,
+        # Systemd user unit drop-in parity (.config/systemd/user/<valid-unit>.d/<valid-name>.conf)
+        onix.testing.assert_ok (_validate_systemd_user_dropin_path_impl ".config/systemd/user/graphical-session.target.d/50-ssh-clipboard.conf"),
+        onix.testing.assert_ok (_validate_systemd_user_dropin_path_impl ".config/systemd/user/ssh-clipboard.service.d/50-onix-session.conf"),
+        onix.testing.assert_error_contains
+          (_validate_systemd_user_dropin_path_impl ".config/systemd/user/bad.mount.d/50.conf")
+          "invalid systemd user unit drop-in path",
+        onix.testing.assert_error_contains
+          (_validate_systemd_user_dropin_path_impl ".config/systemd/user/ssh-clipboard.service.d/sub/50.conf")
+          "invalid systemd user unit drop-in path",
+        onix.testing.assert_error_contains
+          (_validate_systemd_user_dropin_path_impl ".config/systemd/user/ssh-clipboard.service.d/../evil.conf")
+          "invalid systemd user unit drop-in path",
       ]
       |> std.test.assert_all,
   }

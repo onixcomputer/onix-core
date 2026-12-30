@@ -5667,8 +5667,88 @@ fun onix =>
     ]
     |> std.test.assert_all
   in
+  let mantle_devshell_contract_tests =
+    let devshell = import "../mantle-devshell.ncl" in
+    let validate_devshell = devshell._validate_devshell in
+    let clean_devshell = {
+      schema = devshell.schema,
+      name = devshell.name,
+      packages = devshell.packages,
+      env = devshell.env,
+      path_prepend = devshell.path_prepend,
+    }
+    in
+    let serialized = std.serialize 'Json clean_devshell in
+    let required_tool_patterns = [
+      "-mantle-",
+      "-nickel-",
+      "-nushell-",
+      "-jq-",
+      "-git-",
+      "-curl-",
+      "-direnv-",
+      "-openssh-",
+    ]
+    in
+    [
+      # Positive: root zero-Nix <13ms mantle-devshell.ncl satisfies DevShellV1Contract
+      onix.testing.assert_ok (validate_devshell clean_devshell),
+      clean_devshell.schema == "mantle.devshell.v1",
+      clean_devshell.name == "onix-core",
+      std.array.length clean_devshell.packages >= 8,
+      clean_devshell.packages |> std.array.all (fun p => std.string.is_match "^/mantle/store/[A-Za-z0-9._+-]+$" p),
+      !(std.string.contains "/nix/store" serialized),
+      required_tool_patterns
+        |> std.array.all (fun pat => clean_devshell.packages |> std.array.any (fun p => std.string.contains pat p)),
+      clean_devshell.env.ONIX_DEVSHELL == "onix-core",
+      clean_devshell.env.ONIX_DEVSHELL_SCHEMA == "mantle.devshell.v1",
+      clean_devshell.env.ONIX_ZERO_NIX == "1",
+      clean_devshell.env.ONIXOS_EVALUATOR == "mantle",
+      clean_devshell.path_prepend == [],
+
+      # Negative: DevShellV1Contract fails closed on schema drift, unknown fields, traversal, forbidden env, and secrets
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { schema | force = "mantle.devshell.v2" }))
+        "schema",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { unknown_field = true }))
+        "unknown field",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { name | force = "../evil" }))
+        "invalid name",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { packages | force = ["/usr/bin/bash"] }))
+        "packages must be clean",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { packages | force = ["/mantle/store/a/../b"] }))
+        "packages must be clean",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { path_prepend | force = ["/usr/bin:/bin"] }))
+        "path_prepend",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { path_prepend | force = ["/opt/../etc"] }))
+        "path_prepend",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { env | force = { LD_PRELOAD = "/tmp/evil.so" } }))
+        "forbidden env var",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { env | force = { PATH = "/tmp" } }))
+        "forbidden env var",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { env | force = { ASPEN_VAULT_IROH_ADDR = "iroh://x" } }))
+        "forbidden env var",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { env | force = { TOKEN = "ghp_1234567890abcdef" } }))
+        "secret-bearing",
+      onix.testing.assert_error_contains
+        (validate_devshell (clean_devshell & { unset = ["LD_PRELOAD"] }))
+        "unset entries",
+    ]
+    |> std.test.assert_all
+  in
   {
     credentials = credentials_tests,
+    mantle_devshell_contract = mantle_devshell_contract_tests,
     binfmt_origin_bpf_wiring = binfmt_origin_bpf_wiring_tests,
     noble_runtime_wave35_wiring = noble_runtime_wave35_wiring_tests,
     headless_self_healing_watchdog = headless_self_healing_watchdog_tests,

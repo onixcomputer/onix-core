@@ -1,7 +1,9 @@
 # Pure-Nickel Content-Addressed Zero-Nixpkgs Package Recipes Foundation (`mantlepkgs`).
 #
 # Defines the typed `Tier1RecipeCatalog` (`schema = "onixos.mantlepkgs.tier1-recipes.v1"`)
-# for the 12 core daily-driver CLI and Wayland desktop packages targeted for
+# for the 12 core daily-driver CLI and Wayland desktop packages plus the 7 core
+# Onix-owned native Rust/Nushell binaries (`mantle`, `onix`, `aspen-vault`,
+# `onix-creds-agent`, `molten`, `kiln2`, `onixos-rescue`) targeted for
 # `/mantle/store` native builds with ABI-isolated dependencies, `$ORIGIN` ELF
 # relocatability, content-addressed early-cutoff hashing, and deterministic
 # smoke-test verification — ZERO Nixpkgs, ZERO `/nix/store` hardcodes, ZERO
@@ -136,6 +138,11 @@ let valid_categories = [
   "search",
   "cli",
   "compositor",
+  "onix-core",
+  "security",
+  "storage",
+  "orchestration",
+  "rescue",
 ]
 in
 let valid_build_systems = [
@@ -158,6 +165,16 @@ let required_tier1_packages = [
   "bat",
   "eza",
   "niri",
+]
+in
+let required_onix_core_packages = [
+  "mantle",
+  "onix",
+  "aspen-vault",
+  "onix-creds-agent",
+  "molten",
+  "kiln2",
+  "onixos-rescue",
 ]
 in
 
@@ -334,9 +351,16 @@ let _validate_catalog_impl = fun c =>
     'Error { message = "Tier1RecipeCatalog: recipes must be a record" }
   else
     let missing_required =
-      required_tier1_packages
-      |> std.array.filter (fun req => !(std.record.has_field req c.recipes))
-      |> std.array.map (fun req => "Tier1RecipeCatalog: missing required Tier-1 recipe '%{req}'")
+      (
+        required_tier1_packages
+        |> std.array.filter (fun req => !(std.record.has_field req c.recipes))
+        |> std.array.map (fun req => "Tier1RecipeCatalog: missing required Tier-1 recipe '%{req}'")
+      )
+      @ (
+        required_onix_core_packages
+        |> std.array.filter (fun req => !(std.record.has_field req c.recipes))
+        |> std.array.map (fun req => "Tier1RecipeCatalog: missing required Onix-core recipe '%{req}'")
+      )
     in
     let per_recipe_errs =
       std.record.to_array c.recipes
@@ -738,6 +762,230 @@ let catalog_data =
           expect_exit = 0,
         },
       },
+
+      mantle = {
+        name = "mantle",
+        version = "0.1.0-be3d029ea",
+        category = "onix-core",
+        source = {
+          url = "https://github.com/OnixResearch/mantle/archive/be3d029ea67ff836024ba74c297c92d924c6ee18.tar.gz",
+          rev = "be3d029ea67ff836024ba74c297c92d924c6ee18",
+          blake3 = "8c7aba5be49aee20bf4458eab79a151fd0c56bfc554b51ea8500d2d3c36572ec",
+          sha256 = "sha256-0TLeQIV9LbbVU0v/uqKYdwR7JZAjJx83R9jVtoTmIB4=",
+        },
+        build = {
+          system = "cargo",
+          flags = ["--release", "--locked", "--bin", "mantle"],
+          env = {
+            CARGO_PROFILE_RELEASE_LTO = "thin",
+            CARGO_INCREMENTAL = "0",
+          },
+          output_bins = ["mantle"],
+        },
+        abi = {
+          isolated = true,
+          rpath_mode = "origin",
+          early_cutoff_hash_scope = "public_abi",
+          build_deps = ["rustc", "cargo", "lld", "pkg-config"],
+          runtime_deps = ["glibc", "ca-certificates"],
+        },
+        smoke_test = {
+          argv = ["mantle", "--version"],
+          expect_exit = 0,
+        },
+      },
+
+      onix = {
+        name = "onix",
+        version = "0.1.0-ff52c032",
+        category = "onix-core",
+        source = {
+          url = "https://github.com/onixcomputer/OnixOS/archive/ff52c03208db25cbaafd467809425773a2b91abf.tar.gz",
+          rev = "ff52c03208db25cbaafd467809425773a2b91abf",
+          blake3 = "81921f2aee6ba651687c7cd62d74068abe4a55143aed2348b27ae33e799e6a68",
+          sha256 = "sha256-iWrmQj6mFY9C9aRKUcseS0kWMujvBW8724/XSdg4sng=",
+        },
+        build = {
+          system = "cargo",
+          flags = ["--release", "--locked", "--manifest-path", "cli/Cargo.toml", "--bin", "onix"],
+          env = {
+            CARGO_PROFILE_RELEASE_LTO = "thin",
+            CARGO_INCREMENTAL = "0",
+          },
+          output_bins = ["onix"],
+        },
+        abi = {
+          isolated = true,
+          rpath_mode = "origin",
+          early_cutoff_hash_scope = "public_abi",
+          build_deps = ["rustc", "cargo", "lld", "pkg-config"],
+          runtime_deps = ["glibc", "ca-certificates"],
+        },
+        smoke_test = {
+          argv = ["onix", "--version"],
+          expect_exit = 0,
+        },
+      },
+
+      aspen-vault = {
+        name = "aspen-vault",
+        version = "0.1.0-ad3d7e728",
+        category = "security",
+        source = {
+          url = "https://github.com/OnixResearch/aspen/archive/ad3d7e7282850ced7496cafb0fdddcc8253bb1a0.tar.gz",
+          rev = "ad3d7e7282850ced7496cafb0fdddcc8253bb1a0",
+          blake3 = "ca8ada2ac6493fb8e7c4f4abb14cd5bae72861f8c44b7af7a4b02152be76bc04",
+          sha256 = "sha256-1VRG5Xh3FZW6IsZSwPiKaX2IofW6m+CZbUHUxWHGBXg=",
+        },
+        build = {
+          system = "cargo",
+          flags = ["--release", "--locked", "-p", "aspen-vault", "--bin", "aspen-vault"],
+          env = {
+            CARGO_PROFILE_RELEASE_LTO = "thin",
+            CARGO_INCREMENTAL = "0",
+          },
+          output_bins = ["aspen-vault"],
+        },
+        abi = {
+          isolated = true,
+          rpath_mode = "origin",
+          early_cutoff_hash_scope = "public_abi",
+          build_deps = ["rustc", "cargo", "lld", "pkg-config"],
+          runtime_deps = ["glibc", "ca-certificates"],
+        },
+        smoke_test = {
+          argv = ["aspen-vault", "--version"],
+          expect_exit = 0,
+        },
+      },
+
+      onix-creds-agent = {
+        name = "onix-creds-agent",
+        version = "0.1.0-4e94069b",
+        category = "security",
+        source = {
+          url = "https://github.com/onixcomputer/OnixOS/archive/4e94069b3b0007a4132472597effa68fd6da717c.tar.gz",
+          rev = "4e94069b3b0007a4132472597effa68fd6da717c",
+          blake3 = "7b8de1fb9d6dd73e68c4ab85c5b882ccb22e7e3bb9de11f506f40fdf71c82b3c",
+          sha256 = "sha256-Qdx0nP5fKkCqTWi2bm4pkTZJzrwi3hMr120dy00lGns=",
+        },
+        build = {
+          system = "cargo",
+          flags = ["--release", "--locked", "-p", "onix-creds-agent", "--bin", "onix-creds-agent"],
+          env = {
+            CARGO_PROFILE_RELEASE_LTO = "thin",
+            CARGO_INCREMENTAL = "0",
+          },
+          output_bins = ["onix-creds-agent"],
+        },
+        abi = {
+          isolated = true,
+          rpath_mode = "origin",
+          early_cutoff_hash_scope = "public_abi",
+          build_deps = ["rustc", "cargo", "lld", "pkg-config"],
+          runtime_deps = ["glibc", "ca-certificates"],
+        },
+        smoke_test = {
+          argv = ["onix-creds-agent", "--version"],
+          expect_exit = 0,
+        },
+      },
+
+      molten = {
+        name = "molten",
+        version = "0.1.0-765772f24",
+        category = "storage",
+        source = {
+          url = "https://github.com/OnixResearch/aspen/archive/765772f244e62ec885274e38a6f7d9229b82dfc0.tar.gz",
+          rev = "765772f244e62ec885274e38a6f7d9229b82dfc0",
+          blake3 = "eb98aefd6f8cda522603c452de3a12e95847354f03e7ef17c90f0a27ec862c95",
+          sha256 = "sha256-DSitKjoAVRT/kAezad0AgNl/nrHkQAMIETpFhnYmSCA=",
+        },
+        build = {
+          system = "cargo",
+          flags = ["--release", "--locked", "-p", "molten-cli", "--bin", "molten"],
+          env = {
+            CARGO_PROFILE_RELEASE_LTO = "thin",
+            CARGO_INCREMENTAL = "0",
+          },
+          output_bins = ["molten"],
+        },
+        abi = {
+          isolated = true,
+          rpath_mode = "origin",
+          early_cutoff_hash_scope = "public_abi",
+          build_deps = ["rustc", "cargo", "lld", "pkg-config"],
+          runtime_deps = ["glibc", "ca-certificates"],
+        },
+        smoke_test = {
+          argv = ["molten", "--version"],
+          expect_exit = 0,
+        },
+      },
+
+      kiln2 = {
+        name = "kiln2",
+        version = "0.2.0-e00ba717",
+        category = "orchestration",
+        source = {
+          url = "https://github.com/OnixResearch/kiln2/archive/e00ba7179507cd0181ab72841f4aa74728e85423.tar.gz",
+          rev = "e00ba7179507cd0181ab72841f4aa74728e85423",
+          blake3 = "e23464e985c66f0d6486ce5a630a7da43a574ec530496b3a1d6d340bb732d81a",
+          sha256 = "sha256-zHHy75iwWFN5dm+qjtmt2p1VqPIPirmTDOh3feSnEvg=",
+        },
+        build = {
+          system = "cargo",
+          flags = ["--release", "--locked", "-p", "kiln-cli", "--bin", "kiln2"],
+          env = {
+            CARGO_PROFILE_RELEASE_LTO = "thin",
+            CARGO_INCREMENTAL = "0",
+          },
+          output_bins = ["kiln2"],
+        },
+        abi = {
+          isolated = true,
+          rpath_mode = "origin",
+          early_cutoff_hash_scope = "public_abi",
+          build_deps = ["rustc", "cargo", "lld", "pkg-config"],
+          runtime_deps = ["glibc", "ca-certificates"],
+        },
+        smoke_test = {
+          argv = ["kiln2", "--version"],
+          expect_exit = 0,
+        },
+      },
+
+      onixos-rescue = {
+        name = "onixos-rescue",
+        version = "0.1.0-f91210b3",
+        category = "rescue",
+        source = {
+          url = "https://github.com/onixcomputer/OnixOS/archive/f91210b37774403a8e76e1d716bc022f3e78f2df.tar.gz",
+          rev = "f91210b37774403a8e76e1d716bc022f3e78f2df",
+          blake3 = "70894cc0bc80ada8f289366e75745e330bf0459280e28a5119967b217f16b66f",
+          sha256 = "sha256-INEhJY6JShtvNwtobuqWpKRrQ29wO/sDLyF5H3Kw4/0=",
+        },
+        build = {
+          system = "cargo",
+          flags = ["--release", "--locked", "-p", "onixos-rescue", "--bin", "onixos-rescue"],
+          env = {
+            CARGO_PROFILE_RELEASE_LTO = "thin",
+            CARGO_INCREMENTAL = "0",
+          },
+          output_bins = ["onixos-rescue"],
+        },
+        abi = {
+          isolated = true,
+          rpath_mode = "origin",
+          early_cutoff_hash_scope = "public_abi",
+          build_deps = ["rustc", "cargo", "lld"],
+          runtime_deps = ["musl"],
+        },
+        smoke_test = {
+          argv = ["onixos-rescue", "--version"],
+          expect_exit = 0,
+        },
+      },
     },
   } | Tier1RecipeCatalog
 in
@@ -746,4 +994,5 @@ catalog_data
   _validate_catalog | not_exported = _validate_catalog_impl,
   Tier1RecipeCatalog | not_exported = Tier1RecipeCatalog,
   _required_tier1_packages | not_exported = required_tier1_packages,
+  _required_onix_core_packages | not_exported = required_onix_core_packages,
 }

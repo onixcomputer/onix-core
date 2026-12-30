@@ -309,6 +309,41 @@ fun onix =>
   let allowed_cred_keys = ["provider", "unit", "scope", "artifact", "file", "runtime_rel_path"] in
   let allowed_modes = ["immutable", "reactive", "seeded"] in
 
+  let is_valid_systemd_user_dropin_path = fun v =>
+    if !(is_safe_rel_path v) || std.string.is_match "\\s" v then
+      false
+    else
+      let segs = std.string.split "/" v in
+      if std.array.length segs != 5 then
+        false
+      else
+        let dir_name = std.array.at 3 segs in
+        let file_name = std.array.at 4 segs in
+        let dir_len = std.string.length dir_name in
+        std.array.at 0 segs == ".config"
+        && std.array.at 1 segs == "systemd"
+        && std.array.at 2 segs == "user"
+        && dir_len > 2
+        && std.string.substring (dir_len - 2) dir_len dir_name == ".d"
+        && is_valid_user_unit_name (std.string.substring 0 (dir_len - 2) dir_name)
+        && std.string.length file_name <= 128
+        && !(std.string.is_match "^[.-]" file_name)
+        && !(std.string.contains ".." file_name)
+        && !(std.string.contains ":" file_name)
+        && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\\.conf$" file_name
+  in
+  let is_systemd_user_dropin_candidate = fun v =>
+    if !(std.is_string v) then
+      false
+    else
+      let segs = std.string.split "/" v in
+      std.array.length segs >= 4
+      && std.array.at 0 segs == ".config"
+      && std.array.at 1 segs == "systemd"
+      && std.array.at 2 segs == "user"
+      && std.string.is_match "\\.d$" (std.array.at 3 segs)
+  in
+
   let _validate_home_manifest_impl = fun m =>
     if !(std.is_record m) then
       'Error { message = "home-manifest: expected a record" }
@@ -408,6 +443,8 @@ fun onix =>
               let f = e.value in
               if !(is_safe_rel_path path) then
                 ["files.'%{path}': target must be a clean relative path without leading '/' or '..'"]
+              else if is_systemd_user_dropin_candidate path && !(is_valid_systemd_user_dropin_path path) then
+                ["files.'%{path}': invalid systemd user unit drop-in path (expected .config/systemd/user/<valid-unit>.d/<valid-name>.conf without '..', ':', or nested subdirs)"]
               else if !(std.is_record f) then
                 ["files.'%{path}': entry must be a record"]
               else

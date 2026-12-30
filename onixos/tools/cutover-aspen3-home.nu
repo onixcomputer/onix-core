@@ -144,6 +144,51 @@ def scan-live-hm-critical [home_dir: string, declared_files: list<string>]: noth
   $uncovered
 }
 
+def is-valid-user-unit-name [name: string]: nothing -> bool {
+  if ($name | is-empty) or (($name | str length) > 128) {
+    return false
+  }
+  if ($name | str contains "..") or ($name | str contains ":") or ($name | str contains "/") {
+    return false
+  }
+  if ($name =~ '^[.-]') {
+    return false
+  }
+  $name =~ '^[A-Za-z0-9][A-Za-z0-9_@.-]{0,127}\.(service|path|timer|socket|target)$'
+}
+
+def is-valid-systemd-user-dropin-path [rel_path: string]: nothing -> bool {
+  if ($rel_path | is-empty) or (($rel_path | str length) > 1024) {
+    return false
+  }
+  if ($rel_path | str starts-with "/") or ($rel_path | str contains "//") or ($rel_path | str contains "\\") or ($rel_path | str contains "..") {
+    return false
+  }
+  if ($rel_path =~ '\s') {
+    return false
+  }
+  let segs = ($rel_path | split row "/")
+  if ($segs | length) != 5 {
+    return false
+  }
+  if (($segs | get 0) != ".config") or (($segs | get 1) != "systemd") or (($segs | get 2) != "user") {
+    return false
+  }
+  let dir_name = ($segs | get 3)
+  let file_name = ($segs | get 4)
+  if (not ($dir_name | str ends-with ".d")) or (($dir_name | str length) <= 2) {
+    return false
+  }
+  let unit_name = ($dir_name | str substring 0..<(($dir_name | str length) - 2))
+  if not (is-valid-user-unit-name $unit_name) {
+    return false
+  }
+  if (($file_name | str length) > 128) or ($file_name =~ '^[.-]') or ($file_name | str contains "..") or ($file_name | str contains ":") {
+    return false
+  }
+  $file_name =~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\.conf$'
+}
+
 def scan-live-hm-user-units [home_dir: string, declared_units: list<string>]: nothing -> list<record<unit: string, target: string>> {
   let unit_dir = ($home_dir | path join ".config/systemd/user")
   if not ($unit_dir | path exists) {
@@ -156,7 +201,7 @@ def scan-live-hm-user-units [home_dir: string, declared_units: list<string>]: no
       continue
     }
     let uname = ($entry.name | path basename)
-    if not (($uname | str ends-with ".service") or ($uname | str ends-with ".path") or ($uname | str ends-with ".timer")) {
+    if not (is-valid-user-unit-name $uname) {
       continue
     }
     let tgt = ($entry.target? | default "")
@@ -169,6 +214,42 @@ def scan-live-hm-user-units [home_dir: string, declared_units: list<string>]: no
     }
   }
   $uncovered | sort-by unit
+}
+
+def scan-live-hm-user-unit-dropins [home_dir: string, declared_files: list<string>]: nothing -> list<record<rel_path: string, target: string, valid_dropin: bool>> {
+  let unit_dir = ($home_dir | path join ".config/systemd/user")
+  if not ($unit_dir | path exists) {
+    return []
+  }
+  let entries = (try { ls -a --long $unit_dir } catch { [] })
+  mut uncovered = []
+  for entry in $entries {
+    let dname = ($entry.name | path basename)
+    if (not ($dname | str ends-with ".d")) or (($entry.type? | default "") != "dir" and ($entry.type? | default "") != "symlink") {
+      continue
+    }
+    let sub_entries = (try { ls -a --long $entry.name } catch { [] })
+    for sub in $sub_entries {
+      if ($sub.type? | default "") != "symlink" {
+        continue
+      }
+      let fname = ($sub.name | path basename)
+      let rel = $".config/systemd/user/($dname)/($fname)"
+      let tgt = ($sub.target? | default "")
+      let is_hm = (
+        ($tgt | str contains "home-manager-files")
+        or ($tgt | str contains "home-manager-generation")
+      )
+      if $is_hm and (not ($rel in $declared_files)) {
+        $uncovered = ($uncovered | append {
+          rel_path: $rel
+          target: $tgt
+          valid_dropin: (is-valid-systemd-user-dropin-path $rel)
+        })
+      }
+    }
+  }
+  $uncovered | sort-by rel_path
 }
 
 def write-atomic-json [dest: string, content: string]: nothing -> nothing {
@@ -189,6 +270,7 @@ def main [
   --mantle-bin: string = ""      # Explicit `mantle` binary path
   --nickel-bin: string = ""      # Explicit `nickel` binary path
   --adopt                        # Plan adopting unmanaged existing files/symlinks
+  --verify-import-parity         # Require live `mantle home import-hm` to succeed with `skipped_count == 0` (100% HM parity) before retiring `hm-aspen3`
   --report-out: string = ""      # Optional atomic JSON report output path
   --strict                       # Exit non-zero if ready_for_hm_removal is false
   --json                         # Emit machine-readable JSON report (default output format)
@@ -264,7 +346,13 @@ def main [
       mut hm_import_error = ""
       mut hm_imported_files: list<string> = []
       mut hm_imported_units: list<string> = []
+      mut hm_imported_dropins: list<string> = []
+      mut hm_invalid_dropin_paths: list<string> = []
       mut hm_imported_packages_count = 0
+      mut hm_import_skipped_count = 0
+      mut hm_import_skipped_secrets_count = 0
+      mut hm_import_skipped: list<any> = []
+      mut hm_import_manifest_blake3 = ""
 
       if ($hm_gen | is-not-empty) {
         if ($mantle | is-empty) {
@@ -277,16 +365,36 @@ def main [
           )
           if $imp_res.exit_code == 0 and ($hm_out_json | path exists) {
             let hm_doc = (open --raw $hm_out_json | from json)
+            let imp_payload = (try { $imp_res.stdout | from json } catch { null })
             $hm_import_status = "imported"
             $hm_imported_files = ($hm_doc.files? | default {} | columns | sort)
             $hm_imported_units = ($hm_doc.user_units? | default {} | columns | sort)
             $hm_imported_packages_count = ($hm_doc.packages? | default [] | length)
+            let dropin_candidates = (
+              $hm_imported_files
+              | where { |f| ($f | str starts-with ".config/systemd/user/") and ($f | str contains ".d/") }
+            )
+            $hm_imported_dropins = ($dropin_candidates | where { |f| is-valid-systemd-user-dropin-path $f } | sort)
+            $hm_invalid_dropin_paths = ($dropin_candidates | where { |f| not (is-valid-systemd-user-dropin-path $f) } | sort)
+            if $imp_payload != null {
+              $hm_import_skipped = ($imp_payload.skipped? | default [])
+              $hm_import_skipped_count = ($imp_payload.summary?.skipped_count? | default ($hm_import_skipped | length))
+              $hm_import_skipped_secrets_count = ($imp_payload.summary?.skipped_secrets_count? | default 0)
+              $hm_import_manifest_blake3 = ($imp_payload.manifest_blake3? | default "")
+            }
           } else {
             $hm_import_status = "import_failed"
             $hm_import_error = ($imp_res.stderr | str trim)
           }
         }
       }
+
+      let import_parity_verified = (
+        ($hm_import_status == "imported")
+        and ($hm_import_skipped_count == 0)
+        and ($hm_import_skipped | is-empty)
+        and ($hm_invalid_dropin_paths | is-empty)
+      )
 
       # 3. Diff HM-imported files & user units against declarative manifest
       let covered_hm_files = ($hm_imported_files | where { |f| $f in $declared_files })
@@ -296,9 +404,10 @@ def main [
       let covered_hm_units = ($hm_imported_units | where { |u| $u in $declared_units })
       let hm_only_units_from_import = ($hm_imported_units | where { |u| not ($u in $declared_units) })
 
-      # 4. Scan live home directory for residual HM-owned critical dotfiles & user units
+      # 4. Scan live home directory for residual HM-owned critical dotfiles, user units & drop-ins
       let live_hm_only_critical = (scan-live-hm-critical $target_home $declared_files)
       let live_hm_only_units = (scan-live-hm-user-units $target_home $declared_units)
+      let live_hm_only_dropins = (scan-live-hm-user-unit-dropins $target_home $declared_files)
 
       let all_hm_only_critical = (
         $hm_only_critical_from_import
@@ -309,6 +418,12 @@ def main [
       let all_hm_only_units = (
         $hm_only_units_from_import
         | append ($live_hm_only_units | each { |r| $r.unit })
+        | uniq
+        | sort
+      )
+      let all_hm_only_dropins = (
+        ($hm_imported_dropins | where { |d| not ($d in $declared_files) })
+        | append ($live_hm_only_dropins | each { |r| $r.rel_path })
         | uniq
         | sort
       )
@@ -360,7 +475,9 @@ def main [
         and ($plan_conflicts == 0)
         and ($all_hm_only_critical | is-empty)
         and ($all_hm_only_units | is-empty)
+        and ($hm_invalid_dropin_paths | is-empty)
         and ($hm_import_status != "import_failed")
+        and ((not $verify_import_parity) or $import_parity_verified)
       )
 
       let elapsed_ms = ((((date now) - $t0) / 1ms) | math round --precision 2)
@@ -371,6 +488,7 @@ def main [
         home_dir: $target_home
         manifest_path: $manifest_path
         adopt_mode: $adopt
+        verify_import_parity: $verify_import_parity
         mantle_bin: $mantle
         nickel_bin: $nickel
         nix_invocations: 0
@@ -389,8 +507,16 @@ def main [
           generation_path: $hm_gen
           import_status: $hm_import_status
           import_error: $hm_import_error
+          import_manifest_blake3: $hm_import_manifest_blake3
+          import_parity_verified: $import_parity_verified
+          skipped_count: $hm_import_skipped_count
+          skipped_secrets_count: $hm_import_skipped_secrets_count
+          skipped_entries: $hm_import_skipped
           imported_file_count: ($hm_imported_files | length)
           imported_user_unit_count: ($hm_imported_units | length)
+          imported_dropin_count: ($hm_imported_dropins | length)
+          imported_dropins: $hm_imported_dropins
+          invalid_dropin_paths: $hm_invalid_dropin_paths
           imported_package_count: $hm_imported_packages_count
           covered_file_count: ($covered_hm_files | length)
           hm_only_file_count: ($hm_only_files | length)
@@ -398,8 +524,10 @@ def main [
           covered_user_unit_count: ($covered_hm_units | length)
           hm_only_critical_dotfiles: $all_hm_only_critical
           hm_only_user_units: $all_hm_only_units
+          hm_only_user_unit_dropins: $all_hm_only_dropins
           live_hm_only_critical_symlinks: $live_hm_only_critical
           live_hm_only_user_unit_symlinks: $live_hm_only_units
+          live_hm_only_user_unit_dropin_symlinks: $live_hm_only_dropins
         }
         mantle_home_plan: {
           status: $plan_status
@@ -443,6 +571,9 @@ def main [
   }
   print $report_json
 
+  if $verify_import_parity and (not $result.home_manager_audit.import_parity_verified) {
+    exit 1
+  }
   if $strict and (not $result.ready_for_hm_removal) {
     exit 1
   }

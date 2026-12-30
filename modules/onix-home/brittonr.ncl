@@ -113,6 +113,42 @@ let is_valid_systemd_target_name = fun v =>
   && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}\\.target$" v
 in
 
+let is_valid_systemd_user_dropin_path = fun v =>
+  if !(is_safe_rel_path v) || std.string.is_match "\\s" v then
+    false
+  else
+    let segs = std.string.split "/" v in
+    if std.array.length segs != 5 then
+      false
+    else
+      let dir_name = std.array.at 3 segs in
+      let file_name = std.array.at 4 segs in
+      let dir_len = std.string.length dir_name in
+      std.array.at 0 segs == ".config"
+      && std.array.at 1 segs == "systemd"
+      && std.array.at 2 segs == "user"
+      && dir_len > 2
+      && std.string.substring (dir_len - 2) dir_len dir_name == ".d"
+      && is_valid_unit_name (std.string.substring 0 (dir_len - 2) dir_name)
+      && std.string.length file_name <= 128
+      && !(std.string.is_match "^[.-]" file_name)
+      && !(std.string.contains ".." file_name)
+      && !(std.string.contains ":" file_name)
+      && std.string.is_match "^[A-Za-z0-9][A-Za-z0-9._-]{0,122}\\.conf$" file_name
+in
+
+let is_systemd_user_dropin_candidate = fun v =>
+  if !(std.is_string v) then
+    false
+  else
+    let segs = std.string.split "/" v in
+    std.array.length segs >= 4
+    && std.array.at 0 segs == ".config"
+    && std.array.at 1 segs == "systemd"
+    && std.array.at 2 segs == "user"
+    && std.string.is_match "\\.d$" (std.array.at 3 segs)
+in
+
 let is_safe_token = fun v =>
   std.is_string v
   && std.string.length v > 0
@@ -536,6 +572,11 @@ let HomeManifestInvariant =
       |> std.array.filter (fun k => !(is_safe_rel_path k))
       |> std.array.map (fun k => "invalid relative file target \"%{k}\"")
     in
+    let bad_dropin_keys =
+      file_keys
+      |> std.array.filter (fun k => is_systemd_user_dropin_candidate k && !(is_valid_systemd_user_dropin_path k))
+      |> std.array.map (fun k => "invalid systemd user unit drop-in path \"%{k}\" (expected .config/systemd/user/<valid-unit>.d/<valid-name>.conf without '..' or nested subdirs)")
+    in
     let bad_unit_keys =
       unit_keys
       |> std.array.filter (fun k => !(is_valid_unit_name k))
@@ -639,6 +680,7 @@ let HomeManifestInvariant =
     let errors =
       dup_pkg_names
       @ bad_file_keys
+      @ bad_dropin_keys
       @ bad_unit_keys
       @ empty_units
       @ enabled_unit_errors

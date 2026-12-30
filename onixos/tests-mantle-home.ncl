@@ -207,6 +207,8 @@ fun onix =>
   let validate_enabled = mantle_home_mod._validate_enabled_user_units in
   let validate_enabled_with_files = mantle_home_mod._validate_enabled_user_units_with_files in
   let validate_packages_with_files = mantle_home_mod._validate_packages_with_files in
+  let validate_dropin_path = mantle_home_mod._validate_systemd_user_dropin_path in
+  let validate_files_dropins = mantle_home_mod._validate_files_systemd_dropins in
   let validate_manifest_overlaps = mantle_home_mod._validate_manifest_overlaps in
   let plain_cfg = {
     username = "brittonr",
@@ -858,5 +860,91 @@ fun onix =>
     !(std.record.has_field ".config/onix/niri-keybinds.json" aspen3_desktop_home.files),
     std.record.has_field ".config/onix/mantle-cockpit-manifest.json" aspen3_desktop_home.files,
     std.record.has_field ".config/onix/mantle-niri-keybinds.json" aspen3_desktop_home.files,
+
+    # 9. Systemd user unit drop-in parity (.config/systemd/user/<valid-unit>.d/<valid-name>.conf)
+    onix.testing.assert_ok (validate_dropin_path ".config/systemd/user/graphical-session.target.d/50-ssh-clipboard.conf"),
+    onix.testing.assert_ok (validate_dropin_path ".config/systemd/user/ssh-clipboard.service.d/50-onix-session.conf"),
+    onix.testing.assert_ok (validate_dropin_path ".config/systemd/user/yubikey-agent.socket.d/10-override.conf"),
+    onix.testing.assert_ok (
+      validate_manifest_overlaps {
+        packages = [],
+        files = {
+          ".config/systemd/user/graphical-session.target.d/50-ssh-clipboard.conf" = {
+            mode = "immutable",
+            content = "[Unit]\nWants=ssh-clipboard.service\n",
+          },
+          ".config/systemd/user/ssh-clipboard.service.d/50-onix-session.conf" = {
+            mode = "immutable",
+            content = "[Service]\nEnvironment=WAYLAND_DISPLAY=wayland-1\n",
+          },
+        },
+        user_units = sample_user_units,
+        enabled_user_units = { "noctalia-niri-sync.path" = ["default.target"] },
+      }
+    ),
+    onix.testing.assert_ok (
+      onix_desktop_mod._validate_home_manifest (
+        aspen3_desktop_home
+        & {
+          files =
+            aspen3_desktop_home.files
+            & {
+              ".config/systemd/user/graphical-session.target.d/50-ssh-clipboard.conf" = {
+                mode = "immutable",
+                content = "[Unit]\nWants=ssh-clipboard.service\n",
+              },
+              ".config/systemd/user/ssh-clipboard.service.d/50-onix-session.conf" = {
+                mode = "immutable",
+                content = "[Service]\nEnvironment=WAYLAND_DISPLAY=wayland-1\n",
+              },
+            },
+        }
+      )
+    ),
+    onix.testing.assert_error_contains
+      (validate_dropin_path ".config/systemd/user/mnt-data.mount.d/50-bad.conf")
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (validate_dropin_path ".config/systemd/user/ssh-clipboard.service.d/nested/50.conf")
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (validate_dropin_path ".config/systemd/user/ssh-clipboard.service.d/50-bad.sh")
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (validate_dropin_path ".config/systemd/user/ssh-clipboard.service.d/.hidden.conf")
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (validate_dropin_path ".config/systemd/user/ssh-clipboard.service.d/50..bad.conf")
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (validate_dropin_path ".config/systemd/user/../evil.service.d/50.conf")
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (validate_dropin_path ".config/systemd/user/foo:bar.service.d/50.conf")
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (
+        validate_files_dropins {
+          ".config/systemd/user/ssh-clipboard.service.d" = { mode = "immutable", content = "dir" },
+        }
+      )
+      "invalid systemd user unit drop-in path",
+    onix.testing.assert_error_contains
+      (
+        onix_desktop_mod._validate_home_manifest (
+          aspen3_desktop_home
+          & {
+            files =
+              aspen3_desktop_home.files
+              & {
+                ".config/systemd/user/bad.mount.d/50.conf" = {
+                  mode = "immutable",
+                  content = "[Unit]\n",
+                },
+              },
+          }
+        )
+      )
+      "invalid systemd user unit drop-in path",
   ]
   |> std.test.assert_all
