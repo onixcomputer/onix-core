@@ -2939,9 +2939,9 @@ fun onix =>
       std.string.contains "syncthing-" lock.packages.syncthing.store_path,
       std.string.contains "cloud-hypervisor-" lock.packages."cloud-hypervisor".store_path,
       std.string.contains "dnsmasq-" lock.packages.dnsmasq.store_path,
-      lock.packages."kiln-fleet".store_path == "/nix/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
-      lock.packages."noble-fleet-tcb".store_path == "/nix/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
-      lock.packages.tern.store_path == "/nix/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
+      lock.packages."kiln-fleet".store_path == "/mantle/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
+      lock.packages."noble-fleet-tcb".store_path == "/mantle/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
+      lock.packages.tern.store_path == "/mantle/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
       lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
       std.record.has_field "kanata-default.service" aspen3_audit.merged_output.units,
       std.record.has_field "syncthing.service" aspen3_audit.merged_output.units,
@@ -2954,8 +2954,8 @@ fun onix =>
       std.record.has_field "xwayland-satellite" lock.packages,
       std.record.has_field "socat" lock.packages,
       std.record.has_field "diffutils" lock.packages,
-      # Option A zero-Nix Home Manager desktop bridge + gawk pinned & wired on aspen3
-      lock.packages.gawk.store_path == "/nix/store/h96s16mjssibkvk62pvmfm3lwfc3wnwp-gawk-5.4.1",
+      # Option A zero-Nix Home Manager desktop bridge + graduated gawk pinned & wired on aspen3
+      lock.packages.gawk.store_path == "/mantle/store/h96s16mjssibkvk62pvmfm3lwfc3wnwp-gawk-5.4.1",
       lock.packages."home-manager-activation".store_path == "/nix/store/blysg042ns5cv64kvbn3sxq6f0pg6bwc-onixos-home-manager-activation",
       lock.packages."home-manager-profile".store_path == "/nix/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment",
       std.record.has_field "home-manager-profile-brittonr.service" aspen3_audit.merged_output.units,
@@ -2965,7 +2965,11 @@ fun onix =>
       std.array.elem "gawk" aspen3_host_inventory.instances."hm-aspen3".roles.default.settings.extra_system_packages,
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
-      # Graduated /mantle/store packages on aspen3 (20 catalog entries + onixos-rescue = 21 total)
+      # Graduated /mantle/store packages on aspen3 (136 catalog entries + onixos-rescue = 137 total)
+      lock.packages.mantle.store_path == "/mantle/store/4ghgd3r7nj6isjmlr8c6dpisrww77m8s-mantle-7ea162906-x86_64",
+      lock.packages.curl.store_path == "/mantle/store/5lpg7j8y8lf8c4zv318yi4rmgyn5yhip-curl-8.22.0-bin",
+      lock.packages.git.store_path == "/mantle/store/xgw813vgzl2q0696sq45adpj0xd690jq-git-2.56.0",
+      lock.packages.tailscale.store_path == "/mantle/store/as28f0vrmbf5anr3npn7j5szf44cbijv-tailscale-1.104.5",
       lock.packages."aspen-vault".store_path == "/mantle/store/ymw27zs6xxfg9k7wwwx2rjjz5ll2vp6f-aspen-vault-0.1.0-ad3d7e728",
       lock.packages."onix-creds-agent".store_path == "/mantle/store/0wfqhjilhhf7v098x6wcwz9m80s633w7-onix-creds-agent-0.1.0-d25b09c5",
       lock.packages.coreutils.store_path == "/mantle/store/cb987zkxvsv0490753ilrvn5yk7ylgxi-coreutils-9.12",
