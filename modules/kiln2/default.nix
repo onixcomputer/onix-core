@@ -1,14 +1,20 @@
-# Declarative NixOS module for the Wave 15 Mantle-native `kiln2` production
-# cluster stack: `molten-fabric`, `aspen-vault`, and `kiln2` (`--cluster onix-prod`).
+# Declarative NixOS module for the Wave 20.1 Mantle-native `kiln2` production
+# cluster stack: `molten-fabric`, `aspen-vault`, `kiln2` (`--cluster onix-prod`),
+# and `kiln2-cas-quic` (persistent Ed25519 QUIC FastCDC delta CAS).
 #
 # Invariants enforced at evaluation time via NixOS assertions:
-# - Static musl binaries and embedded Web Cockpit assets live exclusively under
-#   `/mantle/store/...` (zero `/nix/store/` runtime references in unit ExecStart
-#   or ReadOnlyPaths).
+# - Static musl binaries (`kiln2`, `moltenStoreBin`, `mantleStoreBin`, `aspenVault`)
+#   and embedded Web Cockpit assets live exclusively under `/mantle/store/...`
+#   (zero `/nix/store/` runtime references in unit ExecStart or ReadOnlyPaths).
+# - Pure-Iroh Wave 20.1 Raft + Ctrl transport (`--iroh-secret-key-file`,
+#   `--iroh-bind`, `--iroh-peer`, `--cas-dir`, `--auto-elect-timeout-ms`,
+#   `--local-write-token-file`) with ZERO plaintext `:8097` replication listener
+#   required when Iroh peers are configured, plus declarative
+#   `/etc/kiln2/iroh-raft-peers.json` and `/etc/kiln2/cas-quic-peers.json`.
 # - Zero local SQLite: `kiln2` boots strictly from durable Redb (`--redb-db-path`
 #   / `--redb-snapshot-path`) with explicit Raft `--role` (`leader` | `follower` |
-#   `witness`), mutual-auth Iroh QUIC `--fabric-peer`, comma-separated multi-peer
-#   `--peer-trust-root`, `--local-node-id`, HMAC-SHA256 webhook verification
+#   `witness`), mutual-auth Iroh QUIC `--fabric-peer` / `--iroh-peer`, comma-separated
+#   multi-peer `--peer-trust-root`, `--local-node-id`, HMAC-SHA256 webhook verification
 #   (`--github-webhook-secret-path`), and static Web Cockpit (`--cockpit-web-dir`).
 # - `molten-fabric` enforces Ed25519 `source-gate-trust.json` startup gating and pure
 #   Nushell service lifecycle scripts (zero POSIX `/bin/sh` or Python glue).
@@ -31,6 +37,7 @@ let
   fleetDirectory = {
     britton-desktop = {
       irohEndpointId = "1dad48e5d69bc0c5b1ae2d6982719a231097fbb13d5e0f7411a89e3bbead39a5";
+      irohRaftEndpointId = "a03bf4cc024f3c89f4a5b70dfeaca779c75e4536e54614292b97dd0f2c45eeb9";
       lanAddress = "192.168.1.252";
       tailscaleAddress = "100.110.43.11";
       defaultFabricPeerHost = "aspen3";
@@ -41,6 +48,7 @@ let
     };
     aspen1 = {
       irohEndpointId = "1188c84b9d6e88f43d06d1a929e4a6f358b18da855ac9cfbbbea0572b3b76a94";
+      irohRaftEndpointId = null;
       lanAddress = "192.168.1.239";
       tailscaleAddress = "100.100.103.95";
       defaultFabricPeerHost = "britton-desktop";
@@ -49,6 +57,7 @@ let
     };
     aspen2 = {
       irohEndpointId = "7599556b6d604900f95517cc868add59230f6abbf2751ade715664cebb5212fa";
+      irohRaftEndpointId = null;
       lanAddress = "192.168.1.130";
       tailscaleAddress = "100.82.25.30";
       defaultFabricPeerHost = "britton-desktop";
@@ -57,6 +66,7 @@ let
     };
     aspen3 = {
       irohEndpointId = "3e0e5afd9d07a21907ebe6e5701727c8258943026ada068d30295916186cf85b";
+      irohRaftEndpointId = "20193240b0f3f753edb7414c24b6419b74dcdfe89c8ecb47962e29bae32ff7bc";
       lanAddress = "192.168.1.132";
       tailscaleAddress = "100.108.13.4";
       defaultFabricPeerHost = "britton-desktop";
@@ -67,6 +77,7 @@ let
     };
     britton-mac-pro = {
       irohEndpointId = "9d8990824c42f3bd230c210d04ecb348d9b8895ee119623a99a84cda0d90c846";
+      irohRaftEndpointId = null;
       lanAddress = "192.168.1.52";
       tailscaleAddress = "100.106.23.67";
       defaultFabricPeerHost = "britton-desktop";
@@ -167,11 +178,20 @@ let
 
   kiln2StoreDir = mantleStoreDirOf cfg.binaries.kiln2;
   moltenStoreDir = mantleStoreDirOf cfg.binaries.molten;
+  mantleStoreDir =
+    if cfg.mantleStoreBin != null then mantleStoreDirOf cfg.mantleStoreBin else null;
   aspenVaultStoreDir = mantleStoreDirOf cfg.binaries.aspenVault;
   nushellStoreDir = mantleStoreDirOf cfg.binaries.nushell;
 
+  selectedCasQuicListen =
+    if cfg.casQuic.listen != null then
+      cfg.casQuic.listen
+    else
+      "${selectedLocalBindAddress}:${toString cfg.casQuic.port}";
+
   isMantleStorePath = path: lib.hasPrefix "/mantle/store/" path && !(lib.hasInfix "/nix/store/" path);
   isHex64 = s: builtins.match "^[0-9a-f]{64}$" s != null;
+  isIrohPeerSpec = s: builtins.match "^[0-9a-f]{64}@.+:[0-9]+$" s != null;
   isPeerTrustRootCsv =
     s:
     let
@@ -197,6 +217,78 @@ let
   peerMapJson = json.generate "aspen-vault-peer-map.json" {
     peers = peerMapPeers;
   };
+
+  defaultIrohRaftPeers = lib.mapAttrs (
+    hostName: entry:
+    let
+      peerIp = resolveHostAddress entry selectedPeerBindMode;
+    in
+    {
+      host = hostName;
+      addr = "${peerIp}:${toString cfg.irohRaftPort}";
+      iroh_raft_addr = "${peerIp}:${toString cfg.irohRaftPort}";
+      endpoint_id = entry.irohRaftEndpointId;
+      iroh_endpoint_id = entry.irohRaftEndpointId;
+      cas_quic_addr = "${peerIp}:${toString cfg.casQuic.port}";
+    }
+  ) (lib.filterAttrs (_: entry: entry.irohRaftEndpointId != null) fleetDirectory);
+
+  effectiveIrohRaftPeers =
+    if cfg.irohRaftPeers != { } then
+      lib.mapAttrs (hostName: p: {
+        host = if p.host != null then p.host else hostName;
+        addr = p.addr;
+        iroh_raft_addr = p.addr;
+        endpoint_id = p.endpointId;
+        iroh_endpoint_id = p.endpointId;
+        cas_quic_addr = p.casQuicAddr;
+      }) cfg.irohRaftPeers
+    else
+      defaultIrohRaftPeers;
+
+  irohRaftPeersJson = json.generate "kiln2-iroh-raft-peers.json" {
+    schema = "kiln2.iroh-raft-peers.v1";
+    transport = "iroh-1.5-quic";
+    raft_alpn = "/onix/kiln2-raft/1";
+    ctrl_alpn = "/onix/kiln2-ctrl/1";
+    port = cfg.irohRaftPort;
+    peers = effectiveIrohRaftPeers;
+  };
+
+  defaultCasQuicPeers = lib.mapAttrs (
+    hostName: entry:
+    let
+      peerIp = resolveHostAddress entry selectedPeerBindMode;
+    in
+    {
+      host = hostName;
+      addr = "${peerIp}:${toString cfg.casQuic.port}";
+      endpoint_id = entry.irohRaftEndpointId;
+      store_dir = cfg.casQuic.storeDir;
+    }
+  ) (lib.filterAttrs (_: entry: entry.irohRaftEndpointId != null) fleetDirectory);
+
+  effectiveCasQuicPeers =
+    if cfg.casQuic.peers != { } then
+      lib.mapAttrs (hostName: p: {
+        host = if p.host != null then p.host else hostName;
+        addr = p.addr;
+        endpoint_id = p.endpointId;
+        store_dir = p.storeDir;
+      }) cfg.casQuic.peers
+    else
+      defaultCasQuicPeers;
+
+  casQuicPeersJson = json.generate "kiln2-cas-quic-peers.json" {
+    schema = "kiln2.cas-quic-peers.v1";
+    transport = "quic";
+    alpn = "/onix/mantle-delta/1";
+    port = cfg.casQuic.port;
+    max_payload_bytes = cfg.casQuic.maxPayloadBytes;
+    peers = effectiveCasQuicPeers;
+  };
+
+  hasPureIrohConfig = cfg.irohSecretKeyFile != null || cfg.irohPeers != [ ] || cfg.irohRaftPeers != { };
 
   trustedSourceGatePubkeysJson = json.generate "molten-trusted-source-gate-pubkeys.json" {
     schema = "molten-trusted-source-gate-pubkeys-v1";
@@ -229,7 +321,7 @@ let
       "--cluster"
       cfg.clusterId
     ]
-    ++ lib.optionals (!cfg.shadowReadonly) [
+    ++ lib.optionals (!cfg.shadowReadonly && selectedFabricPeerUri != "") [
       "--fabric-peer"
       selectedFabricPeerUri
     ]
@@ -246,6 +338,18 @@ let
       "--bind"
       cfg.httpBind
     ]
+    ++ lib.optionals (cfg.irohSecretKeyFile != null) [
+      "--iroh-secret-key-file"
+      cfg.irohSecretKeyFile
+    ]
+    ++ lib.optionals (cfg.irohBind != null) [
+      "--iroh-bind"
+      cfg.irohBind
+    ]
+    ++ lib.concatMap (peer: [
+      "--iroh-peer"
+      peer
+    ]) (lib.optionals (!cfg.shadowReadonly) cfg.irohPeers)
     ++ lib.optionals (cfg.replicationBind != null && !cfg.shadowReadonly) [
       "--replication-bind"
       cfg.replicationBind
@@ -263,6 +367,10 @@ let
       (toString cfg.generation)
       "--max-requests"
       (toString cfg.maxRequests)
+    ]
+    ++ lib.optionals (cfg.autoElectTimeoutMs > 0 && !cfg.shadowReadonly) [
+      "--auto-elect-timeout-ms"
+      (toString cfg.autoElectTimeoutMs)
     ]
     ++ lib.optionals (cfg.redbDbPath != null) [
       "--redb-db-path"
@@ -289,6 +397,14 @@ let
       "--github-webhook-secret-path"
       cfg.githubWebhookSecretPath
     ]
+    ++ lib.optionals (cfg.localWriteTokenFile != null && !cfg.shadowReadonly) [
+      "--local-write-token-file"
+      cfg.localWriteTokenFile
+    ]
+    ++ lib.optionals (cfg.casDir != null) [
+      "--cas-dir"
+      cfg.casDir
+    ]
     ++ lib.optionals (cfg.cockpitWebDir != null) [
       "--cockpit-web-dir"
       cfg.cockpitWebDir
@@ -303,6 +419,21 @@ let
     ]
     ++ lib.optionals (cfg.githubWebhookSecretPath != null && !cfg.shadowReadonly) [
       (builtins.dirOf cfg.githubWebhookSecretPath)
+    ]
+    ++ lib.optionals (cfg.irohSecretKeyFile != null) [
+      (builtins.dirOf cfg.irohSecretKeyFile)
+    ]
+    ++ lib.optionals (cfg.localWriteTokenFile != null && !cfg.shadowReadonly) [
+      (builtins.dirOf cfg.localWriteTokenFile)
+    ]
+  );
+
+  kiln2ReadWritePaths = lib.unique (
+    [
+      cfg.stateDir
+    ]
+    ++ lib.optionals (cfg.casDir != null && !(lib.hasPrefix "${cfg.stateDir}/" cfg.casDir) && cfg.casDir != cfg.stateDir) [
+      cfg.casDir
     ]
   );
 
@@ -400,7 +531,77 @@ in
     replicationPeers = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      description = "List of Raft replication peer `host:port` endpoints passed via repeatable `--replication-peer`.";
+      description = "Optional legacy Raft replication peer `host:port` endpoints passed via repeatable `--replication-peer` (zero plaintext `:8097` required when `irohPeers` are configured).";
+    };
+
+    irohSecretKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Host-provisioned Ed25519 Iroh Raft/Ctrl secret key path passed to `--iroh-secret-key-file` (e.g. `/etc/kiln2/iroh-raft.key`, outside `/nix/store/`).";
+    };
+
+    irohBind = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Non-wildcard IPv4:port UDP bind for pure-Iroh Raft + Ctrl QUIC transport (`--iroh-bind`, e.g. `100.110.43.11:9456`).";
+    };
+
+    irohPeers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Mutual-Ed25519 Iroh Raft/Ctrl peer specs (`<64-hex>@<ip>:<port>`) passed via repeatable `--iroh-peer`; replaces plaintext `:8097`.";
+    };
+
+    irohRaftPort = lib.mkOption {
+      type = lib.types.port;
+      default = 9456;
+      description = "UDP port for pure-Iroh Raft/Ctrl QUIC transport (`/onix/kiln2-raft/1`, `/onix/kiln2-ctrl/1`) recorded in `/etc/kiln2/iroh-raft-peers.json` and firewall rules.";
+    };
+
+    irohRaftPeers = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            host = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Optional host name override (defaults to attribute name).";
+            };
+            addr = lib.mkOption {
+              type = lib.types.str;
+              description = "Peer Iroh Raft/Ctrl socket address (`<ip>:<port>`).";
+            };
+            endpointId = lib.mkOption {
+              type = lib.types.str;
+              description = "Peer 64-hex Ed25519 Iroh endpoint ID.";
+            };
+            casQuicAddr = lib.mkOption {
+              type = lib.types.str;
+              description = "Peer persistent CAS QUIC socket address (`<ip>:9455`).";
+            };
+          };
+        }
+      );
+      default = { };
+      description = "Declarative peer directory written to `/etc/kiln2/iroh-raft-peers.json` (defaults to canonical fleetDirectory Iroh Raft peers when empty).";
+    };
+
+    casDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "/var/lib/kiln2/cas";
+      description = "Content-addressed BLAKE3 block directory passed to `--cas-dir` (shared with `kiln2-cas-quic.service`).";
+    };
+
+    autoElectTimeoutMs = lib.mkOption {
+      type = lib.types.ints.unsigned;
+      default = 0;
+      description = "Automatic Raft failover watchdog timeout in milliseconds (`--auto-elect-timeout-ms`; `0` disables automatic failover).";
+    };
+
+    localWriteTokenFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional host-provisioned local loopback write-auth token file passed to `--local-write-token-file` (outside `/nix/store/`).";
     };
 
     generation = lib.mkOption {
@@ -524,17 +725,29 @@ in
       description = "Optional Lattice control-plane HTTPS endpoint passed to `--lattice-endpoint`.";
     };
 
+    mantleStoreBin = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Explicit static musl `/mantle/store/.../bin/mantle` binary for `kiln2-cas-quic.service` (required when `casQuic.enable = true`; zero Nix drift).";
+    };
+
+    moltenStoreBin = lib.mkOption {
+      type = lib.types.str;
+      default = "/mantle/store/cccfb3dbfc29a9175cd6542caeb77c3d-molten/bin/molten";
+      description = "Explicit static musl `/mantle/store/.../bin/molten` binary (zero Nix `molten` drift).";
+    };
+
     binaries = {
       kiln2 = lib.mkOption {
         type = lib.types.str;
-        default = "/mantle/store/4eabd55407d5ccf25f7cc5a7557e696d-kiln2/bin/kiln2";
-        description = "Static musl `/mantle/store/.../bin/kiln2` Wave 15 executable (zero NEEDED, zero `/nix/store`).";
+        default = "/mantle/store/fe3460b1b236cfcf2ac8d7a608872e33-kiln2/bin/kiln2";
+        description = "Static musl `/mantle/store/.../bin/kiln2` Wave 20.1 executable (zero NEEDED, zero `/nix/store`).";
       };
 
       molten = lib.mkOption {
         type = lib.types.str;
-        default = "/mantle/store/cccfb3dbfc29a9175cd6542caeb77c3d-molten/bin/molten";
-        description = "Static musl `/mantle/store/.../bin/molten` executable.";
+        default = cfg.moltenStoreBin;
+        description = "Static musl `/mantle/store/.../bin/molten` executable (defaults to `moltenStoreBin`).";
       };
 
       aspenVault = lib.mkOption {
@@ -547,6 +760,79 @@ in
         type = lib.types.str;
         default = "/mantle/store/2463190325fd12dbebdbfd0c38d26bdb-nushell/bin/nu";
         description = "Mantle-adopted `/mantle/store/.../bin/nu` executable used by `molten-fabric` lifecycle scripts.";
+      };
+    };
+
+    casQuic = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Declaratively manage persistent `kiln2-cas-quic.service` (`mantle store delta serve --transport quic`).";
+      };
+
+      listen = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Optional non-wildcard IPv4:port listen address for `kiln2-cas-quic` (defaults to `<selectedLocalBindAddress>:<port>`).";
+      };
+
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 9455;
+        description = "UDP port for `kiln2-cas-quic.service` (`/onix/mantle-delta/1`).";
+      };
+
+      storeDir = lib.mkOption {
+        type = lib.types.str;
+        default = "/var/lib/kiln2/cas";
+        description = "Content-addressed BLAKE3 CAS directory served by `kiln2-cas-quic.service`.";
+      };
+
+      secretKeyFile = lib.mkOption {
+        type = lib.types.str;
+        default = "/etc/kiln2/cas-quic.key";
+        description = "Host-provisioned Ed25519 QUIC secret key path passed to `--secret-key-file` (outside `/nix/store/`).";
+      };
+
+      maxPayloadBytes = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 67108864;
+        description = "Maximum QUIC FastCDC delta payload size in bytes (`--max-payload-bytes`).";
+      };
+
+      logLevel = lib.mkOption {
+        type = lib.types.str;
+        default = "info";
+        description = "Log level passed to `mantle store delta serve --log-level`.";
+      };
+
+      peers = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              host = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Optional host name override (defaults to attribute name).";
+              };
+              addr = lib.mkOption {
+                type = lib.types.str;
+                description = "Peer CAS QUIC socket address (`<ip>:9455`).";
+              };
+              endpointId = lib.mkOption {
+                type = lib.types.str;
+                description = "Peer 64-hex Ed25519 QUIC endpoint ID.";
+              };
+              storeDir = lib.mkOption {
+                type = lib.types.str;
+                default = "/var/lib/kiln2/cas";
+                description = "Peer CAS store directory.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Declarative CAS QUIC peer map written to `/etc/kiln2/cas-quic-peers.json` (defaults to canonical fleetDirectory peers when empty).";
       };
     };
 
@@ -695,6 +981,18 @@ in
         message = "services.kiln2Cluster.binaries.molten must reside under /mantle/store/ with zero /nix/store/ references.";
       }
       {
+        assertion = isMantleStorePath cfg.moltenStoreBin;
+        message = "services.kiln2Cluster.moltenStoreBin must reside under /mantle/store/ with zero /nix/store/ references.";
+      }
+      {
+        assertion = cfg.mantleStoreBin == null || isMantleStorePath cfg.mantleStoreBin;
+        message = "services.kiln2Cluster.mantleStoreBin must reside under /mantle/store/ with zero /nix/store/ references.";
+      }
+      {
+        assertion = !cfg.casQuic.enable || (cfg.mantleStoreBin != null && isMantleStorePath cfg.mantleStoreBin);
+        message = "services.kiln2Cluster.casQuic.enable=true requires an explicit static musl services.kiln2Cluster.mantleStoreBin under /mantle/store/.";
+      }
+      {
         assertion = !cfg.moltenFabric.enable || isMantleStorePath cfg.binaries.nushell;
         message = "services.kiln2Cluster.binaries.nushell must reside under /mantle/store/ with zero /nix/store/ references.";
       }
@@ -731,9 +1029,44 @@ in
             cfg.clusterId == "onix-prod"
             && isHex64 selectedLocalNodeId
             && isPeerTrustRootCsv selectedPeerTrustRoot
-            && lib.hasPrefix "iroh://" selectedFabricPeerUri
+            && (lib.hasPrefix "iroh://" selectedFabricPeerUri || cfg.irohPeers != [ ])
           );
-        message = "services.kiln2Cluster: live cutover mode requires clusterId=\"onix-prod\", 64-hex localNodeId, 64-hex (or comma-separated multi-peer) peerTrustRoot, and mutual-auth iroh:// fabricPeerUri.";
+        message = "services.kiln2Cluster: live cutover mode requires clusterId=\"onix-prod\", 64-hex localNodeId, 64-hex (or comma-separated multi-peer) peerTrustRoot, and mutual-auth iroh:// fabricPeerUri or irohPeers.";
+      }
+      {
+        assertion =
+          (cfg.irohBind != null || cfg.irohPeers != [ ]) -> (cfg.irohSecretKeyFile != null);
+        message = "services.kiln2Cluster: irohBind and irohPeers require irohSecretKeyFile.";
+      }
+      {
+        assertion =
+          cfg.irohSecretKeyFile == null
+          || (lib.hasPrefix "/" cfg.irohSecretKeyFile && !(lib.hasInfix "/nix/store/" cfg.irohSecretKeyFile));
+        message = "services.kiln2Cluster.irohSecretKeyFile must be an absolute runtime path outside /nix/store/.";
+      }
+      {
+        assertion =
+          cfg.localWriteTokenFile == null
+          || (lib.hasPrefix "/" cfg.localWriteTokenFile && !(lib.hasInfix "/nix/store/" cfg.localWriteTokenFile));
+        message = "services.kiln2Cluster.localWriteTokenFile must be an absolute runtime path outside /nix/store/.";
+      }
+      {
+        assertion = cfg.irohBind == null || !(lib.hasPrefix "0.0.0.0:" cfg.irohBind);
+        message = "services.kiln2Cluster.irohBind forbids wildcard 0.0.0.0 binds.";
+      }
+      {
+        assertion = builtins.all isIrohPeerSpec cfg.irohPeers;
+        message = "services.kiln2Cluster.irohPeers entries must match \"<64-hex>@<addr>:<port>\".";
+      }
+      {
+        assertion =
+          !cfg.casQuic.enable
+          || (
+            !(lib.hasPrefix "0.0.0.0:" selectedCasQuicListen)
+            && lib.hasPrefix "/" cfg.casQuic.secretKeyFile
+            && !(lib.hasInfix "/nix/store/" cfg.casQuic.secretKeyFile)
+          );
+        message = "services.kiln2Cluster.casQuic forbids wildcard 0.0.0.0 listens and requires secretKeyFile outside /nix/store/.";
       }
       {
         assertion =
@@ -818,11 +1151,29 @@ in
           source = trustedSourceGatePubkeysJson;
           mode = "0644";
         };
+      }
+      // lib.optionalAttrs hasPureIrohConfig {
+        "kiln2/iroh-raft-peers.json" = {
+          source = irohRaftPeersJson;
+          mode = "0444";
+        };
+      }
+      // lib.optionalAttrs (cfg.casQuic.enable || cfg.casQuic.peers != { }) {
+        "kiln2/cas-quic-peers.json" = {
+          source = casQuicPeersJson;
+          mode = "0444";
+        };
       };
 
     systemd.tmpfiles.rules =
       [
         "d ${cfg.stateDir} 0750 ${cfg.user} ${cfg.group} -"
+      ]
+      ++ lib.optionals (cfg.casDir != null) [
+        "d ${cfg.casDir} 0750 ${cfg.user} ${cfg.group} -"
+      ]
+      ++ lib.optionals (cfg.casQuic.enable && cfg.casQuic.storeDir != cfg.casDir) [
+        "d ${cfg.casQuic.storeDir} 0750 ${cfg.user} ${cfg.group} -"
       ]
       ++ lib.optionals cfg.moltenFabric.enable [
         "d ${cfg.moltenFabric.stateDir} 0750 ${cfg.user} ${cfg.group} -"
@@ -833,7 +1184,9 @@ in
       let
         udpPorts =
           lib.optionals cfg.moltenFabric.enable [ cfg.moltenFabric.irohPort ]
-          ++ lib.optionals cfg.aspenVault.enable [ cfg.aspenVault.irohPort ];
+          ++ lib.optionals cfg.aspenVault.enable [ cfg.aspenVault.irohPort ]
+          ++ lib.optionals (cfg.irohBind != null) [ cfg.irohRaftPort ]
+          ++ lib.optionals cfg.casQuic.enable [ cfg.casQuic.port ];
       in
       if cfg.bindMode == "roaming" then
         {
@@ -939,9 +1292,10 @@ in
     };
 
     systemd.services.kiln2 = {
-      description = "kiln2 Wave 15 Cluster Service on ${effectiveHostName} (role=${cfg.role}, Mantle static musl, zero Nix, zero SQLite, ${cfg.clusterId})";
+      description = "kiln2 Wave 20.1 Pure-Iroh Cluster Service on ${effectiveHostName} (role=${cfg.role}, Mantle static musl, zero Nix, zero SQLite, ${cfg.clusterId})";
       after =
         [ "network-online.target" ]
+        ++ lib.optionals (cfg.bindMode == "roaming" || cfg.irohBind != null) [ "tailscaled.service" ]
         ++ lib.optionals cfg.moltenFabric.enable [ "molten-fabric.service" ]
         ++ lib.optionals cfg.aspenVault.enable [ "aspen-vault.service" ];
       wants = [ "network-online.target" ];
@@ -960,9 +1314,60 @@ in
         Restart = "on-failure";
         RestartSec = "2s";
         ReadOnlyPaths = kiln2ReadOnlyPaths;
-        ReadWritePaths = [
-          cfg.stateDir
+        ReadWritePaths = kiln2ReadWritePaths;
+      };
+    };
+
+    systemd.services.kiln2-cas-quic = lib.mkIf cfg.casQuic.enable {
+      description = "kiln2 Wave 20.1 Persistent Ed25519 QUIC FastCDC Delta CAS Service on ${effectiveHostName} (${selectedCasQuicListen})";
+      after =
+        [ "network-online.target" ]
+        ++ lib.optionals (cfg.bindMode == "roaming" || lib.hasPrefix "100." selectedCasQuicListen) [
+          "tailscaled.service"
         ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      unitConfig = {
+        ConditionPathExists = cfg.casQuic.secretKeyFile;
+        StartLimitIntervalSec = 60;
+        StartLimitBurst = 3;
+      };
+      environment = {
+        HOME = cfg.stateDir;
+      };
+      serviceConfig = strictServiceHardening // {
+        Type = "simple";
+        User = cfg.user;
+        Group = cfg.group;
+        WorkingDirectory = cfg.stateDir;
+        ExecStart = lib.concatStringsSep " " [
+          cfg.mantleStoreBin
+          "store"
+          "delta"
+          "serve"
+          "--log-level"
+          cfg.casQuic.logLevel
+          "--transport"
+          "quic"
+          "--listen"
+          selectedCasQuicListen
+          "--store-dir"
+          cfg.casQuic.storeDir
+          "--secret-key-file"
+          cfg.casQuic.secretKeyFile
+          "--max-payload-bytes"
+          (toString cfg.casQuic.maxPayloadBytes)
+          "--json"
+        ];
+        Restart = "on-failure";
+        RestartSec = "2s";
+        ReadOnlyPaths = lib.unique (
+          [
+            (builtins.dirOf cfg.casQuic.secretKeyFile)
+            cfg.casQuic.storeDir
+          ]
+          ++ lib.optionals (mantleStoreDir != null) [ mantleStoreDir ]
+        );
       };
     };
   };
