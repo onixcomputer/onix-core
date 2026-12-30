@@ -1,9 +1,13 @@
 # Declarative OnixOS service module for `noble-ucm-store` —
-# Zero-trust content-addressed Noble UCM store and authenticated Iroh QUIC sync daemons:
-#   - `noble-ucm-serve.service` (authenticated Iroh QUIC + 4 KiB Bao UCM sync)
-#   - `noble-ucm-cache-serve.service` (NPC1 proof/fuzz/test HAMT QUIC sync)
+# Zero-trust content-addressed Noble UCM store and single-endpoint ALPN-multiplexed
+# authenticated Iroh QUIC daemon:
+#   - `noble-ucm-daemon.service` (single `EndpointId` + single UDP port running
+#     `noble-iroh-store ucm-daemon`, multiplexing both `noble-ucm-sync/v1` and
+#     `noble-ucm-cache-sync/v1`, with native `/etc/kiln/iroh-fleet.json` discovery/
+#     allowlist and optional private HTTPS `relay_url`)
 #   - `noble-ucm-gc.{service,timer}` (bounded shallow-history compaction via `noble ucm gc --keep-last`)
-#   - `noble-ucm-health-probe.{service,timer}` (Prometheus textfile telemetry via `ucm-health`)
+#   - `noble-ucm-health-probe.{service,timer}` (Prometheus textfile telemetry via `ucm-health`
+#     probing both ALPNs against `/run/noble-ucm/ucm-daemon.addr.json`)
 #
 # Resolves `noble` and `noble-iroh-store` strictly from `runtime_bin_dir`
 # (`/var/lib/noble-runtime/bin`, rejecting symlinks into `/nix/store/`) or
@@ -11,9 +15,11 @@
 #
 # Fail-closed compile-time Nickel contracts mirror `noble-lang`'s
 # `TransportBindProfile::AuthenticatedBind` invariants: non-loopback binds
-# require a persisted 0600 Ed25519 key and non-empty peer allowlist
-# (`E_TRANSPORT_AUTH_REQUIRED`), default strictly `read-only`, and every
-# `allow_push_peers` entry must be an explicit subset of `allowed_peers`.
+# require a persisted 0600 Ed25519 key and either non-empty `allowed_peers` or
+# non-empty `fleet_json_path` (`E_TRANSPORT_AUTH_REQUIRED`), optional `relay_url`
+# must use `https://` (zero unencrypted `http://`), default strictly `read-only`,
+# and when `fleet_json_path` is empty every `allow_push_peers` entry must be an
+# explicit subset of `allowed_peers`.
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
   let disk_headroom = import "../lib/disk-headroom.ncl" in
@@ -40,6 +46,14 @@ fun onix =>
 
   let is_optional_clean_abs_path = fun s =>
     std.is_string s && (std.string.length s == 0 || is_clean_abs_path s)
+  in
+
+  let is_optional_relay_url = fun s =>
+    std.is_string s
+    && (
+      std.string.length s == 0
+      || std.string.is_match "^https://[A-Za-z0-9._:/-]+$" s
+    )
   in
 
   let is_bind_addr = fun s =>
@@ -104,8 +118,10 @@ fun onix =>
   in
 
   let _validate_settings_impl = fun cfg =>
-    let non_loopback_ucm = !(is_loopback_bind cfg.bind_addr) in
-    let non_loopback_cache = !(is_loopback_bind cfg.cache_bind_addr) in
+    let non_loopback = !(is_loopback_bind cfg.bind_addr) in
+    let has_fleet_json =
+      std.is_string cfg.fleet_json_path && std.string.length cfg.fleet_json_path > 0
+    in
     let push_subset_ok =
       cfg.allow_push_peers
       |> std.array.all (fun p => std.array.elem p cfg.allowed_peers)
@@ -130,6 +146,14 @@ fun onix =>
       'Error {
         message = "noble-ucm-store: prometheus_textfile_dir '%{cfg.prometheus_textfile_dir}' must be a clean persistent non-root absolute path outside /nix/store, /tmp, /var/tmp, /run, and /run/secrets",
       }
+    else if !(is_optional_clean_abs_path cfg.fleet_json_path) then
+      'Error {
+        message = "noble-ucm-store: fleet_json_path '%{cfg.fleet_json_path}' must be empty or a clean absolute path outside /nix/store and /run/secrets",
+      }
+    else if !(is_optional_relay_url cfg.relay_url) then
+      'Error {
+        message = "noble-ucm-store: relay_url '%{cfg.relay_url}' must be empty or an https:// URL matching ^https://[A-Za-z0-9._:/-]+$ (unencrypted http:// is forbidden)",
+      }
     else if !(is_optional_clean_abs_path cfg.lms_release_pubkey_file) then
       'Error {
         message = "noble-ucm-store: lms_release_pubkey_file '%{cfg.lms_release_pubkey_file}' must be empty or a clean absolute path outside /nix/store and /run/secrets",
@@ -137,10 +161,6 @@ fun onix =>
     else if !(is_bind_addr cfg.bind_addr) then
       'Error {
         message = "noble-ucm-store: bind_addr '%{cfg.bind_addr}' must be a valid host:port address",
-      }
-    else if !(is_bind_addr cfg.cache_bind_addr) then
-      'Error {
-        message = "noble-ucm-store: cache_bind_addr '%{cfg.cache_bind_addr}' must be a valid host:port address",
       }
     else if !(std.array.all is_peer_id cfg.allowed_peers) then
       'Error {
@@ -150,9 +170,9 @@ fun onix =>
       'Error {
         message = "noble-ucm-store: every allow_push_peers entry must be a non-empty safe peer identifier",
       }
-    else if (non_loopback_ucm || non_loopback_cache) && std.array.length cfg.allowed_peers == 0 then
+    else if non_loopback && std.array.length cfg.allowed_peers == 0 && !has_fleet_json then
       'Error {
-        message = "noble-ucm-store: non-loopback bind_addr ('%{cfg.bind_addr}') or cache_bind_addr ('%{cfg.cache_bind_addr}') requires non-empty allowed_peers (E_TRANSPORT_AUTH_REQUIRED)",
+        message = "noble-ucm-store: non-loopback bind_addr ('%{cfg.bind_addr}') requires non-empty allowed_peers or fleet_json_path (E_TRANSPORT_AUTH_REQUIRED)",
       }
     else if !(is_push_mode cfg.push_mode) then
       'Error {
@@ -162,9 +182,9 @@ fun onix =>
       'Error {
         message = "noble-ucm-store: push_mode = 'allow-authorized-peers' requires at least one allow_push_peers entry",
       }
-    else if cfg.push_mode == "allow-authorized-peers" && !push_subset_ok then
+    else if cfg.push_mode == "allow-authorized-peers" && !has_fleet_json && !push_subset_ok then
       'Error {
-        message = "noble-ucm-store: every allow_push_peers entry must also be present in allowed_peers",
+        message = "noble-ucm-store: every allow_push_peers entry must also be present in allowed_peers when fleet_json_path is empty",
       }
     else if !(disk_headroom.is_positive_int cfg.gc_keep_last) || cfg.gc_keep_last > 4096 then
       'Error {
@@ -193,6 +213,7 @@ fun onix =>
   let MantleStoreDir = ca_contracts.MantleStorePrefix in
   let PersistentPath = std.contract.from_predicate is_persistent_path in
   let OptionalCleanAbsPath = std.contract.from_predicate is_optional_clean_abs_path in
+  let OptionalRelayUrl = std.contract.from_predicate is_optional_relay_url in
   let BindAddr = std.contract.from_predicate is_bind_addr in
   let PeerId = std.contract.from_predicate is_peer_id in
   let PushMode = std.contract.from_predicate is_push_mode in
@@ -208,29 +229,24 @@ fun onix =>
     let service_name = "noble-ucm" in
     let probe_key_file = "/var/lib/%{service_name}/health-probe-ed25519.key" in
     let probe_peer_id_file = "/var/lib/%{service_name}/health-probe.peer-id" in
-    let ucm_addr_file = "/run/%{service_name}/ucm-serve.addr.json" in
-    let cache_addr_file = "/run/%{service_name}/cache-serve.addr.json" in
+    let daemon_addr_file = "/run/%{service_name}/ucm-daemon.addr.json" in
 
-    let non_loopback_ucm = !(is_loopback_bind cfg.bind_addr) in
-    let non_loopback_cache = cfg.cache_serve_enable && !(is_loopback_bind cfg.cache_bind_addr) in
-    let use_auth_bind = non_loopback_ucm || non_loopback_cache || (std.array.length cfg.allowed_peers > 0) in
+    let non_loopback = !(is_loopback_bind cfg.bind_addr) in
+    let has_fleet_json = std.string.length cfg.fleet_json_path > 0 in
+    let use_auth_bind = non_loopback || (std.array.length cfg.allowed_peers > 0) || has_fleet_json in
 
-    let ucm_probe_bind_addr = "%{extract_bind_host cfg.bind_addr}:0" in
-    let cache_probe_bind_addr = "%{extract_bind_host cfg.cache_bind_addr}:0" in
+    let probe_bind_addr = "%{extract_bind_host cfg.bind_addr}:0" in
 
     let use_auth_bind_lit = if use_auth_bind then "true" else "false" in
     let auto_generate_key_lit = if cfg.auto_generate_key then "true" else "false" in
     let health_probe_enable_lit = if cfg.health_probe_enable then "true" else "false" in
-    let cache_serve_enable_lit = if cfg.cache_serve_enable then "true" else "false" in
     let allowed_peers_lit = nu_string_list cfg.allowed_peers in
     let allow_push_peers_lit = nu_string_list cfg.allow_push_peers in
 
     let preflight_rel = "noble-ucm-store/preflight.nu" in
     let preflight_abs = "/etc/%{preflight_rel}" in
-    let serve_rel = "noble-ucm-store/serve.nu" in
-    let serve_abs = "/etc/%{serve_rel}" in
-    let cache_serve_rel = "noble-ucm-store/cache-serve.nu" in
-    let cache_serve_abs = "/etc/%{cache_serve_rel}" in
+    let daemon_rel = "noble-ucm-store/daemon.nu" in
+    let daemon_abs = "/etc/%{daemon_rel}" in
     let gc_rel = "noble-ucm-store/gc.nu" in
     let gc_abs = "/etc/%{gc_rel}" in
     let health_probe_rel = "noble-ucm-store/health-probe.nu" in
@@ -238,13 +254,14 @@ fun onix =>
 
     let preflight_script = m%"
 #!%{nu_bin}
-# Pure-Nushell preflight initializer for `noble-ucm-serve.service`.
+# Pure-Nushell preflight initializer for `noble-ucm-daemon.service`.
 # Managed declaratively by OnixOS service `noble-ucm-store`.
 
 const MANTLE_STORE_DIR = "%{cfg.mantle_store_dir}"
 const RUNTIME_BIN_DIR = "%{cfg.runtime_bin_dir}"
 const STORE_DIR = "%{cfg.store_dir}"
 const SECRET_KEY_FILE = "%{cfg.secret_key_file}"
+const FLEET_JSON_PATH = "%{cfg.fleet_json_path}"
 const PROBE_KEY_FILE = "%{probe_key_file}"
 const PROBE_PEER_ID_FILE = "%{probe_peer_id_file}"
 const LMS_RELEASE_PUBKEY_FILE = "%{cfg.lms_release_pubkey_file}"
@@ -324,6 +341,16 @@ def main []: nothing -> nothing {
     }
   }
 
+  if ($FLEET_JSON_PATH | is-not-empty) {
+    if not ($FLEET_JSON_PATH | path exists) {
+      error make { msg: $"FAIL-CLOSED: fleet_json_path missing at ($FLEET_JSON_PATH)" }
+    }
+    let fleet_read = (try { open --raw $FLEET_JSON_PATH | is-not-empty } catch { false })
+    if not $fleet_read {
+      error make { msg: $"FAIL-CLOSED: fleet_json_path unreadable or empty at ($FLEET_JSON_PATH)" }
+    }
+  }
+
   if ($LMS_RELEASE_PUBKEY_FILE | is-not-empty) {
     if not ($LMS_RELEASE_PUBKEY_FILE | path exists) {
       error make { msg: $"FAIL-CLOSED: lms_release_pubkey_file missing at ($LMS_RELEASE_PUBKEY_FILE)" }
@@ -336,9 +363,10 @@ def main []: nothing -> nothing {
 }
 "% in
 
-    let serve_script = m%"
+    let daemon_script = m%"
 #!%{nu_bin}
-# Pure-Nushell `/mantle/store` launcher & atomic banner-capture wrapper for `noble-ucm-serve.service`.
+# Pure-Nushell `/mantle/store` launcher & atomic banner-capture wrapper for `noble-ucm-daemon.service`.
+# Single ALPN-multiplexed Iroh QUIC endpoint serving `noble-ucm-sync/v1` and `noble-ucm-cache-sync/v1`.
 # Managed declaratively by OnixOS service `noble-ucm-store`.
 
 const MANTLE_STORE_DIR = "%{cfg.mantle_store_dir}"
@@ -346,8 +374,10 @@ const RUNTIME_BIN_DIR = "%{cfg.runtime_bin_dir}"
 const STORE_DIR = "%{cfg.store_dir}"
 const BIND_ADDR = "%{cfg.bind_addr}"
 const SECRET_KEY_FILE = "%{cfg.secret_key_file}"
+const FLEET_JSON_PATH = "%{cfg.fleet_json_path}"
+const RELAY_URL = "%{cfg.relay_url}"
 const PROBE_PEER_ID_FILE = "%{probe_peer_id_file}"
-const ADDR_FILE = "%{ucm_addr_file}"
+const ADDR_FILE = "%{daemon_addr_file}"
 const PUSH_MODE = "%{cfg.push_mode}"
 const USE_AUTH_BIND = %{use_auth_bind_lit}
 const HEALTH_PROBE_ENABLE = %{health_probe_enable_lit}
@@ -376,7 +406,7 @@ def main [] {
   }
 
   mut args = [
-    "ucm-serve"
+    "ucm-daemon"
     "--store-dir" $STORE_DIR
   ]
   if $USE_AUTH_BIND {
@@ -384,6 +414,9 @@ def main [] {
       "--bind-addr" $BIND_ADDR
       "--secret-key-file" $SECRET_KEY_FILE
     ])
+    if ($FLEET_JSON_PATH | is-not-empty) {
+      $args = ($args | append ["--fleet-json" $FLEET_JSON_PATH])
+    }
     for peer in $ALLOWED_PEERS {
       $args = ($args | append ["--allow-peer" $peer])
     }
@@ -393,91 +426,15 @@ def main [] {
         $args = ($args | append ["--allow-peer" $probe_peer_id])
       }
     }
+  }
+  if ($RELAY_URL | is-not-empty) {
+    $args = ($args | append ["--relay-url" $RELAY_URL])
   }
   if $PUSH_MODE == "read-only" {
     $args = ($args | append "--read-only")
   } else {
     for peer in $ALLOW_PUSH_PEERS {
       $args = ($args | append ["--allow-push-peer" $peer])
-    }
-  }
-
-  ^$iroh_bin ...$args
-  | lines
-  | enumerate
-  | each { |row|
-      print $row.item
-      if $row.index == 0 {
-        let parsed = (try { $row.item | from json } catch { null })
-        if $parsed != null {
-          let endpoint_addr = ($parsed | get -o endpoint_addr)
-          if $endpoint_addr != null {
-            let tmp_addr = $"($ADDR_FILE).tmp.($nu.pid)"
-            ($endpoint_addr | to json --raw) + "\n" | save --force $tmp_addr
-            mv -f $tmp_addr $ADDR_FILE
-          }
-        }
-      }
-    }
-  | ignore
-}
-"% in
-
-    let cache_serve_script = m%"
-#!%{nu_bin}
-# Pure-Nushell `/mantle/store` launcher & atomic banner-capture wrapper for `noble-ucm-cache-serve.service`.
-# Managed declaratively by OnixOS service `noble-ucm-store`.
-
-const MANTLE_STORE_DIR = "%{cfg.mantle_store_dir}"
-const RUNTIME_BIN_DIR = "%{cfg.runtime_bin_dir}"
-const STORE_DIR = "%{cfg.store_dir}"
-const CACHE_BIND_ADDR = "%{cfg.cache_bind_addr}"
-const SECRET_KEY_FILE = "%{cfg.secret_key_file}"
-const PROBE_PEER_ID_FILE = "%{probe_peer_id_file}"
-const ADDR_FILE = "%{cache_addr_file}"
-const USE_AUTH_BIND = %{use_auth_bind_lit}
-const HEALTH_PROBE_ENABLE = %{health_probe_enable_lit}
-const ALLOWED_PEERS = %{allowed_peers_lit}
-
-def resolve-bin [bin_name: string]: nothing -> string {
-  let staged = $"($RUNTIME_BIN_DIR)/($bin_name)"
-  if ($staged | path exists) {
-    let real_path = (try { $staged | path expand } catch { $staged })
-    if not ($real_path | str starts-with "/nix/store/") {
-      return $staged
-    }
-  }
-  let hits = (try { glob $"($MANTLE_STORE_DIR)/*/bin/($bin_name)" | sort } catch { [] })
-  if ($hits | is-not-empty) {
-    return ($hits | last)
-  }
-  ""
-}
-
-def main [] {
-  let iroh_bin = (resolve-bin "noble-iroh-store")
-  if ($iroh_bin | is-empty) {
-    error make { msg: $"FAIL-CLOSED: noble-iroh-store binary not found in ($RUNTIME_BIN_DIR) or ($MANTLE_STORE_DIR)" }
-  }
-
-  mut args = [
-    "ucm-cache-sync"
-    "serve"
-    "--store-dir" $STORE_DIR
-  ]
-  if $USE_AUTH_BIND {
-    $args = ($args | append [
-      "--bind-addr" $CACHE_BIND_ADDR
-      "--secret-key-file" $SECRET_KEY_FILE
-    ])
-    for peer in $ALLOWED_PEERS {
-      $args = ($args | append ["--allow-peer" $peer])
-    }
-    if $HEALTH_PROBE_ENABLE and ($PROBE_PEER_ID_FILE | path exists) {
-      let probe_peer_id = (try { open --raw $PROBE_PEER_ID_FILE | str trim | str lowercase } catch { "" })
-      if ($probe_peer_id | is-not-empty) {
-        $args = ($args | append ["--allow-peer" $probe_peer_id])
-      }
     }
   }
 
@@ -539,18 +496,17 @@ def main [] {
     let health_probe_script = m%"
 #!%{nu_bin}
 # Pure-Nushell Prometheus textfile telemetry probe for `noble-ucm-store`.
+# Probes both ALPNs (`noble-ucm-sync/v1` and `noble-ucm-cache-sync/v1`) against
+# the single ALPN-multiplexed `/run/noble-ucm/ucm-daemon.addr.json` endpoint.
 # Managed declaratively by OnixOS service `noble-ucm-store`.
 
 const MANTLE_STORE_DIR = "%{cfg.mantle_store_dir}"
 const RUNTIME_BIN_DIR = "%{cfg.runtime_bin_dir}"
-const UCM_ADDR_FILE = "%{ucm_addr_file}"
-const CACHE_ADDR_FILE = "%{cache_addr_file}"
+const DAEMON_ADDR_FILE = "%{daemon_addr_file}"
 const PROBE_KEY_FILE = "%{probe_key_file}"
-const UCM_PROBE_BIND_ADDR = "%{ucm_probe_bind_addr}"
-const CACHE_PROBE_BIND_ADDR = "%{cache_probe_bind_addr}"
+const PROBE_BIND_ADDR = "%{probe_bind_addr}"
 const PROM_TEXTFILE_DIR = "%{cfg.prometheus_textfile_dir}"
 const USE_AUTH_BIND = %{use_auth_bind_lit}
-const CACHE_SERVE_ENABLE = %{cache_serve_enable_lit}
 
 def resolve-bin [bin_name: string]: nothing -> string {
   let staged = $"($RUNTIME_BIN_DIR)/($bin_name)"
@@ -613,10 +569,10 @@ def main []: nothing -> nothing {
   let iroh_bin = (resolve-bin "noble-iroh-store")
   mut lines_out = []
 
-  let ucm = (probe-endpoint $iroh_bin $UCM_ADDR_FILE $UCM_PROBE_BIND_ADDR false)
+  let ucm = (probe-endpoint $iroh_bin $DAEMON_ADDR_FILE $PROBE_BIND_ADDR false)
   if $ucm.ok {
     $lines_out = ($lines_out | append [
-      "# HELP noble_ucm_sync_up Whether noble-ucm-serve answered ucm-health (1=up, 0=down)"
+      "# HELP noble_ucm_sync_up Whether noble-ucm-daemon answered ucm-health on noble-ucm-sync/v1 (1=up, 0=down)"
       "# TYPE noble_ucm_sync_up gauge"
       "noble_ucm_sync_up 1"
       "# TYPE noble_ucm_sync_served_requests_total counter"
@@ -630,35 +586,33 @@ def main []: nothing -> nothing {
     ])
   } else {
     $lines_out = ($lines_out | append [
-      "# HELP noble_ucm_sync_up Whether noble-ucm-serve answered ucm-health (1=up, 0=down)"
+      "# HELP noble_ucm_sync_up Whether noble-ucm-daemon answered ucm-health on noble-ucm-sync/v1 (1=up, 0=down)"
       "# TYPE noble_ucm_sync_up gauge"
       "noble_ucm_sync_up 0"
     ])
   }
 
-  if $CACHE_SERVE_ENABLE {
-    let cache = (probe-endpoint $iroh_bin $CACHE_ADDR_FILE $CACHE_PROBE_BIND_ADDR true)
-    if $cache.ok {
-      $lines_out = ($lines_out | append [
-        "# HELP noble_ucm_cache_sync_up Whether noble-ucm-cache-serve answered ucm-health (1=up, 0=down)"
-        "# TYPE noble_ucm_cache_sync_up gauge"
-        "noble_ucm_cache_sync_up 1"
-        "# TYPE noble_ucm_cache_sync_served_requests_total counter"
-        $"noble_ucm_cache_sync_served_requests_total ($cache.served)"
-        "# TYPE noble_ucm_cache_sync_rejected_unauthorized_peers_total counter"
-        $"noble_ucm_cache_sync_rejected_unauthorized_peers_total ($cache.rejected)"
-        "# TYPE noble_ucm_cache_sync_blobs_served_total counter"
-        $"noble_ucm_cache_sync_blobs_served_total ($cache.blobs)"
-        "# TYPE noble_ucm_cache_sync_bytes_served_total counter"
-        $"noble_ucm_cache_sync_bytes_served_total ($cache.bytes)"
-      ])
-    } else {
-      $lines_out = ($lines_out | append [
-        "# HELP noble_ucm_cache_sync_up Whether noble-ucm-cache-serve answered ucm-health (1=up, 0=down)"
-        "# TYPE noble_ucm_cache_sync_up gauge"
-        "noble_ucm_cache_sync_up 0"
-      ])
-    }
+  let cache = (probe-endpoint $iroh_bin $DAEMON_ADDR_FILE $PROBE_BIND_ADDR true)
+  if $cache.ok {
+    $lines_out = ($lines_out | append [
+      "# HELP noble_ucm_cache_sync_up Whether noble-ucm-daemon answered ucm-health on noble-ucm-cache-sync/v1 (1=up, 0=down)"
+      "# TYPE noble_ucm_cache_sync_up gauge"
+      "noble_ucm_cache_sync_up 1"
+      "# TYPE noble_ucm_cache_sync_served_requests_total counter"
+      $"noble_ucm_cache_sync_served_requests_total ($cache.served)"
+      "# TYPE noble_ucm_cache_sync_rejected_unauthorized_peers_total counter"
+      $"noble_ucm_cache_sync_rejected_unauthorized_peers_total ($cache.rejected)"
+      "# TYPE noble_ucm_cache_sync_blobs_served_total counter"
+      $"noble_ucm_cache_sync_blobs_served_total ($cache.blobs)"
+      "# TYPE noble_ucm_cache_sync_bytes_served_total counter"
+      $"noble_ucm_cache_sync_bytes_served_total ($cache.bytes)"
+    ])
+  } else {
+    $lines_out = ($lines_out | append [
+      "# HELP noble_ucm_cache_sync_up Whether noble-ucm-daemon answered ucm-health on noble-ucm-cache-sync/v1 (1=up, 0=down)"
+      "# TYPE noble_ucm_cache_sync_up gauge"
+      "noble_ucm_cache_sync_up 0"
+    ])
   }
 
   let tmp_prom = $"($PROM_TEXTFILE_DIR)/.noble_ucm.prom.($nu.pid)"
@@ -723,22 +677,11 @@ def main []: nothing -> nothing {
         text = preflight_script,
         mode = "0755",
       },
-      "%{serve_rel}" = {
-        text = serve_script,
+      "%{daemon_rel}" = {
+        text = daemon_script,
         mode = "0755",
       },
     }
-    in
-    let cache_files =
-      if cfg.cache_serve_enable then
-        {
-          "%{cache_serve_rel}" = {
-            text = cache_serve_script,
-            mode = "0755",
-          },
-        }
-      else
-        {}
     in
     let gc_files =
       if cfg.gc_enable then
@@ -763,11 +706,11 @@ def main []: nothing -> nothing {
         {}
     in
 
-    let serve_units = {
-      "noble-ucm-serve.service" = {
+    let daemon_units = {
+      "noble-ucm-daemon.service" = {
         sections = {
           Unit = {
-            Description = "Noble UCM Content-Addressed Store Authenticated Iroh QUIC Server",
+            Description = "Noble UCM Unified ALPN-Multiplexed Authenticated Iroh QUIC Daemon",
             After = ["local-fs.target", "network-online.target", "systemd-tmpfiles-setup.service"],
             Wants = ["network-online.target"],
           },
@@ -777,7 +720,7 @@ def main []: nothing -> nothing {
             & {
               Type = "simple",
               ExecStartPre = "%{nu_bin} --no-config-file %{preflight_abs}",
-              ExecStart = "%{nu_bin} --no-config-file %{serve_abs}",
+              ExecStart = "%{nu_bin} --no-config-file %{daemon_abs}",
               Restart = "always",
               RestartSec = "5s",
             },
@@ -785,37 +728,6 @@ def main []: nothing -> nothing {
         wanted_by = ["multi-user.target"],
       },
     }
-    in
-    let cache_units =
-      if cfg.cache_serve_enable then
-        {
-          "noble-ucm-cache-serve.service" = {
-            sections = {
-              Unit = {
-                Description = "Noble NPC1 Proof/Fuzz/Test Cache Authenticated Iroh QUIC Server",
-                After = [
-                  "local-fs.target",
-                  "network-online.target",
-                  "systemd-tmpfiles-setup.service",
-                  "noble-ucm-serve.service",
-                ],
-                Wants = ["network-online.target"],
-              },
-              Service =
-                common_hardening
-                & daemon_state_and_runtime
-                & {
-                  Type = "simple",
-                  ExecStart = "%{nu_bin} --no-config-file %{cache_serve_abs}",
-                  Restart = "always",
-                  RestartSec = "5s",
-                },
-            },
-            wanted_by = ["multi-user.target"],
-          },
-        }
-      else
-        {}
     in
     let gc_units =
       if cfg.gc_enable then
@@ -943,8 +855,8 @@ def main []: nothing -> nothing {
           @ extra_key_tmpfiles
           @ prom_tmpfiles
         ),
-        files = base_files & cache_files & gc_files & probe_files,
-        units = serve_units & cache_units & gc_units & probe_units,
+        files = base_files & gc_files & probe_files,
+        units = daemon_units & gc_units & probe_units,
       },
     }
   in
@@ -955,7 +867,7 @@ def main []: nothing -> nothing {
     interface = {
       manifest = {
         name = "onix-core/noble-ucm-store",
-        description = "Declarative OnixOS zero-trust content-addressed Noble UCM store, authenticated Iroh QUIC sync & NPC1 proof-cache daemons, bounded GC compaction, and Prometheus textfile health probe.",
+        description = "Declarative OnixOS zero-trust content-addressed Noble UCM store, single-endpoint ALPN-multiplexed authenticated Iroh QUIC daemon (noble-ucm-sync/v1 + noble-ucm-cache-sync/v1), bounded GC compaction, and Prometheus textfile health probe.",
         categories = ["onixos", "noble-lang", "iroh", "security", "networking"],
       },
       portability = {
@@ -964,7 +876,7 @@ def main []: nothing -> nothing {
           {
             namespace = "host",
             targets = ["onixos"],
-            rationale = "Runs hardened Linux systemd services and timers for authenticated Noble UCM & NPC1 QUIC sync.",
+            rationale = "Runs hardened Linux systemd services and timers for single-endpoint ALPN-multiplexed Noble UCM & NPC1 QUIC sync.",
           },
         ],
       },
@@ -974,10 +886,10 @@ def main []: nothing -> nothing {
         runtime_bin_dir | PersistentPath | default = "/var/lib/noble-runtime/bin",
         store_dir | PersistentPath | default = "/var/lib/noble-ucm/store",
         bind_addr | BindAddr | default = "127.0.0.1:9441",
-        cache_serve_enable | Bool | default = true,
-        cache_bind_addr | BindAddr | default = "127.0.0.1:9442",
         secret_key_file | PersistentPath | default = "/var/lib/noble-ucm/iroh-ed25519.key",
         auto_generate_key | Bool | default = true,
+        fleet_json_path | OptionalCleanAbsPath | default = "",
+        relay_url | OptionalRelayUrl | default = "",
         allowed_peers | Array PeerId | default = [],
         push_mode | PushMode | default = "read-only",
         allow_push_peers | Array PeerId | default = [],
@@ -1017,38 +929,47 @@ def main []: nothing -> nothing {
       in
       let out = run_with defaults in
       let host = out.host | onix.host.HostOutput in
-      let serve_svc = host.units."noble-ucm-serve.service".sections.Service in
-      let cache_svc = host.units."noble-ucm-cache-serve.service".sections.Service in
+      let daemon_svc = host.units."noble-ucm-daemon.service".sections.Service in
       let gc_svc = host.units."noble-ucm-gc.service".sections.Service in
       let gc_timer = host.units."noble-ucm-gc.timer".sections.Timer in
       let health_svc = host.units."noble-ucm-health-probe.service".sections.Service in
       let health_timer = host.units."noble-ucm-health-probe.timer".sections.Timer in
       let preflight_nu = host.files."noble-ucm-store/preflight.nu" in
-      let serve_nu = host.files."noble-ucm-store/serve.nu" in
-      let cache_nu = host.files."noble-ucm-store/cache-serve.nu" in
+      let daemon_nu = host.files."noble-ucm-store/daemon.nu" in
       let gc_nu = host.files."noble-ucm-store/gc.nu" in
       let health_nu = host.files."noble-ucm-store/health-probe.nu" in
       let plain_defaults = std.deserialize 'Json (std.serialize 'Json defaults) in
-      let auth_out =
+      let fleet_lan_out =
         run_with (
           defaults
           & {
-            bind_addr | force = "100.64.0.5:9441",
-            cache_bind_addr | force = "100.64.0.5:9442",
+            bind_addr | force = "192.168.1.130:9441",
+            fleet_json_path | force = "/etc/kiln/iroh-fleet.json",
+            relay_url | force = "https://relay.onix.internal",
+          }
+        )
+      in
+      let fleet_lan_host = fleet_lan_out.host | onix.host.HostOutput in
+      let fleet_preflight_nu = fleet_lan_host.files."noble-ucm-store/preflight.nu" in
+      let fleet_daemon_nu = fleet_lan_host.files."noble-ucm-store/daemon.nu" in
+      let fleet_health_nu = fleet_lan_host.files."noble-ucm-store/health-probe.nu" in
+      let auth_push_out =
+        run_with (
+          defaults
+          & {
+            bind_addr | force = "192.168.1.130:9441",
             allowed_peers | force = ["peer-alpha", "peer-beta"],
             push_mode | force = "allow-authorized-peers",
             allow_push_peers | force = ["peer-alpha"],
           }
         )
       in
-      let auth_host = auth_out.host | onix.host.HostOutput in
-      let auth_serve_nu = auth_host.files."noble-ucm-store/serve.nu" in
-      let auth_health_nu = auth_host.files."noble-ucm-store/health-probe.nu" in
+      let auth_push_host = auth_push_out.host | onix.host.HostOutput in
+      let auth_daemon_nu = auth_push_host.files."noble-ucm-store/daemon.nu" in
       let minimal_out =
         run_with (
           defaults
           & {
-            cache_serve_enable | force = false,
             gc_enable | force = false,
             health_probe_enable | force = false,
           }
@@ -1058,8 +979,7 @@ def main []: nothing -> nothing {
       let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
       let all_scripts = [
         preflight_nu.text,
-        serve_nu.text,
-        cache_nu.text,
+        daemon_nu.text,
         gc_nu.text,
         health_nu.text,
       ]
@@ -1070,31 +990,33 @@ def main []: nothing -> nothing {
         !(std.array.any has_nix_pkg interface.packages),
         credentials.assert_no_dangling_credentials out,
         credentials.assert_zero_clan_vars out,
-        credentials.assert_no_dangling_credentials auth_out,
-        credentials.assert_zero_clan_vars auth_out,
+        credentials.assert_no_dangling_credentials fleet_lan_out,
+        credentials.assert_zero_clan_vars fleet_lan_out,
+        credentials.assert_no_dangling_credentials auth_push_out,
+        credentials.assert_zero_clan_vars auth_push_out,
+
+        # Single ALPN-multiplexed daemon unit exists and legacy dual-daemon units do NOT exist
+        std.record.has_field "noble-ucm-daemon.service" host.units,
+        !(std.record.has_field "noble-ucm-serve.service" host.units),
+        !(std.record.has_field "noble-ucm-cache-serve.service" host.units),
+        !(std.record.has_field "noble-ucm-store/serve.nu" host.files),
+        !(std.record.has_field "noble-ucm-store/cache-serve.nu" host.files),
 
         # Daemon & timer unit structure and hardening
-        serve_svc.Type == "simple",
-        serve_svc.User == "noble-ucm",
-        serve_svc.Group == "noble-ucm",
-        serve_svc.RuntimeDirectory == "noble-ucm",
-        serve_svc.RuntimeDirectoryPreserve == "yes",
-        serve_svc.ProtectSystem == "strict",
-        serve_svc.NoNewPrivileges == true,
-        serve_svc.PrivateTmp == true,
-        serve_svc.RestrictNamespaces == true,
-        serve_svc.LockPersonality == true,
-        serve_svc.MemoryMax == "2G",
-        serve_svc.CPUQuota == "200%",
-        std.string.contains "/etc/noble-ucm-store/preflight.nu" serve_svc.ExecStartPre,
-        std.string.contains "/etc/noble-ucm-store/serve.nu" serve_svc.ExecStart,
-
-        cache_svc.Type == "simple",
-        cache_svc.RuntimeDirectory == "noble-ucm",
-        cache_svc.RuntimeDirectoryPreserve == "yes",
-        cache_svc.ProtectSystem == "strict",
-        cache_svc.NoNewPrivileges == true,
-        std.string.contains "/etc/noble-ucm-store/cache-serve.nu" cache_svc.ExecStart,
+        daemon_svc.Type == "simple",
+        daemon_svc.User == "noble-ucm",
+        daemon_svc.Group == "noble-ucm",
+        daemon_svc.RuntimeDirectory == "noble-ucm",
+        daemon_svc.RuntimeDirectoryPreserve == "yes",
+        daemon_svc.ProtectSystem == "strict",
+        daemon_svc.NoNewPrivileges == true,
+        daemon_svc.PrivateTmp == true,
+        daemon_svc.RestrictNamespaces == true,
+        daemon_svc.LockPersonality == true,
+        daemon_svc.MemoryMax == "2G",
+        daemon_svc.CPUQuota == "200%",
+        std.string.contains "/etc/noble-ucm-store/preflight.nu" daemon_svc.ExecStartPre,
+        std.string.contains "/etc/noble-ucm-store/daemon.nu" daemon_svc.ExecStart,
 
         gc_svc.Type == "oneshot",
         gc_svc.Nice == 19,
@@ -1118,7 +1040,8 @@ def main []: nothing -> nothing {
         health_timer.Unit == "noble-ucm-health-probe.service",
 
         # Optional unit toggling
-        std.record.has_field "noble-ucm-serve.service" minimal_host.units,
+        std.record.has_field "noble-ucm-daemon.service" minimal_host.units,
+        !(std.record.has_field "noble-ucm-serve.service" minimal_host.units),
         !(std.record.has_field "noble-ucm-cache-serve.service" minimal_host.units),
         !(std.record.has_field "noble-ucm-gc.service" minimal_host.units),
         !(std.record.has_field "noble-ucm-gc.timer" minimal_host.units),
@@ -1127,8 +1050,7 @@ def main []: nothing -> nothing {
 
         # Pure-Nushell script modes, banner capture, zero `str downcase`, and Prometheus metric parity
         preflight_nu.mode == "0755",
-        serve_nu.mode == "0755",
-        cache_nu.mode == "0755",
+        daemon_nu.mode == "0755",
         gc_nu.mode == "0755",
         health_nu.mode == "0755",
         std.array.all (fun s => !(std.string.contains "str downcase" s)) all_scripts,
@@ -1137,12 +1059,14 @@ def main []: nothing -> nothing {
         std.string.contains "str lowercase" health_nu.text,
         std.string.contains "ucm init --store" preflight_nu.text,
         std.string.contains "ucm-keygen --out" preflight_nu.text,
-        std.string.contains "/run/noble-ucm/ucm-serve.addr.json" serve_nu.text,
-        std.string.contains "endpoint_addr" serve_nu.text,
-        std.string.contains "--read-only" serve_nu.text,
-        std.string.contains "/run/noble-ucm/cache-serve.addr.json" cache_nu.text,
-        std.string.contains "ucm-cache-sync" cache_nu.text,
+        std.string.contains "FLEET_JSON_PATH" preflight_nu.text,
+        std.string.contains "\"ucm-daemon\"" daemon_nu.text,
+        std.string.contains "/run/noble-ucm/ucm-daemon.addr.json" daemon_nu.text,
+        std.string.contains "endpoint_addr" daemon_nu.text,
+        std.string.contains "--read-only" daemon_nu.text,
         std.string.contains "ucm gc --store" gc_nu.text,
+        std.string.contains "/run/noble-ucm/ucm-daemon.addr.json" health_nu.text,
+        std.string.contains "--cache-server" health_nu.text,
         std.string.contains "noble_ucm_sync_up" health_nu.text,
         std.string.contains "noble_ucm_sync_served_requests_total" health_nu.text,
         std.string.contains "noble_ucm_sync_rejected_unauthorized_peers_total" health_nu.text,
@@ -1155,13 +1079,42 @@ def main []: nothing -> nothing {
         std.string.contains "noble_ucm_cache_sync_bytes_served_total" health_nu.text,
         std.string.contains "noble_ucm.prom" health_nu.text,
 
-        # Authenticated non-loopback positive rendering checks
-        std.string.contains "const USE_AUTH_BIND = true" auth_serve_nu.text,
-        std.string.contains "\"peer-alpha\"" auth_serve_nu.text,
-        std.string.contains "\"peer-beta\"" auth_serve_nu.text,
-        std.string.contains "--allow-push-peer" auth_serve_nu.text,
-        std.string.contains "const UCM_PROBE_BIND_ADDR = \"100.64.0.5:0\"" auth_health_nu.text,
-        std.string.contains "const CACHE_PROBE_BIND_ADDR = \"100.64.0.5:0\"" auth_health_nu.text,
+        # Direct-LAN fleet_json_path + private HTTPS relay_url positive rendering checks
+        std.string.contains "const USE_AUTH_BIND = true" fleet_daemon_nu.text,
+        std.string.contains "const FLEET_JSON_PATH = \"/etc/kiln/iroh-fleet.json\"" fleet_daemon_nu.text,
+        std.string.contains "const FLEET_JSON_PATH = \"/etc/kiln/iroh-fleet.json\"" fleet_preflight_nu.text,
+        std.string.contains "\"--fleet-json\"" fleet_daemon_nu.text,
+        std.string.contains "const RELAY_URL = \"https://relay.onix.internal\"" fleet_daemon_nu.text,
+        std.string.contains "\"--relay-url\"" fleet_daemon_nu.text,
+        std.string.contains "const PROBE_BIND_ADDR = \"192.168.1.130:0\"" fleet_health_nu.text,
+        std.string.contains "const USE_AUTH_BIND = true" fleet_health_nu.text,
+
+        # Authenticated explicit peer allowlist + push peer positive checks
+        std.string.contains "const USE_AUTH_BIND = true" auth_daemon_nu.text,
+        std.string.contains "\"peer-alpha\"" auth_daemon_nu.text,
+        std.string.contains "\"peer-beta\"" auth_daemon_nu.text,
+        std.string.contains "--allow-push-peer" auth_daemon_nu.text,
+        onix.testing.assert_ok (
+          _validate_settings_impl (
+            plain_defaults
+            & {
+              bind_addr | force = "192.168.1.130:9441",
+              fleet_json_path | force = "/etc/kiln/iroh-fleet.json",
+              relay_url | force = "https://relay.onix.internal",
+            }
+          )
+        ),
+        onix.testing.assert_ok (
+          _validate_settings_impl (
+            plain_defaults
+            & {
+              bind_addr | force = "192.168.1.130:9441",
+              fleet_json_path | force = "/etc/kiln/iroh-fleet.json",
+              push_mode | force = "allow-authorized-peers",
+              allow_push_peers | force = ["peer-alpha"],
+            }
+          )
+        ),
 
         # Negative fail-closed compile-time contract checks
         onix.testing.assert_error_contains
@@ -1183,10 +1136,21 @@ def main []: nothing -> nothing {
           (_validate_settings_impl (plain_defaults & { prometheus_textfile_dir | force = "/tmp/prom" }))
           "prometheus_textfile_dir",
         onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { fleet_json_path | force = "/nix/store/bad/fleet.json" }))
+          "fleet_json_path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { fleet_json_path | force = "/run/secrets/fleet.json" }))
+          "fleet_json_path",
+        !(is_optional_relay_url "http://relay.bad"),
+        is_optional_relay_url "https://relay.onix.internal",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_defaults & { relay_url | force = "http://relay.bad" }))
+          "relay_url",
+        onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { bind_addr | force = "0.0.0.0:9441" }))
           "E_TRANSPORT_AUTH_REQUIRED",
         onix.testing.assert_error_contains
-          (_validate_settings_impl (plain_defaults & { cache_bind_addr | force = "100.64.0.5:9442" }))
+          (_validate_settings_impl (plain_defaults & { bind_addr | force = "192.168.1.130:9441" }))
           "E_TRANSPORT_AUTH_REQUIRED",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_defaults & { push_mode | force = "open" }))

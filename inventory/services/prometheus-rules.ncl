@@ -346,7 +346,7 @@ let thunderbolt_link_mtu_bytes = 65520 in
               severity: critical
             annotations:
               summary: "Noble UCM sync daemon down on {{ $labels.instance }}"
-              description: "noble-ucm-serve failed ucm-health checks for 2m on {{ $labels.instance }}"
+              description: "noble-ucm-daemon failed ucm-health checks (noble-ucm-sync/v1) for 2m on {{ $labels.instance }}"
 
           - alert: NobleUcmCacheSyncDown
             expr: noble_ucm_cache_sync_up == 0
@@ -354,8 +354,8 @@ let thunderbolt_link_mtu_bytes = 65520 in
             labels:
               severity: warning
             annotations:
-              summary: "Noble UCM proof-cache sync daemon down on {{ $labels.instance }}"
-              description: "noble-ucm-cache-serve failed ucm-health checks for 5m on {{ $labels.instance }}"
+              summary: "Noble UCM proof-cache sync ALPN down on {{ $labels.instance }}"
+              description: "noble-ucm-daemon failed ucm-health checks (noble-ucm-cache-sync/v1) for 5m on {{ $labels.instance }}"
 
           - alert: NobleUcmUnauthorizedPeerSpike
             expr: increase(noble_ucm_sync_rejected_unauthorized_peers_total[5m]) > 0
@@ -364,7 +364,7 @@ let thunderbolt_link_mtu_bytes = 65520 in
               severity: warning
             annotations:
               summary: "Unauthorized peer rejections on Noble UCM store ({{ $labels.instance }})"
-              description: "noble-ucm-serve rejected {{ $value }} unauthorized peer connection(s) over the last 5m on {{ $labels.instance }}"
+              description: "noble-ucm-daemon rejected {{ $value }} unauthorized peer connection(s) over the last 5m on {{ $labels.instance }}"
 
           - alert: NobleExecdServiceDown
             expr: node_systemd_unit_state{name="noble-execd.service",state="active"} == 0
