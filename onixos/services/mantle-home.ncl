@@ -56,6 +56,13 @@ fun onix =>
   let is_valid_iroh_key_file = fun v =>
     is_valid_manifest_path v && !(is_immutable_store_path v)
   in
+  let is_valid_user_profile_store_path = fun v =>
+    v == null
+    || (
+      is_clean_abs_path v
+      && std.string.is_match "^/(mantle|nix)/store/[a-z0-9]{32}-[A-Za-z0-9._+-]+$" v
+    )
+  in
   let is_valid_mount_path = fun v =>
     is_clean_abs_path v
     && !(v == "/run/secrets" || std.string.is_match "^/run/secrets/" v)
@@ -622,6 +629,9 @@ fun onix =>
       else if std.record.has_field "aspen_vault_iroh_key_file" cfg
       && !(is_valid_iroh_key_file cfg.aspen_vault_iroh_key_file) then
         'Error { message = "mantle-home: aspen_vault_iroh_key_file must be a clean absolute path outside /tmp, /var/tmp, /run/secrets, /nix/store, and /mantle/store" }
+      else if std.record.has_field "user_profile_store_path" cfg
+      && !(is_valid_user_profile_store_path cfg.user_profile_store_path) then
+        'Error { message = "mantle-home: user_profile_store_path must be null or a top-level /(mantle|nix)/store/<32-char-hash>-<name> store path" }
       else if !(std.record.has_field "extra_system_packages" cfg)
       || !(std.is_array cfg.extra_system_packages)
       || !(std.array.all is_safe_package_key cfg.extra_system_packages) then
@@ -740,6 +750,10 @@ fun onix =>
             | Array SafePackageKey
             | default
             = [],
+          user_profile_store_path
+            | doc "Optional top-level /(mantle|nix)/store/<hash>-<name> user profile tree linked declaratively at /etc/profiles/per-user/<username> when replacing home-manager-profiles."
+            | default
+            = null,
         } | SettingsConsistent,
     },
 
@@ -769,7 +783,17 @@ fun onix =>
           "/home/%{user_name}/.omp",
           "/nix/store",
         ]
-        @ (if std.string.is_match "^/mantle/store/" mantle_bin then ["/mantle/store"] else [])
+        @ (
+          if std.string.is_match "^/mantle/store/" mantle_bin
+          || (
+            std.record.has_field "user_profile_store_path" cfg
+            && cfg.user_profile_store_path != null
+            && std.string.is_match "^/mantle/store/" cfg.user_profile_store_path
+          ) then
+            ["/mantle/store"]
+          else
+            []
+        )
       in
       let all_mounts = dedup (default_mounts @ cfg.extra_mounts) in
       let requires_mounts_for = std.string.join " " all_mounts in
@@ -929,9 +953,22 @@ fun onix =>
         else
           {}
       in
+      let has_user_profile =
+        std.record.has_field "user_profile_store_path" cfg
+        && cfg.user_profile_store_path != null
+      in
+      let profile_files =
+        if has_user_profile then
+          {
+            "profiles/per-user/%{user_name}".link = "%{cfg.user_profile_store_path}",
+          }
+        else
+          {}
+      in
       {
         output.host = {
           packages = resolved_packages,
+          files = profile_files,
           units = apply_units & doctor_units,
           user_units = session_user_units,
         },
@@ -1115,6 +1152,11 @@ fun onix =>
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { mantle_bin | force = "/run/current-system/sw/bin/nix" })) "mantle_bin",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { doctor_interval | force = "1w" })) "doctor_interval",
         onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { extra_system_packages | force = ["nix"] })) "extra_system_packages",
+        onix.testing.assert_ok (_validate_settings_impl (plain_cfg & { user_profile_store_path | force = "/mantle/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment" })),
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { user_profile_store_path | force = "/tmp/evil" })) "user_profile_store_path",
+        onix.testing.assert_error_contains (_validate_settings_impl (plain_cfg & { user_profile_store_path | force = "/mantle/store/../etc/passwd" })) "user_profile_store_path",
+        (run_with_pkgs { user_profile_store_path | force = "/mantle/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment" } mock_pkgs).files."profiles/per-user/brittonr".link
+          == "/mantle/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment",
         onix.testing.assert_ok (_validate_credential_spec_impl valid_cred),
         onix.testing.assert_error_contains (_validate_credential_spec_impl (valid_cred & { provider | force = "aspen-vault-socket" })) "aspen-vault-iroh",
         onix.testing.assert_error_contains (_validate_credential_spec_impl (valid_cred & { scope | force = "user" })) "scope",

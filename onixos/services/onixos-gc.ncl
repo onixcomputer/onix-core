@@ -85,6 +85,8 @@ fun onix =>
       'Error { message = "onixos-gc: store_dir must be a safe non-root absolute path without '..' or metacharacters" }
     else if !(disk_headroom.is_safe_absolute_path cfg.gc_roots_dir) then
       'Error { message = "onixos-gc: gc_roots_dir must be a safe non-root absolute path without '..' or metacharacters" }
+    else if std.record.has_field "profiles_dir" cfg && !(disk_headroom.is_safe_absolute_path cfg.profiles_dir) then
+      'Error { message = "onixos-gc: profiles_dir must be a safe non-root absolute path without '..' or metacharacters" }
     else if !(disk_headroom.is_safe_absolute_path cfg.lock_file) then
       'Error { message = "onixos-gc: lock_file must be a safe non-root absolute path without '..' or metacharacters" }
     else if disk_headroom.parent_dir cfg.lock_file == "/" then
@@ -174,6 +176,11 @@ fun onix =>
             | disk_headroom.SafeAbsolutePath
             | default
             = "/nix/var/onixos/gcroots",
+          profiles_dir
+            | doc "Directory holding OnixOS numbered system profile links retained by --keep-generations."
+            | disk_headroom.SafeAbsolutePath
+            | default
+            = "/nix/var/onixos/profiles",
           lock_file
             | doc "Exclusive flock file coordinating native onix gc with onix-onixos-deploy.sh (must reside in a non-root parent directory)."
             | disk_headroom.LockFilePath
@@ -245,6 +252,7 @@ fun onix =>
           journal_vacuum_size = cfg.journal_vacuum_size,
           store_dir = cfg.store_dir,
           gc_roots_dir = cfg.gc_roots_dir,
+          profiles_dir = cfg.profiles_dir,
           gc_lock_file = cfg.lock_file,
           mantle_gc_enable = cfg.mantle_gc_enable,
           mantle_state_dir = cfg.mantle_state_dir,
@@ -309,6 +317,7 @@ fun onix =>
         #!%{p.nushell}/bin/nu
         let store_dir = %{disk_headroom.nu_quote cfg.store_dir}
         let gc_roots_dir = %{disk_headroom.nu_quote cfg.gc_roots_dir}
+        let profiles_dir = %{disk_headroom.nu_quote cfg.profiles_dir}
         let lock_file = %{disk_headroom.nu_quote cfg.lock_file}
         let min_free_gb = %{std.to_string cfg.min_free_gb}
         let max_used_pct = %{std.to_string cfg.max_disk_used_pct}
@@ -320,7 +329,7 @@ fun onix =>
         if ($reasons | is-not-empty) {
           print -e $"onixos-disk-guard: threshold breached \(($reasons | str join '; ')\); vacuuming journal and running native onix gc"
           ^%{p.systemd}/bin/journalctl --vacuum-size=%{cfg.journal_vacuum_size} | complete | ignore
-          ^%{onix_bin_path} gc --store-dir $store_dir --onixos-gcroots-dir $gc_roots_dir --lock-file $lock_file --keep-generations $keep_generations --json
+          ^%{onix_bin_path} gc --store-dir $store_dir --onixos-gcroots-dir $gc_roots_dir --profiles-dir $profiles_dir --lock-file $lock_file --keep-generations $keep_generations --json
         }
       "% in
       let lock_dir = disk_headroom.parent_dir cfg.lock_file in
@@ -351,7 +360,7 @@ fun onix =>
       let gc_exec_start =
         [
           "-%{p.systemd}/bin/journalctl --vacuum-size=%{cfg.journal_vacuum_size}",
-          "%{onix_bin_path} gc --store-dir %{cfg.store_dir} --onixos-gcroots-dir %{cfg.gc_roots_dir} --lock-file %{cfg.lock_file} --keep-generations %{std.to_string cfg.keep_generations} --json",
+          "%{onix_bin_path} gc --store-dir %{cfg.store_dir} --onixos-gcroots-dir %{cfg.gc_roots_dir} --profiles-dir %{cfg.profiles_dir} --lock-file %{cfg.lock_file} --keep-generations %{std.to_string cfg.keep_generations} --json",
         ]
         @ (
           if cfg.mantle_gc_enable then
@@ -543,6 +552,7 @@ fun onix =>
         policy.journal_vacuum_size == "200M",
         policy.store_dir == "/nix/store",
         policy.gc_roots_dir == "/nix/var/onixos/gcroots",
+        policy.profiles_dir == "/nix/var/onixos/profiles",
         policy.gc_lock_file == "/nix/var/onixos/gc.lock",
         policy.mantle_gc_enable == true,
         policy.mantle_state_dir == "/var/lib/kiln-mantle/state",
@@ -589,8 +599,8 @@ fun onix =>
         # Native onixos-gc.service & onixos-gc.timer forward explicit paths and never call nix-store
         sample.units."onixos-gc.service".sections.Service.Type == "oneshot",
         std.array.any (fun cmd => std.string.contains "journalctl --vacuum-size=200M" cmd) gc_exec,
-        std.array.any (fun cmd => std.string.contains "/bin/onix gc --store-dir /nix/store --onixos-gcroots-dir /nix/var/onixos/gcroots --lock-file /nix/var/onixos/gc.lock --keep-generations 3 --json" cmd) gc_exec,
-        std.array.any (fun cmd => std.string.contains "--store-dir /mnt/store --onixos-gcroots-dir /var/lib/onixos/gcroots --lock-file /var/lib/onixos/gc.lock --keep-generations 5 --json" cmd) custom_gc_exec,
+        std.array.any (fun cmd => std.string.contains "/bin/onix gc --store-dir /nix/store --onixos-gcroots-dir /nix/var/onixos/gcroots --profiles-dir /nix/var/onixos/profiles --lock-file /nix/var/onixos/gc.lock --keep-generations 3 --json" cmd) gc_exec,
+        std.array.any (fun cmd => std.string.contains "--store-dir /mnt/store --onixos-gcroots-dir /var/lib/onixos/gcroots --profiles-dir /nix/var/onixos/profiles --lock-file /var/lib/onixos/gc.lock --keep-generations 5 --json" cmd) custom_gc_exec,
         !(std.array.any (fun cmd => std.string.contains "nix-store" cmd) gc_exec),
         sample.units."onixos-gc.timer".wanted_by == ["timers.target"],
         sample.units."onixos-gc.timer".sections.Timer.OnCalendar == "daily",
@@ -605,7 +615,7 @@ fun onix =>
         std.string.contains "check_df_headroom \"onixos-disk-guard\" $min_free_gb $max_used_pct [\"/\" $store_dir]" guard_script,
         std.string.contains "unparseable df -Pk row" guard_script,
         std.string.contains "journalctl --vacuum-size=200M" guard_script,
-        std.string.contains "gc --store-dir $store_dir --onixos-gcroots-dir $gc_roots_dir --lock-file $lock_file --keep-generations $keep_generations --json" guard_script,
+        std.string.contains "gc --store-dir $store_dir --onixos-gcroots-dir $gc_roots_dir --profiles-dir $profiles_dir --lock-file $lock_file --keep-generations $keep_generations --json" guard_script,
         std.string.contains "let min_free_gb = 20" guard_script,
         std.string.contains "let max_used_pct = 85" guard_script,
         std.string.contains custom_onix_bin custom_guard_script,
