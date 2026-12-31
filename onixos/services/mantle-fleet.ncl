@@ -1095,7 +1095,7 @@ fun onix =>
                     NoNewPrivileges = "true",
                     RestrictSUIDSGID = "true",
                     LockPersonality = "true",
-                    RestrictAddressFamilies = ["AF_UNIX", "AF_INET"],
+                    RestrictAddressFamilies = ["AF_UNIX", "AF_INET", "AF_NETLINK"],
                     ProtectSystem = "strict",
                     ReadWritePaths = [
                       store_dir,
@@ -1359,7 +1359,7 @@ fun onix =>
         std.string.contains "rust-cache serve --policy /run/current-system/etc/kiln/mantle-rust-cache-policy.json" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
         sample.units."mantle-rust-cache.service".sections.Unit.After == ["local-fs.target", "mantle-cas-http.service"],
         sample.units."mantle-rust-cache.service".sections.Unit.Wants == ["mantle-cas-http.service"],
-        sample.units."mantle-rust-cache.service".sections.Service.RestrictAddressFamilies == ["AF_UNIX", "AF_INET"],
+        sample.units."mantle-rust-cache.service".sections.Service.RestrictAddressFamilies == ["AF_UNIX", "AF_INET", "AF_NETLINK"],
         sample.units."mantle-rust-cache.service".wanted_by == ["multi-user.target"],
         sample.firewall.interfaces.enp191s0.allowed_tcp_ports == [],
         sample.firewall.interfaces.enp191s0.allowed_udp_ports == [7781],
