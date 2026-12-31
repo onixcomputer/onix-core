@@ -2942,7 +2942,7 @@ fun onix =>
       lock.packages."kiln-fleet".store_path == "/mantle/store/99aplwwhfgf7n17hf7v4p7lpsb3zfbvj-kiln-fleet-27526747-x86_64",
       lock.packages."noble-fleet-tcb".store_path == "/mantle/store/dh6f7g3yl5x7zvnbsdz5f2ax0yzfmlq9-noble-fleet-tcb-npkg-v3-74855007",
       lock.packages.tern.store_path == "/mantle/store/82myicdq3ir668garlgx1x31lif0zm4j-tern-1.0.0-x86_64-v2",
-      lock.packages.chaoscontrol.store_path == "/nix/store/an3nv6hfnx8hliq4pfnjm4g6iqg9pns7-chaoscontrol-5dfe649a-x86_64",
+      lock.packages.chaoscontrol.store_path == "/mantle/store/gx45rfbg6svbkfxd2bwxx329z82lhw7a-chaoscontrol-f2383d92-x86_64",
       std.record.has_field "kanata-default.service" aspen3_audit.merged_output.units,
       std.record.has_field "syncthing.service" aspen3_audit.merged_output.units,
       std.record.has_field "cloud-hypervisor-network.service" aspen3_audit.merged_output.units,
@@ -2954,10 +2954,11 @@ fun onix =>
       std.record.has_field "xwayland-satellite" lock.packages,
       std.record.has_field "socat" lock.packages,
       std.record.has_field "diffutils" lock.packages,
-      # Option A zero-Nix Home Manager desktop bridge + graduated gawk pinned & wired on aspen3
+      # Option A zero-Nix Home Manager desktop bridge + graduated gawk pinned & wired on aspen3 (100% /mantle/store)
       lock.packages.gawk.store_path == "/mantle/store/h96s16mjssibkvk62pvmfm3lwfc3wnwp-gawk-5.4.1",
-      lock.packages."home-manager-activation".store_path == "/nix/store/blysg042ns5cv64kvbn3sxq6f0pg6bwc-onixos-home-manager-activation",
-      lock.packages."home-manager-profile".store_path == "/nix/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment",
+      lock.packages."home-manager-activation".store_path == "/mantle/store/blysg042ns5cv64kvbn3sxq6f0pg6bwc-onixos-home-manager-activation",
+      lock.packages."home-manager-profile".store_path == "/mantle/store/5a6w1l4q79l7kffy7axjf4rl2dxiiqlc-user-environment",
+      lock.packages."graphics-drivers-32bit".store_path == "/mantle/store/r81nbag07i44pp1xfhjm8jly5r918l9i-graphics-drivers-32bit",
       std.record.has_field "home-manager-profile-brittonr.service" aspen3_audit.merged_output.units,
       std.record.has_field "home-manager-brittonr.service" aspen3_audit.merged_output.units,
       aspen3_host_inventory.instances."greetd-niri".roles.host.settings.link_home_manager_profile == false,
@@ -2965,8 +2966,9 @@ fun onix =>
       std.array.elem "gawk" aspen3_host_inventory.instances."hm-aspen3".roles.default.settings.extra_system_packages,
       lock.packages.mantle-bin.store_path == lock.packages.mantle.store_path,
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
-      # Graduated /mantle/store packages on aspen3 (176/180 catalog entries = 97.8% pure Mantle)
-      lock.packages.mantle.store_path == "/mantle/store/g833kdpw9aapvysgixx3d9b7qqsbafvf-mantle-eb0f7a776-x86_64",
+      # 100.0% pure /mantle/store invariant on aspen3 (180/180 catalog entries, 0 /nix/store paths)
+      (pkg_entries |> std.array.all (fun pair => std.string.is_match "^/mantle/store/" pair.value.store_path)),
+      lock.packages.mantle.store_path == "/mantle/store/9957z5qj0wjkkghbyv1kbbwzq290vz16-mantle-a2c2ac7eb-x86_64",
       lock.packages.onix.store_path == "/mantle/store/8grrjbci69b5w5j43y8psig0km2mdrja-onix-80ab3455-x86_64",
       lock.packages.systemd.store_path == "/mantle/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262",
       lock.packages.kernel.store_path == "/mantle/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60",
