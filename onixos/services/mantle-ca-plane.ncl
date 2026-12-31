@@ -748,7 +748,7 @@ fun onix =>
             )
             if $only_missing_placeholder {
               let live_sys = (try { "/run/current-system" | path expand } catch { "" })
-              if ($live_sys | str starts-with "/nix/store/") and ($live_sys | path exists) {
+              if (($live_sys | str starts-with "/nix/store/") or ($live_sys | str starts-with "/mantle/store/")) and ($live_sys | path exists) {
                 $selected_paths = [$live_sys]
                 $should_seed_runtime = true
               } else {
