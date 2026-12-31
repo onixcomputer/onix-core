@@ -549,6 +549,8 @@ fun onix =>
           cas_iroh_port = 7781,
           peer_timeout_ms = 1500,
           ucan_enforce = true,
+          # Relocated /mantle/store/mvj6y8k3xs35cj7kq937xi44q4hl3r93-bubblewrap-0.12.0/bin/bwrap BLAKE3
+          sandbox_program_blake3 = "9e5bdea4637dcf7ab22f84f1be33311bf9f609f2cd0c1dd6ab29c6887a5906cd",
         },
       },
     },
