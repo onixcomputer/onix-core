@@ -20,7 +20,7 @@ const MAX_TOOLS_NIX_DEVELOP = 0
 const MAX_TOOLS_NIX_BUILD = 0
 const MAX_TOOLS_NIX_STORE = 1
 const MAX_TOTAL_NIXPKGS_ROOTS = 592
-const MAX_TOTAL_NIX_STORE_PATHS = 430
+const MAX_TOTAL_NIX_STORE_PATHS = 417
 
 const FIRST_PARTY_FLEET_PKGS = [
   "onix"
@@ -53,7 +53,7 @@ const FLEET_HOSTS = [
     inventory: "onixos/host/aspen3-inventory.ncl"
     catalog: "onixos/host/aspen3-catalog.lock.ncl"
     max_nixpkgs_roots: 145
-    max_nix_store_paths: 17
+    max_nix_store_paths: 4
   }
   {
     name: "britton-desktop"
