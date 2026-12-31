@@ -8,6 +8,11 @@ let default_packages = ["pi", "openspec", "hermes-agent"] in
       {
         # The shared llm-client CLI set from inventory/services/services.ncl.
         packages = default_packages,
+        onixStackIntegration = true,
+        onixStackEnforcement = "hybrid",
+        onixAutoRewrite = false,
+        onixCompactionThresholdBytes = 122880,
+        mnemedIroh = false,
       },
   role_negative =
     sc.validate_fields
@@ -15,5 +20,6 @@ let default_packages = ["pi", "openspec", "hermes-agent"] in
       "llm-agents-role-negative"
       {
         packages = "hermes-agent",
+        onixStackEnforcement = "invalid-mode",
       },
 }

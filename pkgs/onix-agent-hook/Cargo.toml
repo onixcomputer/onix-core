@@ -1,0 +1,12 @@
+[package]
+name = "onix-agent-hook"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-spawn Rust lifecycle hook, scope synchronizer, guard compiler, and transcript curator for agy, omp, and the OnixResearch stack"
+license = "MIT OR Apache-2.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

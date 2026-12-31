@@ -91,11 +91,19 @@ let
     mkdir -p $out
     printf '%s\n' ${lib.escapeShellArg smokeTestMarker} > $out/smoke-test.txt
   '';
+  # Verify the omp onix-stack TypeScript pure core, Shelley compaction, and mock-socket tests.
+  onixStackTsCheck = pkgs.runCommand "llm-agents-onix-stack-ts" { } ''
+    ${pkgs.nodejs_22 or pkgs.nodejs}/bin/node --experimental-strip-types --test \
+      ${../modules/llm-agents/onix-stack/onix-stack.test.ts}
+    mkdir -p $out
+    printf 'onix-stack-ts: ok\n' > $out/result.txt
+  '';
 in
 {
   checks =
     lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
       llm-agents-omp-package-list = packageListCheck;
+      llm-agents-onix-stack-ts = onixStackTsCheck;
     }
     // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isLinux && installedAgent != null) {
       llm-agents-omp-smoke = smokeCheck;

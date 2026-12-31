@@ -367,7 +367,10 @@ in
             };
           in
           {
-            imports = [ (import ./underclass.nix { settings = cfg; }) ];
+            imports = [
+              (import ./underclass.nix { settings = cfg; })
+              (import ./onix-stack.nix { settings = cfg; })
+            ];
 
             # OMP 18.2 requires Bun >=1.4; keep upstream's compiler/runtime pairing.
             # r[impl onix.llm_agents.bun_compiler]

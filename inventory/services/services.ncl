@@ -1173,6 +1173,8 @@ in
           underclassMeshPort = underclass_mesh_gateway_port,
           ompResearchTools = true,
           ompResearchUrl = "http://%{mesh_desktop_address}:7997",
+          onixStackIntegration = true,
+          onixStackEnforcement = "hybrid",
         },
         # Aspen3 shares the desktop's enrolled pool over SSH instead of running
         # a second, separately enrolled Underclass service.

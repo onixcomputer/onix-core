@@ -1,0 +1,4 @@
+# FCIS pure-core vs imperative-shell boundary for `onix-agent-hook`.
+[octet]
+core_source_scopes = ["src/lib.rs", "src/core.rs", "src/json.rs", "src/blake3.rs", "src/guard_compiler.rs"]
+shell_source_scopes = ["src/shell/", "src/bin/", "pkgs/onix-agent-hook/src/shell/", "pkgs/onix-agent-hook/src/bin/"]
