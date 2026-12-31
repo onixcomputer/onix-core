@@ -2968,8 +2968,8 @@ fun onix =>
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       # 100.0% pure /mantle/store invariant on aspen3 (180/180 catalog entries, 0 /nix/store paths)
       (pkg_entries |> std.array.all (fun pair => std.string.is_match "^/mantle/store/" pair.value.store_path)),
-      lock.packages.mantle.store_path == "/mantle/store/x5c877d4zl29b5qa358pcs9flzyhl5dc-mantle-31fd061b9-x86_64",
-      lock.packages.onix.store_path == "/mantle/store/28q7minxwbsn4jbac5n51nw30rv5b6w4-onix-16b91c6a-x86_64",
+      lock.packages.mantle.store_path == "/mantle/store/h1mqnxivx34yycnhrprabx0441yh0ssx-mantle-5992f4a5b-x86_64",
+      lock.packages.onix.store_path == "/mantle/store/0blh2g3ivk44vwwklv7x2lb15px4dbz1-onix-9baf8c9f-x86_64",
       lock.packages.systemd.store_path == "/mantle/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262",
       lock.packages.kernel.store_path == "/mantle/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60",
       lock.packages."kernel-modules".store_path == "/mantle/store/718gy34dy9dsc3bv669agsfwz2a9z1qc-linux-6.18.60-modules",
@@ -3639,9 +3639,11 @@ fun onix =>
         && iface_fw.allowed_tcp_ports == []
         && iface_fw.allowed_udp_ports == [7781]
         && !(std.record.has_field "tailscale0" mf.firewall.interfaces)
-        # Shared rust-cache trust policy covers all 5 hosts with exact Ed25519 keys
+        # Shared rust-cache trust policy covers all 5 hosts with exact Ed25519 keys and permits /mantle/store
         && policy_doc.shared_trust_policy.trusted_keys == expected_trusted_keys
         && policy_doc.publication.signer_name == h.name
+        && std.array.elem "/mantle/store" policy_doc.readable_roots
+        && std.array.elem "/nix/store" policy_doc.readable_roots
         # Host *-packages.json caches: cache.nixos.org + direct-LAN aspen1 (192.168.1.239:5000), ZERO 100.100.103.95 / CGNAT
         && std.array.elem "https://cache.nixos.org" cache_urls
         && std.array.elem "http://192.168.1.239:5000" cache_urls

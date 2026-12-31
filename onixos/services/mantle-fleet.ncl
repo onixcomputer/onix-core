@@ -661,8 +661,18 @@ fun onix =>
           failure_mode = "fail-open",
           socket_path = cache_socket_path,
           allowed_peer_uids = [cfg.uid],
-          readable_roots = ["%{cfg.home}/git", "/nix/store"] |> std.array.sort std.string.compare,
-          writable_roots = ["/tmp", work_dir] |> std.array.sort std.string.compare,
+          readable_roots =
+            [
+              "%{cfg.home}/.cargo",
+              "%{cfg.home}/.cargo-target",
+              "%{cfg.home}/.local/state/worktrees",
+              "%{cfg.home}/git",
+              "/mantle/store",
+              "/nix/store",
+              "/tmp",
+            ]
+            |> std.array.sort std.string.compare,
+          writable_roots = ["%{cfg.home}/.cargo-target", "/tmp", work_dir] |> std.array.sort std.string.compare,
           allowed_environment = ["CARGO_CFG_TARGET_ARCH", "PATH"],
           effects = {
             filesystem = "declared-roots",
@@ -1094,6 +1104,8 @@ fun onix =>
                       rust_cache_receipts_dir,
                       work_dir,
                       runtime_dir,
+                      "-/tmp",
+                      "-%{cfg.home}/.cargo-target",
                     ],
                   },
                 },

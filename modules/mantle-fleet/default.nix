@@ -316,6 +316,7 @@ let
       "${account.home}/.cargo-target"
       "${account.home}/.local/state/worktrees"
       "${account.home}/git"
+      "/mantle/store"
       "/nix/store"
       "/tmp"
     ];
@@ -676,6 +677,8 @@ in
           mantleRustCacheReceiptsDir
           mantleWorkDir
           mantleRustCacheRuntimeDir
+          "-/tmp"
+          "-${account.home}/.cargo-target"
         ];
       };
     };
