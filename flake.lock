@@ -18970,16 +18970,16 @@
         "wasi-virt": "wasi-virt"
       },
       "locked": {
-        "lastModified": 1798078849,
-        "narHash": "sha256-Cj1B1J/4OpQlXSkwXTFxP23qPsd5/PBYV+4j4LkbPLE=",
+        "lastModified": 1798821974,
+        "narHash": "sha256-H8b5/h+lW5+4HtqQTX1sNclLXgYbJyO1rWxd8mQ1CBg=",
         "ref": "refs/heads/main",
-        "rev": "ed97d3833f4f22f8314d19b103e76c60eaab1e18",
-        "revCount": 3870,
+        "rev": "1261c1fa063d3b941c218a59d9e84df84aa50a12",
+        "revCount": 4034,
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       },
       "original": {
-        "rev": "ed97d3833f4f22f8314d19b103e76c60eaab1e18",
+        "rev": "1261c1fa063d3b941c218a59d9e84df84aa50a12",
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       }
@@ -26960,11 +26960,11 @@
         "tf-ncl": "tf-ncl_2"
       },
       "locked": {
-        "lastModified": 1797528201,
-        "narHash": "sha256-dulYE8I2mffvML41Y6YkzBB6iYZyI15VjrZaltvhrtQ=",
+        "lastModified": 1798823556,
+        "narHash": "sha256-4rFI3I5EcUW1Q2rJuYW6i5z4cM/7ODYU2pDP4jRhnHQ=",
         "ref": "refs/heads/main",
-        "rev": "70843a1347bf74eb28df426ed092359a72b8fd4d",
-        "revCount": 2313,
+        "rev": "fb676744cb09ce8247064dbb292c574129fbf0b8",
+        "revCount": 2382,
         "type": "git",
         "url": "ssh://git@github.com/onixcomputer/OnixOS.git"
       },
