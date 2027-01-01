@@ -662,12 +662,14 @@ fun onix =>
           cache_mode = if cfg.cas_http_enable then "shared-read-write" else "local-read-write",
           failure_mode = "fail-open",
           socket_path = cache_socket_path,
-          allowed_peer_uids = [cfg.uid],
+          allowed_peer_uids = [ cfg.uid ],
+          synthesize_cargo_contracts = true,
           readable_roots =
             [
               "%{cfg.home}/.cargo",
               "%{cfg.home}/.cargo-target",
               "%{cfg.home}/.local/state/worktrees",
+              "%{cfg.home}/.rustup",
               "%{cfg.home}/git",
               "/mantle/store",
               "/nix/store",
