@@ -310,6 +310,7 @@ def main [
   --peers: string              # Aspen Iroh QUIC fleet peers JSON for mantle eval
   --host: string               # Local host name for Aspen Iroh QUIC fleet eval cache
   --parallel                   # Evaluate top-level test fields in parallel via mantle eval --fields
+  --skip-stack-contracts       # Skip onixos/tools/verify-stack-contracts.nu (default: enabled)
   --json                       # Emit structured JSON summary
 ]: nothing -> nothing {
   let t_total = (date now)
@@ -570,11 +571,45 @@ def main [
   let t_rat = (date now)
   let rat_res = (^nu $ratchet_script --repo $root --json | complete)
   let ratchet_elapsed_ms = ((((date now) - $t_rat) / 1ms) | math round --precision 2)
-  let total_elapsed_ms = ((((date now) - $t_total) / 1ms) | math round --precision 2)
 
   let ratchet_parsed = (try { $rat_res.stdout | from json } catch { null })
   let ratchet_ok = ($rat_res.exit_code == 0) and ($ratchet_parsed != null) and ($ratchet_parsed.passed == true)
-  let passed = $ratchet_ok
+
+  # 3. Run pure-Nushell stack contract & Nix<->Nickel parity gate (zero Nix, enabled by default).
+  let stack_contracts_script = ($root | path join "onixos/tools/verify-stack-contracts.nu")
+  mut stack_contracts_elapsed_ms = 0.0
+  mut stack_contracts_parsed: any = null
+  mut stack_contracts_ok = true
+  mut stack_contracts_stdout = ""
+  mut stack_contracts_stderr = ""
+
+  if not $skip_stack_contracts {
+    if not ($stack_contracts_script | path exists) {
+      $stack_contracts_ok = false
+      $stack_contracts_stderr = $"missing stack contracts gate: ($stack_contracts_script)"
+    } else {
+      let t_sc = (date now)
+      let sc_res = (^nu $stack_contracts_script --repo $root --json | complete)
+      $stack_contracts_elapsed_ms = ((((date now) - $t_sc) / 1ms) | math round --precision 2)
+      $stack_contracts_stdout = $sc_res.stdout
+      $stack_contracts_stderr = $sc_res.stderr
+      $stack_contracts_parsed = (try { $sc_res.stdout | from json } catch { null })
+      let sc_zero_nix = if $stack_contracts_parsed != null {
+        (($stack_contracts_parsed | get -o nix_invocations | default 1) == 0)
+      } else {
+        false
+      }
+      $stack_contracts_ok = (
+        ($sc_res.exit_code == 0)
+        and ($stack_contracts_parsed != null)
+        and (($stack_contracts_parsed | get -o passed | default false) == true)
+        and $sc_zero_nix
+      )
+    }
+  }
+
+  let total_elapsed_ms = ((((date now) - $t_total) / 1ms) | math round --precision 2)
+  let passed = ($ratchet_ok and $stack_contracts_ok)
 
   let report = {
     schema: "onixos.verify-pure.v1"
@@ -593,28 +628,46 @@ def main [
     onixos_lib: $lib_dir
     nickel_elapsed_ms: $nickel_elapsed_ms
     ratchet_elapsed_ms: $ratchet_elapsed_ms
+    stack_contracts_elapsed_ms: $stack_contracts_elapsed_ms
     total_elapsed_ms: $total_elapsed_ms
     exported_fields: ($top_keys | length)
     services_tested: $services_tested
     nickel_ratchet_passed: $ratchet_in_ncl
     ratchet_passed: $ratchet_ok
     ratchet: $ratchet_parsed
+    stack_contracts_skipped: $skip_stack_contracts
+    stack_contracts_passed: $stack_contracts_ok
+    stack_contracts: $stack_contracts_parsed
   }
 
   if $json {
     print ($report | to json)
   } else {
     let active_bin = if $chosen_evaluator == "mantle" { $mantle_bin } else { $nickel_bin }
+    let sc_summary = if $skip_stack_contracts {
+      "SKIPPED (--skip-stack-contracts)"
+    } else if $stack_contracts_ok {
+      let sc_pass = ($stack_contracts_parsed | get -o summary.pass | default 0)
+      let sc_total = ($stack_contracts_parsed | get -o summary.total | default 0)
+      $"PASS \(($stack_contracts_elapsed_ms) ms, ($sc_pass)/($sc_total) checks\)"
+    } else {
+      $"FAIL \(($stack_contracts_elapsed_ms) ms\)"
+    }
     print $"=== Pure-Nickel OnixOS Verification \(nix_invocations=0, nickel_subprocesses=($nickel_subprocesses)\) ==="
     print $"  evaluator       : ($chosen_evaluator) \(($active_bin)\)"
     print $"  cache_status    : ($cache_status) \(fleet_cache_hit=($fleet_cache_hit), parallel=($used_parallel)\)"
     print $"  onixos_lib      : ($lib_dir)"
     print $"  onixos/tests.ncl: PASS \(($nickel_elapsed_ms) ms, ($top_keys | length) suites/audits, ($services_tested) tested services\)"
     print $"  ratchet gate    : (if $ratchet_ok { 'PASS' } else { 'FAIL' }) \(($ratchet_elapsed_ms) ms\)"
+    print $"  stack contracts : ($sc_summary)"
     print $"  total wall time : ($total_elapsed_ms) ms"
     if not $ratchet_ok {
       print $rat_res.stdout
       print $rat_res.stderr
+    }
+    if (not $skip_stack_contracts) and (not $stack_contracts_ok) {
+      print $stack_contracts_stdout
+      print $stack_contracts_stderr
     }
     print $"VERDICT: (if $passed { 'PASS' } else { 'FAIL' })"
   }

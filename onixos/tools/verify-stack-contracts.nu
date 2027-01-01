@@ -3,11 +3,13 @@
 #
 # Performs fast, zero-Python, zero-Bash, zero-Nix contract checks across `onixos/services/*.ncl`,
 # `onixos/tools/*.nu`, and `modules/mantle-fleet/default.nix`:
-#   1. CLI drift audit (invalid/drifted `mantle` / `onix` flags & raw `/nix/store/` ExecStart leaks)
-#   2. Systemd `ExecStart*` binary & flag contract audit across `onixos/services/mantle-*.ncl`
-#   3. Nix <-> Nickel parity check between `modules/mantle-fleet/default.nix` and `onixos/services/mantle-fleet.ncl`
-#   4. Optional `vein` Nickel structural scorecard check
-#   5. Optional `lattice lint --json` workflow check on `onixos/workflows/*.ncl`
+#   1. CLI drift audit (invalid/drifted `mantle` / `onix` flags & raw `/nix/store/` Exec* / script leaks)
+#   2. Systemd `ExecStart*` / `ExecReload` / `ExecStop` & embedded `.nu` launcher script contract audit
+#      across `onixos/services/mantle-*.ncl` (single-line, multi-line, and embedded Nushell invocations)
+#   3. Dynamic, symmetric Nix <-> Nickel parity check between `modules/mantle-fleet/default.nix` and
+#      `onixos/services/mantle-fleet.ncl` (LoadCredential, MANTLE_* env vars, After/Wants units, ports, sockets)
+#   4. Fail-closed `vein` Nickel structural scorecard check (`--json`, fails on `total_matches > 0`)
+#   5. `lattice lint --json` workflow check on `onixos/workflows/*.ncl`
 #
 # Zero Python, zero Bash/POSIX coreutils, zero Nix daemon/evaluator calls.
 
@@ -25,6 +27,8 @@ const MANTLE_GLOBAL_FLAGS = [
   "-v"
   "--verbose"
   "--json"
+  "-h"
+  "--help"
 ]
 
 const MANTLE_GLOBAL_VALUE_FLAGS = [
@@ -37,6 +41,21 @@ const MANTLE_GLOBAL_VALUE_FLAGS = [
   "--log-level"
 ]
 
+const MANTLE_TOP_LEVEL_COMMANDS = [
+  "ca-store"
+  "eval-daemon"
+  "home"
+  "hyperstore"
+  "mount"
+  "receipt"
+  "root"
+  "rust-cache"
+  "serve"
+  "store"
+  "tree"
+  "ucan"
+]
+
 const MANTLE_SUBCOMMAND_FLAGS = {
   "rust-cache serve": [
     "--policy"
@@ -46,6 +65,8 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-v"
     "--verbose"
     "--log-level"
+    "-h"
+    "--help"
   ]
   "rust-cache cas-serve": [
     "--bind"
@@ -58,6 +79,8 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-v"
     "--verbose"
     "--log-level"
+    "-h"
+    "--help"
   ]
   "mount omnibin": [
     "--mountpoint"
@@ -69,6 +92,8 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-v"
     "--verbose"
     "--log-level"
+    "-h"
+    "--help"
   ]
   "store lazy-mount": [
     "--mountpoint"
@@ -80,6 +105,8 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-v"
     "--verbose"
     "--log-level"
+    "-h"
+    "--help"
   ]
   "eval-daemon serve": [
     "--listen"
@@ -95,6 +122,8 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-v"
     "--verbose"
     "--log-level"
+    "-h"
+    "--help"
   ]
   "home apply": [
     "--home"
@@ -108,6 +137,8 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-v"
     "--verbose"
     "--log-level"
+    "-h"
+    "--help"
   ]
   "home doctor": [
     "--home"
@@ -116,8 +147,161 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-v"
     "--verbose"
     "--log-level"
+    "-h"
+    "--help"
+  ]
+  "ucan keygen": [
+    "--out-dir"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "ucan mint": [
+    "--signing-key"
+    "--audience"
+    "--cap"
+    "--ttl-secs"
+    "--resource"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "ucan verify": [
+    "--verifying-key"
+    "--cap"
+    "--resource"
+    "--token"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "tree snapshot": [
+    "--cas-url"
+    "--push"
+    "--include-vcs"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "tree materialize": [
+    "--cas-url"
+    "--peers-file"
+    "--host"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "tree verify": [
+    "--cas-url"
+    "--peers-file"
+    "--host"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "tree eval": [
+    "--cas-url"
+    "--cache-dir"
+    "--peers-file"
+    "--host"
+    "--field"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "root set": [
+    "--name"
+    "--root"
+    "--host"
+    "--fence"
+    "--cas-url"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "root get": [
+    "--name"
+    "--cas-url"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "root sync": [
+    "--name"
+    "--cas-url"
+    "--peer-url"
+    "--peers-file"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "ca-store status": [
+    "--state-dir"
+    "--cas-url"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "ca-store unify-blobs": [
+    "--state-dir"
+    "--cas-dir"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "ca-store put-large": [
+    "--cas-url"
+    "--chunk-bytes"
+    "--hardlink-cas-dir"
+    "--cas-root-name"
+    "--name"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "ca-store sync-dir": [
+    "--cas-url"
+    "--manifest-key"
+    "--cas-root-name"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "hyperstore stats": [
+    "--cas-url"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "receipt append": [
+    "--kind"
+    "--host"
+    "--payload-file"
+    "--summary"
+    "--chain-file"
+    "--cas-url"
+    "--json"
+    "-h"
+    "--help"
+  ]
+  "serve daemon": [
+    "--socket"
+    "--emit-systemd-user"
+    "--json"
+    "-v"
+    "--verbose"
+    "--log-level"
+    "-h"
+    "--help"
   ]
 }
+
+# OnixOS CA-plane service env vars intentionally present only on OnixOS (not NixOS) for mantle-rust-cache.
+const ONIXOS_ONLY_RUST_CACHE_MANTLE_ENV = [
+  "MANTLE_CAS_PEERS"
+  "MANTLE_CAS_PEER_TIMEOUT_MS"
+  "MANTLE_ACTION_RESULT_TRUST_POLICY"
+]
 
 def elapsed-ms [started: datetime]: nothing -> float {
   ((((date now) - $started) / 1ms) | math round --precision 2)
@@ -187,6 +371,158 @@ def split-ncl-prod-lines [raw: string]: nothing -> list<record> {
     $out = ($out | append { line: ($row.index + 1), text: $row.item })
   }
   $out
+}
+
+def extract-exec-directives [prod_rows: list<record>]: nothing -> list<record> {
+  # Extract single-line AND multi-line ExecStart / ExecStartPre / ExecStartPost / ExecReload / ExecStop directives.
+  let n = ($prod_rows | length)
+  mut out = []
+  mut i = 0
+
+  while $i < $n {
+    let row = ($prod_rows | get $i)
+    let trimmed = ($row.text | str trim)
+    let m = ($trimmed | parse -r '^(?<directive>Exec(?:Start|StartPre|StartPost|Reload|Stop))\s*=\s*(?<rhs>.*)$')
+    if ($m | is-empty) {
+      $i = $i + 1
+      continue
+    }
+    let directive = $m.0.directive
+    let rhs = ($m.0.rhs | str trim)
+    let start_line = $row.line
+
+    # Case 1: Single-line quoted string `"..."` (optionally followed by `,`).
+    let single_m = ($rhs | parse -r '^"(?<cmd>.*)",?$')
+    if ($single_m | is-not-empty) {
+      $out = ($out | append {
+        directive: $directive
+        line: $start_line
+        cmd: $single_m.0.cmd
+        multiline: false
+      })
+      $i = $i + 1
+      continue
+    }
+
+    # Case 2: Nickel multiline string `m%"..."%` or `m%%"..."%%`.
+    let ml_m = ($rhs | parse -r '^m(?<pct>%+)"(?<rest>.*)$')
+    if ($ml_m | is-not-empty) {
+      let close_tok = $'"($ml_m.0.pct)'
+      mut chunks = []
+      if ($ml_m.0.rest | str trim | is-not-empty) {
+        $chunks = ($chunks | append ($ml_m.0.rest | str trim))
+      }
+      $i = $i + 1
+      while $i < $n {
+        let line_txt = ($prod_rows | get $i | get text)
+        if ($line_txt | str contains $close_tok) {
+          let before_close = ($line_txt | split row $close_tok | first | str trim)
+          if ($before_close | is-not-empty) {
+            $chunks = ($chunks | append $before_close)
+          }
+          $i = $i + 1
+          break
+        }
+        let t = ($line_txt | str trim)
+        if ($t | is-not-empty) {
+          $chunks = ($chunks | append $t)
+        }
+        $i = $i + 1
+      }
+      $out = ($out | append {
+        directive: $directive
+        line: $start_line
+        cmd: ($chunks | str join " ")
+        multiline: true
+      })
+      continue
+    }
+
+    # Case 3: Multi-line string concatenation or next-line RHS expression (collect until trailing `,` or `}`).
+    mut expr_lines = []
+    if ($rhs | is-not-empty) {
+      $expr_lines = ($expr_lines | append $rhs)
+    }
+    let ended_same_line = ($rhs | str ends-with ",")
+    $i = $i + 1
+    if not $ended_same_line {
+      while $i < $n {
+        let next_t = ($prod_rows | get $i | get text | str trim)
+        $expr_lines = ($expr_lines | append $next_t)
+        $i = $i + 1
+        if ($next_t | str ends-with ",") or ($next_t == "}") or ($next_t == "},") {
+          break
+        }
+      }
+    }
+    let joined = ($expr_lines | str join " ")
+    # Extract all quoted fragments inside the multiline expression.
+    let quoted = ($joined | parse -r '"(?<seg>[^"]*)"' | get -o seg | default [])
+    let cmd_str = if ($quoted | is-not-empty) { ($quoted | str join "") } else { $joined }
+    $out = ($out | append {
+      directive: $directive
+      line: $start_line
+      cmd: $cmd_str
+      multiline: true
+    })
+  }
+
+  $out
+}
+
+def extract-embedded-nu-blocks [prod_rows: list<record>]: nothing -> list<record> {
+  # Extract all Nickel multiline blocks (`m%"..."%` / `m%%"..."%%`) that contain embedded Nushell scripts.
+  let n = ($prod_rows | length)
+  mut blocks = []
+  mut i = 0
+
+  while $i < $n {
+    let row = ($prod_rows | get $i)
+    let trimmed = ($row.text | str trim)
+    let open_m = ($trimmed | parse -r 'm(?<pct>%+)"$')
+    if ($open_m | is-empty) {
+      $i = $i + 1
+      continue
+    }
+    let close_tok = $'"($open_m.0.pct)'
+    let start_line = $row.line
+    mut body_rows = []
+    $i = $i + 1
+    while $i < $n {
+      let cur = ($prod_rows | get $i)
+      let cur_trim = ($cur.text | str trim)
+      if ($cur_trim == $close_tok) or ($cur_trim == $"($close_tok),") or ($cur_trim == $"($close_tok) in") {
+        $i = $i + 1
+        break
+      }
+      $body_rows = ($body_rows | append $cur)
+      $i = $i + 1
+    }
+
+    let body_text = ($body_rows | each { |r| $r.text } | str join "\n")
+    let first_non_empty = (
+      $body_rows
+      | each { |r| $r.text | str trim }
+      | where { |l| $l | is-not-empty }
+      | get -o 0
+      | default ""
+    )
+    let is_nu_script = (
+      (($first_non_empty | str starts-with "#!") and ($first_non_empty =~ '(?:nu|nu_bin|nushell)'))
+      or ($body_text | str contains "^$mantle_bin")
+      or ($body_text | str contains "def main")
+      or ($body_text | str contains "export-env {")
+    )
+    if $is_nu_script {
+      $blocks = ($blocks | append {
+        start_line: $start_line
+        rows: $body_rows
+        text: $body_text
+      })
+    }
+  }
+
+  $blocks
 }
 
 def probe-live-cli-contracts []: nothing -> record {
@@ -301,22 +637,41 @@ def check-cli-drift [repo: string]: nothing -> record {
     }
   }
 
-  # Pure Mantle service unit ExecStart* raw `/nix/store/` leak check.
+  # Pure Mantle service unit Exec* (single-line AND multi-line) + embedded .nu script raw `/nix/store/` leak check.
   let mantle_svcs = (try { glob ($repo | path join "onixos/services/mantle-*.ncl") | sort } catch { [] })
   for svc_path in $mantle_svcs {
     let rel = ($svc_path | path relative-to $repo)
     let raw = (try { open --raw $svc_path } catch { "" })
     let prod_rows = (split-ncl-prod-lines $raw)
-    for row in $prod_rows {
-      let trimmed = ($row.text | str trim)
-      if ($trimmed =~ '^Exec(Start|StartPre|StartPost|Reload|Stop)\s*=\s*"') and ($trimmed | str contains "/nix/store/") {
+
+    for ex in (extract-exec-directives $prod_rows) {
+      if ($ex.cmd | str contains "/nix/store/") {
         $violations = ($violations | append {
           path: $rel
-          line: $row.line
+          line: $ex.line
           rule: "raw_nix_store_in_mantle_execstart"
-          message: "raw `/nix/store/` path leaked in pure Mantle service unit Exec* directive"
-          snippet: $trimmed
+          message: $"raw `/nix/store/` path leaked in pure Mantle service unit ($ex.directive) directive"
+          snippet: $ex.cmd
         })
+      }
+    }
+
+    for block in (extract-embedded-nu-blocks $prod_rows) {
+      for row in $block.rows {
+        let trimmed = ($row.text | str trim)
+        if ($trimmed | is-empty) or ($trimmed | str starts-with "#") {
+          continue
+        }
+        # Flag hardcoded `/nix/store/<hash>-...` paths or direct `^/nix/store/...` execution inside embedded .nu scripts.
+        if ($trimmed =~ '/nix/store/[a-z0-9]{16,}-') or ($trimmed =~ '\^/nix/store/') {
+          $violations = ($violations | append {
+            path: $rel
+            line: $row.line
+            rule: "raw_nix_store_in_embedded_nu_script"
+            message: "hardcoded `/nix/store/` path leaked inside embedded Nushell launcher script"
+            snippet: $trimmed
+          })
+        }
       }
     }
   }
@@ -343,11 +698,11 @@ def check-cli-drift [repo: string]: nothing -> record {
     return (make-check "cli_drift_audit" "fail" $t0 $"($violations | length) CLI drift / store-leak violation\(s\) across ($all_files | length) files" $details)
   }
 
-  make-check "cli_drift_audit" "pass" $t0 $"($all_files | length) files clean \(0 drifted CLI flags, 0 raw /nix/store/ ExecStart leaks\)" $details
+  make-check "cli_drift_audit" "pass" $t0 $"($all_files | length) files clean \(0 drifted CLI flags, 0 raw /nix/store/ Exec*/script leaks\)" $details
 }
 
 def validate-mantle-tokens [tokens: list<string>]: nothing -> record {
-  # Parse optional global flags, then subcommand pair (cmd1 + cmd2), then subcommand flags.
+  # Parse optional global flags, then subcommand pair (cmd1 + cmd2) or `<cmd1> --help`, then subcommand flags.
   mut idx = 0
   let n = ($tokens | length)
   mut global_flags = []
@@ -372,6 +727,38 @@ def validate-mantle-tokens [tokens: list<string>]: nothing -> record {
     }
   }
 
+  if $idx >= $n {
+    return {
+      ok: false
+      subcommand: ""
+      global_flags: $global_flags
+      sub_flags: []
+      violations: ($violations | append "mantle invocation missing subcommand")
+    }
+  }
+
+  let cmd1 = ($tokens | get $idx)
+
+  # Allow top-level help probes like `mantle ucan --help`.
+  if (($idx + 1) < $n) and ((($tokens | get ($idx + 1)) == "--help") or (($tokens | get ($idx + 1)) == "-h")) {
+    if ($cmd1 in $MANTLE_TOP_LEVEL_COMMANDS) {
+      return {
+        ok: ($violations | is-empty)
+        subcommand: $"($cmd1) --help"
+        global_flags: $global_flags
+        sub_flags: ["--help"]
+        violations: $violations
+      }
+    }
+    return {
+      ok: false
+      subcommand: $cmd1
+      global_flags: $global_flags
+      sub_flags: []
+      violations: ($violations | append $"unregistered top-level mantle command `mantle ($cmd1)`")
+    }
+  }
+
   if ($idx + 1) >= $n {
     return {
       ok: false
@@ -382,7 +769,6 @@ def validate-mantle-tokens [tokens: list<string>]: nothing -> record {
     }
   }
 
-  let cmd1 = ($tokens | get $idx)
   let cmd2 = ($tokens | get ($idx + 1))
   let subcmd = $"($cmd1) ($cmd2)"
   let allowed_sub_flags = ($MANTLE_SUBCOMMAND_FLAGS | get -o $subcmd)
@@ -393,7 +779,7 @@ def validate-mantle-tokens [tokens: list<string>]: nothing -> record {
       subcommand: $subcmd
       global_flags: $global_flags
       sub_flags: []
-      violations: ($violations | append $"unregistered or invalid mantle ExecStart subcommand `mantle ($subcmd)`")
+      violations: ($violations | append $"unregistered or invalid mantle subcommand `mantle ($subcmd)`")
     }
   }
 
@@ -441,31 +827,254 @@ def validate-mantle-tokens [tokens: list<string>]: nothing -> record {
   }
 }
 
+def extract-nu-array-tokens [rows: list<record>, var_name: string, up_to_idx: int]: nothing -> list<string> {
+  # Reconstruct literal string/variable tokens from `mut <var> = [ ... ]` and `$<var> = ($<var> | append [...])`
+  # preceding a `^$mantle_bin ...$<var>` invocation inside an embedded Nushell script.
+  let start_scan = if ($up_to_idx - 30) > 0 { ($up_to_idx - 30) } else { 0 }
+  mut tokens = []
+  mut k = $start_scan
+  let init_re = ('^\s*(?:mut|let)\s+' + $var_name + '\s*=\s*\[')
+  let app_re = ('\$' + $var_name + '\s*=\s*\(\$' + $var_name + '\s*\|\s*append\s+(?<rhs>.*)\)\s*$')
+
+  while $k < $up_to_idx {
+    let t = ($rows | get $k | get text | str trim)
+    if ($t =~ $init_re) {
+      # Reset tokens on latest declaration of var_name in scope.
+      $tokens = []
+      mut buf = ($t | split row "[" | slice 1.. | str join "[")
+      mut m_idx = $k
+      while (not ($buf | str contains "]")) and (($m_idx + 1) < $up_to_idx) {
+        $m_idx = $m_idx + 1
+        $buf = $"($buf) (($rows | get $m_idx | get text | str trim))"
+      }
+      let inner = ($buf | split row "]" | first)
+      # Parse quoted strings and $var placeholders in order.
+      let items = ($inner | str replace -a "," " " | str trim | split row -r '\s+' | where { |x| $x | is-not-empty })
+      for it in $items {
+        let clean = ($it | str trim -c '"' | str trim -c "'")
+        if ($clean | is-not-empty) {
+          $tokens = ($tokens | append $clean)
+        }
+      }
+      $k = $m_idx + 1
+      continue
+    }
+
+    let am = ($t | parse -r $app_re)
+    if ($am | is-not-empty) {
+      let rhs = ($am.0.rhs | str trim | str trim -c "[" | str trim -c "]")
+      let items = ($rhs | str replace -a "," " " | str trim | split row -r '\s+' | where { |x| $x | is-not-empty })
+      for it in $items {
+        let clean = ($it | str trim -c '"' | str trim -c "'")
+        if ($clean | is-not-empty) {
+          $tokens = ($tokens | append $clean)
+        }
+      }
+    }
+    $k = $k + 1
+  }
+
+  $tokens
+}
+
+def audit-embedded-nu-block [rel: string, block: record]: nothing -> record {
+  # Inspect every `^$mantle_bin ...` and direct mantle binary invocation inside an embedded `.nu` script.
+  let rows = $block.rows
+  let n = ($rows | length)
+  mut audited = []
+  mut violations = []
+  mut i = 0
+
+  while $i < $n {
+    let row = ($rows | get $i)
+    let trimmed = ($row.text | str trim)
+    if ($trimmed | is-empty) or ($trimmed | str starts-with "#") {
+      $i = $i + 1
+      continue
+    }
+
+    # Reject non-existent standalone `mantle-rust-cache` / `mantle-cas-http` execution inside embedded scripts.
+    if ($trimmed =~ '\^[^\n#|]*mantle-(rust-cache|cas-http)(?:\s|$)') {
+      $violations = ($violations | append {
+        path: $rel
+        line: $row.line
+        directive: "embedded-nu"
+        binary: "mantle-standalone-drift"
+        message: "standalone `mantle-rust-cache`/`mantle-cas-http` binary does not exist; use `mantle rust-cache serve|cas-serve`"
+        cmd: $trimmed
+      })
+      $i = $i + 1
+      continue
+    }
+
+    # Look for `^$mantle_bin ...` invocations (direct, multiline, or splatted `...$args`).
+    let m = ($trimmed | parse -r '\^\$mantle_bin\s+(?<rest>.+)$')
+    if ($m | is-empty) {
+      $i = $i + 1
+      continue
+    }
+
+    let is_guarded_try = ($trimmed | str contains "try {")
+    let raw_rest = ($m.0.rest | str trim)
+
+    # Case 1: Splatted arg list `^$mantle_bin ...$var_name`
+    let splat_m = ($raw_rest | parse -r '^\.\.\.\$(?<var>[A-Za-z_][A-Za-z0-9_]*)')
+    if ($splat_m | is-not-empty) {
+      let var_name = $splat_m.0.var
+      let arr_tokens = (extract-nu-array-tokens $rows $var_name $i)
+      if ($arr_tokens | is-empty) {
+        # Purely parameterized helper such as `def probe-subcommand [mantle_bin, subcmds]` (`...$subcmds --help`).
+        $audited = ($audited | append {
+          path: $rel
+          line: $row.line
+          directive: "embedded-nu"
+          binary: "mantle-helper-splat"
+          subcommand: $"...$($var_name)"
+          status: "pass"
+        })
+      } else {
+        let res = (validate-mantle-tokens $arr_tokens)
+        if $res.ok {
+          $audited = ($audited | append {
+            path: $rel
+            line: $row.line
+            directive: "embedded-nu"
+            binary: "mantle"
+            subcommand: $res.subcommand
+            global_flags: $res.global_flags
+            sub_flags: $res.sub_flags
+            status: "pass"
+          })
+        } else {
+          for v in $res.violations {
+            $violations = ($violations | append {
+              path: $rel
+              line: $row.line
+              directive: "embedded-nu"
+              binary: "mantle"
+              subcommand: $res.subcommand
+              message: $v
+              cmd: ($arr_tokens | str join " ")
+            })
+          }
+        }
+      }
+      $i = $i + 1
+      continue
+    }
+
+    # Case 2: Direct single-line or multi-line `^$mantle_bin <cmd> <subcmd> [flags...]`
+    mut cmd_text = ($raw_rest | split row "|" | first | split row "}" | first | split row ")" | first | str trim)
+    let continued_on_next = (not ($raw_rest | str contains "|")) and (not ($raw_rest | str contains ")")) and (not ($raw_rest | str contains "}"))
+    mut next_i = $i + 1
+    if $continued_on_next {
+      while $next_i < $n {
+        let nt = ($rows | get $next_i | get text | str trim)
+        if ($nt | is-empty) or ($nt | str starts-with "|") or ($nt | str starts-with ")") or ($nt | str starts-with "}") {
+          break
+        }
+        let seg = ($nt | split row "|" | first | split row ")" | first | split row "}" | first | str trim)
+        if ($seg | is-not-empty) {
+          $cmd_text = $"($cmd_text) ($seg)"
+        }
+        $next_i = $next_i + 1
+        if ($nt | str contains "|") or ($nt | str contains ")") or ($nt | str contains "}") {
+          break
+        }
+      }
+    }
+
+    # Strip trailing/inner parenthesized sub-expressions like `($cbytes | into string)` to single placeholder token.
+    let normalized = ($cmd_text | str replace -a -r '\([^)]*\)' '<expr>' | str replace -a '"' '' | str trim)
+    let tokens = ($normalized | split row -r '\s+' | where { |t| $t | is-not-empty })
+    let res = (validate-mantle-tokens $tokens)
+
+    if $res.ok {
+      $audited = ($audited | append {
+        path: $rel
+        line: $row.line
+        directive: "embedded-nu"
+        binary: "mantle"
+        subcommand: $res.subcommand
+        global_flags: $res.global_flags
+        sub_flags: $res.sub_flags
+        status: "pass"
+      })
+    } else if $is_guarded_try and (($tokens | length) >= 2) and (($tokens | get 1) | str starts-with "-") and (not ("--export-root" in $tokens)) {
+      # Guarded `try { ... ^$mantle_bin <legacy-single-cmd> --flag ... } catch` fallback (e.g. b3sum fallback).
+      $audited = ($audited | append {
+        path: $rel
+        line: $row.line
+        directive: "embedded-nu"
+        binary: "mantle-guarded-fallback"
+        subcommand: ($tokens | str join " ")
+        status: "pass"
+      })
+    } else {
+      for v in $res.violations {
+        $violations = ($violations | append {
+          path: $rel
+          line: $row.line
+          directive: "embedded-nu"
+          binary: "mantle"
+          subcommand: $res.subcommand
+          message: $v
+          cmd: $cmd_text
+        })
+      }
+    }
+
+    $i = $next_i
+  }
+
+  {
+    audited: $audited
+    violations: $violations
+  }
+}
+
 def check-execstart-contracts [repo: string]: nothing -> record {
   let t0 = (date now)
   let mantle_svcs = (try { glob ($repo | path join "onixos/services/mantle-*.ncl") | sort } catch { [] })
   mut audited = []
   mut violations = []
+  mut embedded_scripts_scanned = 0
+  mut embedded_mantle_verified = 0
 
   for svc_path in $mantle_svcs {
     let rel = ($svc_path | path relative-to $repo)
     let raw = (try { open --raw $svc_path } catch { "" })
     let prod_rows = (split-ncl-prod-lines $raw)
 
-    for row in $prod_rows {
-      let trimmed = ($row.text | str trim)
-      let m = ($trimmed | parse -r '^(?<directive>Exec(?:Start|StartPre|StartPost|Reload))\s*=\s*"(?<cmd>.*)",?$')
-      if ($m | is-empty) {
-        continue
+    # 1. Audit embedded Nushell scripts inside this mantle-*.ncl service first so nu-launcher directives
+    #    are verified against actual embedded script contents rather than blind-passed.
+    let nu_blocks = (extract-embedded-nu-blocks $prod_rows)
+    mut svc_embedded_mantle = 0
+    for blk in $nu_blocks {
+      $embedded_scripts_scanned = $embedded_scripts_scanned + 1
+      let nu_res = (audit-embedded-nu-block $rel $blk)
+      for a in $nu_res.audited {
+        $audited = ($audited | append $a)
+        if $a.binary == "mantle" {
+          $svc_embedded_mantle = $svc_embedded_mantle + 1
+          $embedded_mantle_verified = $embedded_mantle_verified + 1
+        }
       }
-      let directive = $m.0.directive
-      let cmd = $m.0.cmd
+      for v in $nu_res.violations {
+        $violations = ($violations | append $v)
+      }
+    }
+
+    # 2. Audit all single-line and multi-line ExecStart / ExecStartPre / ExecStartPost / ExecReload / ExecStop directives.
+    for ex in (extract-exec-directives $prod_rows) {
+      let directive = $ex.directive
+      let cmd = $ex.cmd
 
       # Reject direct execution of non-existent standalone binaries `mantle-rust-cache` or `mantle-cas-http`.
       if ($cmd =~ '(?:^|[\s/])mantle-(rust-cache|cas-http)(?:\s|$)') {
         $violations = ($violations | append {
           path: $rel
-          line: $row.line
+          line: $ex.line
           directive: $directive
           binary: "mantle-standalone-drift"
           message: "standalone `mantle-rust-cache`/`mantle-cas-http` binary does not exist; use `mantle rust-cache serve|cas-serve`"
@@ -474,7 +1083,7 @@ def check-execstart-contracts [repo: string]: nothing -> record {
         continue
       }
 
-      # Check mantle-rustc-wrapper / mantle-gocache-prog if directly invoked in ExecStart.
+      # Check mantle-rustc-wrapper / mantle-gocache-prog if directly invoked in Exec*.
       if ($cmd =~ '(?:^|[\s/])(mantle-rustc-wrapper|mantle-gocache-prog)(?:\s|$)') {
         let bm = ($cmd | parse -r '(?<bin>mantle-(?:rustc-wrapper|gocache-prog))(?<rest>.*)$')
         let bin_name = if ($bm | is-not-empty) { $bm.0.bin } else { "mantle-wrapper" }
@@ -482,7 +1091,7 @@ def check-execstart-contracts [repo: string]: nothing -> record {
         if ($rest | str contains "--export-root") {
           $violations = ($violations | append {
             path: $rel
-            line: $row.line
+            line: $ex.line
             directive: $directive
             binary: $bin_name
             message: $"invalid `--export-root` flag passed to `($bin_name)`"
@@ -491,7 +1100,7 @@ def check-execstart-contracts [repo: string]: nothing -> record {
         } else {
           $audited = ($audited | append {
             path: $rel
-            line: $row.line
+            line: $ex.line
             directive: $directive
             binary: $bin_name
             subcommand: "<wrapper>"
@@ -510,7 +1119,7 @@ def check-execstart-contracts [repo: string]: nothing -> record {
         if $res.ok {
           $audited = ($audited | append {
             path: $rel
-            line: $row.line
+            line: $ex.line
             directive: $directive
             binary: "mantle"
             subcommand: $res.subcommand
@@ -522,7 +1131,7 @@ def check-execstart-contracts [repo: string]: nothing -> record {
           for v in $res.violations {
             $violations = ($violations | append {
               path: $rel
-              line: $row.line
+              line: $ex.line
               directive: $directive
               binary: "mantle"
               subcommand: $res.subcommand
@@ -531,13 +1140,46 @@ def check-execstart-contracts [repo: string]: nothing -> record {
             })
           }
         }
+        continue
+      }
+
+      # Check Nushell launcher directives: verify the service actually defines an embedded `.nu` script
+      # or inline `-c` script (never blind-pass an uninspected launcher!).
+      let is_nu_launcher = (
+        ($cmd | str contains "/nu ")
+        or ($cmd | str contains "%{nu_bin")
+        or ($cmd | str contains "%{nu_bin_path")
+        or ($cmd | str contains "%{cfg.nu_bin")
+      )
+      if $is_nu_launcher {
+        let is_inline_nu = ($cmd | str contains " -c ")
+        if (not $is_inline_nu) and ($nu_blocks | is-empty) {
+          $violations = ($violations | append {
+            path: $rel
+            line: $ex.line
+            directive: $directive
+            binary: "nu-launcher"
+            message: "nu-launcher directive references external script without any auditable embedded Nushell script block in service module"
+            cmd: $cmd
+          })
+        } else {
+          $audited = ($audited | append {
+            path: $rel
+            line: $ex.line
+            directive: $directive
+            binary: "nu-launcher-audited"
+            embedded_nu_blocks: ($nu_blocks | length)
+            embedded_mantle_calls: $svc_embedded_mantle
+            subcommand: null
+            status: "pass"
+          })
+        }
       } else {
-        # Record non-mantle launcher directives (e.g. pure Nushell wrappers) for coverage visibility.
         $audited = ($audited | append {
           path: $rel
-          line: $row.line
+          line: $ex.line
           directive: $directive
-          binary: (if ($cmd | str contains "/nu ") or ($cmd | str contains "%{nu_bin") or ($cmd | str contains "%{nu_bin_path") or ($cmd | str contains "%{cfg.nu_bin") { "nu-launcher" } else { "other" })
+          binary: "other"
           subcommand: null
           status: "pass"
         })
@@ -545,20 +1187,24 @@ def check-execstart-contracts [repo: string]: nothing -> record {
     }
   }
 
-  let mantle_direct_count = ($audited | where binary == "mantle" | length)
+  let mantle_direct_count = ($audited | where { |a| ($a.binary == "mantle") and ($a.directive != "embedded-nu") } | length)
+  let total_mantle_verified = ($audited | where binary == "mantle" | length)
   let details = {
     services_scanned: ($mantle_svcs | length)
-    directives_audited: ($audited | length)
-    mantle_cli_invocations_verified: $mantle_direct_count
+    embedded_nu_scripts_scanned: $embedded_scripts_scanned
+    directives_and_calls_audited: ($audited | length)
+    direct_exec_mantle_verified: $mantle_direct_count
+    embedded_nu_mantle_verified: $embedded_mantle_verified
+    mantle_cli_invocations_verified: $total_mantle_verified
     audited: $audited
     violations: $violations
   }
 
   if ($violations | is-not-empty) {
-    return (make-check "execstart_contract_audit" "fail" $t0 $"($violations | length) systemd ExecStart contract violation\(s\) across ($mantle_svcs | length) mantle-*.ncl services" $details)
+    return (make-check "execstart_contract_audit" "fail" $t0 $"($violations | length) systemd Exec*/embedded-nu contract violation\(s\) across ($mantle_svcs | length) mantle-*.ncl services" $details)
   }
 
-  make-check "execstart_contract_audit" "pass" $t0 $"($audited | length) ExecStart* directives audited across ($mantle_svcs | length) mantle-*.ncl services \(($mantle_direct_count) mantle CLI contracts verified\)" $details
+  make-check "execstart_contract_audit" "pass" $t0 $"($total_mantle_verified) mantle CLI contracts verified \(($mantle_direct_count) Exec* + ($embedded_mantle_verified) embedded .nu across ($embedded_scripts_scanned) scripts in ($mantle_svcs | length) services\)" $details
 }
 
 def extract-first-capture [raw: string, pattern: string]: nothing -> any {
@@ -571,10 +1217,279 @@ def extract-first-capture [raw: string, pattern: string]: nothing -> any {
   null
 }
 
+def extract-brace-block [raw: string, start_regex: string]: nothing -> string {
+  # Extract the brace-balanced `{ ... }` block starting at the first line matching `start_regex`.
+  let lines_list = ($raw | lines)
+  let n = ($lines_list | length)
+  mut start_idx = -1
+  mut i = 0
+  while $i < $n {
+    if (($lines_list | get $i) =~ $start_regex) {
+      $start_idx = $i
+      break
+    }
+    $i = $i + 1
+  }
+  if $start_idx < 0 {
+    return ""
+  }
+
+  mut depth = 0
+  mut seen_open = false
+  mut out = []
+  mut j = $start_idx
+  while $j < $n {
+    let line = ($lines_list | get $j)
+    $out = ($out | append $line)
+    # Count literal `{` and `}` characters outside `${...}` / `%{...}` interpolations by replacing them first.
+    let stripped = ($line | str replace -a -r '[\$%]\{[^}]*\}' '')
+    let opens = ($stripped | split chars | where { |c| $c == "{" } | length)
+    let closes = ($stripped | split chars | where { |c| $c == "}" } | length)
+    if $opens > 0 {
+      $seen_open = true
+    }
+    $depth = $depth + $opens - $closes
+    if $seen_open and $depth <= 0 {
+      break
+    }
+    $j = $j + 1
+  }
+
+  $out | str join "\n"
+}
+
+def extract-nix-statement [block: string, field_name: string]: nothing -> string {
+  # Extract a Nix attribute assignment `<field_name> = ... ;` spanning one or more lines.
+  let lines_list = ($block | lines)
+  let n = ($lines_list | length)
+  let start_re = ('^\s*' + $field_name + '\s*=')
+  mut i = 0
+  while $i < $n {
+    if (($lines_list | get $i) =~ $start_re) {
+      mut out = []
+      mut brace_depth = 0
+      mut bracket_depth = 0
+      mut j = $i
+      while $j < $n {
+        let line = ($lines_list | get $j)
+        $out = ($out | append $line)
+        let stripped = ($line | str replace -a -r '\$\{[^}]*\}' '')
+        $brace_depth = $brace_depth + ($stripped | split chars | where { |c| $c == "{" } | length) - ($stripped | split chars | where { |c| $c == "}" } | length)
+        $bracket_depth = $bracket_depth + ($stripped | split chars | where { |c| $c == "[" } | length) - ($stripped | split chars | where { |c| $c == "]" } | length)
+        if ($brace_depth <= 0) and ($bracket_depth <= 0) and (($line | str trim) | str ends-with ";") {
+          break
+        }
+        $j = $j + 1
+      }
+      return ($out | str join "\n")
+    }
+    $i = $i + 1
+  }
+  ""
+}
+
+def extract-ncl-field-expr [block: string, field_name: string]: nothing -> string {
+  # Extract a Nickel record field `<field_name> = ...` (including single-line `{ <field_name> = ... }`)
+  # up to its top-level `,` or closing `}`.
+  let lines_list = ($block | lines)
+  let n = ($lines_list | length)
+  let start_re = ('(?:^\s*|\{\s*)' + $field_name + '\s*=')
+  mut i = 0
+  while $i < $n {
+    if (($lines_list | get $i) =~ $start_re) {
+      mut out = []
+      mut brace_depth = 0
+      mut bracket_depth = 0
+      mut paren_depth = 0
+      mut j = $i
+      while $j < $n {
+        let line = ($lines_list | get $j)
+        $out = ($out | append $line)
+        let stripped = ($line | str replace -a -r '%\{[^}]*\}' '')
+        $brace_depth = $brace_depth + ($stripped | split chars | where { |c| $c == "{" } | length) - ($stripped | split chars | where { |c| $c == "}" } | length)
+        $bracket_depth = $bracket_depth + ($stripped | split chars | where { |c| $c == "[" } | length) - ($stripped | split chars | where { |c| $c == "]" } | length)
+        $paren_depth = $paren_depth + ($stripped | split chars | where { |c| $c == "(" } | length) - ($stripped | split chars | where { |c| $c == ")" } | length)
+        let trimmed = ($line | str trim)
+        if ($brace_depth <= 0) and ($bracket_depth <= 0) and ($paren_depth <= 0) and (($trimmed | str ends-with ",") or ($trimmed == "}") or ($trimmed == "},")) {
+          break
+        }
+        $j = $j + 1
+      }
+      return ($out | str join "\n")
+    }
+    $i = $i + 1
+  }
+  ""
+}
+
+def extract-ncl-let-binding [prod: string, var_name: string]: nothing -> string {
+  # Extract `let <var_name> = ... in` from Nickel production code.
+  let lines_list = ($prod | lines)
+  let n = ($lines_list | length)
+  let start_re = ('^\s*let\s+' + $var_name + '\s*=')
+  mut i = 0
+  while $i < $n {
+    if (($lines_list | get $i) =~ $start_re) {
+      mut out = []
+      mut j = $i
+      while $j < $n {
+        let line = ($lines_list | get $j)
+        $out = ($out | append $line)
+        if (($line | str trim) == "in") or (($line | str trim) | str ends-with " in") {
+          break
+        }
+        $j = $j + 1
+      }
+      return ($out | str join "\n")
+    }
+    $i = $i + 1
+  }
+  ""
+}
+
+def extract-unit-names [expr: string]: nothing -> list<string> {
+  # Extract unique sorted systemd unit names (`*.service`, `*.target`, `*.socket`, `*.timer`, `*.mount`)
+  # from a Nix or Nickel After/Wants expression (stopping before `else` branch in Nickel `if ... then ... else`).
+  if ($expr | str trim | is-empty) {
+    return []
+  }
+  let active_expr = ($expr | split row -r '\belse\b' | first)
+  let matches = ($active_expr | parse -r '"(?<u>[A-Za-z0-9@._-]+\.(?:service|target|socket|timer|mount))"')
+  if ($matches | is-empty) {
+    return []
+  }
+  $matches | get u | uniq | sort
+}
+
+def resolve-vars [text: string, vars: record, prefix: string]: nothing -> string {
+  # Iteratively expand `${var}` (prefix="$") or `%{var}` (prefix="%") placeholders using `vars`.
+  mut cur = $text
+  for _pass in 0..4 {
+    for kv in ($vars | transpose key val) {
+      if $kv.val != null {
+        let needle = $"($prefix){($kv.key)}"
+        if ($cur | str contains $needle) {
+          $cur = ($cur | str replace -a $needle ($kv.val | into string))
+        }
+      }
+    }
+  }
+  $cur
+}
+
+def extract-nix-option-default [nix_raw: string, opt_name: string]: nothing -> any {
+  # Extract `default = ...;` inside `<opt_name> = lib.mkOption { ... };`.
+  let block = (extract-brace-block $nix_raw ('^\s*' + $opt_name + '\s*=\s*lib\.mkOption\s*\{'))
+  if ($block | is-empty) {
+    return null
+  }
+  let str_m = (extract-first-capture $block '^\s*default\s*=\s*"(?<v>[^"]+)"\s*;')
+  if $str_m != null {
+    return $str_m
+  }
+  let int_m = (extract-first-capture $block '^\s*default\s*=\s*(?<v>[0-9]+)\s*;')
+  if $int_m != null {
+    return $int_m
+  }
+  null
+}
+
+def extract-ncl-role-default [ncl_prod: string, field_name: string, creds_default_sock: string]: nothing -> any {
+  # Extract default value for a field in `roles.host = { ... }` in Nickel.
+  let roles_block = (extract-brace-block $ncl_prod '^\s*roles\.host\s*=\s*\{')
+  if ($roles_block | is-empty) {
+    return null
+  }
+  let lines_list = ($roles_block | lines)
+  let n = ($lines_list | length)
+  let start_re = ('^\s*' + $field_name + '\s*$')
+  let pipe_re = ('^\s*' + $field_name + '\s*\|')
+  mut i = 0
+  while $i < $n {
+    let cur = ($lines_list | get $i)
+    if ($cur =~ $start_re) or ($cur =~ $pipe_re) {
+      mut j = $i
+      while ($j < $n) and ($j <= ($i + 12)) {
+        let ln = ($lines_list | get $j | str trim)
+        let str_m = ($ln | parse -r '^=\s*"(?<v>[^"]+)"\s*,?$')
+        if ($str_m | is-not-empty) {
+          return $str_m.0.v
+        }
+        let int_m = ($ln | parse -r '^=\s*(?<v>[0-9]+)\s*,?$')
+        if ($int_m | is-not-empty) {
+          return $int_m.0.v
+        }
+        if ($ln =~ '^=\s*credentials\.default_socket_path\s*,?$') {
+          return $creds_default_sock
+        }
+        $j = $j + 1
+      }
+      break
+    }
+    $i = $i + 1
+  }
+  null
+}
+
+def extract-load-credentials [expr: string, vars: record, prefix: string]: nothing -> list<string> {
+  if ($expr | str trim | is-empty) {
+    return []
+  }
+  let resolved = (resolve-vars $expr $vars $prefix)
+  let matches = ($resolved | parse -r '"(?<entry>[A-Za-z0-9._-]+:/[^"]+)"')
+  if ($matches | is-empty) {
+    return []
+  }
+  $matches | get entry | uniq | sort
+}
+
+def extract-nix-mantle-env [env_expr: string, vars: record]: nothing -> record {
+  mut out = {}
+  if ($env_expr | str trim | is-empty) {
+    return $out
+  }
+  let resolved = (resolve-vars $env_expr $vars "$")
+  for line in ($resolved | lines) {
+    let m = ($line | str trim | parse -r '^(?<k>MANTLE_[A-Z0-9_]+)\s*=\s*"(?<v>[^"]*)"\s*;')
+    if ($m | is-not-empty) {
+      $out = ($out | upsert $m.0.k $m.0.v)
+    }
+  }
+  # Return deterministic key-sorted record.
+  mut sorted = {}
+  for k in ($out | columns | sort) {
+    $sorted = ($sorted | insert $k ($out | get $k))
+  }
+  $sorted
+}
+
+def extract-ncl-mantle-env [env_expr: string, vars: record, exclude_keys: list<string>]: nothing -> record {
+  mut out = {}
+  if ($env_expr | str trim | is-empty) {
+    return $out
+  }
+  let resolved = (resolve-vars $env_expr $vars "%")
+  for line in ($resolved | lines) {
+    let m = ($line | parse -r '"(?<k>MANTLE_[A-Z0-9_]+)=(?<v>[^"]*)"')
+    if ($m | is-not-empty) {
+      let key = $m.0.k
+      if not ($key in $exclude_keys) {
+        $out = ($out | upsert $key $m.0.v)
+      }
+    }
+  }
+  mut sorted = {}
+  for k in ($out | columns | sort) {
+    $sorted = ($sorted | insert $k ($out | get $k))
+  }
+  $sorted
+}
+
 def check-nix-nickel-parity [repo: string]: nothing -> record {
   let t0 = (date now)
   let nix_path = ($repo | path join "modules/mantle-fleet/default.nix")
   let ncl_path = ($repo | path join "onixos/services/mantle-fleet.ncl")
+  let creds_lib_path = ($repo | path join "onixos/lib/credentials.ncl")
 
   if not ($nix_path | path exists) {
     return (make-check "nix_nickel_parity" "fail" $t0 $"missing ($nix_path)" { nix_path: $nix_path, ncl_path: $ncl_path })
@@ -586,59 +1501,159 @@ def check-nix-nickel-parity [repo: string]: nothing -> record {
   let nix_raw = (open --raw $nix_path)
   let ncl_raw = (open --raw $ncl_path)
   let ncl_prod = (split-ncl-prod-lines $ncl_raw | each { |r| $r.text } | str join "\n")
+  let creds_raw = (try { open --raw $creds_lib_path } catch { "" })
+  let creds_default_sock = (extract-first-capture $creds_raw '_default_socket_path\s*:\s*String\s*=\s*"(?<v>[^"]+)"' | default "/run/onix-creds/socket")
 
-  # Extract key env vars and socket/port constants from Nix.
-  let nix_async_pub = (extract-first-capture $nix_raw 'MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH\s*=\s*"(?<v>[^"]+)"')
-  let nix_fairness = (extract-first-capture $nix_raw 'MANTLE_COMPILE_SLOT_FAIRNESS\s*=\s*"(?<v>[^"]+)"')
-  let nix_ucan_file = (extract-first-capture $nix_raw 'MANTLE_CAS_UCAN_TOKEN_FILE\s*=\s*"(?<v>[^"]+)"')
-  let nix_http_port = (extract-first-capture $nix_raw '^\s*default\s*=\s*(?<v>7780)\s*;')
-  let nix_iroh_port = (extract-first-capture $nix_raw '^\s*default\s*=\s*(?<v>7781)\s*;')
-  let nix_rt_dir = (extract-first-capture $nix_raw 'mantleRustCacheRuntimeDirName\s*=\s*"(?<v>[^"]+)"')
-  let nix_sock_rel = (extract-first-capture $nix_raw 'mantleRustCacheSocket\s*=\s*"\$\{mantleRustCacheRuntimeDir\}/(?<v>[^"]+)"')
-  let nix_socket = if ($nix_rt_dir != null) and ($nix_sock_rel != null) { $"/run/($nix_rt_dir)/($nix_sock_rel)" } else { null }
-  let nix_policy = (extract-first-capture $nix_raw 'mantleRustCachePolicyFile\s*=\s*"(?<v>[^"]+)"')
-  let nix_has_serve = ($nix_raw | str contains '"rust-cache serve"')
-  let nix_has_cas_serve = ($nix_raw | str contains '"rust-cache cas-serve"')
+  # 1. Build dynamic Nix variable table from let-bindings and option defaults.
+  let nix_creds_sock = (extract-nix-option-default $nix_raw "credentialsSocket")
+  mut nix_vars = {
+    "config.onix.mantleFleet.credentialsSocket": $nix_creds_sock
+  }
+  for line in ($nix_raw | lines) {
+    let m = ($line | parse -r '^\s*(?<k>mantle[A-Za-z0-9_]+|storePrefix|kilnShip[A-Za-z0-9_]+)\s*=\s*"(?<v>[^"]+)"\s*;')
+    if ($m | is-not-empty) {
+      $nix_vars = ($nix_vars | upsert $m.0.k $m.0.v)
+    }
+  }
+  # Resolve nested `${...}` inside nix_vars.
+  for _pass in 0..4 {
+    mut updated = $nix_vars
+    for kv in ($nix_vars | transpose key val) {
+      if $kv.val != null {
+        $updated = ($updated | upsert $kv.key (resolve-vars ($kv.val | into string) $nix_vars "$"))
+      }
+    }
+    $nix_vars = $updated
+  }
 
-  # Extract matching values from Nickel production section.
-  let ncl_async_pub = (extract-first-capture $ncl_prod '"MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=(?<v>[^"]+)"')
-  let ncl_fairness = (extract-first-capture $ncl_prod '"MANTLE_COMPILE_SLOT_FAIRNESS=(?<v>[^"]+)"')
-  let ncl_ucan_var = (extract-first-capture $ncl_prod 'let\s+ucan_token_file\s*=\s*"(?<v>[^"]+)"')
-  let ncl_ucan_bound = ($ncl_prod | str contains '"MANTLE_CAS_UCAN_TOKEN_FILE=%{ucan_token_file}"')
-  let ncl_ucan_file = if $ncl_ucan_bound { $ncl_ucan_var } else { (extract-first-capture $ncl_prod '"MANTLE_CAS_UCAN_TOKEN_FILE=(?<v>[^"]+)"') }
-  let ncl_http_port = (extract-first-capture $ncl_prod '^\s*=\s*(?<v>7780)\s*,')
-  let ncl_iroh_port = (extract-first-capture $ncl_prod '^\s*=\s*(?<v>7781)\s*,')
-  let ncl_rt_dir = (extract-first-capture $ncl_prod 'let\s+runtime_dir_name\s*=\s*"(?<v>[^"]+)"')
-  let ncl_sock_rel = (extract-first-capture $ncl_prod 'let\s+cache_socket_path\s*=\s*"%\{runtime_dir\}/(?<v>[^"]+)"')
-  let ncl_socket = if ($ncl_rt_dir != null) and ($ncl_sock_rel != null) { $"/run/($ncl_rt_dir)/($ncl_sock_rel)" } else { null }
-  let ncl_policy = (extract-first-capture $ncl_prod 'let\s+policy_file\s*=\s*"(?<v>[^"]+)"')
-  let ncl_has_serve = ($ncl_prod | str contains "rust-cache serve")
-  let ncl_has_cas_serve = ($ncl_prod | str contains "rust-cache cas-serve")
+  # 2. Build dynamic Nickel variable table from roles.host defaults and let-bindings.
+  let ncl_state_root = (extract-ncl-role-default $ncl_prod "state_root" $creds_default_sock)
+  let ncl_store_prefix = (extract-ncl-role-default $ncl_prod "store_prefix" $creds_default_sock)
+  let ncl_creds_sock = (extract-ncl-role-default $ncl_prod "credentials_socket" $creds_default_sock)
+  mut ncl_vars = {
+    "cfg.state_root": $ncl_state_root
+    "cfg.store_prefix": $ncl_store_prefix
+    "cfg.credentials_socket": $ncl_creds_sock
+  }
+  for line in ($ncl_prod | lines) {
+    let m = ($line | parse -r '^\s*let\s+(?<k>[a-z_][a-z0-9_]*)(?:\s*\|[^=]+)?\s*=\s*"(?<v>[^"]+)"\s+in\s*$')
+    if ($m | is-not-empty) {
+      $ncl_vars = ($ncl_vars | upsert $m.0.k $m.0.v)
+    }
+  }
+  for _pass in 0..4 {
+    mut updated = $ncl_vars
+    for kv in ($ncl_vars | transpose key val) {
+      if $kv.val != null {
+        $updated = ($updated | upsert $kv.key (resolve-vars ($kv.val | into string) $ncl_vars "%"))
+      }
+    }
+    $ncl_vars = $updated
+  }
+
+  # 3. Extract service blocks dynamically from both Nix and Nickel.
+  let nix_rust_cache_blk = (extract-brace-block $nix_raw '^\s*systemd\.services\.mantle-rust-cache\s*=\s*\{')
+  let nix_cas_http_blk = (extract-brace-block $nix_raw '^\s*systemd\.services\.mantle-cas-http\s*=')
+  let ncl_rust_cache_blk = (extract-brace-block $ncl_prod '^\s*"mantle-rust-cache\.service"\s*=\s*\{')
+  let ncl_cas_http_blk = (extract-brace-block $ncl_prod '^\s*"mantle-cas-http\.service"\s*=\s*\{')
+
+  # 4. Dynamic symmetric After / Wants service unit sets.
+  let nix_rc_after = (extract-unit-names (extract-nix-statement $nix_rust_cache_blk "after"))
+  let ncl_rc_after = (extract-unit-names (extract-ncl-field-expr $ncl_rust_cache_blk "After"))
+
+  let nix_rc_wants = (extract-unit-names (extract-nix-statement $nix_rust_cache_blk "wants"))
+  let ncl_rc_wants = (extract-unit-names (extract-ncl-field-expr $ncl_rust_cache_blk "Wants"))
+
+  let nix_cas_after = (extract-unit-names (extract-nix-statement $nix_cas_http_blk "after"))
+  let ncl_cas_after = (extract-unit-names (extract-ncl-field-expr $ncl_cas_http_blk "After"))
+
+  let nix_cas_wants = (extract-unit-names (extract-nix-statement $nix_cas_http_blk "wants"))
+  let ncl_cas_wants = (extract-unit-names (extract-ncl-field-expr $ncl_cas_http_blk "Wants"))
+
+  # 5. Dynamic symmetric LoadCredential entries on mantle-rust-cache.service.
+  let nix_lc_expr = (extract-nix-statement $nix_rust_cache_blk "LoadCredential")
+  let nix_load_creds = (extract-load-credentials $nix_lc_expr $nix_vars "$")
+
+  let ncl_lc_inline = (extract-ncl-field-expr $ncl_rust_cache_blk "LoadCredential")
+  let ncl_lc_expr = if ($ncl_lc_inline | str contains "rust_cache_load_credentials") {
+    (extract-ncl-let-binding $ncl_prod "rust_cache_load_credentials")
+  } else {
+    $ncl_lc_inline
+  }
+  let ncl_load_creds = (extract-load-credentials $ncl_lc_expr $ncl_vars "%")
+
+  # 6. Dynamic symmetric MANTLE_* env vars on mantle-rust-cache.service.
+  let nix_rc_env_expr = (extract-nix-statement $nix_rust_cache_blk "environment")
+  let nix_rc_mantle_env = (extract-nix-mantle-env $nix_rc_env_expr $nix_vars)
+
+  let ncl_rc_env_inline = (extract-ncl-field-expr $ncl_rust_cache_blk "Environment")
+  let ncl_rc_env_expr = if ($ncl_rc_env_inline | str contains "rust_cache_env") {
+    (extract-ncl-let-binding $ncl_prod "rust_cache_env")
+  } else {
+    $ncl_rc_env_inline
+  }
+  let ncl_rc_mantle_env = (extract-ncl-mantle-env $ncl_rc_env_expr $ncl_vars $ONIXOS_ONLY_RUST_CACHE_MANTLE_ENV)
+
+  # 7. Dynamic ports (no hardcoded port numbers in regex!).
+  let nix_cas_opts = (extract-brace-block $nix_raw '^\s*casHttp\s*=\s*\{')
+  let nix_http_port = (extract-nix-option-default $nix_cas_opts "port")
+  let nix_iroh_port = (extract-nix-option-default $nix_cas_opts "irohPort")
+  let ncl_http_port = (extract-ncl-role-default $ncl_prod "cas_port" $creds_default_sock)
+  let ncl_iroh_port = (extract-ncl-role-default $ncl_prod "cas_iroh_port" $creds_default_sock)
+
+  # 8. Dynamic socket paths, policy file, and subcommands.
+  let nix_socket = ($nix_vars | get -o mantleRustCacheSocket | default null)
+  let ncl_socket = ($ncl_vars | get -o cache_socket_path | default null)
+  let nix_policy = ($nix_vars | get -o mantleRustCachePolicyFile | default null)
+  let ncl_policy = ($ncl_vars | get -o policy_file | default null)
+  let nix_store_prefix = ($nix_vars | get -o storePrefix | default null)
+  let ncl_store_prefix_val = ($ncl_vars | get -o "cfg.store_prefix" | default null)
+  let nix_has_serve = ($nix_rust_cache_blk | str contains '"rust-cache serve"')
+  let ncl_has_serve = ($ncl_rust_cache_blk | str contains "rust-cache serve")
+  let nix_has_cas_serve = ($nix_cas_http_blk | str contains '"rust-cache cas-serve"')
+  let ncl_has_cas_serve = ($ncl_cas_http_blk | str contains "rust-cache cas-serve")
 
   let pairs = [
-    { key: "MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH", nix: $nix_async_pub, nickel: $ncl_async_pub }
-    { key: "MANTLE_COMPILE_SLOT_FAIRNESS", nix: $nix_fairness, nickel: $ncl_fairness }
-    { key: "MANTLE_CAS_UCAN_TOKEN_FILE", nix: $nix_ucan_file, nickel: $ncl_ucan_file }
-    { key: "cas_http_port", nix: $nix_http_port, nickel: $ncl_http_port }
-    { key: "cas_iroh_port", nix: $nix_iroh_port, nickel: $ncl_iroh_port }
-    { key: "rust_cache_socket", nix: $nix_socket, nickel: $ncl_socket }
-    { key: "rust_cache_policy_file", nix: $nix_policy, nickel: $ncl_policy }
-    { key: "subcommand_rust_cache_serve", nix: $nix_has_serve, nickel: $ncl_has_serve }
-    { key: "subcommand_rust_cache_cas_serve", nix: $nix_has_cas_serve, nickel: $ncl_has_cas_serve }
+    { key: "mantle_rust_cache_load_credentials", nix: $nix_load_creds, nickel: $ncl_load_creds, allow_null_both: false }
+    { key: "mantle_rust_cache_mantle_env", nix: $nix_rc_mantle_env, nickel: $ncl_rc_mantle_env, allow_null_both: false }
+    { key: "mantle_rust_cache_after", nix: $nix_rc_after, nickel: $ncl_rc_after, allow_null_both: false }
+    { key: "mantle_rust_cache_wants", nix: $nix_rc_wants, nickel: $ncl_rc_wants, allow_null_both: false }
+    { key: "mantle_cas_http_after", nix: $nix_cas_after, nickel: $ncl_cas_after, allow_null_both: false }
+    { key: "mantle_cas_http_wants", nix: $nix_cas_wants, nickel: $ncl_cas_wants, allow_null_both: false }
+    { key: "cas_http_port", nix: $nix_http_port, nickel: $ncl_http_port, allow_null_both: false }
+    { key: "cas_iroh_port", nix: $nix_iroh_port, nickel: $ncl_iroh_port, allow_null_both: false }
+    { key: "rust_cache_socket", nix: $nix_socket, nickel: $ncl_socket, allow_null_both: false }
+    { key: "credentials_socket", nix: $nix_creds_sock, nickel: $ncl_creds_sock, allow_null_both: true }
+    { key: "rust_cache_policy_file", nix: $nix_policy, nickel: $ncl_policy, allow_null_both: false }
+    { key: "store_prefix", nix: $nix_store_prefix, nickel: $ncl_store_prefix_val, allow_null_both: false }
+    { key: "subcommand_rust_cache_serve", nix: $nix_has_serve, nickel: $ncl_has_serve, allow_null_both: false }
+    { key: "subcommand_rust_cache_cas_serve", nix: $nix_has_cas_serve, nickel: $ncl_has_cas_serve, allow_null_both: false }
   ]
 
   mut mismatches = []
   for item in $pairs {
-    if ($item.nix == null) or ($item.nickel == null) or ($item.nix != $item.nickel) or ($item.nix == false) {
-      $mismatches = ($mismatches | append $item)
+    let both_null = ($item.nix == null) and ($item.nickel == null)
+    let is_empty_env = ($item.key == "mantle_rust_cache_mantle_env") and (($item.nix | columns | is-empty) or ($item.nickel | columns | is-empty))
+    let is_empty_after = (($item.key == "mantle_rust_cache_after") or ($item.key == "mantle_cas_http_after")) and (($item.nix | is-empty) or ($item.nickel | is-empty))
+    if $both_null and $item.allow_null_both {
+      continue
+    }
+    if ($item.nix == null) or ($item.nickel == null) or ($item.nix != $item.nickel) or ($item.nix == false) or $is_empty_env or $is_empty_after {
+      $mismatches = ($mismatches | append {
+        key: $item.key
+        nix: $item.nix
+        nickel: $item.nickel
+      })
     }
   }
 
+  let report_pairs = ($pairs | each { |p| { key: $p.key, nix: $p.nix, nickel: $p.nickel } })
   let details = {
     nix_file: "modules/mantle-fleet/default.nix"
     nickel_file: "onixos/services/mantle-fleet.ncl"
     invariants_checked: ($pairs | length)
-    pairs: $pairs
+    onixos_only_env_excluded: $ONIXOS_ONLY_RUST_CACHE_MANTLE_ENV
+    pairs: $report_pairs
     mismatches: $mismatches
   }
 
@@ -646,7 +1661,7 @@ def check-nix-nickel-parity [repo: string]: nothing -> record {
     return (make-check "nix_nickel_parity" "fail" $t0 $"($mismatches | length)/($pairs | length) Nix<->Nickel parity mismatch\(es\) between default.nix and mantle-fleet.ncl" $details)
   }
 
-  make-check "nix_nickel_parity" "pass" $t0 $"($pairs | length)/($pairs | length) critical env vars, ports, socket & subcommands match across Nix and Nickel" $details
+  make-check "nix_nickel_parity" "pass" $t0 $"($pairs | length)/($pairs | length) symmetric Nix<->Nickel parity invariants match \(LoadCredential, MANTLE_* env, After/Wants, ports, sockets, subcommands\)" $details
 }
 
 def check-vein-nickel [repo: string, strict: bool]: nothing -> record {
@@ -658,31 +1673,51 @@ def check-vein-nickel [repo: string, strict: bool]: nothing -> record {
   }
 
   let has_origin_main = (git-has-ref $repo "origin/main")
-  mut args = ["--scorecard" "--lang" "nickel"]
+  mut args = ["--scorecard" "--lang" "nickel" "--json"]
   if $has_origin_main {
     $args = ($args | append ["--diff-base" "origin/main"])
   }
   $args = ($args | append [$repo])
 
   let res = (^$vein_bin ...$args | complete)
-  let combined = $"($res.stdout)\n($res.stderr)"
-  let m = ($combined | parse -r 'matches=(?<matches>[0-9]+)\s+clusters=(?<clusters>[0-9]+)\s+type_clusters=(?<type_clusters>[0-9]+)')
-  let matches = if ($m | is-not-empty) { ($m.0.matches | into int) } else { null }
-  let clusters = if ($m | is-not-empty) { ($m.0.clusters | into int) } else { null }
+  let parsed = (try { $res.stdout | from json } catch { null })
+  let valid_json = ($parsed != null) and (($parsed | describe) =~ '^record')
 
-  if $res.exit_code != 0 {
-    return (make-check "vein_nickel_check" "fail" $t0 $"vein --lang nickel exited with code ($res.exit_code)" {
+  if ($res.exit_code != 0) or (not $valid_json) {
+    return (make-check "vein_nickel_check" "fail" $t0 $"vein --scorecard --lang nickel --json failed \(exit=($res.exit_code), valid_json=($valid_json)\)" {
       tool: $vein_bin
+      args: $args
       exit_code: $res.exit_code
+      valid_json: $valid_json
       stderr: ($res.stderr | str trim)
     })
   }
 
-  make-check "vein_nickel_check" "pass" $t0 $"vein Nickel scorecard clean \(matches=($matches | default '?'), clusters=($clusters | default '?')\)" {
+  let matches = ($parsed | get -o total_matches | default (-1))
+  let clusters = ($parsed | get -o total_clusters | default (-1))
+  let type_clusters = ($parsed | get -o total_type_clusters | default (-1))
+  let line_packing_violations = ($parsed | get -o line_packing_violations | default 0)
+
+  # Fail closed on ANY duplication matches or line-packing violations (never trust exit code 0 alone).
+  if ($matches < 0) or ($matches > 0) or ($line_packing_violations > 0) {
+    return (make-check "vein_nickel_check" "fail" $t0 $"vein Nickel scorecard failed closed \(matches=($matches), clusters=($clusters), line_packing_violations=($line_packing_violations)\)" {
+      tool: $vein_bin
+      diff_base: (if $has_origin_main { "origin/main" } else { null })
+      matches: $matches
+      clusters: $clusters
+      type_clusters: $type_clusters
+      line_packing_violations: $line_packing_violations
+      next_target: ($parsed | get -o next_target | default null)
+    })
+  }
+
+  make-check "vein_nickel_check" "pass" $t0 $"vein Nickel scorecard clean \(matches=($matches), clusters=($clusters), type_clusters=($type_clusters)\)" {
     tool: $vein_bin
     diff_base: (if $has_origin_main { "origin/main" } else { null })
     matches: $matches
     clusters: $clusters
+    type_clusters: $type_clusters
+    line_packing_violations: $line_packing_violations
   }
 }
 
