@@ -411,7 +411,7 @@ fun onix =>
           let policy = (open %{nu_quote policy_etc_path})
           let rids = ($policy | get -o all_repositories | default [])
           for rid in $rids {
-            let res = (^%{p."radicle-node"}/bin/rad seed $rid --scope followed | complete)
+            let res = (^%{p."radicle-node"}/bin/rad seed --no-fetch --scope all $rid | complete)
             if $res.exit_code != 0 {
               if ($res.stderr | is-not-empty) { print -e $res.stderr }
               exit $res.exit_code
@@ -760,6 +760,7 @@ fun onix =>
         httpd_unit.wanted_by == ["multi-user.target"],
         std.string.contains "/bin/radicle-httpd --listen=127.0.0.1:8080" httpd_unit.sections.Service.ExecStart,
         std.string.contains "#!/nix/store/00000000000000000000000000000000-nushell/bin/nu" reconcile_nu,
+        std.string.contains "rad seed --no-fetch --scope all $rid" reconcile_nu,
         !(std.string.contains "/bin/sh" reconcile_nu),
         !(std.string.contains "/bin/bash" reconcile_nu),
         std.record.has_field "radicle-policy-reconcile.service" aspen1.units,
