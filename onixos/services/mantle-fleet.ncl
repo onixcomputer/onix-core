@@ -9,6 +9,7 @@
 fun onix =>
   let fleet = import "../lib/fleet-contracts.ncl" in
   let ca_contracts = import "../lib/ca-store-contracts.ncl" in
+  let credentials = import "../lib/credentials.ncl" in
   let is_direct_lan_ipv4 = fleet.is_direct_lan_ipv4 in
   let is_private_bind_address = fun address =>
     address == "127.0.0.1"
@@ -126,6 +127,7 @@ fun onix =>
     let has_rustc_wrapper_bin = std.record.has_field "rustc_wrapper_bin" cfg in
     let has_state_root = std.record.has_field "state_root" cfg in
     let has_ucan_verifying_key_file = std.record.has_field "ucan_verifying_key_file" cfg in
+    let has_credentials_socket = std.record.has_field "credentials_socket" cfg in
     let has_peer_timeout_ms = std.record.has_field "peer_timeout_ms" cfg in
     if !(is_private_bind_address cfg.cas_bind_address) then
       'Error {
@@ -142,6 +144,10 @@ fun onix =>
     else if has_ucan_verifying_key_file && !(ca_contracts.is_safe_ucan_path cfg.ucan_verifying_key_file) then
       'Error {
         message = "mantle-fleet: ucan_verifying_key_file must be a safe non-root absolute path outside /nix/store and /run/secrets without '..'",
+      }
+    else if has_credentials_socket && !(credentials.is_valid_local_secret_path cfg.credentials_socket) then
+      'Error {
+        message = "mantle-fleet: credentials_socket must be a safe AF_UNIX socket path outside /nix/store, /run/secrets, and /run/artifacts without '..'",
       }
     else if !(is_private_bind_address cfg.cas_iroh_bind_address) then
       'Error {
@@ -302,6 +308,16 @@ fun onix =>
           | ca_contracts.SafeUcanPath
           | default
           = "/var/lib/kiln-mantle/ucan/ucan-verifying.pub",
+        ucan_credential_socket_enable
+          | doc "Deliver cas-put.ucan via systemd LoadCredential=cas-put.ucan:<credentials_socket> from onix-creds-agent instead of MANTLE_CAS_UCAN_TOKEN_FILE (default false keeps cold-boot-safe rotating /run/mantle-ca/cas-put.ucan)."
+          | Bool
+          | default
+          = false,
+        credentials_socket
+          | doc "AF_UNIX socket path for systemd LoadCredential= when ucan_credential_socket_enable is true (defaults to /run/onix-creds/socket)."
+          | credentials.SocketPath
+          | default
+          = credentials.default_socket_path,
         cas_http_enable
           | doc "Enable the zero-Tailscale direct-LAN Iroh QUIC (:7781) + loopback HTTP (:7780) mantle-cas-http.service listener."
           | Bool
@@ -958,6 +974,37 @@ fun onix =>
             []
         )
       in
+      let rust_cache_load_credentials =
+        if cfg.cas_http_enable then
+          ["iroh-secret-key:%{cas_dir}/iroh-secret.key"]
+          @ (
+            if cfg.ucan_credential_socket_enable then
+              ["cas-put.ucan:%{cfg.credentials_socket}"]
+            else
+              []
+          )
+        else
+          []
+      in
+      let rust_cache_env =
+        [
+          "ONIX_MANTLE_STATE_DIR=%{state_dir}",
+          "KILN_MANTLE_STATE=%{state_dir}",
+          "MANTLE_CAS_PEERS=%{cas_peers_file}",
+          "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
+        ]
+        @ (
+          if cfg.ucan_credential_socket_enable then
+            []
+          else
+            ["MANTLE_CAS_UCAN_TOKEN_FILE=%{ucan_token_file}"]
+        )
+        @ [
+          "MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=1",
+          "MANTLE_COMPILE_SLOT_FAIRNESS=fewest-held",
+          "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
+        ]
+      in
       let cas_unit =
         if cfg.cas_http_enable then
           {
@@ -1063,54 +1110,65 @@ fun onix =>
                       Description = "Mantle bounded Rust compiler cache daemon",
                       After =
                         if cfg.cas_http_enable then
-                          ["local-fs.target", "mantle-cas-http.service"]
+                          [
+                            "local-fs.target",
+                            "mantle-cas-http.service",
+                            "mantle-ca-ucan-mint.service",
+                            "aspen-vault.service",
+                            "onix-creds-agent.socket",
+                          ]
                         else
                           ["local-fs.target"],
                     }
                     & (
                       if cfg.cas_http_enable then
-                        { Wants = ["mantle-cas-http.service"] }
+                        {
+                          Wants = [
+                            "mantle-cas-http.service",
+                            "mantle-ca-ucan-mint.service",
+                            "aspen-vault.service",
+                            "onix-creds-agent.socket",
+                          ],
+                        }
                       else
                         {}
                     ),
-                  Service = {
-                    Type = "simple",
-                    User = cfg.user,
-                    Group = cfg.group,
-                    RuntimeDirectory = runtime_dir_name,
-                    RuntimeDirectoryMode = "0700",
-                    Environment = [
-                      "ONIX_MANTLE_STATE_DIR=%{state_dir}",
-                      "KILN_MANTLE_STATE=%{state_dir}",
-                      "MANTLE_CAS_PEERS=%{cas_peers_file}",
-                      "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
-                      "MANTLE_CAS_UCAN_TOKEN_FILE=%{ucan_token_file}",
-                      "MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=1",
-                      "MANTLE_COMPILE_SLOT_FAIRNESS=fewest-held",
-                      "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
-                    ],
-                    ExecStart = "%{p.nushell}/bin/nu --no-config-file %{exec_mantle_script_path} %{p."mantle-bin"}/bin/mantle --state-dir %{rust_cache_index_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
-                    Restart = "on-failure",
-                    RestartSec = "5",
-                    TimeoutStopSec = "30",
-                    KillSignal = "SIGTERM",
-                    UMask = "0077",
-                    NoNewPrivileges = "true",
-                    RestrictSUIDSGID = "true",
-                    LockPersonality = "true",
-                    RestrictAddressFamilies = ["AF_UNIX", "AF_INET", "AF_NETLINK"],
-                    ProtectSystem = "strict",
-                    ReadWritePaths = [
-                      store_dir,
-                      state_dir,
-                      "-%{rust_cache_index_dir}",
-                      rust_cache_receipts_dir,
-                      work_dir,
-                      runtime_dir,
-                      "-/tmp",
-                      "-%{cfg.home}/.cargo-target",
-                    ],
-                  },
+                  Service =
+                    {
+                      Type = "simple",
+                      User = cfg.user,
+                      Group = cfg.group,
+                      RuntimeDirectory = runtime_dir_name,
+                      RuntimeDirectoryMode = "0700",
+                      Environment = rust_cache_env,
+                      ExecStart = "%{p.nushell}/bin/nu --no-config-file %{exec_mantle_script_path} %{p."mantle-bin"}/bin/mantle --state-dir %{rust_cache_index_dir} --store %{store_dir} rust-cache serve --policy /run/current-system%{policy_file} --receipt-dir %{rust_cache_receipts_dir}",
+                      Restart = "on-failure",
+                      RestartSec = "5",
+                      TimeoutStopSec = "30",
+                      KillSignal = "SIGTERM",
+                      UMask = "0077",
+                      NoNewPrivileges = "true",
+                      RestrictSUIDSGID = "true",
+                      LockPersonality = "true",
+                      RestrictAddressFamilies = ["AF_UNIX", "AF_INET", "AF_NETLINK"],
+                      ProtectSystem = "strict",
+                      ReadWritePaths = [
+                        store_dir,
+                        state_dir,
+                        "-%{rust_cache_index_dir}",
+                        rust_cache_receipts_dir,
+                        work_dir,
+                        runtime_dir,
+                        "-/tmp",
+                        "-%{cfg.home}/.cargo-target",
+                      ],
+                    }
+                    & (
+                      if std.array.length rust_cache_load_credentials > 0 then
+                        { LoadCredential = rust_cache_load_credentials }
+                      else
+                        {}
+                    ),
                 },
                 wanted_by = ["multi-user.target"],
               },
@@ -1158,6 +1216,7 @@ fun onix =>
       let disabled = run { cas_http_enable = false } in
       let no_wrapper = run { enable_rustc_wrapper = false } in
       let ucan_off = run { ucan_enforce = false } in
+      let socket_ucan = run { ucan_credential_socket_enable = true } in
       let sample_peers = std.deserialize 'Json sample.files."kiln/mantle-cas-peers.json".text in
       let sample_builders = std.deserialize 'Json sample.files."kiln/mantle-builders.json".text in
       let sample_policy = std.deserialize 'Json sample.files."kiln/mantle-rust-cache-policy.json".text in
@@ -1360,8 +1419,41 @@ fun onix =>
           (_validate_settings_impl (base_valid_cfg & { state_root | force = "/root/.local/state/onix" }))
           "/var/lib/kiln-mantle/state",
         std.string.contains "rust-cache serve --policy /run/current-system/etc/kiln/mantle-rust-cache-policy.json" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
-        sample.units."mantle-rust-cache.service".sections.Unit.After == ["local-fs.target", "mantle-cas-http.service"],
-        sample.units."mantle-rust-cache.service".sections.Unit.Wants == ["mantle-cas-http.service"],
+        sample.units."mantle-rust-cache.service".sections.Unit.After
+        == [
+          "local-fs.target",
+          "mantle-cas-http.service",
+          "mantle-ca-ucan-mint.service",
+          "aspen-vault.service",
+          "onix-creds-agent.socket",
+        ],
+        sample.units."mantle-rust-cache.service".sections.Unit.Wants
+        == [
+          "mantle-cas-http.service",
+          "mantle-ca-ucan-mint.service",
+          "aspen-vault.service",
+          "onix-creds-agent.socket",
+        ],
+        sample.units."mantle-rust-cache.service".sections.Service.LoadCredential
+        == ["iroh-secret-key:/var/lib/kiln-mantle/cas/iroh-secret.key"],
+        std.array.elem "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" sample.units."mantle-rust-cache.service".sections.Service.Environment,
+        socket_ucan.units."mantle-rust-cache.service".sections.Service.LoadCredential
+        == [
+          "iroh-secret-key:/var/lib/kiln-mantle/cas/iroh-secret.key",
+          "cas-put.ucan:/run/onix-creds/socket",
+        ],
+        !(std.array.elem "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" socket_ucan.units."mantle-rust-cache.service".sections.Service.Environment),
+        !(std.record.has_field "LoadCredential" disabled.units."mantle-rust-cache.service".sections.Service),
+        disabled.units."mantle-rust-cache.service".sections.Unit.After == ["local-fs.target"],
+        !(std.record.has_field "Wants" disabled.units."mantle-rust-cache.service".sections.Unit),
+        credentials.assert_zero_clan_vars { host = sample },
+        credentials.assert_zero_clan_vars { host = socket_ucan },
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { credentials_socket | force = "/run/secrets/onix-creds/socket" }))
+          "credentials_socket",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_valid_cfg & { credentials_socket | force = "/run/onix-creds/../socket" }))
+          "credentials_socket",
         sample.units."mantle-rust-cache.service".sections.Service.RestrictAddressFamilies == ["AF_UNIX", "AF_INET", "AF_NETLINK"],
         sample.units."mantle-rust-cache.service".wanted_by == ["multi-user.target"],
         sample.firewall.interfaces.enp191s0.allowed_tcp_ports == [],

@@ -464,6 +464,18 @@ in
       description = "Numeric Unix UIDs allowed to connect to the local `mantle-rust-cache` Unix-domain socket.";
     };
 
+    ucanCredentialSocketEnable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Deliver `cas-put.ucan` via systemd `LoadCredential=cas-put.ucan:<credentialsSocket>` from `onix-creds-agent` instead of `MANTLE_CAS_UCAN_TOKEN_FILE` (default false keeps cold-boot-safe rotating `/run/mantle-ca/cas-put.ucan`).";
+    };
+
+    credentialsSocket = lib.mkOption {
+      type = lib.types.str;
+      default = "/run/onix-creds/socket";
+      description = "AF_UNIX socket path for systemd `LoadCredential=` when `ucanCredentialSocketEnable` is true.";
+    };
+
     casHttp = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -583,6 +595,18 @@ in
         assertion = !evalDaemonCfg.enable || evalDaemonCfg.bindAddress == "127.0.0.1";
         message = "modules/mantle-fleet: onix.mantleFleet.evalDaemon.bindAddress must be strict loopback 127.0.0.1.";
       }
+      {
+        assertion =
+          let
+            sock = config.onix.mantleFleet.credentialsSocket;
+          in
+          lib.hasPrefix "/" sock
+          && !(lib.hasInfix ".." sock)
+          && !(lib.hasPrefix "/run/secrets" sock)
+          && !(lib.hasPrefix "/run/artifacts" sock)
+          && !(lib.hasPrefix "/nix/store" sock);
+        message = "modules/mantle-fleet: onix.mantleFleet.credentialsSocket must be a safe absolute AF_UNIX socket path outside /nix/store, /run/secrets, and /run/artifacts without '..'.";
+      }
     ];
 
     environment.systemPackages = [
@@ -640,53 +664,75 @@ in
 
     systemd.services.mantle-rust-cache = {
       description = "Mantle bounded Rust compiler cache daemon";
-      after = [ "local-fs.target" ] ++ lib.optional casHttpCfg.enable "mantle-cas-http.service";
-      wants = lib.optional casHttpCfg.enable "mantle-cas-http.service";
+      after =
+        [ "local-fs.target" ]
+        ++ lib.optionals casHttpCfg.enable [
+          "mantle-cas-http.service"
+          "mantle-ca-ucan-mint.service"
+          "aspen-vault.service"
+          "onix-creds-agent.socket"
+        ];
+      wants = lib.optionals casHttpCfg.enable [
+        "mantle-cas-http.service"
+        "mantle-ca-ucan-mint.service"
+        "aspen-vault.service"
+        "onix-creds-agent.socket"
+      ];
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [ rustCachePolicy ];
-      environment = {
-        MANTLE_CAS_UCAN_TOKEN_FILE = "/run/mantle-ca/cas-put.ucan";
-        MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH = "1";
-        MANTLE_COMPILE_SLOT_FAIRNESS = "fewest-held";
-      };
-      serviceConfig = {
-        Type = "simple";
-        User = serviceUser;
-        Group = account.group;
-        RuntimeDirectory = mantleRustCacheRuntimeDirName;
-        RuntimeDirectoryMode = "0700";
-        ExecStart = lib.concatStringsSep " " [
-          "${mantlePkg}/bin/mantle"
-          "--state-dir ${mantleRustCacheStateDir}"
-          "--store ${mantleStoreDir}"
-          "rust-cache serve"
-          "--policy ${rustCachePolicy}"
-          "--receipt-dir ${mantleRustCacheReceiptsDir}"
-        ];
-        Restart = "on-failure";
-        RestartSec = 5;
-        TimeoutStopSec = 30;
-        KillSignal = "SIGTERM";
-        UMask = "0077";
-        NoNewPrivileges = true;
-        RestrictSUIDSGID = true;
-        LockPersonality = true;
-        RestrictAddressFamilies = [
-          "AF_UNIX"
-          "AF_INET"
-          "AF_NETLINK"
-        ];
-        ProtectSystem = "strict";
-        ReadWritePaths = [
-          mantleStoreDir
-          mantleRustCacheStateDir
-          mantleRustCacheReceiptsDir
-          mantleWorkDir
-          mantleRustCacheRuntimeDir
-          "-/tmp"
-          "-${account.home}/.cargo-target"
-        ];
-      };
+      environment =
+        lib.optionalAttrs (!config.onix.mantleFleet.ucanCredentialSocketEnable) {
+          MANTLE_CAS_UCAN_TOKEN_FILE = "/run/mantle-ca/cas-put.ucan";
+        }
+        // {
+          MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH = "1";
+          MANTLE_COMPILE_SLOT_FAIRNESS = "fewest-held";
+        };
+      serviceConfig =
+        {
+          Type = "simple";
+          User = serviceUser;
+          Group = account.group;
+          RuntimeDirectory = mantleRustCacheRuntimeDirName;
+          RuntimeDirectoryMode = "0700";
+          ExecStart = lib.concatStringsSep " " [
+            "${mantlePkg}/bin/mantle"
+            "--state-dir ${mantleRustCacheStateDir}"
+            "--store ${mantleStoreDir}"
+            "rust-cache serve"
+            "--policy ${rustCachePolicy}"
+            "--receipt-dir ${mantleRustCacheReceiptsDir}"
+          ];
+          Restart = "on-failure";
+          RestartSec = 5;
+          TimeoutStopSec = 30;
+          KillSignal = "SIGTERM";
+          UMask = "0077";
+          NoNewPrivileges = true;
+          RestrictSUIDSGID = true;
+          LockPersonality = true;
+          RestrictAddressFamilies = [
+            "AF_UNIX"
+            "AF_INET"
+            "AF_NETLINK"
+          ];
+          ProtectSystem = "strict";
+          ReadWritePaths = [
+            mantleStoreDir
+            mantleRustCacheStateDir
+            mantleRustCacheReceiptsDir
+            mantleWorkDir
+            mantleRustCacheRuntimeDir
+            "-/tmp"
+            "-${account.home}/.cargo-target"
+          ];
+        }
+        // lib.optionalAttrs casHttpCfg.enable {
+          LoadCredential =
+            [ "iroh-secret-key:${mantleCasDir}/iroh-secret.key" ]
+            ++ lib.optional config.onix.mantleFleet.ucanCredentialSocketEnable
+              "cas-put.ucan:${config.onix.mantleFleet.credentialsSocket}";
+        };
     };
 
     systemd.services.mantle-cas-http = lib.mkIf casHttpCfg.enable {
