@@ -150,6 +150,17 @@ const MANTLE_SUBCOMMAND_FLAGS = {
     "-h"
     "--help"
   ]
+  "compat install": [
+    "--bin-dir"
+    "--mode"
+    "--force"
+    "--json"
+    "-v"
+    "--verbose"
+    "--log-level"
+    "-h"
+    "--help"
+  ]
   "ucan keygen": [
     "--out-dir"
     "--json"
