@@ -127,7 +127,6 @@ fun onix =>
     let has_rustc_wrapper_bin = std.record.has_field "rustc_wrapper_bin" cfg in
     let has_state_root = std.record.has_field "state_root" cfg in
     let has_ucan_verifying_key_file = std.record.has_field "ucan_verifying_key_file" cfg in
-    let has_credentials_socket = std.record.has_field "credentials_socket" cfg in
     let has_peer_timeout_ms = std.record.has_field "peer_timeout_ms" cfg in
     if !(is_private_bind_address cfg.cas_bind_address) then
       'Error {
@@ -144,10 +143,6 @@ fun onix =>
     else if has_ucan_verifying_key_file && !(ca_contracts.is_safe_ucan_path cfg.ucan_verifying_key_file) then
       'Error {
         message = "mantle-fleet: ucan_verifying_key_file must be a safe non-root absolute path outside /nix/store and /run/secrets without '..'",
-      }
-    else if has_credentials_socket && !(credentials.is_valid_local_secret_path cfg.credentials_socket) then
-      'Error {
-        message = "mantle-fleet: credentials_socket must be a safe AF_UNIX socket path outside /nix/store, /run/secrets, and /run/artifacts without '..'",
       }
     else if !(is_private_bind_address cfg.cas_iroh_bind_address) then
       'Error {
@@ -308,16 +303,6 @@ fun onix =>
           | ca_contracts.SafeUcanPath
           | default
           = "/var/lib/kiln-mantle/ucan/ucan-verifying.pub",
-        ucan_credential_socket_enable
-          | doc "Deliver cas-put.ucan via systemd LoadCredential=cas-put.ucan:<credentials_socket> from onix-creds-agent instead of MANTLE_CAS_UCAN_TOKEN_FILE (default false keeps cold-boot-safe rotating /run/mantle-ca/cas-put.ucan)."
-          | Bool
-          | default
-          = false,
-        credentials_socket
-          | doc "AF_UNIX socket path for systemd LoadCredential= when ucan_credential_socket_enable is true (defaults to /run/onix-creds/socket)."
-          | credentials.SocketPath
-          | default
-          = credentials.default_socket_path,
         cas_http_enable
           | doc "Enable the zero-Tailscale direct-LAN Iroh QUIC (:7781) + loopback HTTP (:7780) mantle-cas-http.service listener."
           | Bool
@@ -568,6 +553,7 @@ fun onix =>
       let remote_builders_file = "/etc/kiln/mantle-remote-builders.json" in
       let rustc_wrapper_script_path = "/etc/kiln/mantle-rustc-wrapper.nu" in
       let ensure_ucan_key_script_path = "/etc/kiln/ensure-ucan-key.nu" in
+      let cas_keygen_script_path = "/etc/kiln/mantle-cas-keygen.nu" in
       let exec_mantle_script_path = "/etc/mantle-ca/exec-mantle.nu" in
       let cas_peers_json =
         std.serialize 'Json {
@@ -819,6 +805,47 @@ fun onix =>
           }
         "%
       in
+      let cas_keygen_nu =
+        m%"
+          #!%{p.nushell}/bin/nu
+          # Pure-Nushell atomic Ed25519 Iroh secret key bootstrap for mantle-cas-keygen.service.
+          # Managed by OnixOS module onix-core/mantle-fleet.
+          # Runs under systemd UMask=0077 so the newly created temp file and final key have mode 0600.
+          def main []: nothing -> nothing {
+            let cas_dir = "%{cas_dir}"
+            let key_path = "%{cas_dir}/iroh-secret.key"
+
+            if not ($cas_dir | path exists) {
+              mkdir $cas_dir
+            }
+            if ($key_path | path exists) {
+              return
+            }
+
+            let hex = (random binary 32 | encode hex | str lowercase)
+            if ($hex | str length) != 64 {
+              print -e "mantle-cas-keygen: generated key hex length != 64"
+              exit 1
+            }
+            let tmp_path = ($cas_dir | path join $".iroh-secret.key.($nu.pid).(random chars --length 8).tmp")
+            $"($hex)\n" | save --raw --force $tmp_path
+            try {
+              mv --no-clobber $tmp_path $key_path
+            } catch { |err|
+              if ($tmp_path | path exists) {
+                rm --force $tmp_path
+              }
+              if not ($key_path | path exists) {
+                print -e $"mantle-cas-keygen: failed to persist ($key_path): ($err.msg)"
+                exit 1
+              }
+            }
+            if ($tmp_path | path exists) {
+              rm --force $tmp_path
+            }
+          }
+        "%
+      in
       let ensure_ucan_key_nu =
         m%"
           #!%{p.nushell}/bin/nu
@@ -977,43 +1004,54 @@ fun onix =>
       let rust_cache_load_credentials =
         if cfg.cas_http_enable then
           ["iroh-secret-key:%{cas_dir}/iroh-secret.key"]
-          @ (
-            if cfg.ucan_credential_socket_enable then
-              ["cas-put.ucan:%{cfg.credentials_socket}"]
-            else
-              []
-          )
         else
           []
       in
-      let rust_cache_env =
-        [
-          "ONIX_MANTLE_STATE_DIR=%{state_dir}",
-          "KILN_MANTLE_STATE=%{state_dir}",
-          "MANTLE_CAS_PEERS=%{cas_peers_file}",
-          "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
-        ]
-        @ (
-          if cfg.ucan_credential_socket_enable then
-            []
-          else
-            ["MANTLE_CAS_UCAN_TOKEN_FILE=%{ucan_token_file}"]
-        )
-        @ [
-          "MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=1",
-          "MANTLE_COMPILE_SLOT_FAIRNESS=fewest-held",
-          "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
-        ]
+      let rust_cache_env = [
+        "ONIX_MANTLE_STATE_DIR=%{state_dir}",
+        "KILN_MANTLE_STATE=%{state_dir}",
+        "MANTLE_CAS_PEERS=%{cas_peers_file}",
+        "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
+        "MANTLE_CAS_UCAN_TOKEN_FILE=%{ucan_token_file}",
+        "MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=1",
+        "MANTLE_COMPILE_SLOT_FAIRNESS=fewest-held",
+        "MANTLE_ACTION_RESULT_TRUST_POLICY=%{action_result_trust_file}",
+      ]
       in
       let cas_unit =
         if cfg.cas_http_enable then
           {
+            "mantle-cas-keygen.service" = {
+              sections = {
+                Unit = {
+                  Description = "Mantle atomic Ed25519 Iroh secret key bootstrap",
+                  After = ["local-fs.target"],
+                  Before = ["mantle-cas-http.service", "mantle-rust-cache.service"],
+                },
+                Service = {
+                  Type = "oneshot",
+                  RemainAfterExit = "true",
+                  User = cfg.user,
+                  Group = cfg.group,
+                  ExecStart = "%{p.nushell}/bin/nu --no-config-file %{cas_keygen_script_path}",
+                  UMask = "0077",
+                  NoNewPrivileges = "true",
+                  PrivateTmp = "true",
+                  RestrictSUIDSGID = "true",
+                  LockPersonality = "true",
+                  ProtectSystem = "strict",
+                  ReadWritePaths = [cas_dir],
+                },
+              },
+              wanted_by = ["multi-user.target"],
+            },
             "mantle-cas-http.service" = {
               sections = {
                 Unit = {
                   Description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service",
-                  After = ["local-fs.target", "network-online.target"],
-                  Wants = "network-online.target",
+                  Requires = ["mantle-cas-keygen.service"],
+                  After = ["local-fs.target", "mantle-cas-keygen.service", "network-online.target"],
+                  Wants = ["network-online.target"],
                 },
                 Service = {
                   Type = "simple",
@@ -1079,6 +1117,10 @@ fun onix =>
                 text = ensure_ucan_key_nu,
                 mode = "0755",
               },
+              "kiln/mantle-cas-keygen.nu" = {
+                text = cas_keygen_nu,
+                mode = "0755",
+              },
               "kiln/kiln-ship-smoke.nu" = {
                 text = smoke_script,
                 mode = "0755",
@@ -1112,10 +1154,8 @@ fun onix =>
                         if cfg.cas_http_enable then
                           [
                             "local-fs.target",
+                            "mantle-cas-keygen.service",
                             "mantle-cas-http.service",
-                            "mantle-ca-ucan-mint.service",
-                            "aspen-vault.service",
-                            "onix-creds-agent.socket",
                           ]
                         else
                           ["local-fs.target"],
@@ -1123,12 +1163,8 @@ fun onix =>
                     & (
                       if cfg.cas_http_enable then
                         {
-                          Wants = [
-                            "mantle-cas-http.service",
-                            "mantle-ca-ucan-mint.service",
-                            "aspen-vault.service",
-                            "onix-creds-agent.socket",
-                          ],
+                          Requires = ["mantle-cas-keygen.service"],
+                          Wants = ["mantle-cas-http.service"],
                         }
                       else
                         {}
@@ -1152,6 +1188,7 @@ fun onix =>
                       LockPersonality = "true",
                       RestrictAddressFamilies = ["AF_UNIX", "AF_INET", "AF_NETLINK"],
                       ProtectSystem = "strict",
+                      InaccessiblePaths = [cas_dir],
                       ReadWritePaths = [
                         store_dir,
                         state_dir,
@@ -1216,7 +1253,6 @@ fun onix =>
       let disabled = run { cas_http_enable = false } in
       let no_wrapper = run { enable_rustc_wrapper = false } in
       let ucan_off = run { ucan_enforce = false } in
-      let socket_ucan = run { ucan_credential_socket_enable = true } in
       let sample_peers = std.deserialize 'Json sample.files."kiln/mantle-cas-peers.json".text in
       let sample_builders = std.deserialize 'Json sample.files."kiln/mantle-builders.json".text in
       let sample_policy = std.deserialize 'Json sample.files."kiln/mantle-rust-cache-policy.json".text in
@@ -1419,41 +1455,45 @@ fun onix =>
           (_validate_settings_impl (base_valid_cfg & { state_root | force = "/root/.local/state/onix" }))
           "/var/lib/kiln-mantle/state",
         std.string.contains "rust-cache serve --policy /run/current-system/etc/kiln/mantle-rust-cache-policy.json" sample.units."mantle-rust-cache.service".sections.Service.ExecStart,
+        # Atomic cold-boot keygen unit eliminates 243/CREDENTIALS race
+        std.record.has_field "mantle-cas-keygen.service" sample.units,
+        sample.units."mantle-cas-keygen.service".sections.Unit.After == ["local-fs.target"],
+        sample.units."mantle-cas-keygen.service".sections.Unit.Before == ["mantle-cas-http.service", "mantle-rust-cache.service"],
+        sample.units."mantle-cas-keygen.service".sections.Service.Type == "oneshot",
+        sample.units."mantle-cas-keygen.service".sections.Service.RemainAfterExit == "true",
+        sample.units."mantle-cas-keygen.service".sections.Service.UMask == "0077",
+        sample.units."mantle-cas-keygen.service".sections.Service.ExecStart == "/nix/store/00000000000000000000000000000000-nushell/bin/nu --no-config-file /etc/kiln/mantle-cas-keygen.nu",
+        sample.units."mantle-cas-keygen.service".sections.Service.ReadWritePaths == ["/var/lib/kiln-mantle/cas"],
+        sample.units."mantle-cas-keygen.service".wanted_by == ["multi-user.target"],
+        sample.files."kiln/mantle-cas-keygen.nu".mode == "0755",
+        std.string.contains "random binary 32 | encode hex | str lowercase" sample.files."kiln/mantle-cas-keygen.nu".text,
+        std.string.contains "mv --no-clobber" sample.files."kiln/mantle-cas-keygen.nu".text,
+        !(std.string.contains "/bin/sh" sample.files."kiln/mantle-cas-keygen.nu".text),
+        !(std.string.contains "/bin/bash" sample.files."kiln/mantle-cas-keygen.nu".text),
+        sample.units."mantle-cas-http.service".sections.Unit.Requires == ["mantle-cas-keygen.service"],
+        sample.units."mantle-cas-http.service".sections.Unit.After == ["local-fs.target", "mantle-cas-keygen.service", "network-online.target"],
+        # mantle-rust-cache requires keygen, wants only cas-http (zero aspen-vault/ucan-mint/onix-creds-agent Wants=), isolates cas/
+        sample.units."mantle-rust-cache.service".sections.Unit.Requires == ["mantle-cas-keygen.service"],
         sample.units."mantle-rust-cache.service".sections.Unit.After
         == [
           "local-fs.target",
+          "mantle-cas-keygen.service",
           "mantle-cas-http.service",
-          "mantle-ca-ucan-mint.service",
-          "aspen-vault.service",
-          "onix-creds-agent.socket",
         ],
-        sample.units."mantle-rust-cache.service".sections.Unit.Wants
-        == [
-          "mantle-cas-http.service",
-          "mantle-ca-ucan-mint.service",
-          "aspen-vault.service",
-          "onix-creds-agent.socket",
-        ],
+        sample.units."mantle-rust-cache.service".sections.Unit.Wants == ["mantle-cas-http.service"],
+        !(std.array.elem "aspen-vault.service" sample.units."mantle-rust-cache.service".sections.Unit.Wants),
+        !(std.array.elem "mantle-ca-ucan-mint.service" sample.units."mantle-rust-cache.service".sections.Unit.Wants),
+        !(std.array.elem "onix-creds-agent.socket" sample.units."mantle-rust-cache.service".sections.Unit.Wants),
         sample.units."mantle-rust-cache.service".sections.Service.LoadCredential
         == ["iroh-secret-key:/var/lib/kiln-mantle/cas/iroh-secret.key"],
+        sample.units."mantle-rust-cache.service".sections.Service.InaccessiblePaths == ["/var/lib/kiln-mantle/cas"],
         std.array.elem "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" sample.units."mantle-rust-cache.service".sections.Service.Environment,
-        socket_ucan.units."mantle-rust-cache.service".sections.Service.LoadCredential
-        == [
-          "iroh-secret-key:/var/lib/kiln-mantle/cas/iroh-secret.key",
-          "cas-put.ucan:/run/onix-creds/socket",
-        ],
-        !(std.array.elem "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" socket_ucan.units."mantle-rust-cache.service".sections.Service.Environment),
         !(std.record.has_field "LoadCredential" disabled.units."mantle-rust-cache.service".sections.Service),
+        !(std.record.has_field "Requires" disabled.units."mantle-rust-cache.service".sections.Unit),
         disabled.units."mantle-rust-cache.service".sections.Unit.After == ["local-fs.target"],
         !(std.record.has_field "Wants" disabled.units."mantle-rust-cache.service".sections.Unit),
+        !(std.record.has_field "mantle-cas-keygen.service" disabled.units),
         credentials.assert_zero_clan_vars { host = sample },
-        credentials.assert_zero_clan_vars { host = socket_ucan },
-        onix.testing.assert_error_contains
-          (_validate_settings_impl (base_valid_cfg & { credentials_socket | force = "/run/secrets/onix-creds/socket" }))
-          "credentials_socket",
-        onix.testing.assert_error_contains
-          (_validate_settings_impl (base_valid_cfg & { credentials_socket | force = "/run/onix-creds/../socket" }))
-          "credentials_socket",
         sample.units."mantle-rust-cache.service".sections.Service.RestrictAddressFamilies == ["AF_UNIX", "AF_INET", "AF_NETLINK"],
         sample.units."mantle-rust-cache.service".wanted_by == ["multi-user.target"],
         sample.firewall.interfaces.enp191s0.allowed_tcp_ports == [],

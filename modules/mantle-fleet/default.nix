@@ -424,6 +424,45 @@ let
   casHttpCfg = config.onix.mantleFleet.casHttp;
   evalDaemonCfg = config.onix.mantleFleet.evalDaemon;
 
+  mantleCasKeygenScript = pkgs.writeText "mantle-cas-keygen.nu" ''
+    #!${pkgs.nushell}/bin/nu
+    # Pure-Nushell atomic Ed25519 Iroh secret key bootstrap for mantle-cas-keygen.service.
+    # Runs under systemd UMask=0077 so the newly created temp file and final key have mode 0600.
+    def main []: nothing -> nothing {
+      let cas_dir = "${mantleCasDir}"
+      let key_path = "${mantleCasDir}/iroh-secret.key"
+
+      if not ($cas_dir | path exists) {
+        mkdir $cas_dir
+      }
+      if ($key_path | path exists) {
+        return
+      }
+
+      let hex = (random binary 32 | encode hex | str lowercase)
+      if ($hex | str length) != 64 {
+        print -e "mantle-cas-keygen: generated key hex length != 64"
+        exit 1
+      }
+      let tmp_path = ($cas_dir | path join $".iroh-secret.key.($nu.pid).(random chars --length 8).tmp")
+      $"($hex)\n" | save --raw --force $tmp_path
+      try {
+        mv --no-clobber $tmp_path $key_path
+      } catch { |err|
+        if ($tmp_path | path exists) {
+          rm --force $tmp_path
+        }
+        if not ($key_path | path exists) {
+          print -e $"mantle-cas-keygen: failed to persist ($key_path): ($err.msg)"
+          exit 1
+        }
+      }
+      if ($tmp_path | path exists) {
+        rm --force $tmp_path
+      }
+    }
+  '';
+
   kilnShipSmoke = pkgs.writeShellApplication {
     name = "kiln-ship-smoke";
     runtimeInputs = [
@@ -462,18 +501,6 @@ in
       type = lib.types.listOf lib.types.int;
       default = [ account.uid ];
       description = "Numeric Unix UIDs allowed to connect to the local `mantle-rust-cache` Unix-domain socket.";
-    };
-
-    ucanCredentialSocketEnable = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = "Deliver `cas-put.ucan` via systemd `LoadCredential=cas-put.ucan:<credentialsSocket>` from `onix-creds-agent` instead of `MANTLE_CAS_UCAN_TOKEN_FILE` (default false keeps cold-boot-safe rotating `/run/mantle-ca/cas-put.ucan`).";
-    };
-
-    credentialsSocket = lib.mkOption {
-      type = lib.types.str;
-      default = "/run/onix-creds/socket";
-      description = "AF_UNIX socket path for systemd `LoadCredential=` when `ucanCredentialSocketEnable` is true.";
     };
 
     casHttp = {
@@ -595,18 +622,6 @@ in
         assertion = !evalDaemonCfg.enable || evalDaemonCfg.bindAddress == "127.0.0.1";
         message = "modules/mantle-fleet: onix.mantleFleet.evalDaemon.bindAddress must be strict loopback 127.0.0.1.";
       }
-      {
-        assertion =
-          let
-            sock = config.onix.mantleFleet.credentialsSocket;
-          in
-          lib.hasPrefix "/" sock
-          && !(lib.hasInfix ".." sock)
-          && !(lib.hasPrefix "/run/secrets" sock)
-          && !(lib.hasPrefix "/run/artifacts" sock)
-          && !(lib.hasPrefix "/nix/store" sock);
-        message = "modules/mantle-fleet: onix.mantleFleet.credentialsSocket must be a safe absolute AF_UNIX socket path outside /nix/store, /run/secrets, and /run/artifacts without '..'.";
-      }
     ];
 
     environment.systemPackages = [
@@ -662,32 +677,53 @@ in
       "d ${kilnShipRuntimeDir} 0755 ${serviceUser} ${account.group} -"
     ];
 
+    systemd.services.mantle-cas-keygen = lib.mkIf casHttpCfg.enable {
+      description = "Mantle atomic Ed25519 Iroh secret key bootstrap";
+      after = [ "local-fs.target" ];
+      before = [
+        "mantle-cas-http.service"
+        "mantle-rust-cache.service"
+      ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        User = serviceUser;
+        Group = account.group;
+        ExecStart = "${pkgs.nushell}/bin/nu --no-config-file ${mantleCasKeygenScript}";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = [
+          mantleCasDir
+        ];
+      };
+    };
+
     systemd.services.mantle-rust-cache = {
       description = "Mantle bounded Rust compiler cache daemon";
+      requires = lib.optionals casHttpCfg.enable [
+        "mantle-cas-keygen.service"
+      ];
       after =
         [ "local-fs.target" ]
         ++ lib.optionals casHttpCfg.enable [
+          "mantle-cas-keygen.service"
           "mantle-cas-http.service"
-          "mantle-ca-ucan-mint.service"
-          "aspen-vault.service"
-          "onix-creds-agent.socket"
         ];
       wants = lib.optionals casHttpCfg.enable [
         "mantle-cas-http.service"
-        "mantle-ca-ucan-mint.service"
-        "aspen-vault.service"
-        "onix-creds-agent.socket"
       ];
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [ rustCachePolicy ];
-      environment =
-        lib.optionalAttrs (!config.onix.mantleFleet.ucanCredentialSocketEnable) {
-          MANTLE_CAS_UCAN_TOKEN_FILE = "/run/mantle-ca/cas-put.ucan";
-        }
-        // {
-          MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH = "1";
-          MANTLE_COMPILE_SLOT_FAIRNESS = "fewest-held";
-        };
+      environment = {
+        MANTLE_CAS_UCAN_TOKEN_FILE = "/run/mantle-ca/cas-put.ucan";
+        MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH = "1";
+        MANTLE_COMPILE_SLOT_FAIRNESS = "fewest-held";
+      };
       serviceConfig =
         {
           Type = "simple";
@@ -717,6 +753,9 @@ in
             "AF_NETLINK"
           ];
           ProtectSystem = "strict";
+          InaccessiblePaths = [
+            mantleCasDir
+          ];
           ReadWritePaths = [
             mantleStoreDir
             mantleRustCacheStateDir
@@ -728,17 +767,20 @@ in
           ];
         }
         // lib.optionalAttrs casHttpCfg.enable {
-          LoadCredential =
-            [ "iroh-secret-key:${mantleCasDir}/iroh-secret.key" ]
-            ++ lib.optional config.onix.mantleFleet.ucanCredentialSocketEnable
-              "cas-put.ucan:${config.onix.mantleFleet.credentialsSocket}";
+          LoadCredential = [
+            "iroh-secret-key:${mantleCasDir}/iroh-secret.key"
+          ];
         };
     };
 
     systemd.services.mantle-cas-http = lib.mkIf casHttpCfg.enable {
       description = "Mantle zero-Tailscale Iroh QUIC + loopback HTTP CAS service";
+      requires = [
+        "mantle-cas-keygen.service"
+      ];
       after = [
         "local-fs.target"
+        "mantle-cas-keygen.service"
         "network-online.target"
       ];
       wants = [
