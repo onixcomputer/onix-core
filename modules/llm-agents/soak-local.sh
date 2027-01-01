@@ -18,13 +18,13 @@ AUTO_REWRITE="${ONIX_AUTO_REWRITE:-0}"
 log() { printf '[soak-local] %s\n' "$*"; }
 
 # 1. Build Rust `onix-agent-hook` if complete (all shell sources present).
-HOOK_BIN="$HOME/.local/bin/onix-agent-hook"
+HOOK_BIN="${XDG_STATE_HOME:-$HOME/.local/state}/onix-soak/bin/onix-agent-hook"
 HOOK_SRC="$REPO_ROOT/pkgs/onix-agent-hook"
 if [ -f "$HOOK_SRC/src/bin/onix-agent-hook.rs" ]; then
   log "Building pkgs/onix-agent-hook (release, zero external crates)..."
   HOOK_TARGET="${CARGO_TARGET_DIR:-$HOME/.cargo-target}"
   (cd "$HOOK_SRC" && CARGO_TARGET_DIR="$HOOK_TARGET" cargo build --release --offline && CARGO_TARGET_DIR="$HOOK_TARGET" cargo test --all-targets --offline)
-  mkdir -p "$HOME/.local/bin"
+  mkdir -p "$(dirname "$HOOK_BIN")"
   install -m 0755 "$HOOK_TARGET/release/onix-agent-hook" "$HOOK_BIN.tmp.$$"
   mv -f "$HOOK_BIN.tmp.$$" "$HOOK_BIN"
   "$HOOK_BIN" --self-test
@@ -109,7 +109,10 @@ fi
 UNIT_DIR="$HOME/.config/systemd/user"
 mkdir -p "$UNIT_DIR" "$HOME/.cache/mneme"
 UNIT_FILE="$UNIT_DIR/mnemed.service"
-cat >"$UNIT_FILE.tmp.$$" <<EOF
+if [ -L "$UNIT_FILE" ]; then
+  log "Preserving home-manager-managed $UNIT_FILE"
+else
+  cat >"$UNIT_FILE.tmp.$$" <<EOF
 [Unit]
 Description=Mneme Persistent Multi-Client Epistemic Memory Daemon (mnemed)
 After=default.target
@@ -123,7 +126,8 @@ RestartSec=2
 [Install]
 WantedBy=default.target
 EOF
-mv -f "$UNIT_FILE.tmp.$$" "$UNIT_FILE"
+  mv -f "$UNIT_FILE.tmp.$$" "$UNIT_FILE"
+fi
 systemctl --user daemon-reload
 systemctl --user enable --now mnemed.service
 sleep 0.5
@@ -131,6 +135,9 @@ sleep 0.5
 
 # 4. Install native `omp` `onix-stack` extension locally (soak directory).
 OMP_EXT_DIR="$HOME/.omp/agent/extensions/onix-stack"
+if [ -L "$OMP_EXT_DIR" ]; then
+  rm -f "$OMP_EXT_DIR"
+fi
 mkdir -p "$OMP_EXT_DIR"
 cp "$SCRIPT_DIR/onix-stack/index.ts" "$OMP_EXT_DIR/index.ts"
 cp "$SCRIPT_DIR/onix-stack/core.ts" "$OMP_EXT_DIR/core.ts"

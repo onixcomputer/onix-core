@@ -136,8 +136,11 @@ let
     failure_mode = "fail-open";
     socket_path = mantleRustCacheSocket;
     allowed_peer_uids = [ account.uid ];
+    synthesize_cargo_contracts = true;
     readable_roots = lib.sort builtins.lessThan [
+      "${account.home}/.rustup"
       "${account.home}/git"
+      "/mantle/store"
       "/nix/store"
     ];
     writable_roots = lib.sort builtins.lessThan [
@@ -355,7 +358,10 @@ in
         NoNewPrivileges = true;
         RestrictSUIDSGID = true;
         LockPersonality = true;
-        RestrictAddressFamilies = [ "AF_UNIX" ];
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_NETLINK"
+        ];
         ProtectSystem = "strict";
         ReadWritePaths = [
           mantleStoreDir
@@ -363,6 +369,8 @@ in
           mantleRustCacheReceiptsDir
           mantleWorkDir
           mantleRustCacheRuntimeDir
+          "/tmp"
+          "${account.home}/.cargo-target"
         ];
       };
     };

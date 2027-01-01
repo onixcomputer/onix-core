@@ -247,10 +247,16 @@ in
         home = {
           file = lib.mkMerge [
             {
-              ".local/bin/onix-agent-hook".source = lib.getExe onixAgentHook;
+              ".local/bin/onix-agent-hook" = {
+                source = lib.getExe onixAgentHook;
+                force = true;
+              };
             }
             (lib.mkIf hasOmp {
-              ".omp/agent/extensions/onix-stack".source = ompOnixStackExtension;
+              ".omp/agent/extensions/onix-stack" = {
+                source = ompOnixStackExtension;
+                force = true;
+              };
             })
           ];
           sessionVariables = {

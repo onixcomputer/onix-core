@@ -149,13 +149,13 @@ in
       # with the remote service. SSH also resolves the scoped proxy key.
       systemd.user.services.underclass-ssh-tunnel = lib.mkIf isRemote {
         Unit = {
-          Description = "SSH tunnel to ${remoteHost} Underclass pool";
+          Description = "SSH tunnel to ${remoteHost} Underclass pool and mesh gateway";
           After = [ "network-online.target" ];
           Wants = [ "network-online.target" ];
         };
         Service = {
           Type = "simple";
-          ExecStart = "${pkgs.openssh}/bin/ssh -T -N -o BatchMode=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:8080:127.0.0.1:8080 ${lib.escapeShellArg remoteHost}";
+          ExecStart = "${pkgs.openssh}/bin/ssh -T -N -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:8080:127.0.0.1:8080 -L 127.0.0.1:18081:127.0.0.1:18081 ${lib.escapeShellArg remoteHost}";
           Restart = "on-failure";
           RestartSec = 5;
         };
