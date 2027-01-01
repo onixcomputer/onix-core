@@ -644,6 +644,11 @@ in
       wants = lib.optional casHttpCfg.enable "mantle-cas-http.service";
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [ rustCachePolicy ];
+      environment = {
+        MANTLE_CAS_UCAN_TOKEN_FILE = "/run/mantle-ca/cas-put.ucan";
+        MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH = "1";
+        MANTLE_COMPILE_SLOT_FAIRNESS = "fewest-held";
+      };
       serviceConfig = {
         Type = "simple";
         User = serviceUser;
