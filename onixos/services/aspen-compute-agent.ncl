@@ -9,6 +9,7 @@
 fun onix =>
   let credentials = import "../lib/credentials.ncl" in
   let fleet = import "../lib/fleet-contracts.ncl" in
+  let compute_budget = import "../lib/compute-budget.ncl" in
   let is_valid_state_dir = fun v =>
     std.is_string v
     && std.string.length v > 1
@@ -117,6 +118,10 @@ fun onix =>
     let has_lan_interface = std.record.has_field "lan_interface" cfg in
     let has_self_lan = std.record.has_field "lan_ipv4" cfg in
     let has_self_endpoint = std.record.has_field "self_endpoint_id" cfg in
+    let has_jobserver_fifo = std.record.has_field "jobserver_fifo_path" cfg in
+    let has_chunk_affinity = std.record.has_field "chunk_affinity_enabled" cfg in
+    let has_global_max_jobs = std.record.has_field "global_scheduler_max_jobs" cfg in
+    let has_max_vcpus = std.record.has_field "max_vcpus" cfg in
     let accel_ids = cfg.accelerators |> std.array.map (fun a => a.id) in
     let peer_hosts = cfg.peers |> std.array.map (fun peer => peer.host) in
     let peer_ips = cfg.peers |> std.array.map (fun peer => peer.lan_ipv4) in
@@ -184,6 +189,22 @@ fun onix =>
     else if cfg.tasks_max <= 0 then
       'Error {
         message = "aspen-compute-agent tasks_max must be positive",
+      }
+    else if has_jobserver_fifo && !(compute_budget.is_valid_jobserver_fifo cfg.jobserver_fifo_path) then
+      'Error {
+        message = "aspen-compute-agent jobserver_fifo_path must be a clean absolute path under /run/<dir>/<name> without '..', whitespace, or /run/secrets",
+      }
+    else if has_chunk_affinity && !(std.is_bool cfg.chunk_affinity_enabled) then
+      'Error {
+        message = "aspen-compute-agent chunk_affinity_enabled must be a Bool",
+      }
+    else if has_global_max_jobs && !(std.is_number cfg.global_scheduler_max_jobs && std.number.is_integer cfg.global_scheduler_max_jobs && cfg.global_scheduler_max_jobs >= 1) then
+      'Error {
+        message = "aspen-compute-agent global_scheduler_max_jobs must be a positive integer (>= 1)",
+      }
+    else if has_max_vcpus && !(std.is_number cfg.max_vcpus && std.number.is_integer cfg.max_vcpus && cfg.max_vcpus >= 1) then
+      'Error {
+        message = "aspen-compute-agent max_vcpus must be a positive integer (>= 1)",
       }
     else
       'Ok
@@ -305,6 +326,26 @@ fun onix =>
           | onix.PositiveInteger
           | default
           = 256,
+        jobserver_fifo_path
+          | doc "Shared POSIX FIFO jobserver path for unified host-wide Mantle/compute scheduling (under /run/)."
+          | compute_budget.JobserverFifoPath
+          | default
+          = compute_budget.default_jobserver_fifo,
+        chunk_affinity_enabled
+          | doc "Enable cache-coherent chunk affinity coordination with Mantle's GlobalBuildScheduler."
+          | Bool
+          | default
+          = true,
+        global_scheduler_max_jobs
+          | doc "Host-wide GlobalBuildScheduler concurrency cap exported via MANTLE_GLOBAL_SCHEDULER_MAX_JOBS."
+          | onix.PositiveInteger
+          | default
+          = compute_budget.aspen3_default_budget.mantle_max_jobs,
+        max_vcpus
+          | doc "Bounded vCPU budget allocated to the aspen-compute-agent plane (exported via ONIX_COMPUTE_PLANE_BUDGET_VCPUS)."
+          | onix.PositiveInteger
+          | default
+          = compute_budget.aspen3_default_budget.compute_agent_max_vcpus,
       },
     },
 
@@ -353,6 +394,40 @@ fun onix =>
             }
           )
         in
+        let eff_jobserver_fifo =
+          if std.record.has_field "jobserver_fifo_path" cfg then
+            cfg.jobserver_fifo_path
+          else
+            compute_budget.default_jobserver_fifo
+        in
+        let eff_chunk_affinity =
+          if std.record.has_field "chunk_affinity_enabled" cfg then
+            cfg.chunk_affinity_enabled
+          else
+            true
+        in
+        let eff_global_max_jobs =
+          if std.record.has_field "global_scheduler_max_jobs" cfg then
+            cfg.global_scheduler_max_jobs
+          else
+            compute_budget.aspen3_default_budget.mantle_max_jobs
+        in
+        let eff_max_vcpus =
+          if std.record.has_field "max_vcpus" cfg then
+            cfg.max_vcpus
+          else
+            compute_budget.aspen3_default_budget.compute_agent_max_vcpus
+        in
+        let jobserver_dir = compute_budget.jobserver_runtime_dir eff_jobserver_fifo in
+        let scheduler_env =
+          compute_budget.plane_scheduler_env_vars {
+            global_scheduler_max_jobs = eff_global_max_jobs,
+            jobserver_fifo_path = eff_jobserver_fifo,
+            chunk_affinity_enabled = eff_chunk_affinity,
+            plane_budget_vcpus = eff_max_vcpus,
+          }
+        in
+        let scheduler_env_list = compute_budget.env_record_to_systemd_list scheduler_env in
         let config_json =
           std.serialize 'Json {
             schema = "aspen.compute-agent.config.v1",
@@ -362,6 +437,12 @@ fun onix =>
             state_dir = cfg.state_dir,
             offer_path = cfg.offer_path,
             publish_interval_seconds = cfg.publish_interval_seconds,
+            scheduler = {
+              jobserver_fifo_path = eff_jobserver_fifo,
+              global_scheduler_max_jobs = eff_global_max_jobs,
+              chunk_affinity_enabled = eff_chunk_affinity,
+              compute_plane_budget_vcpus = eff_max_vcpus,
+            },
             cgroup_v2 = {
               delegated = true,
               slice = "aspen-compute-agent.service",
@@ -395,10 +476,10 @@ fun onix =>
         in
         let offer_dir = parent_dir cfg.offer_path in
         let rw_paths =
-          if offer_dir == "/run/molten" || offer_dir == cfg.state_dir || offer_dir == "/" then
-            [cfg.state_dir, "/run/molten"]
-          else
-            [cfg.state_dir, "/run/molten", offer_dir]
+          fleet.dedup_strings (
+            [cfg.state_dir, "/run/molten", jobserver_dir]
+            @ (if offer_dir == "/" then [] else [offer_dir])
+          )
         in
         let firewall_cfg =
           if std.record.has_field "lan_interface" cfg then
@@ -429,6 +510,7 @@ fun onix =>
             tmpfiles = [
               "d %{cfg.state_dir} 0750 %{cfg.user} %{cfg.group} -",
               "d /run/molten 0755 %{cfg.user} %{cfg.group} -",
+              compute_budget.jobserver_tmpfiles_entry eff_jobserver_fifo,
             ],
             environment = {
               ASPEN_COMPUTE_AGENT_CONFIG = "/etc/aspen-fabric/compute-agent.json",
@@ -461,10 +543,12 @@ fun onix =>
                     RuntimeDirectory = "molten",
                     RuntimeDirectoryMode = "0755",
                     WorkingDirectory = cfg.state_dir,
-                    Environment = [
-                      "KILN_COMPUTE_OFFER_PATH=%{cfg.offer_path}",
-                      "ASPEN_COMPUTE_OFFER_PATH=%{cfg.offer_path}",
-                    ],
+                    Environment =
+                      [
+                        "KILN_COMPUTE_OFFER_PATH=%{cfg.offer_path}",
+                        "ASPEN_COMPUTE_OFFER_PATH=%{cfg.offer_path}",
+                      ]
+                      @ scheduler_env_list,
                     ExecStart = std.string.join " " [
                       exec_bin,
                       "serve",
@@ -603,11 +687,40 @@ fun onix =>
           )
         ).output.host
       in
+      let custom_sched_sample =
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "aspen-compute-agent",
+              role_name = 'host,
+              instance_name = "aspen-compute-agent",
+              machine_name = "aspen3",
+              settings =
+                base_cfg
+                & {
+                  jobserver_fifo_path = "/run/onix-sched/aspen3.fifo",
+                  chunk_affinity_enabled = false,
+                  global_scheduler_max_jobs = 12,
+                  max_vcpus = 6,
+                },
+              packages = {
+                molten = "/nix/store/molten-pkg",
+              },
+            }
+          )
+        ).output.host
+      in
+      let custom_sched_svc = custom_sched_sample.units."aspen-compute-agent.service".sections.Service in
+      let custom_sched_doc = std.deserialize 'Json custom_sched_sample.files."aspen-fabric/compute-agent.json".text in
       [
         cfg_doc.schema == "aspen.compute-agent.config.v1",
         cfg_doc.host == "aspen1",
         cfg_doc.offer_path == "/run/molten/compute-offer.v1.json",
         cfg_doc.publish_interval_seconds == 2,
+        cfg_doc.scheduler.jobserver_fifo_path == "/run/mantle-scheduler/jobserver.fifo",
+        cfg_doc.scheduler.global_scheduler_max_jobs == 8,
+        cfg_doc.scheduler.chunk_affinity_enabled == true,
+        cfg_doc.scheduler.compute_plane_budget_vcpus == 8,
         cfg_doc.cgroup_v2.delegated == true,
         cfg_doc.hardware.memory_gib == 128,
         std.array.length cfg_doc.hardware.accelerators == 1,
@@ -617,6 +730,20 @@ fun onix =>
         svc.RuntimeDirectoryMode == "0755",
         svc.ProtectControlGroups == "no",
         svc.PrivateDevices == "no",
+        std.array.elem "/run/mantle-scheduler" svc.ReadWritePaths,
+        std.array.elem "d /run/mantle-scheduler 0775 root wheel -" sample.tmpfiles,
+        std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/jobserver.fifo" svc.Environment,
+        std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=8" svc.Environment,
+        std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=1" svc.Environment,
+        std.array.elem "ONIX_COMPUTE_PLANE_BUDGET_VCPUS=8" svc.Environment,
+        std.array.elem "/run/onix-sched" custom_sched_svc.ReadWritePaths,
+        std.array.elem "d /run/onix-sched 0775 root wheel -" custom_sched_sample.tmpfiles,
+        std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/aspen3.fifo" custom_sched_svc.Environment,
+        std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=12" custom_sched_svc.Environment,
+        std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=0" custom_sched_svc.Environment,
+        std.array.elem "ONIX_COMPUTE_PLANE_BUDGET_VCPUS=6" custom_sched_svc.Environment,
+        custom_sched_doc.scheduler.jobserver_fifo_path == "/run/onix-sched/aspen3.fifo",
+        custom_sched_doc.scheduler.chunk_affinity_enabled == false,
         std.string.contains "--offer-path /run/molten/compute-offer.v1.json" svc.ExecStart,
         std.string.contains "--interval-secs 2" svc.ExecStart,
         sample.units."aspen-compute-agent.service".wanted_by == ["multi-user.target"],
@@ -654,6 +781,15 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (base_cfg & { publish_interval_seconds | force = 0 }) "aspen1")
           "between 1 and 60",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_cfg & { jobserver_fifo_path = "/tmp/jobserver.fifo" }) "aspen1")
+          "under /run/<dir>/<name>",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_cfg & { jobserver_fifo_path = "/run/mantle-scheduler/../escape.fifo" }) "aspen1")
+          "under /run/<dir>/<name>",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (base_cfg & { global_scheduler_max_jobs = 0 }) "aspen1")
+          "positive integer",
         onix.testing.assert_error_contains
           (
             _validate_settings_impl
