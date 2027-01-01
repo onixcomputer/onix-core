@@ -1995,6 +1995,82 @@ def check-lattice-workflows [repo: string, strict: bool]: nothing -> record {
   }
 }
 
+def check-jobserver-live-perms-contracts [repo: string]: nothing -> record {
+  # Shift-left audit of live-switch jobserver runtime directory & FIFO permission convergence:
+  #   a) `onixos/lib/compute-budget.ncl` defines paired `d` + `z` setgid `2775` directory rules,
+  #      `z ... 0660` FIFO convergence rule, and privileged `+` `systemd-tmpfiles --create --prefix=` helper.
+  #   b) `onixos/services/mantle-daemon.ncl` wires `jobserver_daemon_tmpfiles_entries`,
+  #      `SupplementaryGroups = [eff_jobserver_group]`, and privileged `ExecStartPre = "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=..."`.
+  #   c) `onixos/services/aspen-compute-agent.ncl` wires `jobserver_tmpfiles_entries_with_group` (`d` + `z`)
+  #      when `manage_jobserver_dir` is enabled and orders `After` `mantle-daemon.service`.
+  let t0 = (date now)
+  let cb_path = ($repo | path join "onixos/lib/compute-budget.ncl")
+  let md_path = ($repo | path join "onixos/services/mantle-daemon.ncl")
+  let ca_path = ($repo | path join "onixos/services/aspen-compute-agent.ncl")
+
+  mut violations = []
+
+  if not ($cb_path | path exists) {
+    $violations = ($violations | append { path: "onixos/lib/compute-budget.ncl", rule: "missing_file", message: "missing onixos/lib/compute-budget.ncl" })
+  } else {
+    let cb_prod = (split-ncl-prod-lines (open --raw $cb_path) | each { |r| $r.text } | str join "\n")
+    if not ($cb_prod | str contains '_jobserver_dir_tmpfiles_line "d"') {
+      $violations = ($violations | append { path: "onixos/lib/compute-budget.ncl", rule: "missing_jobserver_d_rule", message: "missing `d` setgid 2775 tmpfiles rule helper" })
+    }
+    if not ($cb_prod | str contains '_jobserver_dir_tmpfiles_line "z"') {
+      $violations = ($violations | append { path: "onixos/lib/compute-budget.ncl", rule: "missing_jobserver_z_rule", message: "missing companion `z` setgid 2775 tmpfiles rule helper for live switches" })
+    }
+    if not ($cb_prod =~ 'z\s+%\{checked_fifo\}\s+0660\s+%\{usr\}\s+%\{grp\}\s+-') {
+      $violations = ($violations | append { path: "onixos/lib/compute-budget.ncl", rule: "missing_jobserver_fifo_z_rule", message: "missing `z <fifo> 0660 <owner> <group> -` tmpfiles convergence helper" })
+    }
+    if not ($cb_prod | str contains "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=%{dir}") {
+      $violations = ($violations | append { path: "onixos/lib/compute-budget.ncl", rule: "missing_jobserver_exec_start_pre_helper", message: "missing privileged `+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=` helper" })
+    }
+  }
+
+  if not ($md_path | path exists) {
+    $violations = ($violations | append { path: "onixos/services/mantle-daemon.ncl", rule: "missing_file", message: "missing onixos/services/mantle-daemon.ncl" })
+  } else {
+    let md_prod = (split-ncl-prod-lines (open --raw $md_path) | each { |r| $r.text } | str join "\n")
+    if not ($md_prod | str contains "compute_budget.jobserver_daemon_tmpfiles_entries") {
+      $violations = ($violations | append { path: "onixos/services/mantle-daemon.ncl", rule: "missing_daemon_tmpfiles_entries", message: "mantle-daemon.ncl must emit paired `d` + `z` jobserver directory and `z` FIFO tmpfiles rules" })
+    }
+    if not ($md_prod =~ 'SupplementaryGroups\s*=\s*\[eff_jobserver_group\]') {
+      $violations = ($violations | append { path: "onixos/services/mantle-daemon.ncl", rule: "missing_jobserver_supplementary_group", message: "mantle-daemon.service must include `SupplementaryGroups = [eff_jobserver_group]` for setgid directory write access" })
+    }
+    if not ($md_prod | str contains 'ExecStartPre = "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=%{jobserver_dir}"') {
+      $violations = ($violations | append { path: "onixos/services/mantle-daemon.ncl", rule: "missing_jobserver_exec_start_pre", message: "mantle-daemon.service must run privileged `ExecStartPre = \"+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=%{jobserver_dir}\"` for live-switch convergence" })
+    }
+  }
+
+  if not ($ca_path | path exists) {
+    $violations = ($violations | append { path: "onixos/services/aspen-compute-agent.ncl", rule: "missing_file", message: "missing onixos/services/aspen-compute-agent.ncl" })
+  } else {
+    let ca_prod = (split-ncl-prod-lines (open --raw $ca_path) | each { |r| $r.text } | str join "\n")
+    if not ($ca_prod | str contains "compute_budget.jobserver_tmpfiles_entries_with_group") {
+      $violations = ($violations | append { path: "onixos/services/aspen-compute-agent.ncl", rule: "missing_compute_agent_z_tmpfiles", message: "aspen-compute-agent.ncl must emit paired `d` + `z` tmpfiles rules via `compute_budget.jobserver_tmpfiles_entries_with_group` when `manage_jobserver_dir` is enabled" })
+    }
+    if not ($ca_prod | str contains '"mantle-daemon.service"') {
+      $violations = ($violations | append { path: "onixos/services/aspen-compute-agent.ncl", rule: "missing_after_mantle_daemon", message: "aspen-compute-agent.service Unit.After must include `mantle-daemon.service`" })
+    }
+  }
+
+  let details = {
+    files_checked: [
+      "onixos/lib/compute-budget.ncl"
+      "onixos/services/mantle-daemon.ncl"
+      "onixos/services/aspen-compute-agent.ncl"
+    ]
+    violations: $violations
+  }
+
+  if ($violations | is-not-empty) {
+    return (make-check "jobserver_live_perms_audit" "fail" $t0 $"($violations | length) jobserver live-switch permission contract violation\(s\)" $details)
+  }
+
+  make-check "jobserver_live_perms_audit" "pass" $t0 "3/3 modules enforce paired d+z setgid 2775 tmpfiles, 0660 FIFO group convergence, and privileged ExecStartPre live-switch sync" $details
+}
+
 def main [
   --repo: string  # Path to onix-core repository root (auto-detected if omitted)
   --json          # Emit machine-readable JSON (schema: onixos.stack-contracts.v1)
@@ -2007,6 +2083,7 @@ def main [
     (check-cli-drift $root)
     (check-execstart-contracts $root)
     (check-fuse-unit-contracts $root)
+    (check-jobserver-live-perms-contracts $root)
     (check-nix-nickel-parity $root)
     (check-vein-nickel $root $strict)
     (check-lattice-workflows $root $strict)

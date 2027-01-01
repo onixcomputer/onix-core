@@ -567,7 +567,7 @@ fun onix =>
               ]
               @ (
                 if eff_manage_jobserver_dir then
-                  [compute_budget.jobserver_tmpfiles_rule_with_group eff_jobserver_fifo eff_jobserver_group]
+                  compute_budget.jobserver_tmpfiles_entries_with_group eff_jobserver_fifo eff_jobserver_group
                 else
                   []
               ),
@@ -588,7 +588,7 @@ fun onix =>
               sections = {
                 Unit = {
                   Description = "Aspen Liquid Compute offer publisher and cgroup v2 reservation actuator",
-                  After = ["local-fs.target", "systemd-tmpfiles-setup.service", "network-online.target"],
+                  After = ["local-fs.target", "systemd-tmpfiles-setup.service", "network-online.target", "mantle-daemon.service"],
                   Wants = ["network-online.target"],
                   ConditionFileIsExecutable = exec_bin,
                 },
@@ -788,6 +788,7 @@ fun onix =>
         svc.Delegate == "yes",
         svc.SupplementaryGroups == ["video", "render"],
         std.array.elem "systemd-tmpfiles-setup.service" sample.units."aspen-compute-agent.service".sections.Unit.After,
+        std.array.elem "mantle-daemon.service" sample.units."aspen-compute-agent.service".sections.Unit.After,
         svc.RuntimeDirectory == "molten",
         svc.RuntimeDirectoryMode == "0755",
         svc.ProtectControlGroups == "no",
@@ -795,12 +796,14 @@ fun onix =>
         std.array.elem "-/run/mantle-scheduler" svc.ReadWritePaths,
         !(std.array.elem "/run/mantle-scheduler" svc.ReadWritePaths),
         !(std.array.elem "d /run/mantle-scheduler 2775 root wheel -" sample.tmpfiles),
+        !(std.array.elem "z /run/mantle-scheduler 2775 root wheel -" sample.tmpfiles),
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/jobserver.fifo" svc.Environment,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=8" svc.Environment,
         std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=1" svc.Environment,
         !(std.array.any (fun e => std.string.contains "ONIX_COMPUTE_PLANE_BUDGET_VCPUS" e) svc.Environment),
         std.array.elem "-/run/onix-sched" custom_sched_svc.ReadWritePaths,
         std.array.elem "d /run/onix-sched 2775 root wheel -" custom_sched_sample.tmpfiles,
+        std.array.elem "z /run/onix-sched 2775 root wheel -" custom_sched_sample.tmpfiles,
         custom_sched_svc.SupplementaryGroups == ["video", "render", "wheel"],
         custom_sched_sample.users."aspen-compute-agent".extra_groups == ["video", "render", "wheel"],
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/aspen3.fifo" custom_sched_svc.Environment,

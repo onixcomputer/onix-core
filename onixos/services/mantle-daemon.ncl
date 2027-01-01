@@ -155,6 +155,8 @@ fun onix =>
       'Error { message = "mantle-daemon omnibin_packages must not contain duplicates" }
     else if std.record.has_field "jobserver_fifo_path" cfg && !(compute_budget.is_valid_jobserver_fifo cfg.jobserver_fifo_path) then
       'Error { message = "mantle-daemon jobserver_fifo_path must be a clean absolute path under /run/<dir>/<name> without '..', whitespace, or /run/secrets" }
+    else if std.record.has_field "jobserver_group" cfg && !(compute_budget.is_valid_unix_name cfg.jobserver_group) then
+      'Error { message = "mantle-daemon jobserver_group must be a valid Unix group name" }
     else if std.record.has_field "chunk_affinity_enabled" cfg && !(std.is_bool cfg.chunk_affinity_enabled) then
       'Error { message = "mantle-daemon chunk_affinity_enabled must be a Bool" }
     else
@@ -247,6 +249,11 @@ fun onix =>
             | compute_budget.JobserverFifoPath
             | default
             = compute_budget.default_jobserver_fifo,
+          jobserver_group
+            | doc "Shared Unix group owning the setgid 2775 jobserver runtime directory and 0660 jobserver FIFO for cross-service rw access (default 'wheel')."
+            | onix.UnixName
+            | default
+            = compute_budget.default_jobserver_group,
           chunk_affinity_enabled
             | doc "Enable cache-coherent chunk affinity in `mantle serve daemon` (MANTLE_CHUNK_AFFINITY_ENABLED)."
             | Bool
@@ -315,13 +322,23 @@ fun onix =>
         else
           compute_budget.default_jobserver_fifo
       in
+      let eff_jobserver_group =
+        if std.record.has_field "jobserver_group" cfg then
+          cfg.jobserver_group
+        else
+          compute_budget.default_jobserver_group
+      in
       let eff_chunk_affinity =
         if std.record.has_field "chunk_affinity_enabled" cfg then
           cfg.chunk_affinity_enabled
         else
           true
       in
+      let jobserver_dir = compute_budget.jobserver_runtime_dir eff_jobserver_fifo in
       let jobserver_rw_path = compute_budget.jobserver_read_write_path eff_jobserver_fifo in
+      let jobserver_tmpfiles =
+        compute_budget.jobserver_daemon_tmpfiles_entries eff_jobserver_fifo cfg.user eff_jobserver_group
+      in
       let scheduler_env_list =
         compute_budget.plane_scheduler_env_vars {
           global_scheduler_max_jobs = cfg.max_concurrency,
@@ -464,6 +481,7 @@ fun onix =>
               "d %{cfg.daemon_state_dir} 0750 %{cfg.user} %{cfg.group} -",
               "d %{runtime_dir} 0750 %{cfg.user} %{cfg.group} -",
             ]
+            @ jobserver_tmpfiles
             @ omnibin_tmpfiles,
           files = {
             "kiln/mantle-daemon.json".text = daemon_config_json,
@@ -492,6 +510,7 @@ fun onix =>
                       Type = "simple",
                       User = cfg.user,
                       Group = cfg.group,
+                      SupplementaryGroups = [eff_jobserver_group],
                       RuntimeDirectory = runtime_dir_name,
                       RuntimeDirectoryMode = "0750",
                       Environment =
@@ -503,6 +522,7 @@ fun onix =>
                           "MANTLE_ACTION_RESULT_TRUST_POLICY=%{cfg.action_result_trust_file}",
                         ]
                         @ scheduler_env_list,
+                      ExecStartPre = "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=%{jobserver_dir}",
                       ExecStart = "%{p.nushell}/bin/nu --no-config-file /etc/kiln/mantle-daemon-launch.nu",
                       Restart = "on-failure",
                       RestartSec = "5s",
@@ -556,7 +576,8 @@ fun onix =>
       let custom_sched =
         run {
           max_concurrency | force = 4,
-          jobserver_fifo_path | force = "/run/mantle-scheduler/custom.fifo",
+          jobserver_fifo_path | force = "/run/onix-sched/custom.fifo",
+          jobserver_group | force = "builders",
           chunk_affinity_enabled | force = false,
         }
       in
@@ -592,6 +613,7 @@ fun onix =>
       in
       [
         # Strictly ZERO-NIX package surface & JSON-serializable defaults
+        compute_budget.tests == true,
         interface.packages == ["fuse3", "mantle-bin", "nushell"],
         !(std.array.any has_nix_pkg interface.packages),
         std.is_string (std.serialize 'Json defaults),
@@ -627,9 +649,16 @@ fun onix =>
         !(std.string.contains "/bin/sh" launcher),
         !(std.string.contains "/bin/bash" launcher),
 
-        # Systemd StateDirectory, RuntimeDirectory, and hardening on mantle-daemon.service
+        # Systemd StateDirectory, RuntimeDirectory, live-switch jobserver 2775/0660 convergence, and hardening on mantle-daemon.service
         daemon_unit.wanted_by == ["multi-user.target"],
         std.array.elem "systemd-tmpfiles-setup.service" daemon_unit.sections.Unit.After,
+        daemon_svc.Group == "brittonr",
+        daemon_svc.SupplementaryGroups == ["wheel"],
+        daemon_svc.ExecStartPre == "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=/run/mantle-scheduler",
+        daemon_svc.ExecStartPre == compute_budget.jobserver_tmpfiles_exec_start_pre sample_cfg.jobserver_fifo_path,
+        std.array.elem "d /run/mantle-scheduler 2775 root wheel -" sample.tmpfiles,
+        std.array.elem "z /run/mantle-scheduler 2775 root wheel -" sample.tmpfiles,
+        std.array.elem "z /run/mantle-scheduler/jobserver.fifo 0660 brittonr wheel -" sample.tmpfiles,
         daemon_svc.StateDirectory == "mantle-daemon",
         daemon_svc.StateDirectoryMode == "0750",
         daemon_svc.RuntimeDirectory == "mantle-daemon",
@@ -644,9 +673,14 @@ fun onix =>
         std.array.elem "-/var/lib/kiln-mantle/state" daemon_svc.ReadWritePaths,
         std.array.elem "-/run/mantle-scheduler" daemon_svc.ReadWritePaths,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=4" custom_sched_svc.Environment,
-        std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/custom.fifo" custom_sched_svc.Environment,
+        std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/custom.fifo" custom_sched_svc.Environment,
         std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=0" custom_sched_svc.Environment,
-        std.array.elem "-/run/mantle-scheduler" custom_sched_svc.ReadWritePaths,
+        std.array.elem "-/run/onix-sched" custom_sched_svc.ReadWritePaths,
+        custom_sched_svc.SupplementaryGroups == ["builders"],
+        custom_sched_svc.ExecStartPre == "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=/run/onix-sched",
+        std.array.elem "d /run/onix-sched 2775 root builders -" custom_sched.tmpfiles,
+        std.array.elem "z /run/onix-sched 2775 root builders -" custom_sched.tmpfiles,
+        std.array.elem "z /run/onix-sched/custom.fifo 0660 brittonr builders -" custom_sched.tmpfiles,
 
         # Opt-in mantle-omnibin.service: ABSENT by default, emitted with real --mountpoint & --store-prefix when enabled
         !(std.record.has_field "mantle-omnibin.service" sample.units),
@@ -708,6 +742,9 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { jobserver_fifo_path = "/run/mantle-scheduler/../escape.fifo" }))
           "jobserver_fifo_path",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { jobserver_group = "WHEEL-BAD" }))
+          "jobserver_group",
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { chunk_affinity_enabled = "yes" }))
           "chunk_affinity_enabled",

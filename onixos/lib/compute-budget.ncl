@@ -116,17 +116,24 @@ let _jobserver_read_write_path = fun fifo_path =>
   "-%{_jobserver_runtime_dir fifo_path}"
 in
 
-# Single canonical systemd-tmpfiles rule for the shared jobserver runtime
+let _require_unix_name = fun label name =>
+  if _is_valid_unix_name name then
+    name
+  else
+    std.fail_with "compute-budget: invalid tmpfiles %{label} '%{std.to_string name}'"
+in
+
+let _jobserver_dir_tmpfiles_line = fun op fifo_path group =>
+  let dir = _jobserver_runtime_dir fifo_path in
+  let grp = _require_unix_name "group" group in
+  "%{op} %{dir} 2775 %{_default_jobserver_owner} %{grp} -"
+in
+
+# Single canonical systemd-tmpfiles `d` rule for the shared jobserver runtime
 # directory (OnixOS native host format: 5 fields).
 # Uses setgid 2775 so FIFOs created by `mantle-daemon` (Group=brittonr)
 # inherit group `wheel` (0660 brittonr:wheel) for cross-service rw access.
-let _jobserver_tmpfiles_rule_with_group = fun fifo_path group =>
-  let dir = _jobserver_runtime_dir fifo_path in
-  if _is_valid_unix_name group then
-    "d %{dir} 2775 %{_default_jobserver_owner} %{group} -"
-  else
-    std.fail_with "compute-budget: invalid tmpfiles group '%{std.to_string group}'"
-in
+let _jobserver_tmpfiles_rule_with_group = _jobserver_dir_tmpfiles_line "d" in
 
 let _jobserver_tmpfiles_rule = fun fifo_path =>
   _jobserver_tmpfiles_rule_with_group fifo_path _default_jobserver_group
@@ -134,12 +141,52 @@ in
 
 let _jobserver_tmpfiles_entry = _jobserver_tmpfiles_rule in
 
-let _jobserver_nixos_tmpfiles_rule = fun fifo_path group =>
+# Companion `z` systemd-tmpfiles rule enforcing setgid `2775 root:<group>` on
+# an already-existing jobserver runtime directory across live switches.
+let _jobserver_tmpfiles_z_rule_with_group = _jobserver_dir_tmpfiles_line "z" in
+
+let _jobserver_tmpfiles_z_rule = fun fifo_path =>
+  _jobserver_tmpfiles_z_rule_with_group fifo_path _default_jobserver_group
+in
+
+# Paired `d` + `z` systemd-tmpfiles rules so both cold boots (`d`) and live
+# switches over pre-existing directories (`z`) converge to `2775 root:<group>`.
+let _jobserver_tmpfiles_entries_with_group = fun fifo_path group =>
+  [
+    _jobserver_tmpfiles_rule_with_group fifo_path group,
+    _jobserver_tmpfiles_z_rule_with_group fifo_path group,
+  ]
+in
+
+let _jobserver_tmpfiles_entries = fun fifo_path =>
+  _jobserver_tmpfiles_entries_with_group fifo_path _default_jobserver_group
+in
+
+# Companion `z` rule converging a pre-existing jobserver FIFO from an earlier
+# generation (e.g. `0660 <owner>:<owner>`) to `0660 <owner>:<group>` on live switch.
+let _jobserver_fifo_tmpfiles_z_rule = fun fifo_path owner group =>
+  let checked_fifo = fifo_path | _JobserverFifoPath in
+  let usr = _require_unix_name "owner" owner in
+  let grp = _require_unix_name "group" group in
+  "z %{checked_fifo} 0660 %{usr} %{grp} -"
+in
+
+# Complete `d` + `z` directory and `z` FIFO tmpfiles entries emitted by `mantle-daemon`.
+let _jobserver_daemon_tmpfiles_entries = fun fifo_path owner group =>
+  (_jobserver_tmpfiles_entries_with_group fifo_path group)
+  @ [_jobserver_fifo_tmpfiles_z_rule fifo_path owner group]
+in
+
+# Privileged (`+`) systemd `ExecStartPre` command invoking `systemd-tmpfiles --create`
+# scoped to the jobserver runtime directory so live service restarts apply `d` + `z`
+# without requiring a cold reboot.
+let _jobserver_tmpfiles_exec_start_pre = fun fifo_path =>
   let dir = _jobserver_runtime_dir fifo_path in
-  if _is_valid_unix_name group then
-    "d %{dir} 2775 %{_default_jobserver_owner} %{group} - -"
-  else
-    std.fail_with "compute-budget: invalid tmpfiles group '%{std.to_string group}'"
+  "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=%{dir}"
+in
+
+let _jobserver_nixos_tmpfiles_rule = fun fifo_path group =>
+  "%{_jobserver_tmpfiles_rule_with_group fifo_path group} -"
 in
 
 let _parse_memory_limit_gib = fun limit =>
@@ -433,6 +480,28 @@ let _tests =
     _jobserver_tmpfiles_rule _default_jobserver_fifo == "d /run/mantle-scheduler 2775 root wheel -",
     _jobserver_tmpfiles_rule_with_group _default_jobserver_fifo "brittonr" == "d /run/mantle-scheduler 2775 root brittonr -",
     _jobserver_tmpfiles_entry _default_jobserver_fifo == "d /run/mantle-scheduler 2775 root wheel -",
+    _jobserver_tmpfiles_z_rule _default_jobserver_fifo == "z /run/mantle-scheduler 2775 root wheel -",
+    _jobserver_tmpfiles_z_rule_with_group _default_jobserver_fifo "brittonr" == "z /run/mantle-scheduler 2775 root brittonr -",
+    _jobserver_tmpfiles_entries _default_jobserver_fifo
+    == [
+      "d /run/mantle-scheduler 2775 root wheel -",
+      "z /run/mantle-scheduler 2775 root wheel -",
+    ],
+    _jobserver_tmpfiles_entries_with_group "/run/onix/sched/jobserver-v1.fifo" "wheel"
+    == [
+      "d /run/onix/sched 2775 root wheel -",
+      "z /run/onix/sched 2775 root wheel -",
+    ],
+    _jobserver_fifo_tmpfiles_z_rule _default_jobserver_fifo "brittonr" "wheel"
+    == "z /run/mantle-scheduler/jobserver.fifo 0660 brittonr wheel -",
+    _jobserver_daemon_tmpfiles_entries _default_jobserver_fifo "brittonr" "wheel"
+    == [
+      "d /run/mantle-scheduler 2775 root wheel -",
+      "z /run/mantle-scheduler 2775 root wheel -",
+      "z /run/mantle-scheduler/jobserver.fifo 0660 brittonr wheel -",
+    ],
+    _jobserver_tmpfiles_exec_start_pre _default_jobserver_fifo
+    == "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=/run/mantle-scheduler",
     _jobserver_nixos_tmpfiles_rule _default_jobserver_fifo "wheel" == "d /run/mantle-scheduler 2775 root wheel - -",
     _parse_memory_limit_gib "8G" == 8,
     _parse_memory_limit_gib "128G" == 128,
@@ -558,6 +627,7 @@ in
   max_host_vcpus = _max_host_vcpus,
 
   # Predicates & validators
+  is_valid_unix_name = _is_valid_unix_name,
   is_valid_jobserver_fifo = _is_valid_jobserver_fifo,
   validate_jobserver_fifo = _validate_jobserver_fifo,
   is_valid_host_compute_budget = _is_valid_host_compute_budget,
@@ -569,6 +639,13 @@ in
   jobserver_tmpfiles_rule = _jobserver_tmpfiles_rule,
   jobserver_tmpfiles_rule_with_group = _jobserver_tmpfiles_rule_with_group,
   jobserver_tmpfiles_entry = _jobserver_tmpfiles_entry,
+  jobserver_tmpfiles_z_rule = _jobserver_tmpfiles_z_rule,
+  jobserver_tmpfiles_z_rule_with_group = _jobserver_tmpfiles_z_rule_with_group,
+  jobserver_tmpfiles_entries = _jobserver_tmpfiles_entries,
+  jobserver_tmpfiles_entries_with_group = _jobserver_tmpfiles_entries_with_group,
+  jobserver_fifo_tmpfiles_z_rule = _jobserver_fifo_tmpfiles_z_rule,
+  jobserver_daemon_tmpfiles_entries = _jobserver_daemon_tmpfiles_entries,
+  jobserver_tmpfiles_exec_start_pre = _jobserver_tmpfiles_exec_start_pre,
   jobserver_nixos_tmpfiles_rule = _jobserver_nixos_tmpfiles_rule,
   parse_memory_limit_gib = _parse_memory_limit_gib,
   allocated_vcpus = _allocated_vcpus,
