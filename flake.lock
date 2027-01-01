@@ -1801,16 +1801,16 @@
     "boundedTreeSource": {
       "flake": false,
       "locked": {
-        "lastModified": 1793131480,
-        "narHash": "sha256-ZS8gQ8abQk5Pstm0VuQiGMmOrZUsK3TIJ3SItgwGoEY=",
+        "lastModified": 1798492396,
+        "narHash": "sha256-K6WTJZFd9w9HeEQxmjaygb5CTaGovOvp6Bt81aRNZu4=",
         "ref": "refs/heads/main",
-        "rev": "250f3b25d0933c2fa106aa82d1cc17a496716f06",
-        "revCount": 9,
+        "rev": "4d5e4edd56d33427f3530a65e55c4fa62a73c354",
+        "revCount": 11,
         "type": "git",
         "url": "https://seed.radicle.garden/zqhtZvsteJhxCJE96dMAZSZ9y1PX.git"
       },
       "original": {
-        "rev": "250f3b25d0933c2fa106aa82d1cc17a496716f06",
+        "rev": "4d5e4edd56d33427f3530a65e55c4fa62a73c354",
         "type": "git",
         "url": "https://seed.radicle.garden/zqhtZvsteJhxCJE96dMAZSZ9y1PX.git"
       }
@@ -18970,16 +18970,16 @@
         "wasi-virt": "wasi-virt"
       },
       "locked": {
-        "lastModified": 1798078849,
-        "narHash": "sha256-Cj1B1J/4OpQlXSkwXTFxP23qPsd5/PBYV+4j4LkbPLE=",
+        "lastModified": 1798829454,
+        "narHash": "sha256-8wJMGQ1gYWXPlepZOyLZDrggW3pgQC5anj/xb4GhMss=",
         "ref": "refs/heads/main",
-        "rev": "ed97d3833f4f22f8314d19b103e76c60eaab1e18",
-        "revCount": 3870,
+        "rev": "0d6f28083de5de21e193eb1e20943814a4a89be9",
+        "revCount": 4120,
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       },
       "original": {
-        "rev": "ed97d3833f4f22f8314d19b103e76c60eaab1e18",
+        "rev": "0d6f28083de5de21e193eb1e20943814a4a89be9",
         "type": "git",
         "url": "https://github.com/OnixResearch/mantle.git"
       }
@@ -26960,11 +26960,11 @@
         "tf-ncl": "tf-ncl_2"
       },
       "locked": {
-        "lastModified": 1797528201,
-        "narHash": "sha256-dulYE8I2mffvML41Y6YkzBB6iYZyI15VjrZaltvhrtQ=",
+        "lastModified": 1798828583,
+        "narHash": "sha256-Nj3TQJwK9v/C6gTj1tAQFrKpF81mhmbHLjFLTyhf2zM=",
         "ref": "refs/heads/main",
-        "rev": "70843a1347bf74eb28df426ed092359a72b8fd4d",
-        "revCount": 2313,
+        "rev": "158757d69b5726dca8807d64dbb87f972a030f60",
+        "revCount": 2383,
         "type": "git",
         "url": "ssh://git@github.com/onixcomputer/OnixOS.git"
       },
