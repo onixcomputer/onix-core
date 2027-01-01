@@ -305,29 +305,30 @@ def blake3-string [b3sum_bin: string, content: string]: nothing -> string {
 }
 
 def blake3-files-ordered [b3sum_bin: string, files: list<string>]: nothing -> list<string> {
-  if ($files | is-empty) {
+  if ($files | is-empty) or ($b3sum_bin | is-empty) {
     return []
   }
-  if ($b3sum_bin | is-empty) {
-    return []
+  mut all_digests = []
+  for batch in ($files | chunks 512) {
+    let res = (try { ^$b3sum_bin --no-names ...$batch | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+    if $res.exit_code != 0 {
+      return []
+    }
+    let digests = (
+      $res.stdout
+      | lines
+      | each { |l| $l | str trim | str lowercase }
+      | where { |l| $l | is-not-empty }
+    )
+    if ($digests | length) != ($batch | length) {
+      return []
+    }
+    if ($digests | any { |d| not ($d =~ '^[0-9a-f]{64}$') }) {
+      return []
+    }
+    $all_digests = ($all_digests | append $digests)
   }
-  let res = (try { ^$b3sum_bin --no-names ...$files | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
-  if $res.exit_code != 0 {
-    return []
-  }
-  let digests = (
-    $res.stdout
-    | lines
-    | each { |l| $l | str trim | str lowercase }
-    | where { |l| $l | is-not-empty }
-  )
-  if ($digests | length) != ($files | length) {
-    return []
-  }
-  if ($digests | any { |d| not ($d =~ '^[0-9a-f]{64}$') }) {
-    return []
-  }
-  $digests
+  $all_digests
 }
 
 def normalize-cas-url [raw?: string]: nothing -> string {
@@ -390,6 +391,57 @@ def resolve-cas-put-auth []: nothing -> record {
   { headers: {}, auth_mode: "none" }
 }
 
+def is-hashable-file [p: string]: nothing -> bool {
+  let t = (try { $p | path type } catch { "" })
+  if $t == "file" {
+    return true
+  }
+  if $t == "symlink" {
+    return (try { ($p | path expand | path type) == "file" } catch { false })
+  }
+  false
+}
+
+def enumerate-eval-repo-files [root: string]: nothing -> list<string> {
+  let input_dirs = ["onixos", "modules", "inventory", "lib", "sops"]
+  # Enumerate ALL tracked + untracked non-ignored files under onixos, modules, inventory, lib, sops
+  # using NUL-delimited git ls-files so spaces/quoting never break and non-.ncl/.json assets
+  # (e.g. lib/schema-contracts.ncl, modules/rex/init.lua, inventory/tags/*.sh) are never skipped.
+  let git_res = (
+    try {
+      ^git -C $root ls-files -co --exclude-standard -z -- ...$input_dirs | complete
+    } catch {
+      { exit_code: 1, stdout: "", stderr: "" }
+    }
+  )
+
+  let dir_files = if $git_res.exit_code == 0 {
+    $git_res.stdout
+    | split row (char nul)
+    | where { |rel| $rel | is-not-empty }
+    | each { |rel| $root | path join $rel }
+  } else {
+    # Fallback for non-git checkouts: recursively enumerate ALL file types under input_dirs.
+    mut fallback = []
+    for d in $input_dirs {
+      let dir_path = ($root | path join $d)
+      if ($dir_path | path exists) {
+        $fallback = ($fallback | append (try { glob ($dir_path | path join "**/*") } catch { [] }))
+      }
+    }
+    $fallback
+  }
+
+  let root_ncl = (try { glob ($root | path join "*.ncl") } catch { [] })
+
+  [($root | path join "onixos/tests.ncl")]
+  | append $dir_files
+  | append $root_ncl
+  | where { |p| (not ($p | str contains "/.git/")) and (is-hashable-file $p) }
+  | uniq
+  | sort
+}
+
 def compute-eval-input-fingerprint [
   b3sum_bin: string
   root: string
@@ -407,20 +459,10 @@ def compute-eval-input-fingerprint [
   }
   let eval_bin_b3 = $bin_digests.0
 
-  let repo_files = (
-    [($root | path join "onixos/tests.ncl")]
-    | append (try { glob ($root | path join "onixos/**/*.{ncl,json}") } catch { [] })
-    | append (try { glob ($root | path join "modules/**/*.{ncl,json}") } catch { [] })
-    | append (try { glob ($root | path join "inventory/**/*.{ncl,json}") } catch { [] })
-    | append (try { glob ($root | path join "sops/**/*.json") } catch { [] })
-    | append (try { glob ($root | path join "*.ncl") } catch { [] })
-    | where { |p| (try { ($p | path type) == "file" } catch { false }) }
-    | uniq
-    | sort
-  )
+  let repo_files = (enumerate-eval-repo-files $root)
   let lib_files = (
-    try { glob ($lib_dir | path join "**/*.{ncl,json}") } catch { [] }
-    | where { |p| (try { ($p | path type) == "file" } catch { false }) }
+    try { glob ($lib_dir | path join "**/*") } catch { [] }
+    | where { |p| (not ($p | str contains "/.git/")) and (is-hashable-file $p) }
     | uniq
     | sort
   )
@@ -436,6 +478,7 @@ def compute-eval-input-fingerprint [
 
   mut manifest_lines = [
     $"schema=($CAS_EVAL_INPUT_SCHEMA)"
+    "fingerprint_scope=all_nonignored_files"
     $"evaluator=($evaluator)"
     $"evaluator_bin_blake3=($eval_bin_b3)"
     $"onixos_lib=($lib_dir)"
