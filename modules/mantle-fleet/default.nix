@@ -309,12 +309,14 @@ let
     policy_id = "kiln-fleet-local-v1";
     cache_mode = if casHttpCfg.enable then "shared-read-write" else "local-read-write";
     failure_mode = "fail-open";
+    synthesize_cargo_contracts = true;
     socket_path = mantleRustCacheSocket;
     allowed_peer_uids = config.onix.mantleFleet.allowedPeerUids;
     readable_roots = lib.sort builtins.lessThan [
       "${account.home}/.cargo"
       "${account.home}/.cargo-target"
       "${account.home}/.local/state/worktrees"
+      "${account.home}/.rustup"
       "${account.home}/git"
       "/mantle/store"
       "/nix/store"
