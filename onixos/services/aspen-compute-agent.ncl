@@ -122,6 +122,8 @@ fun onix =>
     let has_chunk_affinity = std.record.has_field "chunk_affinity_enabled" cfg in
     let has_global_max_jobs = std.record.has_field "global_scheduler_max_jobs" cfg in
     let has_max_vcpus = std.record.has_field "max_vcpus" cfg in
+    let has_manage_jobserver_dir = std.record.has_field "manage_jobserver_dir" cfg in
+    let has_jobserver_group = std.record.has_field "jobserver_group" cfg in
     let accel_ids = cfg.accelerators |> std.array.map (fun a => a.id) in
     let peer_hosts = cfg.peers |> std.array.map (fun peer => peer.host) in
     let peer_ips = cfg.peers |> std.array.map (fun peer => peer.lan_ipv4) in
@@ -205,6 +207,14 @@ fun onix =>
     else if has_max_vcpus && !(std.is_number cfg.max_vcpus && std.number.is_integer cfg.max_vcpus && cfg.max_vcpus >= 1) then
       'Error {
         message = "aspen-compute-agent max_vcpus must be a positive integer (>= 1)",
+      }
+    else if has_manage_jobserver_dir && !(std.is_bool cfg.manage_jobserver_dir) then
+      'Error {
+        message = "aspen-compute-agent manage_jobserver_dir must be a Bool",
+      }
+    else if has_jobserver_group && !(std.is_string cfg.jobserver_group && std.string.is_match "^[a-z_][a-z0-9_-]*$" cfg.jobserver_group) then
+      'Error {
+        message = "aspen-compute-agent jobserver_group must be a valid Unix group name",
       }
     else
       'Ok
@@ -342,10 +352,20 @@ fun onix =>
           | default
           = compute_budget.aspen3_default_budget.mantle_max_jobs,
         max_vcpus
-          | doc "Bounded vCPU budget allocated to the aspen-compute-agent plane (exported via ONIX_COMPUTE_PLANE_BUDGET_VCPUS)."
+          | doc "Bounded vCPU budget allocated to the aspen-compute-agent plane (recorded in /etc/aspen-fabric/compute-agent.json and enforced by host HostComputeBudget)."
           | onix.PositiveInteger
           | default
           = compute_budget.aspen3_default_budget.compute_agent_max_vcpus,
+        manage_jobserver_dir
+          | doc "Whether this service emits the canonical systemd-tmpfiles rule for the shared jobserver runtime directory (enable on at most ONE unit per host to prevent tmpfiles collisions)."
+          | Bool
+          | default
+          = false,
+        jobserver_group
+          | doc "Canonical Unix group owning the shared jobserver runtime directory when manage_jobserver_dir is true."
+          | onix.UnixName
+          | default
+          = compute_budget.default_jobserver_group,
       },
     },
 
@@ -418,13 +438,24 @@ fun onix =>
           else
             compute_budget.aspen3_default_budget.compute_agent_max_vcpus
         in
-        let jobserver_dir = compute_budget.jobserver_runtime_dir eff_jobserver_fifo in
+        let eff_manage_jobserver_dir =
+          if std.record.has_field "manage_jobserver_dir" cfg then
+            cfg.manage_jobserver_dir
+          else
+            false
+        in
+        let eff_jobserver_group =
+          if std.record.has_field "jobserver_group" cfg then
+            cfg.jobserver_group
+          else
+            compute_budget.default_jobserver_group
+        in
+        let jobserver_rw_path = compute_budget.jobserver_read_write_path eff_jobserver_fifo in
         let scheduler_env =
           compute_budget.plane_scheduler_env_vars {
             global_scheduler_max_jobs = eff_global_max_jobs,
             jobserver_fifo_path = eff_jobserver_fifo,
             chunk_affinity_enabled = eff_chunk_affinity,
-            plane_budget_vcpus = eff_max_vcpus,
           }
         in
         let scheduler_env_list = compute_budget.env_record_to_systemd_list scheduler_env in
@@ -477,7 +508,7 @@ fun onix =>
         let offer_dir = parent_dir cfg.offer_path in
         let rw_paths =
           fleet.dedup_strings (
-            [cfg.state_dir, "/run/molten", jobserver_dir]
+            [cfg.state_dir, "/run/molten", jobserver_rw_path]
             @ (if offer_dir == "/" then [] else [offer_dir])
           )
         in
@@ -507,11 +538,17 @@ fun onix =>
               description = "Aspen Liquid Compute offer publisher and reservation actuator",
             },
             groups."%{cfg.group}" = {},
-            tmpfiles = [
-              "d %{cfg.state_dir} 0750 %{cfg.user} %{cfg.group} -",
-              "d /run/molten 0755 %{cfg.user} %{cfg.group} -",
-              compute_budget.jobserver_tmpfiles_entry eff_jobserver_fifo,
-            ],
+            tmpfiles =
+              [
+                "d %{cfg.state_dir} 0750 %{cfg.user} %{cfg.group} -",
+                "d /run/molten 0755 %{cfg.user} %{cfg.group} -",
+              ]
+              @ (
+                if eff_manage_jobserver_dir then
+                  [compute_budget.jobserver_tmpfiles_rule_with_group eff_jobserver_fifo eff_jobserver_group]
+                else
+                  []
+              ),
             environment = {
               ASPEN_COMPUTE_AGENT_CONFIG = "/etc/aspen-fabric/compute-agent.json",
               ASPEN_COMPUTE_AGENT_STATE_DIR = cfg.state_dir,
@@ -702,6 +739,7 @@ fun onix =>
                   chunk_affinity_enabled = false,
                   global_scheduler_max_jobs = 12,
                   max_vcpus = 6,
+                  manage_jobserver_dir = true,
                 },
               packages = {
                 molten = "/nix/store/molten-pkg",
@@ -730,18 +768,19 @@ fun onix =>
         svc.RuntimeDirectoryMode == "0755",
         svc.ProtectControlGroups == "no",
         svc.PrivateDevices == "no",
-        std.array.elem "/run/mantle-scheduler" svc.ReadWritePaths,
-        std.array.elem "d /run/mantle-scheduler 0775 root wheel -" sample.tmpfiles,
+        std.array.elem "-/run/mantle-scheduler" svc.ReadWritePaths,
+        !(std.array.elem "/run/mantle-scheduler" svc.ReadWritePaths),
+        !(std.array.elem "d /run/mantle-scheduler 0775 root wheel -" sample.tmpfiles),
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/jobserver.fifo" svc.Environment,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=8" svc.Environment,
         std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=1" svc.Environment,
-        std.array.elem "ONIX_COMPUTE_PLANE_BUDGET_VCPUS=8" svc.Environment,
-        std.array.elem "/run/onix-sched" custom_sched_svc.ReadWritePaths,
+        !(std.array.any (fun e => std.string.contains "ONIX_COMPUTE_PLANE_BUDGET_VCPUS" e) svc.Environment),
+        std.array.elem "-/run/onix-sched" custom_sched_svc.ReadWritePaths,
         std.array.elem "d /run/onix-sched 0775 root wheel -" custom_sched_sample.tmpfiles,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/aspen3.fifo" custom_sched_svc.Environment,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=12" custom_sched_svc.Environment,
         std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=0" custom_sched_svc.Environment,
-        std.array.elem "ONIX_COMPUTE_PLANE_BUDGET_VCPUS=6" custom_sched_svc.Environment,
+        !(std.array.any (fun e => std.string.contains "ONIX_COMPUTE_PLANE_BUDGET_VCPUS" e) custom_sched_svc.Environment),
         custom_sched_doc.scheduler.jobserver_fifo_path == "/run/onix-sched/aspen3.fifo",
         custom_sched_doc.scheduler.chunk_affinity_enabled == false,
         std.string.contains "--offer-path /run/molten/compute-offer.v1.json" svc.ExecStart,

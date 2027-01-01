@@ -8,6 +8,8 @@
 
 let _default_jobserver_dir : String = "/run/mantle-scheduler" in
 let _default_jobserver_fifo : String = "/run/mantle-scheduler/jobserver.fifo" in
+let _default_jobserver_owner : String = "root" in
+let _default_jobserver_group : String = "wheel" in
 let _max_host_vcpus : Number = 1024 in
 
 let _is_int = fun v =>
@@ -82,6 +84,17 @@ let _HostVcpus =
   )
 in
 
+let _UnixName =
+  std.contract.custom (fun label value =>
+    if _is_valid_unix_name value then
+      'Ok value
+    else
+      label
+      |> std.contract.label.with_message "expected a valid Unix group/user name, got '%{std.to_string value}'"
+      |> std.contract.blame
+  )
+in
+
 let _parent_dir : String -> String = fun path =>
   let parts = std.string.split "/" path in
   let len = std.array.length parts in
@@ -96,17 +109,43 @@ let _jobserver_runtime_dir = fun fifo_path =>
   _parent_dir checked
 in
 
-let _jobserver_tmpfiles_entry = fun fifo_path =>
-  let dir = _jobserver_runtime_dir fifo_path in
-  "d %{dir} 0775 root wheel -"
+# Prefixes the jobserver runtime directory with '-' for systemd ReadWritePaths
+# so service activation never crashes with 226/NAMESPACE if systemd-tmpfiles
+# has not yet created /run/mantle-scheduler.
+let _jobserver_read_write_path = fun fifo_path =>
+  "-%{_jobserver_runtime_dir fifo_path}"
 in
+
+# Single canonical systemd-tmpfiles rule for the shared jobserver runtime
+# directory (OnixOS native host format: 5 fields).
+let _jobserver_tmpfiles_rule_with_group = fun fifo_path group =>
+  let dir = _jobserver_runtime_dir fifo_path in
+  if _is_valid_unix_name group then
+    "d %{dir} 0775 %{_default_jobserver_owner} %{group} -"
+  else
+    std.fail_with "compute-budget: invalid tmpfiles group '%{std.to_string group}'"
+in
+
+let _jobserver_tmpfiles_rule = fun fifo_path =>
+  _jobserver_tmpfiles_rule_with_group fifo_path _default_jobserver_group
+in
+
+let _jobserver_tmpfiles_entry = _jobserver_tmpfiles_rule in
 
 let _jobserver_nixos_tmpfiles_rule = fun fifo_path group =>
   let dir = _jobserver_runtime_dir fifo_path in
   if _is_valid_unix_name group then
-    "d %{dir} 0775 root %{group} - -"
+    "d %{dir} 0775 %{_default_jobserver_owner} %{group} - -"
   else
     std.fail_with "compute-budget: invalid tmpfiles group '%{std.to_string group}'"
+in
+
+let _parse_memory_limit_gib = fun limit =>
+  if std.is_string limit && std.string.is_match "^[1-9][0-9]*G$" limit then
+    let num_str = std.string.substring 0 (std.string.length limit - 1) limit in
+    std.string.to_number num_str
+  else
+    std.fail_with "compute-budget: expected memory limit in '<N>G' GiB format, got '%{std.to_string limit}'"
 in
 
 let _get_or = fun field fallback record =>
@@ -160,6 +199,7 @@ let _validate_host_compute_budget = fun b =>
     let slurm_mem = _get_or "slurm_reserved_memory_gib" 0 b in
     let chunk_affinity = _get_or "chunk_affinity_enabled" true b in
     let fifo_path = _get_or "jobserver_fifo_path" _default_jobserver_fifo b in
+    let jobserver_group = _get_or "jobserver_group" _default_jobserver_group b in
     let allow_oversubscribe = _get_or "allow_oversubscribe" false b in
     let total_vcpus =
       b.mantle_max_jobs
@@ -180,6 +220,8 @@ let _validate_host_compute_budget = fun b =>
       'Error { message = "HostComputeBudget.chunk_affinity_enabled must be a Bool" }
     else if !(std.is_bool allow_oversubscribe) then
       'Error { message = "HostComputeBudget.allow_oversubscribe must be a Bool" }
+    else if !(_is_valid_unix_name jobserver_group) then
+      'Error { message = "HostComputeBudget.jobserver_group must be a valid Unix group name" }
     else if !(_is_valid_jobserver_fifo fifo_path) then
       _validate_jobserver_fifo fifo_path
     else if b.mantle_max_jobs > b.host_vcpus || b.p2p_builder_max_jobs > b.host_vcpus || b.compute_agent_max_vcpus > b.host_vcpus || b.slurm_reserved_vcpus > b.host_vcpus then
@@ -223,6 +265,7 @@ let _HostComputeBudgetSchema = {
   slurm_reserved_memory_gib | _NonNegInt | default = 0,
   chunk_affinity_enabled | Bool | default = true,
   jobserver_fifo_path | _JobserverFifoPath | default = _default_jobserver_fifo,
+  jobserver_group | _UnixName | default = _default_jobserver_group,
   allow_oversubscribe | Bool | default = false,
 }
 in
@@ -242,29 +285,27 @@ let _HostComputeBudget =
 in
 
 # Standardized environment variables emitted for a validated HostComputeBudget.
+# Emits ONLY the 3 real runtime variables consumed by Mantle's mantled daemon.
 let _scheduler_env_vars = fun budget =>
   let b = budget | _HostComputeBudget in
-  let total_vcpus = _allocated_vcpus b in
   {
     MANTLE_GLOBAL_SCHEDULER_MAX_JOBS = std.to_string b.mantle_max_jobs,
     MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO = b.jobserver_fifo_path,
     MANTLE_CHUNK_AFFINITY_ENABLED = if b.chunk_affinity_enabled then "1" else "0",
-    ONIX_COMPUTE_PLANE_BUDGET_VCPUS = std.to_string total_vcpus,
   }
 in
 
 # Standardized environment variables for an individual service plane sharing
 # the host-wide GlobalBuildScheduler jobserver FIFO and concurrency envelope.
+# Emits ONLY the 3 real runtime variables consumed by Mantle's mantled daemon.
 let _plane_scheduler_env_vars = fun opts =>
   let max_jobs = (_get_or "global_scheduler_max_jobs" 8 opts) | _PositiveInt in
   let fifo_path = (_get_or "jobserver_fifo_path" _default_jobserver_fifo opts) | _JobserverFifoPath in
   let chunk_affinity = (_get_or "chunk_affinity_enabled" true opts) | Bool in
-  let plane_vcpus = (_get_or "plane_budget_vcpus" max_jobs opts) | _NonNegInt in
   {
     MANTLE_GLOBAL_SCHEDULER_MAX_JOBS = std.to_string max_jobs,
     MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO = fifo_path,
     MANTLE_CHUNK_AFFINITY_ENABLED = if chunk_affinity then "1" else "0",
-    ONIX_COMPUTE_PLANE_BUDGET_VCPUS = std.to_string plane_vcpus,
   }
 in
 
@@ -357,7 +398,6 @@ let _plane_env =
     global_scheduler_max_jobs = 8,
     jobserver_fifo_path = _default_jobserver_fifo,
     chunk_affinity_enabled = true,
-    plane_budget_vcpus = 4,
   }
 in
 let _plane_systemd_env = _env_record_to_systemd_list _plane_env in
@@ -387,8 +427,13 @@ let _tests =
     _is_valid_jobserver_fifo "/run/mantle-scheduler/custom.fifo",
     _is_valid_jobserver_fifo "/run/onix/sched/jobserver-v1.fifo",
     _jobserver_runtime_dir _default_jobserver_fifo == "/run/mantle-scheduler",
+    _jobserver_read_write_path _default_jobserver_fifo == "-/run/mantle-scheduler",
+    _jobserver_tmpfiles_rule _default_jobserver_fifo == "d /run/mantle-scheduler 0775 root wheel -",
+    _jobserver_tmpfiles_rule_with_group _default_jobserver_fifo "brittonr" == "d /run/mantle-scheduler 0775 root brittonr -",
     _jobserver_tmpfiles_entry _default_jobserver_fifo == "d /run/mantle-scheduler 0775 root wheel -",
     _jobserver_nixos_tmpfiles_rule _default_jobserver_fifo "wheel" == "d /run/mantle-scheduler 0775 root wheel - -",
+    _parse_memory_limit_gib "8G" == 8,
+    _parse_memory_limit_gib "128G" == 128,
 
     # Positive HostComputeBudget & aspen3 preset checks
     _is_valid_host_compute_budget _aspen3_default_budget,
@@ -416,21 +461,21 @@ let _tests =
     _allocated_vcpus _oversubscribed_explicit == 24,
     _allocated_memory_gib _oversubscribed_explicit == 96,
 
-    # Positive scheduler_env_vars & systemd list helpers
+    # Positive scheduler_env_vars & systemd list helpers (ONLY the 3 real Mantle-consumed vars)
     _aspen3_env.MANTLE_GLOBAL_SCHEDULER_MAX_JOBS == "8",
     _aspen3_env.MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO == "/run/mantle-scheduler/jobserver.fifo",
     _aspen3_env.MANTLE_CHUNK_AFFINITY_ENABLED == "1",
-    _aspen3_env.ONIX_COMPUTE_PLANE_BUDGET_VCPUS == "28",
+    !(std.record.has_field "ONIX_COMPUTE_PLANE_BUDGET_VCPUS" _aspen3_env),
+    std.array.length (std.record.fields _aspen3_env) == 3,
     _affinity_off_env.MANTLE_CHUNK_AFFINITY_ENABLED == "0",
     _affinity_off_env.MANTLE_GLOBAL_SCHEDULER_MAX_JOBS == "4",
-    _affinity_off_env.ONIX_COMPUTE_PLANE_BUDGET_VCPUS == "12",
-    _plane_env.ONIX_COMPUTE_PLANE_BUDGET_VCPUS == "4",
+    !(std.record.has_field "ONIX_COMPUTE_PLANE_BUDGET_VCPUS" _affinity_off_env),
+    !(std.record.has_field "ONIX_COMPUTE_PLANE_BUDGET_VCPUS" _plane_env),
     _plane_systemd_env
     == [
       "MANTLE_CHUNK_AFFINITY_ENABLED=1",
       "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/jobserver.fifo",
       "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=8",
-      "ONIX_COMPUTE_PLANE_BUDGET_VCPUS=4",
     ],
 
     # Negative JobserverFifoPath rejections
@@ -506,6 +551,8 @@ in
   # Canonical constants
   default_jobserver_dir = _default_jobserver_dir,
   default_jobserver_fifo = _default_jobserver_fifo,
+  default_jobserver_owner = _default_jobserver_owner,
+  default_jobserver_group = _default_jobserver_group,
   max_host_vcpus = _max_host_vcpus,
 
   # Predicates & validators
@@ -516,8 +563,12 @@ in
 
   # Pure helpers
   jobserver_runtime_dir = _jobserver_runtime_dir,
+  jobserver_read_write_path = _jobserver_read_write_path,
+  jobserver_tmpfiles_rule = _jobserver_tmpfiles_rule,
+  jobserver_tmpfiles_rule_with_group = _jobserver_tmpfiles_rule_with_group,
   jobserver_tmpfiles_entry = _jobserver_tmpfiles_entry,
   jobserver_nixos_tmpfiles_rule = _jobserver_nixos_tmpfiles_rule,
+  parse_memory_limit_gib = _parse_memory_limit_gib,
   allocated_vcpus = _allocated_vcpus,
   headroom_vcpus = _headroom_vcpus,
   allocated_memory_gib = _allocated_memory_gib,

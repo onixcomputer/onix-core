@@ -202,6 +202,16 @@ fun onix =>
           | onix.PositiveInteger
           | priority -5
           = compute_budget.aspen3_default_budget.mantle_max_jobs,
+        manage_jobserver_dir
+          | doc "Whether this service emits the canonical systemd-tmpfiles rule for the shared jobserver runtime directory (enable on at most ONE unit per host to prevent tmpfiles collisions)."
+          | Bool
+          | priority -5
+          = false,
+        jobserver_group
+          | doc "Canonical Unix group owning the shared jobserver runtime directory when manage_jobserver_dir is true."
+          | onix.UnixName
+          | priority -5
+          = compute_budget.default_jobserver_group,
       },
     },
 
@@ -314,8 +324,17 @@ fun onix =>
         else
           compute_budget.aspen3_default_budget.mantle_max_jobs
       in
-      let eff_plane_vcpus =
-        if cfg.lend_enable then cfg.lend_cpus else eff_global_max_jobs
+      let eff_manage_jobserver_dir =
+        if std.record.has_field "manage_jobserver_dir" cfg then
+          cfg.manage_jobserver_dir
+        else
+          false
+      in
+      let eff_jobserver_group =
+        if std.record.has_field "jobserver_group" cfg then
+          cfg.jobserver_group
+        else
+          compute_budget.default_jobserver_group
       in
       let jobserver_fifo_valid = compute_budget.is_valid_jobserver_fifo eff_jobserver_fifo in
       let global_jobs_valid =
@@ -323,11 +342,11 @@ fun onix =>
         && eff_global_max_jobs % 1 == 0
         && eff_global_max_jobs >= 1
       in
-      let jobserver_dir =
+      let jobserver_rw_path =
         if jobserver_fifo_valid then
-          compute_budget.jobserver_runtime_dir eff_jobserver_fifo
+          compute_budget.jobserver_read_write_path eff_jobserver_fifo
         else
-          compute_budget.default_jobserver_dir
+          "-%{compute_budget.default_jobserver_dir}"
       in
       let scheduler_env =
         if jobserver_fifo_valid && global_jobs_valid then
@@ -335,7 +354,6 @@ fun onix =>
             global_scheduler_max_jobs = eff_global_max_jobs,
             jobserver_fifo_path = eff_jobserver_fifo,
             chunk_affinity_enabled = eff_chunk_affinity,
-            plane_budget_vcpus = eff_plane_vcpus,
           }
         else
           {}
@@ -410,11 +428,15 @@ fun onix =>
               builders-use-substitutes = nixlib.mk_default true,
             },
 
-            systemd.tmpfiles.rules = [
-              compute_budget.jobserver_nixos_tmpfiles_rule
-                (if jobserver_fifo_valid then eff_jobserver_fifo else compute_budget.default_jobserver_fifo)
-                cfg.group,
-            ],
+            systemd.tmpfiles.rules =
+              if eff_manage_jobserver_dir then
+                [
+                  compute_budget.jobserver_nixos_tmpfiles_rule
+                    (if jobserver_fifo_valid then eff_jobserver_fifo else compute_budget.default_jobserver_fifo)
+                    eff_jobserver_group,
+                ]
+              else
+                [],
 
             systemd.services."%{service_name}" = {
               description = "Zero-Trust P2P Nix/Mantle Builder Pool Daemon",
@@ -430,7 +452,7 @@ fun onix =>
                   StateDirectoryMode = "0700",
                   RuntimeDirectory = service_name,
                   RuntimeDirectoryMode = "0750",
-                  ReadWritePaths = [jobserver_dir],
+                  ReadWritePaths = [jobserver_rw_path],
                   Environment = scheduler_env_list,
                   Group = cfg.group,
                   Restart = "always",
@@ -518,6 +540,7 @@ fun onix =>
           jobserver_fifo_path = "/run/onix-sched/custom.fifo",
           chunk_affinity_enabled = false,
           global_scheduler_max_jobs = 12,
+          manage_jobserver_dir = true,
         }
       in
       let svc = aspen2.systemd.services.p2p-builder-pool in
@@ -536,6 +559,8 @@ fun onix =>
         defaults.jobserver_fifo_path == "/run/mantle-scheduler/jobserver.fifo",
         defaults.chunk_affinity_enabled == true,
         defaults.global_scheduler_max_jobs == 8,
+        defaults.manage_jobserver_dir == false,
+        defaults.jobserver_group == "wheel",
         std.array.all (fun a => a.assertion) aspen2.assertions,
         std.array.all (fun a => a.assertion) desktop.assertions,
         std.array.all (fun a => a.assertion) kiln_mode.assertions,
@@ -545,15 +570,14 @@ fun onix =>
         aspen2.nix.settings.builders-use-substitutes.content == true,
         aspen2.nix.settings.builders-use-substitutes.priority == 1000,
         aspen2.environment.systemPackages == [test_packages.onix-core-mantle-p2p-hook],
-        aspen2.systemd.tmpfiles.rules == ["d /run/mantle-scheduler 0775 root wheel - -"],
+        aspen2.systemd.tmpfiles.rules == [],
         svc.path == [test_packages.onix-core-nix, test_packages.onix-core-mantle-p2p-hook],
-        svc.serviceConfig.ReadWritePaths == ["/run/mantle-scheduler"],
+        svc.serviceConfig.ReadWritePaths == ["-/run/mantle-scheduler"],
         svc.serviceConfig.Environment
         == [
           "MANTLE_CHUNK_AFFINITY_ENABLED=1",
           "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/jobserver.fifo",
           "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=8",
-          "ONIX_COMPUTE_PLANE_BUDGET_VCPUS=4",
         ],
         svc.serviceConfig.CPUQuota == "400%",
         svc.serviceConfig.MemoryMax == "8G",
@@ -563,15 +587,14 @@ fun onix =>
         std.string.contains "--prefer=pool" desktop.nix.settings.build-hook,
         !(std.record.has_field "CPUQuota" (run {}).systemd.services.p2p-builder-pool.serviceConfig),
         !(std.record.has_field "MemoryMax" (run {}).systemd.services.p2p-builder-pool.serviceConfig),
-        # Unified scheduler override propagation
+        # Unified scheduler override propagation (opt-in tmpfiles ownership + '-' ReadWritePaths)
         custom_sched.systemd.tmpfiles.rules == ["d /run/onix-sched 0775 root wheel - -"],
-        custom_svc.serviceConfig.ReadWritePaths == ["/run/onix-sched"],
+        custom_svc.serviceConfig.ReadWritePaths == ["-/run/onix-sched"],
         custom_svc.serviceConfig.Environment
         == [
           "MANTLE_CHUNK_AFFINITY_ENABLED=0",
           "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/custom.fifo",
           "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=12",
-          "ONIX_COMPUTE_PLANE_BUDGET_VCPUS=6",
         ],
         # Live Iroh kiln pool daemon + peers-file + QUIC ports/key/executor/firewall parity.
         kiln_svc.serviceConfig.ExecStart == "/run/current-system/sw/bin/kiln pool daemon --socket=/run/p2p-builder-pool/socket --group=wheel --admission-mode=quorum --quorum-min-builders=2 --relay=https://relay.onix.internal --peers-file=/etc/kiln/mantle-cas-peers.json --listen-port=7782 --peer-port=7782 --iroh-secret-key=/var/lib/kiln-mantle/cas/iroh-secret.key --executor=auto --lend --cpus=4 --memory=8G --jobs=2",

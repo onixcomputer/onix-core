@@ -15,6 +15,10 @@
 #     --lib <onixos>/lib --services <onixos>/modules --services onixos/services --json
 fun onix =>
   let core = (import "../../inventory/core/machines.ncl").machines.aspen3 in
+  let compute_budget_lib = import "../lib/compute-budget.ncl" in
+  let aspen3_scheduler_fifo = compute_budget_lib.default_jobserver_fifo in
+  let aspen3_chunk_affinity = true in
+  let aspen3_jobserver_group = compute_budget_lib.default_jobserver_group in
   let dropped_tags = ["boot-partition-gc", "minimal-docs", "remote-builders", "initrd-ssh"] in
   let on_aspen3 = fun instances =>
     instances
@@ -562,6 +566,7 @@ fun onix =>
         settings = {
           user = "brittonr",
           group = "brittonr",
+          max_concurrency = 8,
           enable_omnibin = false,
         },
       },
@@ -616,6 +621,12 @@ fun onix =>
         settings = {
           role = "workstation-burst-compute",
           memory_gib = 128,
+          max_vcpus = 8,
+          jobserver_fifo_path = aspen3_scheduler_fifo,
+          chunk_affinity_enabled = aspen3_chunk_affinity,
+          global_scheduler_max_jobs = 8,
+          manage_jobserver_dir = false,
+          jobserver_group = aspen3_jobserver_group,
           capabilities = ["rocm", "vulkan", "cuda", "gpu", "unified-memory", "workstation", "x86_64-linux"],
           accelerators = [
             {
@@ -805,6 +816,11 @@ fun onix =>
           lend_memory = "8G",
           lend_jobs = 2,
           builder_id = "aspen3",
+          jobserver_fifo_path = aspen3_scheduler_fifo,
+          chunk_affinity_enabled = aspen3_chunk_affinity,
+          global_scheduler_max_jobs = 8,
+          manage_jobserver_dir = true,
+          jobserver_group = aspen3_jobserver_group,
         },
       },
     },
@@ -1094,45 +1110,81 @@ fun onix =>
     },
   }
   in
-  {
-    machines
-      | { _ : onix.Machine }
-      | onix.NameMatchesKey
-      = {
-        aspen3 = {
-          name = "aspen3",
-          system = core.system,
-          class = 'onixos,
-          tags = core.tags |> std.array.filter (fun tag => !(std.array.elem tag dropped_tags)),
-          addresses.lan = "192.168.1.132",
-          deploy.targetHost = core.deploy.targetHost,
-          age_public_key = (std.array.first (import "../../sops/machines/aspen3/key.json")).publickey,
-          onixos = {
-            runtime = 'systemd_host,
-            host = {
-              package_index = "aspen3-packages.json",
-              secrets_dir = "../../vars",
+  # Shift-left host compute-budget contract derived directly from aspen3's
+  # configured service planes (`mantle-daemon`, `p2p-builder-pool-host`,
+  # `aspen-compute-agent`, `slurm`) and physical capacity (32 vCPUs, 128 GiB).
+  # Bumping any plane past aspen3's envelope fails immediately at `nickel eval`.
+  let compute_budget | compute_budget_lib.HostComputeBudget = {
+    host_vcpus = 32,
+    host_memory_gib = aspen3_instances.host-policy.roles.host.settings.ram_gb,
+    mantle_max_jobs = aspen3_instances.mantle-daemon.roles.host.settings.max_concurrency,
+    p2p_builder_max_jobs = aspen3_instances.p2p-builder-pool.roles.host.settings.lend_cpus,
+    compute_agent_max_vcpus = aspen3_instances.aspen-compute-agent.roles.host.settings.max_vcpus,
+    slurm_reserved_vcpus = 8,
+    mantle_memory_gib = 24,
+    p2p_builder_memory_gib =
+      compute_budget_lib.parse_memory_limit_gib aspen3_instances.p2p-builder-pool.roles.host.settings.lend_memory,
+    compute_agent_memory_gib = 48,
+    slurm_reserved_memory_gib = 32,
+    chunk_affinity_enabled = aspen3_instances.p2p-builder-pool.roles.host.settings.chunk_affinity_enabled,
+    jobserver_fifo_path = aspen3_instances.p2p-builder-pool.roles.host.settings.jobserver_fifo_path,
+    jobserver_group = aspen3_instances.p2p-builder-pool.roles.host.settings.jobserver_group,
+    allow_oversubscribe = false,
+  }
+  in
+  let _budget_invariants_ok =
+    if aspen3_instances.p2p-builder-pool.roles.host.settings.global_scheduler_max_jobs != compute_budget.mantle_max_jobs then
+      std.fail_with "aspen3-inventory: p2p-builder-pool global_scheduler_max_jobs must match mantle-daemon max_concurrency"
+    else if aspen3_instances.aspen-compute-agent.roles.host.settings.global_scheduler_max_jobs != compute_budget.mantle_max_jobs then
+      std.fail_with "aspen3-inventory: aspen-compute-agent global_scheduler_max_jobs must match mantle-daemon max_concurrency"
+    else if aspen3_instances.aspen-compute-agent.roles.host.settings.jobserver_fifo_path != compute_budget.jobserver_fifo_path then
+      std.fail_with "aspen3-inventory: aspen-compute-agent jobserver_fifo_path must match host compute_budget"
+    else if aspen3_instances.aspen-compute-agent.roles.host.settings.manage_jobserver_dir && aspen3_instances.p2p-builder-pool.roles.host.settings.manage_jobserver_dir then
+      std.fail_with "aspen3-inventory: duplicate jobserver tmpfiles owner (at most one unit may set manage_jobserver_dir = true)"
+    else
+      true
+  in
+  std.deep_seq compute_budget (
+    std.seq _budget_invariants_ok {
+      machines
+        | { _ : onix.Machine }
+        | onix.NameMatchesKey
+        = {
+          aspen3 = {
+            name = "aspen3",
+            system = core.system,
+            class = 'onixos,
+            tags = core.tags |> std.array.filter (fun tag => !(std.array.elem tag dropped_tags)),
+            addresses.lan = "192.168.1.132",
+            deploy.targetHost = core.deploy.targetHost,
+            age_public_key = (std.array.first (import "../../sops/machines/aspen3/key.json")).publickey,
+            onixos = {
+              runtime = 'systemd_host,
+              host = {
+                package_index = "aspen3-packages.json",
+                secrets_dir = "../../vars",
+              },
             },
           },
         },
-      },
 
-    instances
-      | { _ : onix.Instance }
-      =
-        on_aspen3 (
-          (import "../instances/users.ncl")
-          & (import "../instances/sshd.ncl")
-          & (import "../instances/tailscale.ncl")
-        )
-        & only_aspen3 (
-          (import "../instances/borgbackup.ncl")
-          & (import "../instances/prometheus.ncl")
-        )
-        & {
-          user-brittonr.roles.default.settings = brittonr & { credentials_mode = 'socket },
-          br-tailnet.roles.peer.settings.credentials_mode = 'socket,
-          borgbackup.roles.client.settings.credentials_mode = 'socket,
-        }
-        & aspen3_instances,
-  }
+      instances
+        | { _ : onix.Instance }
+        =
+          on_aspen3 (
+            (import "../instances/users.ncl")
+            & (import "../instances/sshd.ncl")
+            & (import "../instances/tailscale.ncl")
+          )
+          & only_aspen3 (
+            (import "../instances/borgbackup.ncl")
+            & (import "../instances/prometheus.ncl")
+          )
+          & {
+            user-brittonr.roles.default.settings = brittonr & { credentials_mode = 'socket },
+            br-tailnet.roles.peer.settings.credentials_mode = 'socket,
+            borgbackup.roles.client.settings.credentials_mode = 'socket,
+          }
+          & aspen3_instances,
+    }
+  )

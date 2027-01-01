@@ -10,6 +10,7 @@
 # Also links `kiln`, `mantle`, and `bwrap` into `/run/current-system/sw/bin` so
 # operators and swarm workers have `kiln pool status` and `mantle` on PATH.
 fun onix =>
+  let compute_budget = import "../lib/compute-budget.ncl" in
   let service_name = "p2p-builder-pool" in
   let percent_per_cpu = 100 in
   let restart_delay = "5s" in
@@ -100,6 +101,16 @@ fun onix =>
       'Error { message = "%{service_name}: lend_jobs must be in 1..=lend_cpus when lending is enabled" }
     else if std.record.has_field "builder_id" cfg && !(is_safe_token cfg.builder_id) then
       'Error { message = "%{service_name}: builder_id must be a non-empty whitespace-free token when set" }
+    else if std.record.has_field "jobserver_fifo_path" cfg && !(compute_budget.is_valid_jobserver_fifo cfg.jobserver_fifo_path) then
+      'Error { message = "%{service_name}: jobserver_fifo_path must be a clean absolute path under /run/<dir>/<name> without '..', whitespace, or /run/secrets" }
+    else if std.record.has_field "chunk_affinity_enabled" cfg && !(std.is_bool cfg.chunk_affinity_enabled) then
+      'Error { message = "%{service_name}: chunk_affinity_enabled must be a Bool" }
+    else if std.record.has_field "global_scheduler_max_jobs" cfg && !(std.is_number cfg.global_scheduler_max_jobs && std.number.is_integer cfg.global_scheduler_max_jobs && cfg.global_scheduler_max_jobs >= 1) then
+      'Error { message = "%{service_name}: global_scheduler_max_jobs must be a positive integer (>= 1)" }
+    else if std.record.has_field "manage_jobserver_dir" cfg && !(std.is_bool cfg.manage_jobserver_dir) then
+      'Error { message = "%{service_name}: manage_jobserver_dir must be a Bool" }
+    else if std.record.has_field "jobserver_group" cfg && !(is_unix_name cfg.jobserver_group) then
+      'Error { message = "%{service_name}: jobserver_group must be a valid Unix group name" }
     else
       'Ok
   in
@@ -220,6 +231,31 @@ fun onix =>
             | doc "Optional private Iroh relay URL passed via --relay."
             | onix.Url
             | optional,
+          jobserver_fifo_path
+            | doc "Shared POSIX FIFO jobserver path for unified host-wide Mantle/P2P build scheduling (under /run/)."
+            | compute_budget.JobserverFifoPath
+            | default
+            = compute_budget.default_jobserver_fifo,
+          chunk_affinity_enabled
+            | doc "Enable cache-coherent chunk affinity across host build scheduling planes."
+            | Bool
+            | default
+            = true,
+          global_scheduler_max_jobs
+            | doc "Host-wide GlobalBuildScheduler concurrency cap exported via MANTLE_GLOBAL_SCHEDULER_MAX_JOBS."
+            | onix.PositiveInteger
+            | default
+            = compute_budget.aspen3_default_budget.mantle_max_jobs,
+          manage_jobserver_dir
+            | doc "Whether this service emits the canonical systemd-tmpfiles rule for the shared jobserver runtime directory (enable on at most ONE unit per host to prevent tmpfiles collisions)."
+            | Bool
+            | default
+            = false,
+          jobserver_group
+            | doc "Canonical Unix group owning the shared jobserver runtime directory when manage_jobserver_dir is true."
+            | onix.UnixName
+            | default
+            = compute_budget.default_jobserver_group,
         } | SettingsConsistent,
     },
 
@@ -277,9 +313,53 @@ fun onix =>
         @ key_flags
         @ lend_flags
       in
+      let eff_jobserver_fifo =
+        if std.record.has_field "jobserver_fifo_path" cfg then
+          cfg.jobserver_fifo_path
+        else
+          compute_budget.default_jobserver_fifo
+      in
+      let eff_chunk_affinity =
+        if std.record.has_field "chunk_affinity_enabled" cfg then
+          cfg.chunk_affinity_enabled
+        else
+          true
+      in
+      let eff_global_max_jobs =
+        if std.record.has_field "global_scheduler_max_jobs" cfg then
+          cfg.global_scheduler_max_jobs
+        else
+          compute_budget.aspen3_default_budget.mantle_max_jobs
+      in
+      let eff_manage_jobserver_dir =
+        if std.record.has_field "manage_jobserver_dir" cfg then
+          cfg.manage_jobserver_dir
+        else
+          false
+      in
+      let eff_jobserver_group =
+        if std.record.has_field "jobserver_group" cfg then
+          cfg.jobserver_group
+        else
+          compute_budget.default_jobserver_group
+      in
+      let jobserver_rw_path = compute_budget.jobserver_read_write_path eff_jobserver_fifo in
+      let scheduler_env_list =
+        compute_budget.plane_scheduler_env_vars {
+          global_scheduler_max_jobs = eff_global_max_jobs,
+          jobserver_fifo_path = eff_jobserver_fifo,
+          chunk_affinity_enabled = eff_chunk_affinity,
+        }
+        |> compute_budget.env_record_to_systemd_list
+      in
       {
         output.host = {
           packages = [p.kiln, p."mantle-bin", p.bubblewrap],
+          tmpfiles =
+            if eff_manage_jobserver_dir then
+              [compute_budget.jobserver_tmpfiles_rule_with_group eff_jobserver_fifo eff_jobserver_group]
+            else
+              [],
           units."%{service_name}.service" = {
             sections = {
               Unit = {
@@ -291,14 +371,17 @@ fun onix =>
                 {
                   Type = "simple",
                   ExecStart = shell_args daemon_args,
-                  Environment = [
-                    "PATH=%{p."mantle-bin"}/bin:%{p.bubblewrap}/bin:%{p.coreutils}/bin:/run/current-system/sw/bin",
-                    "SNIX_BUILD_BWRAP=%{bwrap_bin}",
-                  ],
+                  Environment =
+                    [
+                      "PATH=%{p."mantle-bin"}/bin:%{p.bubblewrap}/bin:%{p.coreutils}/bin:/run/current-system/sw/bin",
+                      "SNIX_BUILD_BWRAP=%{bwrap_bin}",
+                    ]
+                    @ scheduler_env_list,
                   StateDirectory = service_name,
                   StateDirectoryMode = "0700",
                   RuntimeDirectory = service_name,
                   RuntimeDirectoryMode = "0750",
+                  ReadWritePaths = [jobserver_rw_path],
                   Group = cfg.group,
                   Restart = "always",
                   RestartSec = restart_delay,
@@ -359,8 +442,20 @@ fun onix =>
             open_firewall | force = false,
           }
       in
+      let custom_sched =
+        run
+          "aspen3"
+          {
+            builder_id = "aspen3",
+            jobserver_fifo_path | force = "/run/onix-sched/aspen3.fifo",
+            chunk_affinity_enabled | force = false,
+            global_scheduler_max_jobs | force = 12,
+            manage_jobserver_dir | force = true,
+          }
+      in
       let svc1 = aspen1.units."p2p-builder-pool.service" in
       let svc2 = aspen2.units."p2p-builder-pool.service" in
+      let custom_svc = custom_sched.units."p2p-builder-pool.service" in
       let plain_cfg = {
         socket_path = "/run/p2p-builder-pool/socket",
         group = "wheel",
@@ -403,7 +498,17 @@ fun onix =>
         == [
           "PATH=/nix/store/00000000000000000000000000000000-mantle-bin/bin:/nix/store/00000000000000000000000000000000-bubblewrap/bin:/nix/store/00000000000000000000000000000000-coreutils/bin:/run/current-system/sw/bin",
           "SNIX_BUILD_BWRAP=/nix/store/00000000000000000000000000000000-bubblewrap/bin/bwrap",
+          "MANTLE_CHUNK_AFFINITY_ENABLED=1",
+          "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/jobserver.fifo",
+          "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=8",
         ],
+        svc1.sections.Service.ReadWritePaths == ["-/run/mantle-scheduler"],
+        aspen1.tmpfiles == [],
+        custom_sched.tmpfiles == ["d /run/onix-sched 0775 root wheel -"],
+        custom_svc.sections.Service.ReadWritePaths == ["-/run/onix-sched"],
+        std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=0" custom_svc.sections.Service.Environment,
+        std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/aspen3.fifo" custom_svc.sections.Service.Environment,
+        std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=12" custom_svc.sections.Service.Environment,
         svc1.sections.Service.StateDirectory == "p2p-builder-pool",
         svc1.sections.Service.RuntimeDirectory == "p2p-builder-pool",
         svc1.sections.Service.RuntimeDirectoryMode == "0750",
@@ -449,6 +554,15 @@ fun onix =>
         onix.testing.assert_error_contains
           (_validate_settings_impl (plain_cfg & { firewall_interface | force = "tailscale0" }))
           "forbids tailscale0",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { jobserver_fifo_path = "/tmp/jobserver.fifo" }))
+          "under /run/<dir>/<name>",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { jobserver_fifo_path = "/run/mantle-scheduler/../escape.fifo" }))
+          "under /run/<dir>/<name>",
+        onix.testing.assert_error_contains
+          (_validate_settings_impl (plain_cfg & { global_scheduler_max_jobs = 0 }))
+          "positive integer",
       ]
       |> std.test.assert_all,
   }
