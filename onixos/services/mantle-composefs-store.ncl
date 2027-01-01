@@ -455,6 +455,9 @@ def main [
     {
       output.host = {
         packages = [p.nushell, p."util-linux-bin", p.kmod],
+        kernel = {
+          modules = ["erofs", "overlay"],
+        },
         tmpfiles = base_tmpfiles @ receipt_tmpfiles @ overlay_tmpfiles,
         files."%{config_rel}" = {
           text = config_json,
@@ -468,7 +471,7 @@ def main [
           sections = {
             Unit = {
               Description = "OnixOS read-only kernel EROFS / composefs Mantle store mount (%{cfg.mountpoint})",
-              After = ["local-fs.target", "systemd-tmpfiles-setup.service"],
+              After = ["local-fs.target", "systemd-modules-load.service", "systemd-tmpfiles-setup.service"],
               Before = ["multi-user.target"],
             },
             Service = {
@@ -621,17 +624,21 @@ def main [
           )
         ).output
       in
-      let svc = out_graceful.host.units."mantle-composefs-store.service".sections.Service in
-      let act = out_graceful.host.files."mantle-composefs/activate-composefs-store.nu" in
+      let graceful_host = out_graceful.host | onix.host.HostOutput in
+      let unit = graceful_host.units."mantle-composefs-store.service".sections.Unit in
+      let svc = graceful_host.units."mantle-composefs-store.service".sections.Service in
+      let act = graceful_host.files."mantle-composefs/activate-composefs-store.nu" in
       let act_ov = out_overlay.host.files."mantle-composefs/activate-composefs-store.nu" in
-      let cfg_doc = std.deserialize 'Json out_graceful.host.files."mantle-composefs/config.json".text in
+      let cfg_doc = std.deserialize 'Json graceful_host.files."mantle-composefs/config.json".text in
       let has_nix_pkg = fun pkg => pkg == "nix" || pkg == "nix-store" || std.string.is_match "^nix($|[-_])" pkg in
       let has_no_mount_ns_isolation = fun service_section =>
         std.array.all (fun dir => !(std.record.has_field dir service_section)) _mount_ns_isolating_directives
       in
       [
-        # Positive unit, config, and activator assertions
+        # Positive unit, kernel module loading, config, and activator assertions
         !(std.array.any has_nix_pkg interface.packages),
+        graceful_host.kernel.modules == ["erofs", "overlay"],
+        std.array.elem "systemd-modules-load.service" unit.After,
         svc.Type == "oneshot",
         svc.RemainAfterExit == "yes",
         svc.MountFlags == "shared",

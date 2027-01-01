@@ -230,6 +230,10 @@ fun onix =>
       'Error { message = "mantle-ca-plane: nu_bin must be a safe non-store absolute executable path without '..' or nix binaries" }
     else if !(disk_headroom.is_positive_int cfg.timeout_start_sec) || cfg.timeout_start_sec > 3600 then
       'Error { message = "mantle-ca-plane: timeout_start_sec must be a positive integer in 1..=3600" }
+    else if std.record.has_field "lazy_store_enable" cfg && !(std.is_bool cfg.lazy_store_enable) then
+      'Error { message = "mantle-ca-plane: lazy_store_enable must be a Bool" }
+    else if std.record.has_field "unify_blobs_enable" cfg && !(std.is_bool cfg.unify_blobs_enable) then
+      'Error { message = "mantle-ca-plane: unify_blobs_enable must be a Bool" }
     else
       'Ok
   in
@@ -400,6 +404,16 @@ fun onix =>
             | onix.PositiveInteger
             | default
             = 120,
+          lazy_store_enable
+            | doc "Enable the host-visible FUSE3 lazy Mantle store mount (mantle-lazy-store.service, WantedBy=multi-user.target)."
+            | Bool
+            | default
+            = true,
+          unify_blobs_enable
+            | doc "Run idempotent 'mantle ca-store unify-blobs --state-dir ... --cas-dir ... --json' on every mantle-ca-sync tick to continuously deduplicate blobs into Aspen CAS objects."
+            | Bool
+            | default
+            = true,
         } | SettingsConsistent,
     },
 
@@ -428,6 +442,19 @@ fun onix =>
       let timeout_str = std.to_string cfg.timeout_start_sec in
       let quorum_str = std.to_string cfg.hyperstore_quorum in
       let peer_timeout_ms_str = std.to_string cfg.peer_timeout_ms in
+      let eff_lazy_store_enable =
+        if std.record.has_field "lazy_store_enable" cfg then
+          cfg.lazy_store_enable
+        else
+          true
+      in
+      let eff_unify_blobs_enable =
+        if std.record.has_field "unify_blobs_enable" cfg then
+          cfg.unify_blobs_enable
+        else
+          true
+      in
+      let unify_blobs_enable_str = if eff_unify_blobs_enable then "true" else "false" in
       let backed_dirs_json = std.serialize 'Json cfg.ca_backed_state_dirs in
       let model_assets_json = std.serialize 'Json cfg.ca_model_assets in
       let lazy_store_roots_json =
@@ -448,6 +475,8 @@ fun onix =>
           store_prefix = cfg.mantle_store_dir,
           mantle_store_dir = cfg.mantle_store_dir,
           lazy_mount_dir = cfg.lazy_mount_dir,
+          lazy_store_enable = eff_lazy_store_enable,
+          unify_blobs_enable = eff_unify_blobs_enable,
           lazy_store_roots = cfg.lazy_store_roots,
           lazy_store_roots_file = lazy_roots_etc_path,
           exec_mantle_script = exec_mantle_script_path,
@@ -653,6 +682,19 @@ fun onix =>
             | uniq
           }
 
+          def is-fuse-mounted [target: string]: nothing -> bool {
+            if not ("/proc/mounts" | path exists) {
+              return false
+            }
+            let raw = (try { open --raw /proc/mounts } catch { "" })
+            $raw
+            | lines
+            | any { |line|
+                let cols = ($line | split row " ")
+                (($cols | length) >= 3) and (($cols | get 1) == $target) and (($cols | get 2) | str starts-with "fuse")
+              }
+          }
+
           def write-atomic-roots-json [dest: string, store_paths: list<string>, substituters: list<string>]: nothing -> nothing {
             let parent = ($dest | path dirname)
             mkdir $parent
@@ -689,6 +731,11 @@ fun onix =>
               return
             }
 
+            if (is-fuse-mounted $lazy_mount_dir) {
+              print $"mantle-lazy-store: ($lazy_mount_dir) already FUSE-mounted; exiting cleanly"
+              return
+            }
+
             let probe = (try { ^$mantle_bin store lazy-mount --help | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
             if $probe.exit_code != 0 {
               print "mantle-lazy-store: mantle store lazy-mount unavailable on current binary; exiting cleanly"
@@ -698,12 +745,13 @@ fun onix =>
             mkdir $lazy_mount_dir
 
             # Prefer runtime /var/lib/kiln-mantle/lazy-store-roots.json when populated,
-            # auto-discover live /mantle/store/* relocated paths when available, and seed
-            # from declarative /etc/mantle-ca/lazy-store-roots.json otherwise.
+            # auto-discover live /mantle/store/* relocated paths when available (upgrading
+            # stale placeholder or legacy /nix/store-only manifests once /mantle/store is
+            # populated), and seed from declarative /etc/mantle-ca/lazy-store-roots.json otherwise.
             let roots_manifest = ($state_root | path join "lazy-store-roots.json")
             let runtime_doc = (load-roots-file $roots_manifest $mantle_store_dir)
             let etc_doc = (load-roots-file $declarative_manifest $mantle_store_dir)
-            let discovered_paths = (discover-relocated-store-paths $mantle_store_dir)
+            let discovered_paths = ((discover-relocated-store-paths $mantle_store_dir) | first 256)
 
             let default_placeholder = $"($mantle_store_dir)/mantle-current"
             let runtime_only_placeholder = (
@@ -711,12 +759,16 @@ fun onix =>
               and (($runtime_doc.store_paths | first) == $default_placeholder)
               and (not ($default_placeholder | path exists))
             )
+            let runtime_only_legacy_nix = (
+              ($runtime_doc.store_paths | is-not-empty)
+              and ($runtime_doc.store_paths | all { |p| $p | str starts-with "/nix/store/" })
+            )
 
             mut selected_paths = $runtime_doc.store_paths
             mut selected_subs = $runtime_doc.substituters
             mut should_seed_runtime = false
 
-            if ($selected_paths | is-empty) or ($runtime_only_placeholder and ($discovered_paths | is-not-empty)) {
+            if ($selected_paths | is-empty) or (($runtime_only_placeholder or $runtime_only_legacy_nix) and ($discovered_paths | is-not-empty)) {
               if ($discovered_paths | is-not-empty) {
                 $selected_paths = $discovered_paths
               } else {
@@ -765,21 +817,47 @@ fun onix =>
               }
             }
 
-            let all_nix_paths = ($selected_paths | all { |p| $p | str starts-with "/nix/store/" })
-            let effective_store_dir = if $all_nix_paths { "/nix/store" } else { $mantle_store_dir }
-            let effective_state_dir = if $all_nix_paths { ($state_root | path join "lazy-nix-state") } else { $unified_state_dir }
-
-            let live_subs = (
+            let live_nix_subs = (
               $selected_subs
               | where { |sub|
                   let url = $"($sub | str trim --right --char '/')/nix-cache-info"
                   try { ((http get --max-time 2sec $url | into string) | str contains "StoreDir:") } catch { false }
                 }
             )
-            if ($live_subs | is-empty) {
-              print $"mantle-lazy-store: no Nix binary-cache substituter responding to /nix-cache-info among ($selected_subs | str join ', '); exiting cleanly"
+            let live_cas_subs = (
+              $selected_subs
+              | where { |sub|
+                  let url = $"($sub | str trim --right --char '/')/v1/cas/health"
+                  try { (http get --max-time 2sec $url | into string | is-not-empty) } catch { false }
+                }
+            )
+            let local_paths = ($selected_paths | where { |p| $p | path exists })
+
+            # When a Nix binary-cache substituter responds to /nix-cache-info, mount all selected
+            # paths for online lazy hydration. Otherwise, when local store paths already exist on
+            # disk (native /mantle/store or local /nix/store + Aspen CAS HTTP on :7780), mount
+            # those local paths via `mantle store lazy-mount`'s zero-network local fast path so
+            # FUSE3 /mantle/lazy-store stays active cleanly without exiting inactive/dead.
+            let mount_paths = if ($live_nix_subs | is-not-empty) {
+              $selected_paths
+            } else if ($local_paths | is-not-empty) {
+              $local_paths
+            } else {
+              print $"mantle-lazy-store: offline with no /nix-cache-info substituter among ($selected_subs | str join ', ') and no local store roots; exiting cleanly"
               return
             }
+
+            let effective_subs = if ($live_nix_subs | is-not-empty) {
+              $live_nix_subs
+            } else if ($live_cas_subs | is-not-empty) {
+              $live_cas_subs
+            } else {
+              $selected_subs
+            }
+
+            let all_nix_paths = ($mount_paths | all { |p| $p | str starts-with "/nix/store/" })
+            let effective_store_dir = if $all_nix_paths { "/nix/store" } else { $mantle_store_dir }
+            let effective_state_dir = if $all_nix_paths { ($state_root | path join "lazy-nix-state") } else { $unified_state_dir }
 
             mut args = [
               "--state-dir" $effective_state_dir
@@ -789,10 +867,10 @@ fun onix =>
               "--mountpoint" $lazy_mount_dir
               "--trusted-public-key" "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
             ]
-            for sub in $live_subs {
+            for sub in $effective_subs {
               $args = ($args | append ["--substituter" $sub])
             }
-            $args = ($args | append $selected_paths)
+            $args = ($args | append $mount_paths)
 
             ^$mantle_bin ...$args
             exit $env.LAST_EXIT_CODE
@@ -997,6 +1075,7 @@ fun onix =>
             let peer_timeout_ms_raw = ($env.MANTLE_CAS_PEER_TIMEOUT_MS? | default %%{disk_headroom.nu_quote peer_timeout_ms_str})
             let peer_timeout_ms = ($peer_timeout_ms_raw | into int)
             let hyperstore_quorum = ($env.MANTLE_CA_HYPERSTORE_QUORUM? | default %%{disk_headroom.nu_quote quorum_str} | into int)
+            let unify_blobs_enable = (($env.MANTLE_CA_UNIFY_BLOBS_ENABLE? | default %%{disk_headroom.nu_quote unify_blobs_enable_str}) == "true")
             let backed_dirs_raw = ($env.MANTLE_CA_BACKED_STATE_DIRS_JSON? | default %%{disk_headroom.nu_quote backed_dirs_json})
             let backed_state_dirs = (try { $backed_dirs_raw | from json } catch { [] })
             let model_assets_raw = ($env.MANTLE_CA_MODEL_ASSETS_JSON? | default %%{disk_headroom.nu_quote model_assets_json})
@@ -1106,7 +1185,18 @@ fun onix =>
             }
 
             let unify_blobs_available = (probe-subcommand $mantle_bin ["ca-store", "unify-blobs"])
-            let layer1_blob_unification = if $unify_blobs_available {
+            let layer1_blob_unification = if not $unify_blobs_enable {
+              {
+                enabled: false
+                available: $unify_blobs_available
+                exit_code: null
+                ok: true
+                state_dir: $state_dir
+                cas_dir: $cas_dir
+                report: null
+                stderr: "disabled via unify_blobs_enable=false"
+              }
+            } else if $unify_blobs_available {
               let res = (^$mantle_bin ca-store unify-blobs --state-dir $state_dir --cas-dir $cas_dir --json | complete)
               let parsed = if $res.exit_code == 0 {
                 try { $res.stdout | from json } catch { null }
@@ -1114,6 +1204,7 @@ fun onix =>
                 null
               }
               {
+                enabled: true
                 available: true
                 exit_code: $res.exit_code
                 ok: ($res.exit_code == 0)
@@ -1124,6 +1215,7 @@ fun onix =>
               }
             } else {
               {
+                enabled: true
                 available: false
                 exit_code: null
                 ok: false
@@ -1776,97 +1868,9 @@ fun onix =>
         "d %{dir_roots} 0755 %{cfg.user} %{cfg.group} -",
       ]
       in
-      std.seq _validated {
-        output.host = {
-          packages = [p."mantle-bin", p.nushell],
-          tmpfiles = tmpfiles_list,
-          files = {
-            "mantle-ca/ca-plane.json" = {
-              text = ca_plane_json,
-              mode = "0644",
-            },
-            "mantle-ca/ucan-policy.json" = {
-              text = ucan_policy_json,
-              mode = "0644",
-            },
-            "mantle-ca/lazy-store-roots.json" = {
-              text = lazy_store_roots_json,
-              mode = "0644",
-            },
-            "mantle-ca/run-ca-sync.nu" = {
-              text = run_ca_sync_nu,
-              mode = "0755",
-            },
-            "mantle-ca/mint-ucan-token.nu" = {
-              text = mint_ucan_token_nu,
-              mode = "0755",
-            },
-            "mantle-ca/launch-lazy-store.nu" = {
-              text = launch_lazy_store_nu,
-              mode = "0755",
-            },
-            "mantle-ca/exec-mantle.nu" = {
-              text = exec_mantle_nu,
-              mode = "0755",
-            },
-          },
-          units = {
-            "mantle-ca-ucan-mint.service" = {
-              sections = {
-                Unit = {
-                  Description = "OnixOS Ed25519 UCAN token minter for Distributed CA Store writes",
-                  After = ["local-fs.target", "mantle-cas-http.service"],
-                  Before = ["mantle-ca-sync.service"],
-                  ConditionPathExists = "!/etc/initrd-release",
-                  StartLimitBurst = "5",
-                  StartLimitIntervalSec = "300",
-                },
-                Service = {
-                  Type = "oneshot",
-                  User = cfg.user,
-                  Group = cfg.group,
-                  RuntimeDirectory = "mantle-ca",
-                  RuntimeDirectoryMode = "0700",
-                  RuntimeDirectoryPreserve = "yes",
-                  Environment = [
-                    "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
-                    "MANTLE_CA_UCAN_KEY_DIR=%{cfg.ucan_key_dir}",
-                    "MANTLE_CAS_UCAN_TOKEN_FILE=%{cfg.ucan_token_file}",
-                    "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
-                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
-                  ],
-                  ExecStart = "%{cfg.nu_bin} --no-config-file %{mint_script_path}",
-                  TimeoutStartSec = "60",
-                  UMask = "0077",
-                  PrivateTmp = "true",
-                  NoNewPrivileges = "true",
-                  ProtectSystem = "strict",
-                  ProtectHome = "true",
-                  ProtectKernelTunables = "true",
-                  ProtectKernelModules = "true",
-                  ProtectControlGroups = "true",
-                  RestrictSUIDSGID = "true",
-                  LockPersonality = "true",
-                  InaccessiblePaths = ["/run/secrets"],
-                  ReadWritePaths = [cfg.state_root, "-%{ucan_token_dir}"],
-                },
-              },
-            },
-            "mantle-ca-ucan-mint.timer" = {
-              sections = {
-                Unit = {
-                  Description = "OnixOS periodic Ed25519 UCAN token rotation timer (30min)",
-                  ConditionPathExists = "!/etc/initrd-release",
-                },
-                Timer = {
-                  OnBootSec = "15s",
-                  OnUnitActiveSec = "30min",
-                  Persistent = "true",
-                  Unit = "mantle-ca-ucan-mint.service",
-                },
-              },
-              wanted_by = ["timers.target"],
-            },
+      let lazy_store_units =
+        if eff_lazy_store_enable then
+          {
             "mantle-lazy-store.service" = {
               sections = {
                 Unit = {
@@ -1903,86 +1907,184 @@ fun onix =>
               },
               wanted_by = ["multi-user.target"],
             },
-            "mantle-ca-sync.service" = {
-              sections = {
-                Unit = {
-                  Description = "OnixOS 6-layer Distributed CA Store plane convergence tick (%{cfg.host_role})",
-                  After = [
-                    "network-online.target",
-                    "mantle-cas-http.service",
-                    "mantle-ca-ucan-mint.service",
-                    "aspen-vault.service",
-                    "onix-creds-agent.socket",
-                  ],
-                  Wants = [
-                    "network-online.target",
-                    "mantle-cas-http.service",
-                    "mantle-ca-ucan-mint.service",
-                    "aspen-vault.service",
-                    "onix-creds-agent.socket",
-                  ],
-                  ConditionPathExists = "!/etc/initrd-release",
-                  StartLimitBurst = "5",
-                  StartLimitIntervalSec = "300",
-                },
-                Service = {
-                  Type = "oneshot",
-                  User = cfg.user,
-                  Group = cfg.group,
-                  Environment = [
-                    "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
-                    "MANTLE_CA_HOST_ROLE=%{cfg.host_role}",
-                    "MANTLE_CA_STATE_ROOT=%{cfg.state_root}",
-                    "MANTLE_CA_UNIFIED_STATE_DIR=%{dir_state}",
-                    "MANTLE_CA_STORE_DIR=%{cfg.mantle_store_dir}",
-                    "MANTLE_CA_CAS_URL=%{cfg.cas_url}",
-                    "MANTLE_CA_PEERS_FILE=%{cfg.peers_file}",
-                    "MANTLE_CA_CREDS_SOCKET=%{cfg.creds_socket}",
-                    "MANTLE_CA_ASPEN_VAULT_URL=%{cfg.aspen_vault_url}",
-                    "MANTLE_CA_UCAN_KEY_DIR=%{cfg.ucan_key_dir}",
-                    "MANTLE_CAS_UCAN_TOKEN_FILE=%{cfg.ucan_token_file}",
-                    "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
-                    "MANTLE_CA_HYPERSTORE_QUORUM=%{quorum_str}",
-                    "MANTLE_CA_BACKED_STATE_DIRS_JSON=%{backed_dirs_json}",
-                    "MANTLE_CA_MODEL_ASSETS_JSON=%{model_assets_json}",
-                    "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
-                    "MANTLE_CA_NU_BIN=%{cfg.nu_bin}",
-                    "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
-                  ],
-                  ExecStart = "%{cfg.nu_bin} --no-config-file %{sync_script_path}",
-                  TimeoutStartSec = timeout_str,
-                  UMask = "0027",
-                  PrivateTmp = "true",
-                  NoNewPrivileges = "true",
-                  ProtectSystem = "strict",
-                  ProtectHome = "true",
-                  ProtectKernelTunables = "true",
-                  ProtectKernelModules = "true",
-                  ProtectControlGroups = "true",
-                  RestrictSUIDSGID = "true",
-                  LockPersonality = "true",
-                  InaccessiblePaths = ["/run/secrets"],
-                  ReadWritePaths = [cfg.state_root, "-%{ucan_token_dir}"],
-                },
-              },
+          }
+        else
+          {}
+      in
+      std.seq _validated {
+        output.host = {
+          packages = [p."mantle-bin", p.nushell],
+          tmpfiles = tmpfiles_list,
+          files = {
+            "mantle-ca/ca-plane.json" = {
+              text = ca_plane_json,
+              mode = "0644",
             },
-            "mantle-ca-sync.timer" = {
-              sections = {
-                Unit = {
-                  Description = "OnixOS 6-layer Distributed CA Store plane convergence timer (%{cfg.host_role})",
-                  ConditionPathExists = "!/etc/initrd-release",
-                },
-                Timer = {
-                  OnBootSec = cfg.on_boot_sec,
-                  OnUnitActiveSec = cfg.sync_interval,
-                  RandomizedDelaySec = cfg.randomized_delay_sec,
-                  Persistent = "true",
-                  Unit = "mantle-ca-sync.service",
-                },
-              },
-              wanted_by = ["timers.target"],
+            "mantle-ca/ucan-policy.json" = {
+              text = ucan_policy_json,
+              mode = "0644",
+            },
+            "mantle-ca/lazy-store-roots.json" = {
+              text = lazy_store_roots_json,
+              mode = "0644",
+            },
+            "mantle-ca/run-ca-sync.nu" = {
+              text = run_ca_sync_nu,
+              mode = "0755",
+            },
+            "mantle-ca/mint-ucan-token.nu" = {
+              text = mint_ucan_token_nu,
+              mode = "0755",
+            },
+            "mantle-ca/launch-lazy-store.nu" = {
+              text = launch_lazy_store_nu,
+              mode = "0755",
+            },
+            "mantle-ca/exec-mantle.nu" = {
+              text = exec_mantle_nu,
+              mode = "0755",
             },
           },
+          units =
+            {
+              "mantle-ca-ucan-mint.service" = {
+                sections = {
+                  Unit = {
+                    Description = "OnixOS Ed25519 UCAN token minter for Distributed CA Store writes",
+                    After = ["local-fs.target", "mantle-cas-http.service"],
+                    Before = ["mantle-ca-sync.service"],
+                    ConditionPathExists = "!/etc/initrd-release",
+                    StartLimitBurst = "5",
+                    StartLimitIntervalSec = "300",
+                  },
+                  Service = {
+                    Type = "oneshot",
+                    User = cfg.user,
+                    Group = cfg.group,
+                    RuntimeDirectory = "mantle-ca",
+                    RuntimeDirectoryMode = "0700",
+                    RuntimeDirectoryPreserve = "yes",
+                    Environment = [
+                      "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
+                      "MANTLE_CA_UCAN_KEY_DIR=%{cfg.ucan_key_dir}",
+                      "MANTLE_CAS_UCAN_TOKEN_FILE=%{cfg.ucan_token_file}",
+                      "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
+                      "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+                    ],
+                    ExecStart = "%{cfg.nu_bin} --no-config-file %{mint_script_path}",
+                    TimeoutStartSec = "60",
+                    UMask = "0077",
+                    PrivateTmp = "true",
+                    NoNewPrivileges = "true",
+                    ProtectSystem = "strict",
+                    ProtectHome = "true",
+                    ProtectKernelTunables = "true",
+                    ProtectKernelModules = "true",
+                    ProtectControlGroups = "true",
+                    RestrictSUIDSGID = "true",
+                    LockPersonality = "true",
+                    InaccessiblePaths = ["/run/secrets"],
+                    ReadWritePaths = [cfg.state_root, "-%{ucan_token_dir}"],
+                  },
+                },
+              },
+              "mantle-ca-ucan-mint.timer" = {
+                sections = {
+                  Unit = {
+                    Description = "OnixOS periodic Ed25519 UCAN token rotation timer (30min)",
+                    ConditionPathExists = "!/etc/initrd-release",
+                  },
+                  Timer = {
+                    OnBootSec = "15s",
+                    OnUnitActiveSec = "30min",
+                    Persistent = "true",
+                    Unit = "mantle-ca-ucan-mint.service",
+                  },
+                },
+                wanted_by = ["timers.target"],
+              },
+              "mantle-ca-sync.service" = {
+                sections = {
+                  Unit = {
+                    Description = "OnixOS 6-layer Distributed CA Store plane convergence tick (%{cfg.host_role})",
+                    After = [
+                      "network-online.target",
+                      "mantle-cas-http.service",
+                      "mantle-ca-ucan-mint.service",
+                      "aspen-vault.service",
+                      "onix-creds-agent.socket",
+                    ],
+                    Wants = [
+                      "network-online.target",
+                      "mantle-cas-http.service",
+                      "mantle-ca-ucan-mint.service",
+                      "aspen-vault.service",
+                      "onix-creds-agent.socket",
+                    ],
+                    ConditionPathExists = "!/etc/initrd-release",
+                    StartLimitBurst = "5",
+                    StartLimitIntervalSec = "300",
+                  },
+                  Service = {
+                    Type = "oneshot",
+                    User = cfg.user,
+                    Group = cfg.group,
+                    Environment = [
+                      "MANTLE_CA_HOST_NAME=%{cfg.host_name}",
+                      "MANTLE_CA_HOST_ROLE=%{cfg.host_role}",
+                      "MANTLE_CA_STATE_ROOT=%{cfg.state_root}",
+                      "MANTLE_CA_UNIFIED_STATE_DIR=%{dir_state}",
+                      "MANTLE_CA_STORE_DIR=%{cfg.mantle_store_dir}",
+                      "MANTLE_CA_CAS_URL=%{cfg.cas_url}",
+                      "MANTLE_CA_PEERS_FILE=%{cfg.peers_file}",
+                      "MANTLE_CA_CREDS_SOCKET=%{cfg.creds_socket}",
+                      "MANTLE_CA_ASPEN_VAULT_URL=%{cfg.aspen_vault_url}",
+                      "MANTLE_CA_UCAN_KEY_DIR=%{cfg.ucan_key_dir}",
+                      "MANTLE_CAS_UCAN_TOKEN_FILE=%{cfg.ucan_token_file}",
+                      "MANTLE_CAS_PEER_TIMEOUT_MS=%{peer_timeout_ms_str}",
+                      "MANTLE_CA_HYPERSTORE_QUORUM=%{quorum_str}",
+                      "MANTLE_CA_UNIFY_BLOBS_ENABLE=%{unify_blobs_enable_str}",
+                      "MANTLE_CA_BACKED_STATE_DIRS_JSON=%{backed_dirs_json}",
+                      "MANTLE_CA_MODEL_ASSETS_JSON=%{model_assets_json}",
+                      "MANTLE_CA_MANTLE_BIN=%{cfg.mantle_bin}",
+                      "MANTLE_CA_NU_BIN=%{cfg.nu_bin}",
+                      "PATH=/run/current-system/sw/bin:/usr/bin:/bin",
+                    ],
+                    ExecStart = "%{cfg.nu_bin} --no-config-file %{sync_script_path}",
+                    TimeoutStartSec = timeout_str,
+                    UMask = "0027",
+                    PrivateTmp = "true",
+                    NoNewPrivileges = "true",
+                    ProtectSystem = "strict",
+                    ProtectHome = "true",
+                    ProtectKernelTunables = "true",
+                    ProtectKernelModules = "true",
+                    ProtectControlGroups = "true",
+                    RestrictSUIDSGID = "true",
+                    LockPersonality = "true",
+                    InaccessiblePaths = ["/run/secrets"],
+                    ReadWritePaths = [cfg.state_root, "-%{ucan_token_dir}"],
+                  },
+                },
+              },
+              "mantle-ca-sync.timer" = {
+                sections = {
+                  Unit = {
+                    Description = "OnixOS 6-layer Distributed CA Store plane convergence timer (%{cfg.host_role})",
+                    ConditionPathExists = "!/etc/initrd-release",
+                  },
+                  Timer = {
+                    OnBootSec = cfg.on_boot_sec,
+                    OnUnitActiveSec = cfg.sync_interval,
+                    RandomizedDelaySec = cfg.randomized_delay_sec,
+                    Persistent = "true",
+                    Unit = "mantle-ca-sync.service",
+                  },
+                },
+                wanted_by = ["timers.target"],
+              },
+            }
+            & lazy_store_units,
         },
       },
 
@@ -2017,8 +2119,21 @@ fun onix =>
             randomized_delay_sec | force = "90s",
           }
       in
+      let disabled_out =
+        run_raw
+          "aspen3"
+          {
+            host_name | force = "aspen3",
+            host_role | force = "failover",
+            lazy_store_enable | force = false,
+            unify_blobs_enable | force = false,
+          }
+      in
       let primary = primary_out.host | onix.host.HostOutput in
       let failover = failover_out.host | onix.host.HostOutput in
+      let disabled = disabled_out.host | onix.host.HostOutput in
+      let disabled_ca_plane = std.deserialize 'Json disabled.files."mantle-ca/ca-plane.json".text in
+      let disabled_svc = disabled.units."mantle-ca-sync.service".sections.Service in
       let primary_unit = primary.units."mantle-ca-sync.service".sections.Unit in
       let primary_svc = primary.units."mantle-ca-sync.service".sections.Service in
       let primary_timer = primary.units."mantle-ca-sync.timer".sections.Timer in
@@ -2059,6 +2174,10 @@ fun onix =>
         ca_plane.mantle_store_dir == "/mantle/store",
         ca_plane.unified_state_dir == "/var/lib/kiln-mantle/state",
         ca_plane.lazy_mount_dir == "/mantle/lazy-store",
+        ca_plane.lazy_store_enable == true,
+        ca_plane.unify_blobs_enable == true,
+        disabled_ca_plane.lazy_store_enable == false,
+        disabled_ca_plane.unify_blobs_enable == false,
         ca_plane.ucan_key_dir == "/var/lib/kiln-mantle/ucan",
         ca_plane.ucan_token_file == "/run/mantle-ca/cas-put.ucan",
         ca_plane.hyperstore_quorum == 2,
@@ -2172,6 +2291,11 @@ fun onix =>
         primary.files."mantle-ca/launch-lazy-store.nu".mode == "0755",
         std.string.contains "lazy-mount" lazy_script,
         std.string.contains "/dev/fuse" lazy_script,
+        std.string.contains "is-fuse-mounted" lazy_script,
+        std.string.contains "/proc/mounts" lazy_script,
+        std.string.contains "/v1/cas/health" lazy_script,
+        std.string.contains "local_paths" lazy_script,
+        std.string.contains "runtime_only_legacy_nix" lazy_script,
         std.string.contains "/etc/mantle-ca/lazy-store-roots.json" lazy_script,
         std.string.contains "MANTLE_CAS_PEER_TIMEOUT_MS" lazy_script,
         lazy_unit.ConditionPathExists == "/dev/fuse",
@@ -2183,6 +2307,7 @@ fun onix =>
         ca_contracts.assert_host_visible_fuse_mount primary_out,
         lazy_svc.ExecStart == "/run/current-system/sw/bin/nu --no-config-file /etc/mantle-ca/launch-lazy-store.nu",
         primary.units."mantle-lazy-store.service".wanted_by == ["multi-user.target"],
+        !(std.record.has_field "mantle-lazy-store.service" disabled.units),
 
         # Hardened systemd service & staggered primary/failover timers
         std.array.elem "mantle-cas-http.service" primary_unit.After,
@@ -2200,6 +2325,9 @@ fun onix =>
         std.array.elem "-/run/mantle-ca" primary_svc.ReadWritePaths,
         primary_svc.ExecStart == "/run/current-system/sw/bin/nu --no-config-file /etc/mantle-ca/run-ca-sync.nu",
         std.array.elem "MANTLE_CA_HOST_ROLE=primary" primary_svc.Environment,
+        std.array.elem "MANTLE_CA_UNIFY_BLOBS_ENABLE=true" primary_svc.Environment,
+        std.array.elem "MANTLE_CA_UNIFY_BLOBS_ENABLE=false" disabled_svc.Environment,
+        std.string.contains "MANTLE_CA_UNIFY_BLOBS_ENABLE" sync_script,
         std.array.elem "MANTLE_CAS_UCAN_TOKEN_FILE=/run/mantle-ca/cas-put.ucan" primary_svc.Environment,
         std.array.elem "MANTLE_CAS_PEER_TIMEOUT_MS=1500" primary_svc.Environment,
         primary_timer.OnBootSec == "45s",

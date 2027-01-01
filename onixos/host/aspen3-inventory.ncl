@@ -216,7 +216,7 @@ fun onix =>
             "loglevel=3",
           ],
           initrd_modules = ["nvme", "ahci", "sd_mod", "virtio_pci", "virtio_blk", "ext4", "zfs"],
-          kernel_modules = ["amdgpu", "amdxdna", "atkbd", "br_netfilter", "bridge", "ctr", "kvm-amd", "loop", "lz4", "lz4_compress", "overlay", "tun", "veth", "xt_nat", "zfs"],
+          kernel_modules = ["amdgpu", "amdxdna", "atkbd", "br_netfilter", "bridge", "ctr", "erofs", "kvm-amd", "loop", "lz4", "lz4_compress", "overlay", "tun", "veth", "xt_nat", "zfs"],
           dhcp_match = ["eth*", "en*"],
           nss_hosts = ["mymachines", "mdns4_minimal", "[NOTFOUND=return]", "resolve", "[!UNAVAIL=return]", "files", "myhostname", "dns"],
           root_authorized_keys = host_root_keys,
@@ -567,6 +567,8 @@ fun onix =>
           user = "brittonr",
           group = "brittonr",
           max_concurrency = 8,
+          jobserver_fifo_path = aspen3_scheduler_fifo,
+          chunk_affinity_enabled = aspen3_chunk_affinity,
           enable_omnibin = false,
         },
       },
@@ -594,6 +596,23 @@ fun onix =>
           peer_timeout_ms = 1500,
           sync_interval = "5min",
           randomized_delay_sec = "90s",
+          lazy_store_enable = true,
+          unify_blobs_enable = true,
+        },
+      },
+    },
+
+    mantle-composefs-store = {
+      service = "mantle-composefs-store",
+      roles.host = {
+        machines = ["aspen3"],
+        settings = {
+          erofs_image_path = "/var/lib/kiln-mantle/erofs/mantle-store.erofs",
+          manifest_receipt_path = "/var/lib/kiln-mantle/erofs/composefs-manifest.json",
+          mountpoint = "/mantle/erofs-store",
+          overlay_mountpoint = "/mantle/composefs-store",
+          cas_objects_dir = "/var/lib/kiln-mantle/cas/objects",
+          require_erofs = false,
         },
       },
     },
@@ -1139,6 +1158,10 @@ fun onix =>
       std.fail_with "aspen3-inventory: aspen-compute-agent global_scheduler_max_jobs must match mantle-daemon max_concurrency"
     else if aspen3_instances.aspen-compute-agent.roles.host.settings.jobserver_fifo_path != compute_budget.jobserver_fifo_path then
       std.fail_with "aspen3-inventory: aspen-compute-agent jobserver_fifo_path must match host compute_budget"
+    else if aspen3_instances.mantle-daemon.roles.host.settings.jobserver_fifo_path != compute_budget.jobserver_fifo_path then
+      std.fail_with "aspen3-inventory: mantle-daemon jobserver_fifo_path must match host compute_budget"
+    else if aspen3_instances.mantle-daemon.roles.host.settings.chunk_affinity_enabled != compute_budget.chunk_affinity_enabled then
+      std.fail_with "aspen3-inventory: mantle-daemon chunk_affinity_enabled must match host compute_budget"
     else if aspen3_instances.aspen-compute-agent.roles.host.settings.manage_jobserver_dir && aspen3_instances.p2p-builder-pool.roles.host.settings.manage_jobserver_dir then
       std.fail_with "aspen3-inventory: duplicate jobserver tmpfiles owner (at most one unit may set manage_jobserver_dir = true)"
     else
