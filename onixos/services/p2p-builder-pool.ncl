@@ -588,7 +588,7 @@ fun onix =>
         !(std.record.has_field "CPUQuota" (run {}).systemd.services.p2p-builder-pool.serviceConfig),
         !(std.record.has_field "MemoryMax" (run {}).systemd.services.p2p-builder-pool.serviceConfig),
         # Unified scheduler override propagation (opt-in tmpfiles ownership + '-' ReadWritePaths)
-        custom_sched.systemd.tmpfiles.rules == ["d /run/onix-sched 0775 root wheel - -"],
+        custom_sched.systemd.tmpfiles.rules == ["d /run/onix-sched 2775 root wheel - -"],
         custom_svc.serviceConfig.ReadWritePaths == ["-/run/onix-sched"],
         custom_svc.serviceConfig.Environment
         == [

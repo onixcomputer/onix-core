@@ -118,10 +118,12 @@ in
 
 # Single canonical systemd-tmpfiles rule for the shared jobserver runtime
 # directory (OnixOS native host format: 5 fields).
+# Uses setgid 2775 so FIFOs created by `mantle-daemon` (Group=brittonr)
+# inherit group `wheel` (0660 brittonr:wheel) for cross-service rw access.
 let _jobserver_tmpfiles_rule_with_group = fun fifo_path group =>
   let dir = _jobserver_runtime_dir fifo_path in
   if _is_valid_unix_name group then
-    "d %{dir} 0775 %{_default_jobserver_owner} %{group} -"
+    "d %{dir} 2775 %{_default_jobserver_owner} %{group} -"
   else
     std.fail_with "compute-budget: invalid tmpfiles group '%{std.to_string group}'"
 in
@@ -135,7 +137,7 @@ let _jobserver_tmpfiles_entry = _jobserver_tmpfiles_rule in
 let _jobserver_nixos_tmpfiles_rule = fun fifo_path group =>
   let dir = _jobserver_runtime_dir fifo_path in
   if _is_valid_unix_name group then
-    "d %{dir} 0775 %{_default_jobserver_owner} %{group} - -"
+    "d %{dir} 2775 %{_default_jobserver_owner} %{group} - -"
   else
     std.fail_with "compute-budget: invalid tmpfiles group '%{std.to_string group}'"
 in
@@ -428,10 +430,10 @@ let _tests =
     _is_valid_jobserver_fifo "/run/onix/sched/jobserver-v1.fifo",
     _jobserver_runtime_dir _default_jobserver_fifo == "/run/mantle-scheduler",
     _jobserver_read_write_path _default_jobserver_fifo == "-/run/mantle-scheduler",
-    _jobserver_tmpfiles_rule _default_jobserver_fifo == "d /run/mantle-scheduler 0775 root wheel -",
-    _jobserver_tmpfiles_rule_with_group _default_jobserver_fifo "brittonr" == "d /run/mantle-scheduler 0775 root brittonr -",
-    _jobserver_tmpfiles_entry _default_jobserver_fifo == "d /run/mantle-scheduler 0775 root wheel -",
-    _jobserver_nixos_tmpfiles_rule _default_jobserver_fifo "wheel" == "d /run/mantle-scheduler 0775 root wheel - -",
+    _jobserver_tmpfiles_rule _default_jobserver_fifo == "d /run/mantle-scheduler 2775 root wheel -",
+    _jobserver_tmpfiles_rule_with_group _default_jobserver_fifo "brittonr" == "d /run/mantle-scheduler 2775 root brittonr -",
+    _jobserver_tmpfiles_entry _default_jobserver_fifo == "d /run/mantle-scheduler 2775 root wheel -",
+    _jobserver_nixos_tmpfiles_rule _default_jobserver_fifo "wheel" == "d /run/mantle-scheduler 2775 root wheel - -",
     _parse_memory_limit_gib "8G" == 8,
     _parse_memory_limit_gib "128G" == 128,
 

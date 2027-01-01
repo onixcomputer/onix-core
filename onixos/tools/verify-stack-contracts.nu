@@ -4,12 +4,14 @@
 # Performs fast, zero-Python, zero-Bash, zero-Nix contract checks across `onixos/services/*.ncl`,
 # `onixos/tools/*.nu`, and `modules/mantle-fleet/default.nix`:
 #   1. CLI drift audit (invalid/drifted `mantle` / `onix` flags & raw `/nix/store/` Exec* / script leaks)
-#   2. Systemd `ExecStart*` / `ExecReload` / `ExecStop` & embedded `.nu` launcher script contract audit
+#   2. Systemd `ExecStart*` / `ExecReload` / `ExecStop*` & embedded `.nu` launcher script contract audit
 #      across `onixos/services/mantle-*.ncl` (single-line, multi-line, and embedded Nushell invocations)
-#   3. Dynamic, symmetric Nix <-> Nickel parity check between `modules/mantle-fleet/default.nix` and
+#   3. Shift-left FUSE systemd unit contract audit across `onixos/services/mantle-*.ncl`
+#      (setuid `/run/wrappers/bin` before `/run/current-system/sw/bin` in `PATH` + `ExecStopPost` `fusermount3 -uz`)
+#   4. Dynamic, symmetric Nix <-> Nickel parity check between `modules/mantle-fleet/default.nix` and
 #      `onixos/services/mantle-fleet.ncl` (LoadCredential, MANTLE_* env vars, After/Wants units, ports, sockets)
-#   4. Fail-closed `vein` Nickel structural scorecard check (`--json`, fails on `total_matches > 0`)
-#   5. `lattice lint --json` workflow check on `onixos/workflows/*.ncl`
+#   5. Fail-closed `vein` Nickel structural scorecard check (`--json`, fails on `total_matches > 0`)
+#   6. `lattice lint --json` workflow check on `onixos/workflows/*.ncl`
 #
 # Zero Python, zero Bash/POSIX coreutils, zero Nix daemon/evaluator calls.
 
@@ -385,7 +387,7 @@ def split-ncl-prod-lines [raw: string]: nothing -> list<record> {
 }
 
 def extract-exec-directives [prod_rows: list<record>]: nothing -> list<record> {
-  # Extract single-line AND multi-line ExecStart / ExecStartPre / ExecStartPost / ExecReload / ExecStop directives.
+  # Extract single-line AND multi-line ExecStart / ExecStartPre / ExecStartPost / ExecReload / ExecStop / ExecStopPost directives.
   let n = ($prod_rows | length)
   mut out = []
   mut i = 0
@@ -393,7 +395,7 @@ def extract-exec-directives [prod_rows: list<record>]: nothing -> list<record> {
   while $i < $n {
     let row = ($prod_rows | get $i)
     let trimmed = ($row.text | str trim)
-    let m = ($trimmed | parse -r '^(?<directive>Exec(?:Start|StartPre|StartPost|Reload|Stop))\s*=\s*(?<rhs>.*)$')
+    let m = ($trimmed | parse -r '^(?<directive>Exec(?:Start|StartPre|StartPost|Reload|Stop|StopPost))\s*=\s*(?<rhs>.*)$')
     if ($m | is-empty) {
       $i = $i + 1
       continue
@@ -1496,6 +1498,205 @@ def extract-ncl-mantle-env [env_expr: string, vars: record, exclude_keys: list<s
   $sorted
 }
 
+def extract-ncl-service-unit-blocks [prod_rows: list<record>]: nothing -> list<record> {
+  # Extract every brace-balanced systemd `.service` unit block in production Nickel code.
+  let n = ($prod_rows | length)
+  mut out = []
+  mut i = 0
+
+  while $i < $n {
+    let row = ($prod_rows | get $i)
+    let m = ($row.text | parse -r '(?:^\s*|units\.)"(?<unit>[A-Za-z0-9@._-]+\.service)"\s*=\s*\{')
+    if ($m | is-empty) {
+      $i = $i + 1
+      continue
+    }
+    let unit_name = $m.0.unit
+    let start_line = $row.line
+    mut depth = 0
+    mut seen_open = false
+    mut lines_buf = []
+    mut j = $i
+    while $j < $n {
+      let cur_text = ($prod_rows | get $j | get text)
+      $lines_buf = ($lines_buf | append $cur_text)
+      let stripped = ($cur_text | str replace -a -r '[\$%]\{[^}]*\}' '')
+      let opens = ($stripped | split chars | where { |c| $c == "{" } | length)
+      let closes = ($stripped | split chars | where { |c| $c == "}" } | length)
+      if $opens > 0 {
+        $seen_open = true
+      }
+      $depth = $depth + $opens - $closes
+      if $seen_open and $depth <= 0 {
+        break
+      }
+      $j = $j + 1
+    }
+    $out = ($out | append {
+      unit: $unit_name
+      line: $start_line
+      block: ($lines_buf | str join "\n")
+    })
+    $i = $j + 1
+  }
+
+  $out
+}
+
+def check-fuse-unit-contracts [repo: string]: nothing -> record {
+  # Shift-left audit of every FUSE-invoking systemd service unit in `onixos/services/mantle-*.ncl`:
+  #   a) `PATH` in `Service.Environment` puts `/run/wrappers/bin` FIRST and BEFORE `/run/current-system/sw/bin`
+  #      so non-root services invoke setuid-root `/run/wrappers/bin/fusermount3`.
+  #   b) `Service.ExecStopPost` unmounts cleanly via `/run/wrappers/bin/fusermount3 -uz`.
+  let t0 = (date now)
+  let mantle_svcs = (try { glob ($repo | path join "onixos/services/mantle-*.ncl") | sort } catch { [] })
+  mut audited = []
+  mut violations = []
+
+  for svc_path in $mantle_svcs {
+    let rel = ($svc_path | path relative-to $repo)
+    let raw = (try { open --raw $svc_path } catch { "" })
+    let prod_rows = (split-ncl-prod-lines $raw)
+    let prod_text = ($prod_rows | each { |r| $r.text } | str join "\n")
+    let nu_blocks = (extract-embedded-nu-blocks $prod_rows)
+    let embedded_nu_text = ($nu_blocks | each { |b| $b.text } | str join "\n")
+
+    let module_invokes_fuse = (
+      ($prod_text =~ '(?:lazy-mount|omnibin-mount|mount\s+omnibin)')
+      or ($embedded_nu_text =~ '(?:lazy-mount|omnibin-mount|mount\s+omnibin)')
+    )
+
+    let units = (extract-ncl-service-unit-blocks $prod_rows)
+    mut fuse_units_in_file = 0
+
+    for u in $units {
+      let block = $u.block
+      let unit_invokes_fuse = (
+        ($block =~ '(?:lazy-mount|omnibin-mount|mount\s+omnibin|fusermount3|/dev/fuse)')
+        or ($module_invokes_fuse and ($u.unit =~ '(?:lazy-store|omnibin)'))
+      )
+      if not $unit_invokes_fuse {
+        continue
+      }
+
+      $fuse_units_in_file = $fuse_units_in_file + 1
+      let svc_block = (extract-brace-block $block '^\s*Service\s*=')
+      let env_expr = (extract-ncl-field-expr $svc_block "Environment")
+      let stop_post_expr = (extract-ncl-field-expr $svc_block "ExecStopPost")
+      mut unit_violations = []
+
+      # (a) Verify PATH includes `/run/wrappers/bin` before `/run/current-system/sw/bin`.
+      let path_matches = ($env_expr | parse -r '"PATH=(?<val>[^"]+)"')
+      let path_val = if ($path_matches | is-not-empty) { $path_matches.0.val } else { "" }
+      if ($path_val | is-empty) {
+        $unit_violations = ($unit_violations | append {
+          path: $rel
+          unit: $u.unit
+          line: $u.line
+          rule: "fuse_unit_missing_path"
+          message: $"FUSE unit `($u.unit)` Service.Environment is missing `PATH=/run/wrappers/bin:/run/current-system/sw/bin:...`"
+        })
+      } else {
+        let entries = ($path_val | split row ":")
+        let wrappers_hits = ($entries | enumerate | where { |e| $e.item == "/run/wrappers/bin" } | get index)
+        let sw_hits = ($entries | enumerate | where { |e| $e.item == "/run/current-system/sw/bin" } | get index)
+        let wrappers_idx = if ($wrappers_hits | is-not-empty) { $wrappers_hits.0 } else { -1 }
+        let sw_idx = if ($sw_hits | is-not-empty) { $sw_hits.0 } else { -1 }
+
+        if $wrappers_idx < 0 {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_missing_wrappers_bin"
+            message: $"FUSE unit `($u.unit)` PATH=`($path_val)` lacks `/run/wrappers/bin` \(non-root FUSE requires setuid `/run/wrappers/bin/fusermount3`\)"
+          })
+        } else if ($sw_idx >= 0) and ($wrappers_idx >= $sw_idx) {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_wrappers_after_sw_bin"
+            message: $"FUSE unit `($u.unit)` PATH=`($path_val)` must list `/run/wrappers/bin` BEFORE `/run/current-system/sw/bin`"
+          })
+        } else if $wrappers_idx != 0 {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_wrappers_not_first"
+            message: $"FUSE unit `($u.unit)` PATH=`($path_val)` must list `/run/wrappers/bin` FIRST"
+          })
+        }
+      }
+
+      # (b) Verify ExecStopPost unmounts cleanly with `/run/wrappers/bin/fusermount3 -uz`.
+      if ($stop_post_expr | str trim | is-empty) {
+        $unit_violations = ($unit_violations | append {
+          path: $rel
+          unit: $u.unit
+          line: $u.line
+          rule: "fuse_unit_missing_exec_stop_post"
+          message: $"FUSE unit `($u.unit)` is missing `ExecStopPost` with `/run/wrappers/bin/fusermount3 -uz`"
+        })
+      } else if not ($stop_post_expr =~ '/run/wrappers/bin/fusermount3\s+-uz\b') {
+        $unit_violations = ($unit_violations | append {
+          path: $rel
+          unit: $u.unit
+          line: $u.line
+          rule: "fuse_unit_invalid_exec_stop_post"
+          message: $"FUSE unit `($u.unit)` ExecStopPost must unmount cleanly with `/run/wrappers/bin/fusermount3 -uz` \(got: ($stop_post_expr | str trim)\)"
+        })
+      }
+
+      for uv in $unit_violations {
+        $violations = ($violations | append $uv)
+      }
+      $audited = ($audited | append {
+        path: $rel
+        unit: $u.unit
+        line: $u.line
+        path_env: $path_val
+        exec_stop_post: ($stop_post_expr | str trim)
+        status: (if ($unit_violations | is-empty) { "pass" } else { "fail" })
+      })
+    }
+
+    if $module_invokes_fuse and ($fuse_units_in_file == 0) {
+      $violations = ($violations | append {
+        path: $rel
+        unit: "<unmatched>"
+        line: 0
+        rule: "fuse_module_untracked_unit"
+        message: $"module `($rel)` invokes FUSE (`lazy-mount`/`omnibin-mount`/`mount omnibin`) but no FUSE systemd service unit block was detected"
+      })
+    }
+  }
+
+  if ($audited | is-empty) {
+    $violations = ($violations | append {
+      path: "onixos/services/mantle-*.ncl"
+      unit: "<none>"
+      line: 0
+      rule: "zero_fuse_units_audited"
+      message: "expected at least 1 FUSE systemd service unit across onixos/services/mantle-*.ncl"
+    })
+  }
+
+  let details = {
+    services_scanned: ($mantle_svcs | length)
+    fuse_units_audited: ($audited | length)
+    audited: $audited
+    violations: $violations
+  }
+
+  if ($violations | is-not-empty) {
+    return (make-check "fuse_unit_contract_audit" "fail" $t0 $"($violations | length) FUSE unit contract violation\(s\) across ($audited | length) FUSE unit\(s\)" $details)
+  }
+
+  make-check "fuse_unit_contract_audit" "pass" $t0 $"($audited | length) FUSE unit\(s\) verified \(/run/wrappers/bin first in PATH + ExecStopPost fusermount3 -uz\)" $details
+}
+
 def check-nix-nickel-parity [repo: string]: nothing -> record {
   let t0 = (date now)
   let nix_path = ($repo | path join "modules/mantle-fleet/default.nix")
@@ -1805,6 +2006,7 @@ def main [
   let checks = [
     (check-cli-drift $root)
     (check-execstart-contracts $root)
+    (check-fuse-unit-contracts $root)
     (check-nix-nickel-parity $root)
     (check-vein-nickel $root $strict)
     (check-lattice-workflows $root $strict)

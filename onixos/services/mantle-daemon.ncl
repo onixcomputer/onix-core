@@ -424,19 +424,19 @@ fun onix =>
                   User = cfg.user,
                   Group = cfg.group,
                   Environment = [
+                    "PATH=/run/wrappers/bin:/run/current-system/sw/bin:/usr/bin:/bin",
                     "ONIX_MANTLE_STATE_DIR=%{cfg.mantle_state_dir}",
                     "KILN_MANTLE_STATE=%{cfg.mantle_state_dir}",
                     "MANTLE_CAS_PEERS=%{cfg.cas_peers_file}",
                   ],
                   ExecStart = "%{p."mantle-bin"}/bin/mantle --state-dir %{cfg.mantle_state_dir} mount omnibin --mountpoint %{cfg.omnibin_mount_dir} --store-prefix %{cfg.store_prefix}",
-                  ExecStop = "-%{p.fuse3}/bin/fusermount3 -u %{cfg.omnibin_mount_dir}",
+                  ExecStop = "-/run/wrappers/bin/fusermount3 -u %{cfg.omnibin_mount_dir}",
+                  ExecStopPost = "-/run/wrappers/bin/fusermount3 -uz %{cfg.omnibin_mount_dir}",
                   Restart = "on-failure",
                   RestartSec = "5s",
                   TimeoutStartSec = "25s",
                   TimeoutStopSec = "30s",
-                  NoNewPrivileges = "true",
-                  PrivateTmp = "true",
-                  ProtectSystem = "strict",
+                  MountFlags = "shared",
                   DeviceAllow = ["/dev/fuse rw"],
                   ReadWritePaths = [cfg.omnibin_mount_dir, "-%{cfg.mantle_state_dir}"],
                 },
@@ -482,7 +482,7 @@ fun onix =>
                 sections = {
                   Unit = {
                     Description = "Mantle persistent incremental DICE + .rmeta pipelining daemon (mantle serve daemon)",
-                    After = ["local-fs.target", "network-online.target"],
+                    After = ["local-fs.target", "systemd-tmpfiles-setup.service", "network-online.target"],
                     Wants = ["network-online.target"],
                     StartLimitBurst = "5",
                     StartLimitIntervalSec = "60s",
@@ -629,6 +629,7 @@ fun onix =>
 
         # Systemd StateDirectory, RuntimeDirectory, and hardening on mantle-daemon.service
         daemon_unit.wanted_by == ["multi-user.target"],
+        std.array.elem "systemd-tmpfiles-setup.service" daemon_unit.sections.Unit.After,
         daemon_svc.StateDirectory == "mantle-daemon",
         daemon_svc.StateDirectoryMode == "0750",
         daemon_svc.RuntimeDirectory == "mantle-daemon",
@@ -653,7 +654,9 @@ fun onix =>
         std.record.has_field "mantle-omnibin.service" with_omnibin.units,
         std.string.contains "mount omnibin --mountpoint /run/mantle-omnibin --store-prefix /mantle/store" omnibin_exec,
         !(std.string.contains "--manifest" omnibin_exec),
+        std.array.elem "PATH=/run/wrappers/bin:/run/current-system/sw/bin:/usr/bin:/bin" with_omnibin.units."mantle-omnibin.service".sections.Service.Environment,
         std.string.contains "fusermount3 -u /run/mantle-omnibin" with_omnibin.units."mantle-omnibin.service".sections.Service.ExecStop,
+        with_omnibin.units."mantle-omnibin.service".sections.Service.ExecStopPost == "-/run/wrappers/bin/fusermount3 -uz /run/mantle-omnibin",
         std.array.elem "d /run/mantle-omnibin 0755 brittonr brittonr -" with_omnibin.tmpfiles,
 
         # Zero Clan vars / dangling credentials

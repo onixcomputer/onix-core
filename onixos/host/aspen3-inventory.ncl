@@ -646,6 +646,8 @@ fun onix =>
           global_scheduler_max_jobs = 8,
           manage_jobserver_dir = false,
           jobserver_group = aspen3_jobserver_group,
+          join_jobserver_group = true,
+          supplementary_groups = ["video", "render", aspen3_jobserver_group],
           capabilities = ["rocm", "vulkan", "cuda", "gpu", "unified-memory", "workstation", "x86_64-linux"],
           accelerators = [
             {
@@ -1164,6 +1166,8 @@ fun onix =>
       std.fail_with "aspen3-inventory: mantle-daemon chunk_affinity_enabled must match host compute_budget"
     else if aspen3_instances.aspen-compute-agent.roles.host.settings.manage_jobserver_dir && aspen3_instances.p2p-builder-pool.roles.host.settings.manage_jobserver_dir then
       std.fail_with "aspen3-inventory: duplicate jobserver tmpfiles owner (at most one unit may set manage_jobserver_dir = true)"
+    else if !(std.array.elem compute_budget.jobserver_group aspen3_instances.aspen-compute-agent.roles.host.settings.supplementary_groups) then
+      std.fail_with "aspen3-inventory: aspen-compute-agent supplementary_groups must include compute_budget.jobserver_group for shared FIFO rw access"
     else
       true
   in

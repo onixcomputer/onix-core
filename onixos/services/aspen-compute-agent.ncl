@@ -124,6 +124,7 @@ fun onix =>
     let has_max_vcpus = std.record.has_field "max_vcpus" cfg in
     let has_manage_jobserver_dir = std.record.has_field "manage_jobserver_dir" cfg in
     let has_jobserver_group = std.record.has_field "jobserver_group" cfg in
+    let has_join_jobserver_group = std.record.has_field "join_jobserver_group" cfg in
     let accel_ids = cfg.accelerators |> std.array.map (fun a => a.id) in
     let peer_hosts = cfg.peers |> std.array.map (fun peer => peer.host) in
     let peer_ips = cfg.peers |> std.array.map (fun peer => peer.lan_ipv4) in
@@ -215,6 +216,10 @@ fun onix =>
     else if has_jobserver_group && !(std.is_string cfg.jobserver_group && std.string.is_match "^[a-z_][a-z0-9_-]*$" cfg.jobserver_group) then
       'Error {
         message = "aspen-compute-agent jobserver_group must be a valid Unix group name",
+      }
+    else if has_join_jobserver_group && !(std.is_bool cfg.join_jobserver_group) then
+      'Error {
+        message = "aspen-compute-agent join_jobserver_group must be a Bool",
       }
     else
       'Ok
@@ -362,10 +367,15 @@ fun onix =>
           | default
           = false,
         jobserver_group
-          | doc "Canonical Unix group owning the shared jobserver runtime directory when manage_jobserver_dir is true."
+          | doc "Canonical Unix group owning the shared jobserver runtime directory when manage_jobserver_dir is true (and added to SupplementaryGroups when join_jobserver_group is true)."
           | onix.UnixName
           | default
           = compute_budget.default_jobserver_group,
+        join_jobserver_group
+          | doc "Automatically append jobserver_group (default 'wheel') to SupplementaryGroups and user extra_groups so aspen-compute-agent has rw access to the 0660 shared jobserver FIFO."
+          | Bool
+          | default
+          = false,
       },
     },
 
@@ -450,6 +460,18 @@ fun onix =>
           else
             compute_budget.default_jobserver_group
         in
+        let eff_join_jobserver_group =
+          if std.record.has_field "join_jobserver_group" cfg then
+            cfg.join_jobserver_group
+          else
+            false
+        in
+        let effective_supplementary_groups =
+          fleet.dedup_strings (
+            cfg.supplementary_groups
+            @ (if eff_join_jobserver_group then [eff_jobserver_group] else [])
+          )
+        in
         let jobserver_rw_path = compute_budget.jobserver_read_write_path eff_jobserver_fifo in
         let scheduler_env =
           compute_budget.plane_scheduler_env_vars {
@@ -478,7 +500,7 @@ fun onix =>
               delegated = true,
               slice = "aspen-compute-agent.service",
             },
-            device_groups = cfg.supplementary_groups,
+            device_groups = effective_supplementary_groups,
             hardware = {
               memory_gib = cfg.memory_gib,
               capabilities = cfg.capabilities,
@@ -533,7 +555,7 @@ fun onix =>
             packages = host_packages,
             users."%{cfg.user}" = {
               group = cfg.group,
-              extra_groups = cfg.supplementary_groups,
+              extra_groups = effective_supplementary_groups,
               home = cfg.state_dir,
               description = "Aspen Liquid Compute offer publisher and reservation actuator",
             },
@@ -566,7 +588,7 @@ fun onix =>
               sections = {
                 Unit = {
                   Description = "Aspen Liquid Compute offer publisher and cgroup v2 reservation actuator",
-                  After = ["local-fs.target", "network-online.target"],
+                  After = ["local-fs.target", "systemd-tmpfiles-setup.service", "network-online.target"],
                   Wants = ["network-online.target"],
                   ConditionFileIsExecutable = exec_bin,
                 },
@@ -575,7 +597,7 @@ fun onix =>
                     Type = "simple",
                     User = cfg.user,
                     Group = cfg.group,
-                    SupplementaryGroups = cfg.supplementary_groups,
+                    SupplementaryGroups = effective_supplementary_groups,
                     Delegate = "yes",
                     RuntimeDirectory = "molten",
                     RuntimeDirectoryMode = "0755",
@@ -740,6 +762,7 @@ fun onix =>
                   global_scheduler_max_jobs = 12,
                   max_vcpus = 6,
                   manage_jobserver_dir = true,
+                  join_jobserver_group = true,
                 },
               packages = {
                 molten = "/nix/store/molten-pkg",
@@ -764,19 +787,22 @@ fun onix =>
         std.array.length cfg_doc.hardware.accelerators == 1,
         svc.Delegate == "yes",
         svc.SupplementaryGroups == ["video", "render"],
+        std.array.elem "systemd-tmpfiles-setup.service" sample.units."aspen-compute-agent.service".sections.Unit.After,
         svc.RuntimeDirectory == "molten",
         svc.RuntimeDirectoryMode == "0755",
         svc.ProtectControlGroups == "no",
         svc.PrivateDevices == "no",
         std.array.elem "-/run/mantle-scheduler" svc.ReadWritePaths,
         !(std.array.elem "/run/mantle-scheduler" svc.ReadWritePaths),
-        !(std.array.elem "d /run/mantle-scheduler 0775 root wheel -" sample.tmpfiles),
+        !(std.array.elem "d /run/mantle-scheduler 2775 root wheel -" sample.tmpfiles),
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/mantle-scheduler/jobserver.fifo" svc.Environment,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=8" svc.Environment,
         std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=1" svc.Environment,
         !(std.array.any (fun e => std.string.contains "ONIX_COMPUTE_PLANE_BUDGET_VCPUS" e) svc.Environment),
         std.array.elem "-/run/onix-sched" custom_sched_svc.ReadWritePaths,
-        std.array.elem "d /run/onix-sched 0775 root wheel -" custom_sched_sample.tmpfiles,
+        std.array.elem "d /run/onix-sched 2775 root wheel -" custom_sched_sample.tmpfiles,
+        custom_sched_svc.SupplementaryGroups == ["video", "render", "wheel"],
+        custom_sched_sample.users."aspen-compute-agent".extra_groups == ["video", "render", "wheel"],
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/aspen3.fifo" custom_sched_svc.Environment,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_MAX_JOBS=12" custom_sched_svc.Environment,
         std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=0" custom_sched_svc.Environment,

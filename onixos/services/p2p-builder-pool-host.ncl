@@ -504,7 +504,7 @@ fun onix =>
         ],
         svc1.sections.Service.ReadWritePaths == ["-/run/mantle-scheduler"],
         aspen1.tmpfiles == [],
-        custom_sched.tmpfiles == ["d /run/onix-sched 0775 root wheel -"],
+        custom_sched.tmpfiles == ["d /run/onix-sched 2775 root wheel -"],
         custom_svc.sections.Service.ReadWritePaths == ["-/run/onix-sched"],
         std.array.elem "MANTLE_CHUNK_AFFINITY_ENABLED=0" custom_svc.sections.Service.Environment,
         std.array.elem "MANTLE_GLOBAL_SCHEDULER_JOBSERVER_FIFO=/run/onix-sched/aspen3.fifo" custom_svc.sections.Service.Environment,
