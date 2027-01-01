@@ -154,6 +154,24 @@ def validate-optional-cas-url [url: string] {
   }
 }
 
+def validate-optional-delta-base [delta_base: string] {
+  if ($delta_base | is-empty) {
+    return
+  }
+  if ($delta_base =~ '\s') {
+    fail $"invalid --delta-base '($delta_base)': whitespace is forbidden"
+  }
+  if ($delta_base | str contains "..") {
+    fail $"invalid --delta-base '($delta_base)': path traversal '..' is forbidden"
+  }
+  if ($delta_base | str starts-with "/nix/store/") or ($delta_base == "/nix/store") {
+    fail $"fail-closed rejection: '/nix/store/' paths are forbidden for --delta-base, got '($delta_base)'"
+  }
+  if not ($delta_base | str starts-with "/") {
+    fail $"invalid --delta-base '($delta_base)': must be an absolute path"
+  }
+}
+
 def validate-arch [arch: string] {
   if not ($arch in $ALLOWED_ARCHS) {
     fail $"invalid --arch '($arch)': must be one of ($ALLOWED_ARCHS | str join ', ')"
@@ -311,13 +329,34 @@ def find-tool-optional [name: string, explicit: string, store_patterns: list<str
   ""
 }
 
+def mantle-invoke-cmd [bin_path: string, args: list<string>]: nothing -> list<string> {
+  if ($bin_path | str ends-with ".nu") {
+    ["nu", $bin_path] | append $args
+  } else {
+    [$bin_path] | append $args
+  }
+}
+
 def mantle-supports-subcmd [bin_path: string, subcmd: list<string>]: nothing -> bool {
   if ($bin_path | is-empty) or (not ($bin_path | path exists)) {
     return false
   }
-  let args = ($subcmd | append "--help")
-  let res = (try { ^$bin_path ...$args | complete } catch { { exit_code: 1 } })
+  let cmd = (mantle-invoke-cmd $bin_path ($subcmd | append "--help"))
+  let res = (try { ^($cmd | first) ...($cmd | skip 1) | complete } catch { { exit_code: 1 } })
   $res.exit_code == 0
+}
+
+def mantle-ca-store-publish-supports-delta-base [bin_path: string]: nothing -> bool {
+  if ($bin_path | is-empty) or (not ($bin_path | path exists)) {
+    return false
+  }
+  let cmd = (mantle-invoke-cmd $bin_path ["ca-store", "publish", "--help"])
+  let res = (try { ^($cmd | first) ...($cmd | skip 1) | complete } catch { { exit_code: 1, stdout: "", stderr: "" } })
+  if $res.exit_code != 0 {
+    return false
+  }
+  let help = $"($res.stdout)\n($res.stderr)"
+  $help | str contains "--delta-base"
 }
 
 def find-optional-mantle [override: string, required_subcmd: list<string>]: nothing -> string {
@@ -1046,6 +1085,8 @@ def publish-to-cas [
   mantle_bin: string
   state_dir: string
   dry_run: bool
+  explicit_delta_base: string
+  old_store_paths: list<string>
 ]: nothing -> record {
   if ($cas_url | is-empty) {
     return {
@@ -1054,22 +1095,73 @@ def publish-to-cas [
       cas_url: null
       protocol: null
       command: null
+      delta_base: null
+      delta_base_candidate: null
+      delta_base_source: "none"
+      delta_base_supported: false
+      delta_base_fallback_reason: null
       response: null
     }
   }
 
   validate-optional-cas-url $cas_url
+  validate-optional-delta-base $explicit_delta_base
 
   let is_http = (($cas_url | str starts-with "http://") or ($cas_url | str starts-with "https://"))
   let is_push = (($cas_url | str starts-with "s3://") or ($cas_url | str starts-with "/"))
+
+  mut effective_delta_base: any = null
+  mut delta_base_candidate: any = null
+  mut delta_base_source = "none"
+  mut delta_base_supported = false
+  mut delta_base_fallback_reason: any = null
 
   let route = if $is_http {
     if not (mantle-supports-subcmd $mantle_bin ["ca-store", "publish"]) {
       fail $"--cas-url '($cas_url)' requires 'mantle ca-store publish', which is unsupported by ($mantle_bin)"
     }
+
+    mut candidate = ""
+    if ($explicit_delta_base | is-not-empty) {
+      if (not $dry_run) and (not ($explicit_delta_base | path exists)) {
+        fail $"explicit --delta-base path does not exist on disk: ($explicit_delta_base)"
+      }
+      $candidate = $explicit_delta_base
+      $delta_base_source = "explicit"
+    } else {
+      for old_p in $old_store_paths {
+        let trimmed_old = ($old_p | str trim)
+        if ($trimmed_old | is-empty) or ($trimmed_old == $store_path) {
+          continue
+        }
+        if ($trimmed_old | str starts-with "/nix/store/") or ($trimmed_old == "/nix/store") {
+          continue
+        }
+        if (try { $trimmed_old | path exists } catch { false }) {
+          $candidate = $trimmed_old
+          $delta_base_source = "auto-detected"
+          break
+        }
+      }
+    }
+
+    if ($candidate | is-not-empty) {
+      $delta_base_candidate = $candidate
+    }
+    $delta_base_supported = (mantle-ca-store-publish-supports-delta-base $mantle_bin)
+
+    mut publish_args = ["ca-store", "publish", "--cas-url", $cas_url, "--state-dir", $state_dir]
+    if ($candidate | is-not-empty) and $delta_base_supported {
+      $publish_args = ($publish_args | append ["--delta-base", $candidate])
+      $effective_delta_base = $candidate
+    } else if ($candidate | is-not-empty) and (not $delta_base_supported) {
+      $delta_base_fallback_reason = $"mantle ca-store publish on ($mantle_bin) does not support --delta-base; falling back to full publish"
+    }
+    $publish_args = ($publish_args | append ["--json", $store_path])
+
     {
       protocol: "aspen-cas.delta.v1"
-      command: [$mantle_bin, "ca-store", "publish", "--cas-url", $cas_url, "--state-dir", $state_dir, "--json", $store_path]
+      command: (mantle-invoke-cmd $mantle_bin $publish_args)
     }
   } else if $is_push {
     if not (mantle-supports-subcmd $mantle_bin ["store", "push"]) {
@@ -1077,7 +1169,7 @@ def publish-to-cas [
     }
     {
       protocol: "mantle-store-push"
-      command: [$mantle_bin, "store", "push", "--to", $cas_url, "--store-prefix", "/mantle/store", "--state-dir", $state_dir, "--trust-unsigned", "--json", $store_path]
+      command: (mantle-invoke-cmd $mantle_bin ["store", "push", "--to", $cas_url, "--store-prefix", "/mantle/store", "--state-dir", $state_dir, "--trust-unsigned", "--json", $store_path])
     }
   } else {
     fail $"unsupported --cas-url scheme: ($cas_url)"
@@ -1091,6 +1183,11 @@ def publish-to-cas [
       cas_url: $cas_url
       protocol: $route.protocol
       command: $cmd
+      delta_base: $effective_delta_base
+      delta_base_candidate: $delta_base_candidate
+      delta_base_source: $delta_base_source
+      delta_base_supported: $delta_base_supported
+      delta_base_fallback_reason: $delta_base_fallback_reason
       response: null
     }
   }
@@ -1106,6 +1203,11 @@ def publish-to-cas [
     cas_url: $cas_url
     protocol: $route.protocol
     command: $cmd
+    delta_base: $effective_delta_base
+    delta_base_candidate: $delta_base_candidate
+    delta_base_source: $delta_base_source
+    delta_base_supported: $delta_base_supported
+    delta_base_fallback_reason: $delta_base_fallback_reason
     response: $parsed
   }
 }
@@ -1935,6 +2037,7 @@ def execute-pin [
   blake3: string
   nar_hash: string
   cas_url: string
+  delta_base: string
   host: string
   repo: string
   state_dir: string
@@ -1952,6 +2055,7 @@ def execute-pin [
   validate-optional-blake3 $blake3
   validate-optional-nar-hash $nar_hash
   validate-optional-cas-url $cas_url
+  validate-optional-delta-base $delta_base
 
   let key_spec = (resolve-target-keys $package $keys_csv)
   let target_keys = $key_spec.keys
@@ -2071,7 +2175,7 @@ def execute-pin [
     $resolved_mantle = (find-mantle $mantle_bin)
   }
   let cas_report = (
-    publish-to-cas $cas_url $effective_store_path $resolved_mantle $resolved_state_dir $dry_run
+    publish-to-cas $cas_url $effective_store_path $resolved_mantle $resolved_state_dir $dry_run $delta_base $lock_plan.old_store_paths
   )
 
   # 5. Apply atomically + verify inside a single rollback transaction (unless --dry-run)
@@ -2179,7 +2283,14 @@ def execute-pin [
       print $"    L($c.line) ($c.kind): ($c.old) -> ($c.new)"
     }
     if $cas_report.requested {
-      print $"  cas_publish   : ($cas_report.cas_url) \(protocol=($cas_report.protocol), executed=($cas_report.executed)\)"
+      let delta_info = if $cas_report.delta_base != null {
+        $", delta_base=($cas_report.delta_base) [($cas_report.delta_base_source)]"
+      } else if $cas_report.delta_base_fallback_reason != null {
+        ", delta_base=fallback-full-publish"
+      } else {
+        ""
+      }
+      print $"  cas_publish   : ($cas_report.cas_url) \(protocol=($cas_report.protocol), executed=($cas_report.executed)($delta_info)\)"
     }
     if $verify_report.ran {
       print $"  verify        : PASS \(evaluator=($verify_report.evaluator), elapsed_ms=($verify_report.elapsed_ms)\)"
@@ -2201,6 +2312,7 @@ def "main pin" [
   --blake3: string = ""         # 64-hex BLAKE3 digest for catalog.lock.ncl (required in --store-path mode unless resolved by mantle store info)
   --nar-hash: string = ""       # SRI nar_hash for catalog.lock.ncl (required in --store-path mode unless resolved by mantle store info)
   --cas-url: string = ""        # Optional Aspen CAS HTTP(S) URL or binary cache s3:// / local path
+  --delta-base: string = ""     # Optional prior store path for delta publishing (auto-detected from catalog.lock.ncl if on local disk)
   --host: string = "aspen3"     # Target OnixOS host (default: aspen3)
   --repo: string = "."          # Path to onix-core repository root (default: .)
   --state-dir: string = ""      # Optional Mantle state directory override
@@ -2212,7 +2324,7 @@ def "main pin" [
   --json                        # Emit structured JSON report
 ] {
   let effective_verify = ($verify and (not $no_verify))
-  execute-pin $package $keys $store_path $source_dir $name $arch $source_rev $blake3 $nar_hash $cas_url $host $repo $state_dir $mantle_bin $allow_stale_digests $dry_run $effective_verify $json
+  execute-pin $package $keys $store_path $source_dir $name $arch $source_rev $blake3 $nar_hash $cas_url $delta_base $host $repo $state_dir $mantle_bin $allow_stale_digests $dry_run $effective_verify $json
 }
 
 # Run isolated end-to-end self-test against copied real aspen3 pin files in /tmp (always cleans up).
@@ -2896,6 +3008,190 @@ def "main self-test" [
     $bad_tests_before | save -f $prec_tests
     $checks = ($checks | append { name: "pre_rename_tests_ncl_syntax_validation", passed: true })
 
+    # Check 17: --delta-base explicit, auto-detection from catalog.lock.ncl, and fail-closed validation
+    let fake_mantle_dir = ($tmp_root | path join "fake-mantle")
+    mkdir $fake_mantle_dir
+    let fake_with_delta = ($fake_mantle_dir | path join "fake-mantle-with-delta.nu")
+    "#!/usr/bin/env nu\ndef --wrapped main [...args] {\n  let joined = ($args | str join ' ')\n  if ($joined | str contains 'ca-store publish --help') {\n    print 'Usage: mantle ca-store publish [OPTIONS] <STORE_PATH>'\n    print '  --cas-url <CAS_URL>'\n    print '  --delta-base <DELTA_BASE>'\n    print '  --state-dir <STATE_DIR>'\n    print '  --json'\n    exit 0\n  }\n  if ($joined | str contains '--help') {\n    print 'ok'\n    exit 0\n  }\n  print '{\"status\":\"ok\"}'\n}\n" | save -f $fake_with_delta
+    let fake_no_delta = ($fake_mantle_dir | path join "fake-mantle-no-delta.nu")
+    "#!/usr/bin/env nu\ndef --wrapped main [...args] {\n  let joined = ($args | str join ' ')\n  if ($joined | str contains 'ca-store publish --help') {\n    print 'Usage: mantle ca-store publish [OPTIONS] <STORE_PATH>'\n    print '  --cas-url <CAS_URL>'\n    print '  --state-dir <STATE_DIR>'\n    print '  --json'\n    exit 0\n  }\n  if ($joined | str contains '--help') {\n    print 'ok'\n    exit 0\n  }\n  print '{\"status\":\"ok\"}'\n}\n" | save -f $fake_no_delta
+
+    # Fail-closed validation rejects /nix/store/ and '..' traversal in --delta-base
+    let db_nix_rej = (
+      ^nu $self_script pin
+        --package mantle
+        --store-path $SYNTHETIC_SELFTEST_STORE_PATH
+        --blake3 $SYNTHETIC_SELFTEST_BLAKE3
+        --nar-hash $SYNTHETIC_SELFTEST_NAR_HASH
+        --cas-url "http://127.0.0.1:7780"
+        --delta-base "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-forbidden"
+        --mantle-bin $fake_with_delta
+        --host aspen3
+        --repo $tmp_root
+        --dry-run
+      | complete
+    )
+    if $db_nix_rej.exit_code == 0 {
+      fail "self-test expected /nix/store/ --delta-base to fail closed"
+    }
+    let db_trav_rej = (
+      ^nu $self_script pin
+        --package mantle
+        --store-path $SYNTHETIC_SELFTEST_STORE_PATH
+        --blake3 $SYNTHETIC_SELFTEST_BLAKE3
+        --nar-hash $SYNTHETIC_SELFTEST_NAR_HASH
+        --cas-url "http://127.0.0.1:7780"
+        --delta-base "/mantle/store/../etc/passwd"
+        --mantle-bin $fake_with_delta
+        --host aspen3
+        --repo $tmp_root
+        --dry-run
+      | complete
+    )
+    if $db_trav_rej.exit_code == 0 {
+      fail "self-test expected traversal '..' in --delta-base to fail closed"
+    }
+
+    # Explicit --delta-base passed to delta-capable mantle
+    let existing_old_base = ($tmp_root | path join "existing-old-mantle-base")
+    mkdir $existing_old_base
+    let db_explicit = (
+      ^nu $self_script pin
+        --package mantle
+        --store-path $SYNTHETIC_SELFTEST_STORE_PATH
+        --blake3 $SYNTHETIC_SELFTEST_BLAKE3
+        --nar-hash $SYNTHETIC_SELFTEST_NAR_HASH
+        --cas-url "http://127.0.0.1:7780"
+        --delta-base $existing_old_base
+        --mantle-bin $fake_with_delta
+        --host aspen3
+        --repo $tmp_root
+        --dry-run
+        --json
+      | complete
+    )
+    if $db_explicit.exit_code != 0 {
+      fail $"self-test explicit --delta-base dry-run failed: ($db_explicit.stderr | str trim)"
+    }
+    let db_exp_cas = (($db_explicit.stdout | from json).cas_publish)
+    let db_exp_cmd = ($db_exp_cas.command | str join " ")
+    if ($db_exp_cas.delta_base != $existing_old_base) or ($db_exp_cas.delta_base_source != "explicit") or ($db_exp_cas.delta_base_supported != true) or (not ($db_exp_cmd | str contains $"--delta-base ($existing_old_base)")) {
+      fail $"self-test explicit --delta-base mismatch: ($db_exp_cas | to json --raw)"
+    }
+
+    # Auto-detect existing old store_path from catalog.lock.ncl when --delta-base is omitted
+    let delta_root = ($tmp_root | path join "delta-fixture")
+    mkdir ($delta_root | path join "onixos" "host")
+    let delta_lock = ($delta_root | path join "onixos" "host" "delta-catalog.lock.ncl")
+    let delta_pkgs = ($delta_root | path join "onixos" "host" "delta-packages.json")
+    let delta_tests = ($delta_root | path join "onixos" "tests.ncl")
+    $"{\n  packages = {\n    demo = {\n      store_path = \"($existing_old_base)\",\n      blake3 = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n      nar_hash = \"sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\",\n    },\n  },\n}\n" | save -f $delta_lock
+    $"{\"schema\":\"onixos.packages.v1\",\"packages\":{\"demo\":\"($existing_old_base)\"}}\n" | save -f $delta_pkgs
+    $"let delta_pin = {\n  demo = \"($existing_old_base)\",\n} in\n{\n  delta_host = delta_pin,\n}\n" | save -f $delta_tests
+
+    let db_auto = (
+      ^nu $self_script pin
+        --package demo
+        --store-path $SYNTHETIC_SELFTEST_STORE_PATH
+        --blake3 $SYNTHETIC_SELFTEST_BLAKE3
+        --nar-hash $SYNTHETIC_SELFTEST_NAR_HASH
+        --cas-url "http://127.0.0.1:7780"
+        --mantle-bin $fake_with_delta
+        --host delta
+        --repo $delta_root
+        --dry-run
+        --json
+      | complete
+    )
+    if $db_auto.exit_code != 0 {
+      fail $"self-test auto-detect --delta-base dry-run failed: ($db_auto.stderr | str trim)"
+    }
+    let db_auto_cas = (($db_auto.stdout | from json).cas_publish)
+    let db_auto_cmd = ($db_auto_cas.command | str join " ")
+    if ($db_auto_cas.delta_base != $existing_old_base) or ($db_auto_cas.delta_base_source != "auto-detected") or ($db_auto_cas.delta_base_supported != true) or (not ($db_auto_cmd | str contains $"--delta-base ($existing_old_base)")) {
+      fail $"self-test auto-detected --delta-base mismatch: ($db_auto_cas | to json --raw)"
+    }
+
+    # Non-existent old store_path must NOT pass --delta-base
+    let missing_old = "/mantle/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-does-not-exist"
+    $"{\n  packages = {\n    demo = {\n      store_path = \"($missing_old)\",\n      blake3 = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n      nar_hash = \"sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\",\n    },\n  },\n}\n" | save -f $delta_lock
+    $"{\"schema\":\"onixos.packages.v1\",\"packages\":{\"demo\":\"($missing_old)\"}}\n" | save -f $delta_pkgs
+    $"let delta_pin = {\n  demo = \"($missing_old)\",\n} in\n{\n  delta_host = delta_pin,\n}\n" | save -f $delta_tests
+    let db_missing = (
+      ^nu $self_script pin
+        --package demo
+        --store-path $SYNTHETIC_SELFTEST_STORE_PATH
+        --blake3 $SYNTHETIC_SELFTEST_BLAKE3
+        --nar-hash $SYNTHETIC_SELFTEST_NAR_HASH
+        --cas-url "http://127.0.0.1:7780"
+        --mantle-bin $fake_with_delta
+        --host delta
+        --repo $delta_root
+        --dry-run
+        --json
+      | complete
+    )
+    if $db_missing.exit_code != 0 {
+      fail $"self-test missing old store_path --delta-base dry-run failed: ($db_missing.stderr | str trim)"
+    }
+    let db_miss_cas = (($db_missing.stdout | from json).cas_publish)
+    let db_miss_cmd = ($db_miss_cas.command | str join " ")
+    if ($db_miss_cas.delta_base != null) or ($db_miss_cas.delta_base_source != "none") or ($db_miss_cmd | str contains "--delta-base") {
+      fail $"self-test expected missing old store_path to omit --delta-base: ($db_miss_cas | to json --raw)"
+    }
+    $checks = ($checks | append { name: "delta_base_explicit_auto_detect_and_validation", passed: true })
+
+    # Check 18: Graceful fallback when older mantle ca-store publish lacks --delta-base
+    $"{\n  packages = {\n    demo = {\n      store_path = \"($existing_old_base)\",\n      blake3 = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n      nar_hash = \"sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\",\n    },\n  },\n}\n" | save -f $delta_lock
+    $"{\"schema\":\"onixos.packages.v1\",\"packages\":{\"demo\":\"($existing_old_base)\"}}\n" | save -f $delta_pkgs
+    $"let delta_pin = {\n  demo = \"($existing_old_base)\",\n} in\n{\n  delta_host = delta_pin,\n}\n" | save -f $delta_tests
+    let db_fb_auto = (
+      ^nu $self_script pin
+        --package demo
+        --store-path $SYNTHETIC_SELFTEST_STORE_PATH
+        --blake3 $SYNTHETIC_SELFTEST_BLAKE3
+        --nar-hash $SYNTHETIC_SELFTEST_NAR_HASH
+        --cas-url "http://127.0.0.1:7780"
+        --mantle-bin $fake_no_delta
+        --host delta
+        --repo $delta_root
+        --dry-run
+        --json
+      | complete
+    )
+    if $db_fb_auto.exit_code != 0 {
+      fail $"self-test graceful fallback (auto) failed: ($db_fb_auto.stderr | str trim)"
+    }
+    let fb_auto_cas = (($db_fb_auto.stdout | from json).cas_publish)
+    let fb_auto_cmd = ($fb_auto_cas.command | str join " ")
+    if ($fb_auto_cas.delta_base != null) or ($fb_auto_cas.delta_base_supported != false) or ($fb_auto_cas.delta_base_candidate != $existing_old_base) or (($fb_auto_cas.delta_base_fallback_reason | default "") | is-empty) or ($fb_auto_cmd | str contains "--delta-base") {
+      fail $"self-test graceful fallback (auto) mismatch: ($fb_auto_cas | to json --raw)"
+    }
+    let db_fb_exp = (
+      ^nu $self_script pin
+        --package demo
+        --store-path $SYNTHETIC_SELFTEST_STORE_PATH
+        --blake3 $SYNTHETIC_SELFTEST_BLAKE3
+        --nar-hash $SYNTHETIC_SELFTEST_NAR_HASH
+        --cas-url "http://127.0.0.1:7780"
+        --delta-base $existing_old_base
+        --mantle-bin $fake_no_delta
+        --host delta
+        --repo $delta_root
+        --dry-run
+        --json
+      | complete
+    )
+    if $db_fb_exp.exit_code != 0 {
+      fail $"self-test graceful fallback (explicit) failed: ($db_fb_exp.stderr | str trim)"
+    }
+    let fb_exp_cas = (($db_fb_exp.stdout | from json).cas_publish)
+    let fb_exp_cmd = ($fb_exp_cas.command | str join " ")
+    if ($fb_exp_cas.delta_base != null) or ($fb_exp_cas.delta_base_supported != false) or ($fb_exp_cas.delta_base_source != "explicit") or (($fb_exp_cas.delta_base_fallback_reason | default "") | is-empty) or ($fb_exp_cmd | str contains "--delta-base") {
+      fail $"self-test graceful fallback (explicit) mismatch: ($fb_exp_cas | to json --raw)"
+    }
+    $checks = ($checks | append { name: "delta_base_graceful_fallback_for_older_mantle", passed: true })
+
     rm -rf $tmp_root
     if ($tmp_root | path exists) {
       fail $"self-test failed to clean up temporary directory: ($tmp_root)"
@@ -2943,6 +3239,7 @@ def main [
   --blake3: string = ""         # 64-hex BLAKE3 digest for catalog.lock.ncl (required in --store-path mode unless resolved by mantle store info)
   --nar-hash: string = ""       # SRI nar_hash for catalog.lock.ncl (required in --store-path mode unless resolved by mantle store info)
   --cas-url: string = ""        # Optional Aspen CAS HTTP(S) URL or binary cache s3:// / local path
+  --delta-base: string = ""     # Optional prior store path for delta publishing (auto-detected from catalog.lock.ncl if on local disk)
   --host: string = "aspen3"     # Target OnixOS host (default: aspen3)
   --repo: string = "."          # Path to onix-core repository root (default: .)
   --state-dir: string = ""      # Optional Mantle state directory override
@@ -2954,5 +3251,5 @@ def main [
   --json                        # Emit structured JSON report
 ] {
   let effective_verify = ($verify and (not $no_verify))
-  execute-pin $package $keys $store_path $source_dir $name $arch $source_rev $blake3 $nar_hash $cas_url $host $repo $state_dir $mantle_bin $allow_stale_digests $dry_run $effective_verify $json
+  execute-pin $package $keys $store_path $source_dir $name $arch $source_rev $blake3 $nar_hash $cas_url $delta_base $host $repo $state_dir $mantle_bin $allow_stale_digests $dry_run $effective_verify $json
 }
