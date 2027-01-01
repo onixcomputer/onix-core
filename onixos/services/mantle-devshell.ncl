@@ -50,6 +50,10 @@ fun onix =>
     std.is_string host
     && (host == "" || std.string.is_match "^[A-Za-z0-9._@:-]+$" host)
   in
+  let is_valid_compile_slot_fairness = fun mode =>
+    std.is_string mode
+    && std.array.elem mode ["fifo", "fewest-held"]
+  in
   let _validate_settings_impl = fun cfg =>
     if !(is_valid_abs_dir cfg.gc_root_dir) then
       'Error {
@@ -70,6 +74,22 @@ fun onix =>
     else if !(is_valid_abs_dir cfg.rust_cache_socket) then
       'Error {
         message = "mantle-devshell: rust_cache_socket must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.rust_cache_socket}')",
+      }
+    else if !(is_valid_abs_dir cfg.gocache_prog_bin) then
+      'Error {
+        message = "mantle-devshell: gocache_prog_bin must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.gocache_prog_bin}')",
+      }
+    else if !(is_valid_abs_dir cfg.gocache_dir) then
+      'Error {
+        message = "mantle-devshell: gocache_dir must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.gocache_dir}')",
+      }
+    else if !(is_valid_abs_dir cfg.cc_cache_socket) then
+      'Error {
+        message = "mantle-devshell: cc_cache_socket must be a safe non-root absolute path without '..' or whitespace (got '%{cfg.cc_cache_socket}')",
+      }
+    else if !(is_valid_compile_slot_fairness cfg.compile_slot_fairness) then
+      'Error {
+        message = "mantle-devshell: compile_slot_fairness must be one of 'fifo' or 'fewest-held' (got '%{cfg.compile_slot_fairness}')",
       }
     else if !(is_valid_url cfg.rust_cache_cas_endpoint) then
       'Error {
@@ -195,6 +215,41 @@ fun onix =>
           | String
           | default
           = "http://127.0.0.1:7780",
+        enable_gocache_prog
+          | doc "Dynamically export GOCACHEPROG to mantle-gocache-prog in shell/fish/Nushell snippets when the binary is executable (fail-open)."
+          | Bool
+          | default
+          = true,
+        gocache_prog_bin
+          | doc "Absolute path to the mantle-gocache-prog binary exported as GOCACHEPROG when executable."
+          | String
+          | default
+          = "/run/current-system/sw/bin/mantle-gocache-prog",
+        gocache_dir
+          | doc "Shared Go compile cache directory used when writable; shell snippets fall back to per-user XDG cache when unprivileged."
+          | String
+          | default
+          = "/var/cache/mantle-gocache",
+        cc_cache_socket
+          | doc "Absolute path to the mantle-cc-driver / compile-cache Unix-domain socket exported as MANTLE_CC_CACHE_SOCKET when active."
+          | String
+          | default
+          = "/run/mantle-rust-cache/daemon.sock",
+        rust_cache_async_shared_publish
+          | doc "Enable non-blocking async shared-CAS publication (MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=1) when mantle-rust-cache is active."
+          | Bool
+          | default
+          = true,
+        compile_slot_fairness
+          | doc "Compile-slot scheduling fairness policy exported as MANTLE_COMPILE_SLOT_FAIRNESS ('fifo' or 'fewest-held')."
+          | String
+          | default
+          = "fewest-held",
+        chunk_affinity_enabled
+          | doc "Enable chunk-affinity remote builder placement (MANTLE_CHUNK_AFFINITY_ENABLED=1) when mantle-rust-cache is active."
+          | Bool
+          | default
+          = true,
       },
     },
 
@@ -207,6 +262,8 @@ fun onix =>
       let has_substituters = std.array.length cfg.substituters > 0 in
       let has_devshell_caches = std.array.length cfg.devshell_cache_urls > 0 in
       let has_remote_eval = cfg.remote_eval_host != "" in
+      let async_shared_publish_flag = if cfg.rust_cache_async_shared_publish then "1" else "0" in
+      let chunk_affinity_flag = if cfg.chunk_affinity_enabled then "1" else "0" in
 
       let devshell_toml = m%"
 # Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.
@@ -225,6 +282,17 @@ rustc_wrapper = %{toml_string cfg.rustc_wrapper_bin}
 policy_file = %{toml_string cfg.rust_cache_policy_file}
 socket_path = %{toml_string cfg.rust_cache_socket}
 cas_endpoint = %{toml_string cfg.rust_cache_cas_endpoint}
+async_shared_publish = %{toml_bool cfg.rust_cache_async_shared_publish}
+compile_slot_fairness = %{toml_string cfg.compile_slot_fairness}
+chunk_affinity_enabled = %{toml_bool cfg.chunk_affinity_enabled}
+
+[cc_cache]
+socket_path = %{toml_string cfg.cc_cache_socket}
+
+[go_cache]
+enabled = %{toml_bool cfg.enable_gocache_prog}
+gocache_prog = %{toml_string cfg.gocache_prog_bin}
+gocache_dir = %{toml_string cfg.gocache_dir}
 "% in
 
       let direnv_stdlib_sh = m%"
@@ -558,48 +626,182 @@ exec "$MANTLE_BIN" compat install --bin-dir "$BIN_DIR"
       let rust_cache_env_file =
         std.string.join
           "\n"
-          [
-            "# Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.",
-            "# Cargo + mantle-rust-cache environment (127.0.0.1:7780 backed by direct-LAN Iroh :7781).",
-            "RUSTC_WRAPPER=%{cfg.rustc_wrapper_bin}",
-            "MANTLE_RUST_CACHE_POLICY=%{cfg.rust_cache_policy_file}",
-            "KILN_MANTLE_RUST_CACHE_SOCKET=%{cfg.rust_cache_socket}",
-            "MANTLE_RUST_CACHE_CAS_ENDPOINT=%{cfg.rust_cache_cas_endpoint}",
-          ]
+          (
+            [
+              "# Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.",
+              "# Polyglot Cargo/Go/CC compile-cache environment (127.0.0.1:7780 backed by direct-LAN Iroh :7781).",
+              "RUSTC_WRAPPER=%{cfg.rustc_wrapper_bin}",
+              "MANTLE_RUST_CACHE_POLICY=%{cfg.rust_cache_policy_file}",
+              "KILN_MANTLE_RUST_CACHE_SOCKET=%{cfg.rust_cache_socket}",
+              "MANTLE_RUST_CACHE_CAS_ENDPOINT=%{cfg.rust_cache_cas_endpoint}",
+              "MANTLE_CC_CACHE_SOCKET=%{cfg.cc_cache_socket}",
+              "MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=%{async_shared_publish_flag}",
+              "MANTLE_COMPILE_SLOT_FAIRNESS=%{cfg.compile_slot_fairness}",
+              "MANTLE_CHUNK_AFFINITY_ENABLED=%{chunk_affinity_flag}",
+            ]
+            @ (
+              if cfg.enable_gocache_prog then
+                [
+                  "GOCACHEPROG=%{cfg.gocache_prog_bin}",
+                  "MANTLE_GOCACHE_DIR=%{cfg.gocache_dir}",
+                ]
+              else
+                []
+            )
+          )
         ++ "\n"
       in
 
-      let rust_cache_profile_sh = m%"
+      let gocache_profile_sh_snippet =
+        if cfg.enable_gocache_prog then
+          "\n"
+          ++ m%"
+if [ -z "${GOCACHEPROG+x}" ] \
+  && [ -x %{sh_single_quote cfg.gocache_prog_bin} ]; then
+  export GOCACHEPROG=%{sh_single_quote cfg.gocache_prog_bin}
+  if [ -z "${MANTLE_GOCACHE_DIR+x}" ]; then
+    if [ -d %{sh_single_quote cfg.gocache_dir} ] && [ -w %{sh_single_quote cfg.gocache_dir} ]; then
+      export MANTLE_GOCACHE_DIR=%{sh_single_quote cfg.gocache_dir}
+    elif [ -n "${XDG_CACHE_HOME:-}" ]; then
+      export MANTLE_GOCACHE_DIR="${XDG_CACHE_HOME}/mantle/gocache"
+    elif [ -n "${HOME:-}" ]; then
+      export MANTLE_GOCACHE_DIR="${HOME}/.cache/mantle/gocache"
+    fi
+  fi
+fi
+"%
+        else
+          ""
+      in
+
+      let rust_cache_profile_sh =
+        m%"
 # Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.
-# Automatically share compiled Rust crate artifacts across the fleet through
-# mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781).
+# Automatically share compiled Rust, Go, and C/C++ artifacts across the fleet through
+# mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781), mantle-gocache-prog,
+# and mantle-cc-driver.
 export MANTLE_RUST_CACHE_POLICY="${MANTLE_RUST_CACHE_POLICY:-%{cfg.rust_cache_policy_file}}"
 export KILN_MANTLE_RUST_CACHE_SOCKET="${KILN_MANTLE_RUST_CACHE_SOCKET:-%{cfg.rust_cache_socket}}"
 export MANTLE_RUST_CACHE_CAS_ENDPOINT="${MANTLE_RUST_CACHE_CAS_ENDPOINT:-%{cfg.rust_cache_cas_endpoint}}"
-if [ -z "${RUSTC_WRAPPER+x}" ] \
-  && [ -x %{sh_single_quote cfg.rustc_wrapper_bin} ] \
+if [ -x %{sh_single_quote cfg.rustc_wrapper_bin} ] \
   && [ -r "${MANTLE_RUST_CACHE_POLICY}" ] \
   && [ -S "${KILN_MANTLE_RUST_CACHE_SOCKET}" ]; then
-  export RUSTC_WRAPPER=%{sh_single_quote cfg.rustc_wrapper_bin}
+  if [ -z "${RUSTC_WRAPPER+x}" ]; then
+    export RUSTC_WRAPPER=%{sh_single_quote cfg.rustc_wrapper_bin}
+  fi
+  if [ -z "${MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH+x}" ]; then
+    export MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=%{async_shared_publish_flag}
+  fi
+  if [ -z "${MANTLE_COMPILE_SLOT_FAIRNESS+x}" ]; then
+    export MANTLE_COMPILE_SLOT_FAIRNESS=%{sh_single_quote cfg.compile_slot_fairness}
+  fi
+  if [ -z "${MANTLE_CHUNK_AFFINITY_ENABLED+x}" ]; then
+    export MANTLE_CHUNK_AFFINITY_ENABLED=%{chunk_affinity_flag}
+  fi
 fi
-"% in
+if [ -z "${MANTLE_CC_CACHE_SOCKET+x}" ] \
+  && [ -S %{sh_single_quote cfg.cc_cache_socket} ]; then
+  export MANTLE_CC_CACHE_SOCKET=%{sh_single_quote cfg.cc_cache_socket}
+fi
+"%
+        ++ gocache_profile_sh_snippet
+        ++ "\n"
+      in
 
-      let rust_cache_fish_conf = m%"
+      let gocache_fish_snippet =
+        if cfg.enable_gocache_prog then
+          "\n"
+          ++ m%"
+if not set -q GOCACHEPROG; and test -x %{sh_single_quote cfg.gocache_prog_bin}
+  set -gx GOCACHEPROG %{sh_single_quote cfg.gocache_prog_bin}
+  if not set -q MANTLE_GOCACHE_DIR
+    if test -d %{sh_single_quote cfg.gocache_dir}; and test -w %{sh_single_quote cfg.gocache_dir}
+      set -gx MANTLE_GOCACHE_DIR %{sh_single_quote cfg.gocache_dir}
+    else if set -q XDG_CACHE_HOME; and test -n "$XDG_CACHE_HOME"
+      set -gx MANTLE_GOCACHE_DIR "$XDG_CACHE_HOME/mantle/gocache"
+    else if set -q HOME; and test -n "$HOME"
+      set -gx MANTLE_GOCACHE_DIR "$HOME/.cache/mantle/gocache"
+    end
+  end
+end
+"%
+        else
+          ""
+      in
+
+      let rust_cache_fish_conf =
+        m%"
 # Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.
-# Automatically share compiled Rust crate artifacts across the fleet through
-# mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781).
+# Automatically share compiled Rust, Go, and C/C++ artifacts across the fleet through
+# mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781), mantle-gocache-prog,
+# and mantle-cc-driver.
 if not set -q MANTLE_RUST_CACHE_POLICY; set -gx MANTLE_RUST_CACHE_POLICY %{sh_single_quote cfg.rust_cache_policy_file}; end
 if not set -q KILN_MANTLE_RUST_CACHE_SOCKET; set -gx KILN_MANTLE_RUST_CACHE_SOCKET %{sh_single_quote cfg.rust_cache_socket}; end
 if not set -q MANTLE_RUST_CACHE_CAS_ENDPOINT; set -gx MANTLE_RUST_CACHE_CAS_ENDPOINT %{sh_single_quote cfg.rust_cache_cas_endpoint}; end
-if not set -q RUSTC_WRAPPER; and test -x %{sh_single_quote cfg.rustc_wrapper_bin}; and test -r "$MANTLE_RUST_CACHE_POLICY"; and test -S "$KILN_MANTLE_RUST_CACHE_SOCKET"
-  set -gx RUSTC_WRAPPER %{sh_single_quote cfg.rustc_wrapper_bin}
+if test -x %{sh_single_quote cfg.rustc_wrapper_bin}; and test -r "$MANTLE_RUST_CACHE_POLICY"; and test -S "$KILN_MANTLE_RUST_CACHE_SOCKET"
+  if not set -q RUSTC_WRAPPER
+    set -gx RUSTC_WRAPPER %{sh_single_quote cfg.rustc_wrapper_bin}
+  end
+  if not set -q MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH
+    set -gx MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH %{async_shared_publish_flag}
+  end
+  if not set -q MANTLE_COMPILE_SLOT_FAIRNESS
+    set -gx MANTLE_COMPILE_SLOT_FAIRNESS %{sh_single_quote cfg.compile_slot_fairness}
+  end
+  if not set -q MANTLE_CHUNK_AFFINITY_ENABLED
+    set -gx MANTLE_CHUNK_AFFINITY_ENABLED %{chunk_affinity_flag}
+  end
 end
-"% in
+if not set -q MANTLE_CC_CACHE_SOCKET; and test -S %{sh_single_quote cfg.cc_cache_socket}
+  set -gx MANTLE_CC_CACHE_SOCKET %{sh_single_quote cfg.cc_cache_socket}
+end
+"%
+        ++ gocache_fish_snippet
+        ++ "\n"
+      in
 
-      let rust_cache_nu = m%"
+      let gocache_nu_snippet =
+        if cfg.enable_gocache_prog then
+          "\n"
+          ++ m%"
+  let gocache_prog = %{toml_string cfg.gocache_prog_bin}
+  let gocache_exec = (try {
+    ($gocache_prog | path exists) and ((ls -D -l ($gocache_prog | path expand) | get 0.mode) | str contains "x")
+  } catch { false })
+  if ("GOCACHEPROG" not-in $env) and $gocache_exec {
+    $env.GOCACHEPROG = $gocache_prog
+    if ("MANTLE_GOCACHE_DIR" not-in $env) {
+      let default_gocache_dir = %{toml_string cfg.gocache_dir}
+      let dir_writable = (try {
+        if ($default_gocache_dir | path exists) and (($default_gocache_dir | path type) == "dir") {
+          let probe = ($default_gocache_dir | path join $".mantle-gocache-probe-($nu.pid)")
+          "" | save -f $probe
+          rm -f $probe
+          true
+        } else {
+          false
+        }
+      } catch { false })
+      if $dir_writable {
+        $env.MANTLE_GOCACHE_DIR = $default_gocache_dir
+      } else if (($env.XDG_CACHE_HOME? | default "") | is-not-empty) {
+        $env.MANTLE_GOCACHE_DIR = ($env.XDG_CACHE_HOME | path join "mantle" "gocache")
+      } else if (($env.HOME? | default "") | is-not-empty) {
+        $env.MANTLE_GOCACHE_DIR = ($env.HOME | path join ".cache" "mantle" "gocache")
+      }
+    }
+  }
+"%
+        else
+          ""
+      in
+
+      let rust_cache_nu =
+        m%"
 # Managed by OnixOS module onix-core/mantle-devshell. Do not edit manually.
-# Source with `use /etc/mantle/rust-cache-env.nu` to share Cargo crate builds
-# through mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781).
+# Source with `use /etc/mantle/rust-cache-env.nu` to share Cargo, Go, and C/C++ builds
+# through mantle-rust-cache (127.0.0.1:7780 + direct-LAN Iroh :7781), mantle-gocache-prog,
+# and mantle-cc-driver.
 export-env {
   if ("MANTLE_RUST_CACHE_POLICY" not-in $env) {
     $env.MANTLE_RUST_CACHE_POLICY = %{toml_string cfg.rust_cache_policy_file}
@@ -611,11 +813,33 @@ export-env {
     $env.MANTLE_RUST_CACHE_CAS_ENDPOINT = %{toml_string cfg.rust_cache_cas_endpoint}
   }
   let wrapper = %{toml_string cfg.rustc_wrapper_bin}
-  if ("RUSTC_WRAPPER" not-in $env) and ($wrapper | path exists) and ($env.MANTLE_RUST_CACHE_POLICY | path exists) and ($env.KILN_MANTLE_RUST_CACHE_SOCKET | path exists) {
-    $env.RUSTC_WRAPPER = $wrapper
+  let wrapper_exec = (try {
+    ($wrapper | path exists) and ((ls -D -l ($wrapper | path expand) | get 0.mode) | str contains "x")
+  } catch { false })
+  let sock_active = (try { ($env.KILN_MANTLE_RUST_CACHE_SOCKET | path type) == "socket" } catch { false })
+  if $wrapper_exec and ($env.MANTLE_RUST_CACHE_POLICY | path exists) and $sock_active {
+    if ("RUSTC_WRAPPER" not-in $env) {
+      $env.RUSTC_WRAPPER = $wrapper
+    }
+    if ("MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH" not-in $env) {
+      $env.MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH = %{toml_string async_shared_publish_flag}
+    }
+    if ("MANTLE_COMPILE_SLOT_FAIRNESS" not-in $env) {
+      $env.MANTLE_COMPILE_SLOT_FAIRNESS = %{toml_string cfg.compile_slot_fairness}
+    }
+    if ("MANTLE_CHUNK_AFFINITY_ENABLED" not-in $env) {
+      $env.MANTLE_CHUNK_AFFINITY_ENABLED = %{toml_string chunk_affinity_flag}
+    }
   }
-}
-"% in
+  let cc_sock = %{toml_string cfg.cc_cache_socket}
+  let cc_sock_active = (try { ($cc_sock | path type) == "socket" } catch { false })
+  if ("MANTLE_CC_CACHE_SOCKET" not-in $env) and $cc_sock_active {
+    $env.MANTLE_CC_CACHE_SOCKET = $cc_sock
+  }
+"%
+        ++ gocache_nu_snippet
+        ++ "\n}\n"
+      in
 
       let rust_cache_files =
         if cfg.enable_rust_cache_wrapper then
@@ -735,6 +959,7 @@ export-env {
           environment = env_exports,
           tmpfiles =
             ["d %{cfg.gc_root_dir} 0775 root wheel -"]
+            @ (if cfg.enable_gocache_prog then ["d %{cfg.gocache_dir} 0775 root wheel -"] else [])
             @ (if cfg.enable_compat_shims then ["d %{cfg.compat_shim_dir} 0755 root root -"] else []),
           files =
             {
@@ -794,6 +1019,15 @@ export-env {
           enable_rust_cache_wrapper = false,
         }
       in
+      let custom_polyglot =
+        run {
+          enable_gocache_prog = false,
+          cc_cache_socket = "/run/mantle-cc/daemon.sock",
+          rust_cache_async_shared_publish = false,
+          compile_slot_fairness = "fifo",
+          chunk_affinity_enabled = false,
+        }
+      in
       let shims_manifest = std.deserialize 'Json with_shims.files."mantle/compat-shims.json".text in
       let has_nix_pkg = fun pkg_name =>
         pkg_name == "nix"
@@ -813,6 +1047,13 @@ export-env {
         rust_cache_policy_file = "/etc/kiln/mantle-rust-cache-policy.json",
         rust_cache_socket = "/run/mantle-rust-cache/daemon.sock",
         rust_cache_cas_endpoint = "http://127.0.0.1:7780",
+        enable_gocache_prog = true,
+        gocache_prog_bin = "/run/current-system/sw/bin/mantle-gocache-prog",
+        gocache_dir = "/var/cache/mantle-gocache",
+        cc_cache_socket = "/run/mantle-rust-cache/daemon.sock",
+        rust_cache_async_shared_publish = true,
+        compile_slot_fairness = "fewest-held",
+        chunk_affinity_enabled = true,
       }
       in
       [
@@ -823,6 +1064,7 @@ export-env {
         sample.environment.MANTLE_SUBSTITUTERS == "https://cache.nixos.org",
         sample.environment.MANTLE_DEVSHELL_GC_ROOT_DIR == "/var/lib/mantle/gcroots/devshells",
         !(std.record.has_field "RUSTC_WRAPPER" sample.environment),
+        !(std.record.has_field "GOCACHEPROG" sample.environment),
         sample.environment.MANTLE_RUST_CACHE_POLICY == "/etc/kiln/mantle-rust-cache-policy.json",
         sample.environment.KILN_MANTLE_RUST_CACHE_SOCKET == "/run/mantle-rust-cache/daemon.sock",
         sample.environment.MANTLE_RUST_CACHE_CAS_ENDPOINT == "http://127.0.0.1:7780",
@@ -846,13 +1088,43 @@ export-env {
         std.string.contains "enabled = true" sample.files."mantle/devshell.toml".text,
         std.string.contains "rustc_wrapper = \"/run/current-system/sw/bin/mantle-rustc-wrapper\"" sample.files."mantle/devshell.toml".text,
         std.string.contains "cas_endpoint = \"http://127.0.0.1:7780\"" sample.files."mantle/devshell.toml".text,
+        std.string.contains "async_shared_publish = true" sample.files."mantle/devshell.toml".text,
+        std.string.contains "compile_slot_fairness = \"fewest-held\"" sample.files."mantle/devshell.toml".text,
+        std.string.contains "chunk_affinity_enabled = true" sample.files."mantle/devshell.toml".text,
+        std.string.contains "[cc_cache]" sample.files."mantle/devshell.toml".text,
+        std.string.contains "[go_cache]" sample.files."mantle/devshell.toml".text,
+        std.string.contains "gocache_prog = \"/run/current-system/sw/bin/mantle-gocache-prog\"" sample.files."mantle/devshell.toml".text,
+        std.string.contains "gocache_dir = \"/var/cache/mantle-gocache\"" sample.files."mantle/devshell.toml".text,
         std.string.contains "RUSTC_WRAPPER=/run/current-system/sw/bin/mantle-rustc-wrapper" sample.files."mantle/rust-cache.env".text,
         std.string.contains "MANTLE_RUST_CACHE_POLICY=/etc/kiln/mantle-rust-cache-policy.json" sample.files."mantle/rust-cache.env".text,
         std.string.contains "KILN_MANTLE_RUST_CACHE_SOCKET=/run/mantle-rust-cache/daemon.sock" sample.files."mantle/rust-cache.env".text,
         std.string.contains "MANTLE_RUST_CACHE_CAS_ENDPOINT=http://127.0.0.1:7780" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "MANTLE_CC_CACHE_SOCKET=/run/mantle-rust-cache/daemon.sock" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=1" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "MANTLE_COMPILE_SLOT_FAIRNESS=fewest-held" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "MANTLE_CHUNK_AFFINITY_ENABLED=1" sample.files."mantle/rust-cache.env".text,
+        std.string.contains "GOCACHEPROG=/run/current-system/sw/bin/mantle-gocache-prog" sample.files."mantle/rust-cache.env".text,
         std.string.contains "export RUSTC_WRAPPER='/run/current-system/sw/bin/mantle-rustc-wrapper'" sample.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=1" sample.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export MANTLE_COMPILE_SLOT_FAIRNESS='fewest-held'" sample.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export MANTLE_CHUNK_AFFINITY_ENABLED=1" sample.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export MANTLE_CC_CACHE_SOCKET='/run/mantle-rust-cache/daemon.sock'" sample.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export GOCACHEPROG='/run/current-system/sw/bin/mantle-gocache-prog'" sample.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "XDG_CACHE_HOME" sample.files."profile.d/mantle-rust-cache.sh".text,
         std.string.contains "set -gx RUSTC_WRAPPER '/run/current-system/sw/bin/mantle-rustc-wrapper'" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
+        std.string.contains "set -gx MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH 1" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
+        std.string.contains "set -gx MANTLE_COMPILE_SLOT_FAIRNESS 'fewest-held'" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
+        std.string.contains "set -gx MANTLE_CHUNK_AFFINITY_ENABLED 1" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
+        std.string.contains "set -gx MANTLE_CC_CACHE_SOCKET '/run/mantle-rust-cache/daemon.sock'" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
+        std.string.contains "set -gx GOCACHEPROG '/run/current-system/sw/bin/mantle-gocache-prog'" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
+        std.string.contains "XDG_CACHE_HOME" sample.files."fish/conf.d/mantle-rust-cache.fish".text,
         std.string.contains "$env.RUSTC_WRAPPER = $wrapper" sample.files."mantle/rust-cache-env.nu".text,
+        std.string.contains "$env.MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH = \"1\"" sample.files."mantle/rust-cache-env.nu".text,
+        std.string.contains "$env.MANTLE_COMPILE_SLOT_FAIRNESS = \"fewest-held\"" sample.files."mantle/rust-cache-env.nu".text,
+        std.string.contains "$env.MANTLE_CHUNK_AFFINITY_ENABLED = \"1\"" sample.files."mantle/rust-cache-env.nu".text,
+        std.string.contains "$env.MANTLE_CC_CACHE_SOCKET = $cc_sock" sample.files."mantle/rust-cache-env.nu".text,
+        std.string.contains "$env.GOCACHEPROG = $gocache_prog" sample.files."mantle/rust-cache-env.nu".text,
+        std.string.contains "XDG_CACHE_HOME" sample.files."mantle/rust-cache-env.nu".text,
         std.string.contains ". /etc/profile.d/mantle-rust-cache.sh" sample.files."direnv/lib/zz-mantle-direnv.sh".text,
         std.string.contains "use_mantle()" sample.files."direnv/lib/zz-mantle-direnv.sh".text,
         std.string.contains "use_flake()" sample.files."direnv/lib/zz-mantle-direnv.sh".text,
@@ -863,6 +1135,20 @@ export-env {
         !(std.string.contains "MANTLE_DEVSHELL_CACHE_URLS" sample.files."profile.d/mantle-devshell.sh".text),
         !(std.string.contains "MANTLE_REMOTE_EVAL_HOST" sample.files."profile.d/mantle-devshell.sh".text),
         std.array.elem "d /var/lib/mantle/gcroots/devshells 0775 root wheel -" sample.tmpfiles,
+        std.array.elem "d /var/cache/mantle-gocache 0775 root wheel -" sample.tmpfiles,
+        # Custom polyglot overrides: GOCACHEPROG disabled, fifo fairness, async publish & chunk affinity off, custom cc socket
+        !(std.string.contains "GOCACHEPROG" custom_polyglot.files."profile.d/mantle-rust-cache.sh".text),
+        !(std.string.contains "GOCACHEPROG" custom_polyglot.files."fish/conf.d/mantle-rust-cache.fish".text),
+        !(std.string.contains "GOCACHEPROG" custom_polyglot.files."mantle/rust-cache-env.nu".text),
+        !(std.string.contains "GOCACHEPROG" custom_polyglot.files."mantle/rust-cache.env".text),
+        !(std.array.elem "d /var/cache/mantle-gocache 0775 root wheel -" custom_polyglot.tmpfiles),
+        std.string.contains "export MANTLE_COMPILE_SLOT_FAIRNESS='fifo'" custom_polyglot.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export MANTLE_RUST_CACHE_ASYNC_SHARED_PUBLISH=0" custom_polyglot.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export MANTLE_CHUNK_AFFINITY_ENABLED=0" custom_polyglot.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "export MANTLE_CC_CACHE_SOCKET='/run/mantle-cc/daemon.sock'" custom_polyglot.files."profile.d/mantle-rust-cache.sh".text,
+        std.string.contains "compile_slot_fairness = \"fifo\"" custom_polyglot.files."mantle/devshell.toml".text,
+        std.string.contains "async_shared_publish = false" custom_polyglot.files."mantle/devshell.toml".text,
+        std.string.contains "chunk_affinity_enabled = false" custom_polyglot.files."mantle/devshell.toml".text,
         # Rust-cache wrapper disabled: omits RUSTC_WRAPPER env & rust-cache helper snippets
         !(std.record.has_field "RUSTC_WRAPPER" no_rust_cache.environment),
         !(std.record.has_field "MANTLE_RUST_CACHE_POLICY" no_rust_cache.environment),
@@ -898,14 +1184,19 @@ export-env {
         !(std.record.has_field "profile.d/mantle-devshell.sh" minimal.files),
         !(std.record.has_field "fish/conf.d/mantle-devshell.fish" minimal.files),
         std.record.has_field "mantle/devshell.toml" minimal.files,
-        # Validator positive & negative checks (including rust-cache paths & zero-CGNAT URL enforcement)
+        # Validator positive & negative checks (including polyglot compile-cache paths, fairness, & zero-CGNAT URL enforcement)
         onix.testing.assert_ok (_validate_settings_impl base_valid_cfg),
+        onix.testing.assert_ok (_validate_settings_impl (base_valid_cfg & { compile_slot_fairness | force = "fifo" })),
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { gc_root_dir | force = "relative/path" })) "gc_root_dir",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { gc_root_dir | force = "/var/lib/../etc" })) "gc_root_dir",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { compat_shim_dir | force = "/" })) "compat_shim_dir",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rustc_wrapper_bin | force = "mantle-rustc-wrapper" })) "rustc_wrapper_bin",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_policy_file | force = "/etc/../shadow" })) "rust_cache_policy_file",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_socket | force = "/" })) "rust_cache_socket",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { gocache_prog_bin | force = "mantle-gocache-prog" })) "gocache_prog_bin",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { gocache_dir | force = "/var/cache/../tmp" })) "gocache_dir",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { cc_cache_socket | force = "/" })) "cc_cache_socket",
+        onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { compile_slot_fairness | force = "random" })) "compile_slot_fairness",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_cas_endpoint | force = "http://100.106.23.67:7780" })) "rust_cache_cas_endpoint",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { rust_cache_cas_endpoint | force = "http://aspen1.tail1234.ts.net:7780" })) "rust_cache_cas_endpoint",
         onix.testing.assert_error_contains (_validate_settings_impl (base_valid_cfg & { substituters | force = ["not-a-url"] })) "substituters",
