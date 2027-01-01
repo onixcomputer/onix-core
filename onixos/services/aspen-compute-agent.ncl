@@ -375,7 +375,7 @@ fun onix =>
           | doc "Automatically append jobserver_group (default 'wheel') to SupplementaryGroups and user extra_groups so aspen-compute-agent has rw access to the 0660 shared jobserver FIFO."
           | Bool
           | default
-          = false,
+          = true,
       },
     },
 
@@ -464,7 +464,7 @@ fun onix =>
           if std.record.has_field "join_jobserver_group" cfg then
             cfg.join_jobserver_group
           else
-            false
+            true
         in
         let effective_supplementary_groups =
           fleet.dedup_strings (
@@ -773,6 +773,24 @@ fun onix =>
       in
       let custom_sched_svc = custom_sched_sample.units."aspen-compute-agent.service".sections.Service in
       let custom_sched_doc = std.deserialize 'Json custom_sched_sample.files."aspen-fabric/compute-agent.json".text in
+      let opt_out_jobserver_sample =
+        (
+          impl (
+            onix.testing.mock_args {
+              service = "aspen-compute-agent",
+              role_name = 'host,
+              instance_name = "aspen-compute-agent",
+              machine_name = "aspen1",
+              settings = base_cfg & { join_jobserver_group = false },
+              packages = {
+                molten = "/nix/store/molten-pkg",
+              },
+            }
+          )
+        ).output.host
+      in
+      let opt_out_jobserver_svc = opt_out_jobserver_sample.units."aspen-compute-agent.service".sections.Service in
+      let opt_out_jobserver_doc = std.deserialize 'Json opt_out_jobserver_sample.files."aspen-fabric/compute-agent.json".text in
       [
         cfg_doc.schema == "aspen.compute-agent.config.v1",
         cfg_doc.host == "aspen1",
@@ -786,7 +804,11 @@ fun onix =>
         cfg_doc.hardware.memory_gib == 128,
         std.array.length cfg_doc.hardware.accelerators == 1,
         svc.Delegate == "yes",
-        svc.SupplementaryGroups == ["video", "render"],
+        svc.SupplementaryGroups == ["video", "render", "wheel"],
+        sample.users."aspen-compute-agent".extra_groups == ["video", "render", "wheel"],
+        opt_out_jobserver_svc.SupplementaryGroups == ["video", "render"],
+        opt_out_jobserver_sample.users."aspen-compute-agent".extra_groups == ["video", "render"],
+        !(std.array.elem "wheel" opt_out_jobserver_doc.device_groups),
         std.array.elem "systemd-tmpfiles-setup.service" sample.units."aspen-compute-agent.service".sections.Unit.After,
         std.array.elem "mantle-daemon.service" sample.units."aspen-compute-agent.service".sections.Unit.After,
         svc.RuntimeDirectory == "molten",

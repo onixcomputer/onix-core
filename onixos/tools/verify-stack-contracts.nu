@@ -1432,6 +1432,10 @@ def extract-ncl-role-default [ncl_prod: string, field_name: string, creds_defaul
         if ($int_m | is-not-empty) {
           return $int_m.0.v
         }
+        let bool_m = ($ln | parse -r '^=\s*(?<v>true|false)\s*,?$')
+        if ($bool_m | is-not-empty) {
+          return ($bool_m.0.v == "true")
+        }
         if ($ln =~ '^=\s*credentials\.default_socket_path\s*,?$') {
           return $creds_default_sock
         }
@@ -1548,6 +1552,9 @@ def check-fuse-unit-contracts [repo: string]: nothing -> record {
   #   a) `PATH` in `Service.Environment` puts `/run/wrappers/bin` FIRST and BEFORE `/run/current-system/sw/bin`
   #      so non-root services invoke setuid-root `/run/wrappers/bin/fusermount3`.
   #   b) `Service.ExecStopPost` unmounts cleanly via `/run/wrappers/bin/fusermount3 -uz`.
+  #   c) `Service.ExecStartPre` runs privileged (`+`) pure-Nushell stale-FUSE cleanup
+  #      (zero POSIX/sh/bash, zero `/nix/store/` paths) to unmount stale/ENOTCONN mounts and ensure
+  #      mountpoint directory existence + ownership before FUSE startup.
   let t0 = (date now)
   let mantle_svcs = (try { glob ($repo | path join "onixos/services/mantle-*.ncl") | sort } catch { [] })
   mut audited = []
@@ -1582,6 +1589,7 @@ def check-fuse-unit-contracts [repo: string]: nothing -> record {
       $fuse_units_in_file = $fuse_units_in_file + 1
       let svc_block = (extract-brace-block $block '^\s*Service\s*=')
       let env_expr = (extract-ncl-field-expr $svc_block "Environment")
+      let start_pre_expr = (extract-ncl-field-expr $svc_block "ExecStartPre")
       let stop_post_expr = (extract-ncl-field-expr $svc_block "ExecStopPost")
       mut unit_violations = []
 
@@ -1649,6 +1657,64 @@ def check-fuse-unit-contracts [repo: string]: nothing -> record {
         })
       }
 
+      # (c) Verify privileged (+) pure-Nushell ExecStartPre stale-FUSE cleanup (zero POSIX/sh/bash, zero /nix/store/).
+      let start_pre_trimmed = ($start_pre_expr | str trim)
+      if ($start_pre_trimmed | is-empty) {
+        $unit_violations = ($unit_violations | append {
+          path: $rel
+          unit: $u.unit
+          line: $u.line
+          rule: "fuse_unit_missing_exec_start_pre"
+          message: $"FUSE unit `($u.unit)` is missing privileged `ExecStartPre` stale-FUSE cleanup"
+        })
+      } else {
+        if not ($start_pre_trimmed =~ '"\+') {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_unprivileged_exec_start_pre"
+            message: $"FUSE unit `($u.unit)` ExecStartPre must use `+` privileged prefix to unmount stale/ENOTCONN FUSE mounts and chown mountpoint"
+          })
+        }
+        if not ($start_pre_trimmed =~ '(?:/nu\b|%\{(?:cfg\.)?nu_bin\}|%\{p\.nushell\}/bin/nu)') {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_non_nushell_exec_start_pre"
+            message: $"FUSE unit `($u.unit)` ExecStartPre must use pure Nushell (`nu`), not POSIX shell"
+          })
+        }
+        if ($start_pre_trimmed =~ '(?:/bin/sh|/bin/bash|\bsh\s+-c|\bbash\s+-c)') {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_posix_shell_exec_start_pre"
+            message: $"FUSE unit `($u.unit)` ExecStartPre must not invoke POSIX sh/bash"
+          })
+        }
+        if ($start_pre_trimmed | str contains "/nix/store/") {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_nix_store_in_exec_start_pre"
+            message: $"FUSE unit `($u.unit)` ExecStartPre must not contain raw `/nix/store/` paths"
+          })
+        }
+        if (not ($start_pre_trimmed | str contains "fusermount3")) or (not ($start_pre_trimmed =~ 'umount\s+-l')) or (not ($start_pre_trimmed | str contains "mkdir")) or (not ($start_pre_trimmed | str contains "chown")) {
+          $unit_violations = ($unit_violations | append {
+            path: $rel
+            unit: $u.unit
+            line: $u.line
+            rule: "fuse_unit_incomplete_stale_fuse_cleanup"
+            message: $"FUSE unit `($u.unit)` ExecStartPre must unmount stale FUSE (`fusermount3` + `umount -l`), `mkdir`, and `chown` mountpoint"
+          })
+        }
+      }
+
       for uv in $unit_violations {
         $violations = ($violations | append $uv)
       }
@@ -1657,6 +1723,7 @@ def check-fuse-unit-contracts [repo: string]: nothing -> record {
         unit: $u.unit
         line: $u.line
         path_env: $path_val
+        exec_start_pre: $start_pre_trimmed
         exec_stop_post: ($stop_post_expr | str trim)
         status: (if ($unit_violations | is-empty) { "pass" } else { "fail" })
       })
@@ -1694,7 +1761,7 @@ def check-fuse-unit-contracts [repo: string]: nothing -> record {
     return (make-check "fuse_unit_contract_audit" "fail" $t0 $"($violations | length) FUSE unit contract violation\(s\) across ($audited | length) FUSE unit\(s\)" $details)
   }
 
-  make-check "fuse_unit_contract_audit" "pass" $t0 $"($audited | length) FUSE unit\(s\) verified \(/run/wrappers/bin first in PATH + ExecStopPost fusermount3 -uz\)" $details
+  make-check "fuse_unit_contract_audit" "pass" $t0 $"($audited | length) FUSE unit\(s\) verified \(/run/wrappers/bin first in PATH + privileged nu ExecStartPre stale-FUSE cleanup + ExecStopPost fusermount3 -uz\)" $details
 }
 
 def check-nix-nickel-parity [repo: string]: nothing -> record {
@@ -2002,11 +2069,16 @@ def check-jobserver-live-perms-contracts [repo: string]: nothing -> record {
   #   b) `onixos/services/mantle-daemon.ncl` wires `jobserver_daemon_tmpfiles_entries`,
   #      `SupplementaryGroups = [eff_jobserver_group]`, and privileged `ExecStartPre = "+/run/current-system/sw/bin/systemd-tmpfiles --create --prefix=..."`.
   #   c) `onixos/services/aspen-compute-agent.ncl` wires `jobserver_tmpfiles_entries_with_group` (`d` + `z`)
-  #      when `manage_jobserver_dir` is enabled and orders `After` `mantle-daemon.service`.
+  #      when `manage_jobserver_dir` is enabled, defaults `join_jobserver_group = true`, and orders `After` `mantle-daemon.service`.
+  #   d) Host instances (`onixos/host/instances.ncl` + `onixos/host/*inventory*.ncl`) enabling `aspen-compute-agent`
+  #      alongside `mantle-daemon` never disable `join_jobserver_group`.
   let t0 = (date now)
   let cb_path = ($repo | path join "onixos/lib/compute-budget.ncl")
   let md_path = ($repo | path join "onixos/services/mantle-daemon.ncl")
   let ca_path = ($repo | path join "onixos/services/aspen-compute-agent.ncl")
+  let inst_path = ($repo | path join "onixos/host/instances.ncl")
+  let inv_path = ($repo | path join "onixos/host/inventory.ncl")
+  let host_inventories = (try { glob ($repo | path join "onixos/host/*inventory*.ncl") | sort } catch { [] })
 
   mut violations = []
 
@@ -2053,14 +2125,63 @@ def check-jobserver-live-perms-contracts [repo: string]: nothing -> record {
     if not ($ca_prod | str contains '"mantle-daemon.service"') {
       $violations = ($violations | append { path: "onixos/services/aspen-compute-agent.ncl", rule: "missing_after_mantle_daemon", message: "aspen-compute-agent.service Unit.After must include `mantle-daemon.service`" })
     }
+    if (extract-ncl-role-default $ca_prod "join_jobserver_group" "") != true {
+      $violations = ($violations | append { path: "onixos/services/aspen-compute-agent.ncl", rule: "join_jobserver_group_default_disabled", message: "aspen-compute-agent.ncl `roles.host.join_jobserver_group` must default to `true` so hosts never silently hit EACCES on jobserver.fifo" })
+    }
+    let ca_eff_join = (extract-ncl-let-binding $ca_prod "eff_join_jobserver_group")
+    if not ($ca_eff_join =~ '\belse\s+true\b') {
+      $violations = ($violations | append { path: "onixos/services/aspen-compute-agent.ncl", rule: "eff_join_jobserver_group_fallback_disabled", message: "aspen-compute-agent.ncl `eff_join_jobserver_group` fallback must default to `true`" })
+    }
+  }
+
+  mut checked_host_files = [
+    "onixos/lib/compute-budget.ncl"
+    "onixos/services/mantle-daemon.ncl"
+    "onixos/services/aspen-compute-agent.ncl"
+  ]
+
+  if not ($inst_path | path exists) {
+    $violations = ($violations | append { path: "onixos/host/instances.ncl", rule: "missing_file", message: "missing onixos/host/instances.ncl" })
+  } else {
+    $checked_host_files = ($checked_host_files | append "onixos/host/instances.ncl")
+    let inst_prod = (split-ncl-prod-lines (open --raw $inst_path) | each { |r| $r.text } | str join "\n")
+    let inv_prod = if ($inv_path | path exists) {
+      (split-ncl-prod-lines (open --raw $inv_path) | each { |r| $r.text } | str join "\n")
+    } else {
+      ""
+    }
+    let inst_ca_blk = (extract-brace-block $inst_prod '^\s*aspen-compute-agent\s*=\s*\{')
+    let inst_has_md = ($inst_prod =~ '^\s*mantle-daemon\s*=\s*\{') or ($inv_prod =~ '^\s*mantle-daemon\s*=\s*\{')
+    if ($inst_ca_blk | is-not-empty) and $inst_has_md {
+      if ($inst_ca_blk =~ 'join_jobserver_group\s*(?:\|[^=]+)?=\s*false\b') {
+        $violations = ($violations | append {
+          path: "onixos/host/instances.ncl"
+          rule: "host_instance_disables_join_jobserver_group"
+          message: "onixos/host/instances.ncl enables `aspen-compute-agent` alongside `mantle-daemon` and must NOT disable `join_jobserver_group`"
+        })
+      }
+    }
+  }
+
+  for inv_file in $host_inventories {
+    let rel_inv = ($inv_file | path relative-to $repo)
+    $checked_host_files = ($checked_host_files | append $rel_inv)
+    let inv_raw_prod = (split-ncl-prod-lines (open --raw $inv_file) | each { |r| $r.text } | str join "\n")
+    let inv_ca_blk = (extract-brace-block $inv_raw_prod '^\s*aspen-compute-agent\s*=\s*\{')
+    let inv_has_md = ($inv_raw_prod =~ '^\s*mantle-daemon\s*=\s*\{')
+    if ($inv_ca_blk | is-not-empty) and $inv_has_md {
+      if ($inv_ca_blk =~ 'join_jobserver_group\s*(?:\|[^=]+)?=\s*false\b') {
+        $violations = ($violations | append {
+          path: $rel_inv
+          rule: "host_inventory_disables_join_jobserver_group"
+          message: $"($rel_inv) enables `aspen-compute-agent` alongside `mantle-daemon` and must NOT disable `join_jobserver_group`"
+        })
+      }
+    }
   }
 
   let details = {
-    files_checked: [
-      "onixos/lib/compute-budget.ncl"
-      "onixos/services/mantle-daemon.ncl"
-      "onixos/services/aspen-compute-agent.ncl"
-    ]
+    files_checked: ($checked_host_files | uniq)
     violations: $violations
   }
 
@@ -2068,7 +2189,7 @@ def check-jobserver-live-perms-contracts [repo: string]: nothing -> record {
     return (make-check "jobserver_live_perms_audit" "fail" $t0 $"($violations | length) jobserver live-switch permission contract violation\(s\)" $details)
   }
 
-  make-check "jobserver_live_perms_audit" "pass" $t0 "3/3 modules enforce paired d+z setgid 2775 tmpfiles, 0660 FIFO group convergence, and privileged ExecStartPre live-switch sync" $details
+  make-check "jobserver_live_perms_audit" "pass" $t0 $"($checked_host_files | uniq | length)/($checked_host_files | uniq | length) files enforce paired d+z setgid 2775 tmpfiles, 0660 FIFO group convergence, join_jobserver_group enabled alongside mantle-daemon, and privileged ExecStartPre live-switch sync" $details
 }
 
 def main [

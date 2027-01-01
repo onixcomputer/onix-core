@@ -463,6 +463,7 @@ in
       settings = {
         role = "rdma-inference-voter",
         memory_gib = 64,
+        join_jobserver_group = true,
         capabilities = ["rocm", "vulkan", "gpu", "unified-memory", "thunderbolt-rdma", "raft-voter", "x86_64-linux"],
         accelerators = [
           {
