@@ -2968,8 +2968,8 @@ fun onix =>
       lock.packages.mantle-bin.blake3 == lock.packages.mantle.blake3,
       # 100.0% pure /mantle/store invariant on aspen3 (180/180 catalog entries, 0 /nix/store paths)
       (pkg_entries |> std.array.all (fun pair => std.string.is_match "^/mantle/store/" pair.value.store_path)),
-      lock.packages.mantle.store_path == "/mantle/store/a5qq8r69s0hkik312in8c65kb61qlfb2-mantle-bfef6b510-x86_64",
-      lock.packages.onix.store_path == "/mantle/store/0blh2g3ivk44vwwklv7x2lb15px4dbz1-onix-9baf8c9f-x86_64",
+      lock.packages.mantle.store_path == "/mantle/store/v65agaxm4ii196brf9lrjlm32qz718pn-mantle-2529c16c5-x86_64",
+      lock.packages.onix.store_path == "/mantle/store/3rn92rlbvgra42h2knf0a4x4hw0ld2ck-onix-a60a6b4a-x86_64",
       lock.packages.systemd.store_path == "/mantle/store/6qqq5prql4952z0wfm5ymjfr7cx4ab7z-systemd-262",
       lock.packages.kernel.store_path == "/mantle/store/3gdls3p9zs0zhm8053gpias7s705d150-linux-6.18.60",
       lock.packages."kernel-modules".store_path == "/mantle/store/718gy34dy9dsc3bv669agsfwz2a9z1qc-linux-6.18.60-modules",
