@@ -411,7 +411,7 @@
     };
     # Mantle deterministic build system (Nickel-authored derivations on Nix store protocol).
     mantle = {
-      url = "git+https://github.com/OnixResearch/mantle.git?rev=1261c1fa063d3b941c218a59d9e84df84aa50a12";
+      url = "git+https://github.com/OnixResearch/mantle.git?rev=2d33545f8091dba266fb741e35d231cb860f1fb1";
     };
     musnix = {
       url = "github:musnix/musnix";
